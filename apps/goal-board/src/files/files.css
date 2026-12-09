@@ -31,8 +31,8 @@
 .files-tree-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px; }
 .files-tree-scroll .react-aria-TreeItem { outline: none; border-radius: var(--radius-small); }
 .files-tree-scroll .react-aria-TreeItem[data-focused] { outline: var(--border-width) solid var(--focus-ring); outline-offset: -1px; }
-.files-tree-scroll .react-aria-TreeItem[data-selected] { background: var(--accent-selected); color: var(--accent-selected-ink); }
-.files-tree-scroll .react-aria-TreeItem:not([data-selected]):hover { background: var(--surface-hover); }
+.files-tree-scroll .react-aria-TreeItem[data-current] { background: var(--accent-selected); color: var(--accent-selected-ink); }
+.files-tree-scroll .react-aria-TreeItem:not([data-current]):hover { background: var(--surface-hover); }
 .files-tree-row { display: flex; align-items: center; gap: 4px; min-height: 28px; cursor: pointer; font-size: var(--font-size-xs); }
 .files-tree-row svg { flex: none; }
 .files-tree-row button, .files-tree-gutter { flex: 0 0 20px; display: grid; place-items: center; height: 24px; }

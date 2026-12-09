@@ -60,7 +60,8 @@ export function FileTree({ tree, selected, onChoose }: {
     const state = pages.get(path);
     return state?.entries.map(item => {
       const directory = item.kind === "directory";
-      return <TreeItem key={item.path} id={item.path} textValue={item.name} hasChildItems={directory}
+      const current = !directory && selected === item.path;
+      return <TreeItem data-current={current || undefined} key={item.path} id={item.path} textValue={item.name} hasChildItems={directory}
         onAction={() => {
           if (!directory) { onChoose(item.path); return; }
           const next = new Set(expanded);
@@ -71,7 +72,7 @@ export function FileTree({ tree, selected, onChoose }: {
           {directory ? <AriaButton slot="chevron" aria-label={`${isExpanded ? "Collapse" : "Expand"} ${item.name}`}>
             {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</AriaButton> : <span className="files-tree-gutter" />}
           {directory ? (isExpanded ? <FolderOpen size={15} /> : <Folder size={15} />) : <File size={15} />}
-          <span className="files-tree-name">{item.name}</span>
+          <span className="files-tree-name" aria-current={current ? "location" : undefined}>{item.name}</span>
         </div>}</TreeItemContent>
         {directory && expanded.has(item.path) && nodes(item.path)}
         {directory && expanded.has(item.path) && folderStatus(item.path)}
@@ -87,8 +88,9 @@ export function FileTree({ tree, selected, onChoose }: {
     </TreeItem>;
   };
   return <div className="files-tree-scroll">
-    {pages.get("")?.entries.length ? <Tree aria-label="Execution files" selectionMode="single"
-      selectedKeys={selected ? [selected] : []} expandedKeys={expanded} onExpandedChange={expand}>
+    {/* 文件树负责导航，不使用集合选择；即使已有当前文档，点击及 Enter 仍是主操作。 */}
+    {pages.get("")?.entries.length ? <Tree aria-label="Execution files" selectionMode="none"
+      expandedKeys={expanded} onExpandedChange={expand}>
       {nodes("")}
     </Tree> : null}
     <div className="files-root-status">{footer("", pages.get(""))}</div>
