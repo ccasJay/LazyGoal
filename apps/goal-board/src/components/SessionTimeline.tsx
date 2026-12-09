@@ -5,6 +5,8 @@ import { ArrowUpRight, Check, ChevronRight, Circle, CircleAlert, Clock3, FileTex
 import type {
   BrowserRunStatus,
 } from "../../../../packages/web-contracts/src/index";
+import { readLifecycle } from "../files/recorded-code";
+import { RecordedReadCard } from "../files/RecordedReadCard";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { RunStatusIcon } from "./RunStatusIcon";
 import { RunArtifacts } from "./RunArtifacts";
@@ -1473,6 +1475,14 @@ export function ActivityGroupRow({
       {visibleMembers.map((member) => {
         const memberProgress = showMemberRows ? progress?.filter(entry => entry.actionId === undefined
           ? entry.executionUnitId === member.executionUnitId : entry.actionId === member.actionId) : undefined;
+        const renderLifecycle = (verified: boolean) => {
+          const entries = readLifecycle(member.lifecycle ?? [], verified);
+          return entries.length > 0 && <ol className="timeline-activity-member-lifecycle" aria-label="Execution details">
+            {entries.map((entry, index) => <li key={index} data-kind={entry.kind}>
+              <span>{entry.title}</span>{entry.detail !== undefined && <small>{entry.detail}</small>}
+            </li>)}
+          </ol>;
+        };
         const details = <>
           {memberProgress !== undefined && memberProgress.length > 0 && (
             <StepProgressDetails entries={memberProgress}
@@ -1486,16 +1496,7 @@ export function ActivityGroupRow({
             {member.toolId !== undefined && (member.toolId !== member.label || group.members.length === 1) && <code className="timeline-activity-member-tool">{member.toolId}</code>}
             {member.summary !== undefined && <small className="timeline-activity-member-summary">{member.summary}</small>}
           </div>}
-          {member.lifecycle !== undefined && member.lifecycle.length > 0 && (
-            <ol className="timeline-activity-member-lifecycle" aria-label="Execution details">
-              {member.lifecycle.map((lifecycle, index) => (
-                <li key={`${member.id}:lifecycle:${index}`} data-kind={lifecycle.kind}>
-                  <span>{lifecycle.title}</span>
-                  {lifecycle.detail !== undefined && <small>{lifecycle.detail}</small>}
-                </li>
-              ))}
-            </ol>
-          )}
+          {member.toolId === "read_file" ? <RecordedReadCard member={member} renderLifecycle={renderLifecycle} /> : renderLifecycle(false)}
           {member.think !== undefined && (
             <div className="message-body markdown-body timeline-activity-member-think">
               {member.think.output === undefined
@@ -1594,7 +1595,7 @@ export function ActivityGroupRow({
           {group.live === true && <span>Live</span>}
         </p>}
         {!showMemberRows && progress !== undefined && <StepProgressDetails entries={progress} active={progressActive} streamConnected={streamConnected} onOpenTrajectory={onOpenTrajectory} />}
-        {!showMemberRows && group.members.some(member => member.lifecycle !== undefined && member.lifecycle.length > 0) && (
+        {!showMemberRows && group.members.some(member => member.toolId !== "read_file" && member.lifecycle !== undefined && member.lifecycle.length > 0) && (
           <p className="timeline-activity-details-heading">Execution details</p>
         )}
         {members}

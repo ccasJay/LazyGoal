@@ -1,4 +1,6 @@
 import type { SessionTab } from "./types";
+import { decodeDockPreference, type DockPreference } from "./dock-layout";
+import { GOAL_INFORMATION_MAX_WIDTH, GOAL_INFORMATION_MIN_WIDTH, type GoalInformationPreference } from "./goal-information-layout";
 
 /** 工作区偏好的 cookie 名称前缀。 */
 export const WORKSPACE_PREFERENCE_PREFIX = "lazygoal_workspace_";
@@ -9,6 +11,10 @@ export interface WorkspaceLayout {
   readonly sidebarCollapsed: boolean;
   /** Activity 面板宽度档位。 */
   readonly activityWidth: "standard" | "wide";
+  /** 仅宽屏的 Goal 详情右栏偏好；未保存时默认关闭。 */
+  readonly goalInformation?: GoalInformationPreference;
+  /** 宽窗的区域布局，不保存临时聚焦或浏览内容。 */
+  readonly dock?: DockPreference;
   /** 上次打开的 Goal；没有选择时为 `null`。 */
   readonly selectedGoalId: string | null;
   /** 上次打开的视图。 */
@@ -128,13 +134,21 @@ export function decodeWorkspacePreferences(raw: string | undefined): PreferenceD
   if (record.selectedGoalId !== null && typeof record.selectedGoalId !== "string") {
     return { kind: "invalid", reason: "selected-goal" };
   }
+  const dock = record.dock === undefined ? undefined : decodeDockPreference(record.dock);
+  if (record.dock !== undefined && dock === undefined) return { kind: "invalid", reason: "dock-layout" };
   const view = decodeSessionTab(record.view);
   if (view === undefined) return { kind: "invalid", reason: "view" };
+  const goalInformation = record.goalInformation;
+  if (goalInformation !== undefined && !isGoalInformationPreference(goalInformation)) {
+    return { kind: "invalid", reason: "goal-information" };
+  }
   return {
     kind: "valid",
     value: {
       sidebarCollapsed: record.sidebarCollapsed,
       activityWidth: record.activityWidth,
+      ...(dock === undefined ? {} : { dock }),
+      ...(goalInformation === undefined ? {} : { goalInformation: { open: goalInformation.open, width: goalInformation.width } }),
       selectedGoalId: record.selectedGoalId,
       view,
     },
@@ -207,6 +221,13 @@ export function restoreNotice(state: WorkspaceRestoreState): string | undefined 
     case "goal-unavailable": return "The last opened Goal is no longer available. Showing the project overview.";
     case "identity-unavailable": return "This workspace could not be identified. Layout will not be restored.";
   }
+}
+
+function isGoalInformationPreference(value: unknown): value is GoalInformationPreference {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const { open, width } = value as Record<string, unknown>;
+  return typeof open === "boolean" && typeof width === "number" && Number.isInteger(width)
+    && width >= GOAL_INFORMATION_MIN_WIDTH && width <= GOAL_INFORMATION_MAX_WIDTH;
 }
 
 function decodeSessionTab(value: unknown): SessionTab | undefined {

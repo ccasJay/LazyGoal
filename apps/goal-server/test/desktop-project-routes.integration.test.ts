@@ -1,12 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { execFile as execFileCallback } from "node:child_process";
+import { promisify } from "node:util";
+import { allocateGoalWorkspace } from "../src/runtime/index";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { readCrapSnapshots, writeCrapSnapshot } from "../../../packages/browser/src/archviewer/crap-snapshot";
-import { createGoal, transition, type GoalModelSelection } from "../../../packages/runtime/src/index";
+import { createGoal, transition, type GoalDefinition, type GoalModelSelection } from "../../../packages/runtime/src/index";
 import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { resolveLazyGoalHomePaths, resolveProjectHomePaths } from "../../../packages/config/src/index";
@@ -119,6 +122,7 @@ async function writeSeededGoal(
     dataDirectory: string,
     goalId: string,
     selection: GoalModelSelection,
+    workspace?: NonNullable<GoalDefinition["triggerContext"]>["authorization"]["workspace"],
 ): Promise<void> {
     const created = createGoal({
         ...currentProtocols,
@@ -139,6 +143,9 @@ async function writeSeededGoal(
     const store = new JsonFileGoalStore(join(dataDirectory, "goals"));
     await store.save({
         ...created,
+        definition: { ...created.definition, ...(workspace === undefined ? {} : { triggerContext: {
+            triggerId: "seed", authorization: { workspace, toolIds: [] },
+        } }) },
         state: { ...created.state, run: { ...completed.state, status: "completed" } },
     });
 }
@@ -508,5 +515,86 @@ test("desktop refreshes each project's metrics and cancels collection when that 
     } finally {
         await server.close();
         await environment.cleanup();
+    }
+});
+
+test("Desktop Files reads only a recorded mounted execution root and only authentic Goal function anchors", async () => {
+    const environment = await createEnvironment();
+    const first = await realpath(environment.project), second = join(await realpath(environment.root), "second");
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    const model: GoalModelSelection = { provider: "openai-compatible", modelId: "test-model", contextWindowTokens: 16_000,
+        maxOutputTokens: 4096, inputEstimator: { kind: "token-encoding", encoding: "cl100k_base" } };
+    try {
+        await Promise.all([mkdir(join(first, "src")), mkdir(second)]);
+        const path = "src/policies.ts";
+        const text = ["export class FeaturePolicy {", "  resolve() { return 1 }", "}", "export class ReleasePolicy {",
+            "  resolve() { return 2 }", "}", "export class Ambiguous {", "  get name() { return 1 }", "  set name(x: number) {}", "}"].join("\n");
+        await writeFile(join(first, path), text);
+        await writeFile(join(second, "other.txt"), "second folder");
+        const origin = (await server.start()).origin, request = createClient(origin);
+        const projectId = await registerProject(request, "Files", first), data = projectDataDirectory(environment.env, projectId);
+        const registry = `/api/project-registry/${projectId}`;
+        const added = await request(registry + "/folders", { method: "POST", body: { directory: second } });
+        const folders = (added.body.project as { folders: { path: string; folderId: string }[] }).folders;
+        const a = folders.find(folder => folder.path === first)!, b = folders.find(folder => folder.path === second)!;
+        await writeSeededGoal(data, "original", model, { mode: "shared", projectRoot: first, executionRoot: first });
+        await writeSeededGoal(data, "second", model, { mode: "shared", projectRoot: second, executionRoot: second });
+        await writeSeededGoal(data, "unassigned", model);
+        const git = promisify(execFileCallback);
+        await git("git", ["-C", first, "init", "-q", "-b", "fixture"]);
+        await git("git", ["-C", first, "add", "src/policies.ts"]);
+        await git("git", ["-C", first, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "-c", "core.hooksPath=/dev/null", "commit", "-qm", "Synthetic base"]);
+        const worktree = await allocateGoalWorkspace(first, data, "isolated", "worktree");
+        await writeSeededGoal(data, "isolated", model, worktree);
+        await writeFile(join(worktree.executionRoot, path), "Independent worktree");
+        assert.equal((await request(registry + "/open", { method: "POST" })).status, 200);
+        const goals = `/api/projects/${projectId}/goals`, files = goals + "/original/files";
+        assert.equal((await fetch(origin + files + "/directory")).status, 401);
+        assert.equal((await request(files + "/directory", { origin: ATTACKER_ORIGIN })).status, 403);
+        assert.equal((await request("/api/goals/original/files/directory")).status, 404);
+        assert.equal((await request("/api/projects/other/goals/original/files/directory")).status, 404);
+        assert.equal((await request(files + "/text?path=" + path, { method: "POST" })).status, 405);
+        const isolated = goals + "/isolated/files/text?path=" + path;
+        assert.equal((await request(isolated)).body.text, "Independent worktree");
+        await git("git", ["-C", first, "worktree", "remove", "--force", worktree.executionRoot]);
+        assert.deepEqual((await request(isolated)).body, { error: "goal_root_missing" });
+        const original = await request(files + "/text?path=" + path);
+        assert.deepEqual(original.body, { path, text });
+        assert.equal(original.headers.get("cache-control"), "no-store");
+        assert.equal((await request(goals + "/unassigned/files/directory")).body.error, "goal_root_unassigned");
+        assert.equal((await request(goals + "/missing/files/directory")).body.error, "goal_not_found");
+        assert.equal((await request(registry + "/main-folder", { method: "PUT", body: { folderId: b.folderId } })).status, 200);
+        assert.equal((await request(files + "/text?path=" + path)).body.text, text);
+        assert.equal((await request(goals + "/second/files/text?path=other.txt")).body.text, "second folder");
+        assert.equal((await request(files + "/text?path=other.txt")).body.error, "file_not_found");
+        const graph = await request(goals + "/original/architecture");
+        assert.equal(graph.status, 200, JSON.stringify(graph.body));
+        type Decl = { name: string; members: { name: string; sourceAnchor?: string }[] };
+        const file = (graph.body.files as { path: string; members: { declarations: Decl[] } }[]).find(f => f.path === path);
+        assert.ok(file);
+        const declarations = file.members.declarations;
+        const sourceUrl = (anchor: string) => "/files/function?" + new URLSearchParams({ path, anchor });
+        for (const [owner, line] of [["FeaturePolicy", 2], ["ReleasePolicy", 5]] as const) {
+            const anchor = declarations.find(d => d.name === owner)?.members[0]?.sourceAnchor;
+            assert.ok(anchor);
+            const response = await request(goals + "/original" + sourceUrl(anchor));
+            assert.deepEqual(response.body, { path, text, line });
+            assert.equal((await request(goals + "/second" + sourceUrl(anchor))).body.error, "function_unavailable");
+        }
+        assert.ok(declarations.find(d => d.name === "Ambiguous")?.members.every(member => member.sourceAnchor === undefined));
+        const anchor = declarations[0]!.members[0]!.sourceAnchor!;
+        await writeFile(join(first, path), "// moved\n" + text);
+        assert.equal((await request(goals + "/original" + sourceUrl(anchor))).body.error, "function_source_changed");
+        await request(registry + "/folders/" + a.folderId, { method: "DELETE" });
+        for (const target of [files + "/directory", files + "/text?path=" + path, goals + "/original" + sourceUrl(anchor)]) {
+            const response = await request(target);
+            assert.equal(response.status, 403);
+            assert.deepEqual(response.body, { error: "goal_root_unmounted" });
+        }
+        assert.equal((await request(goals + "/original/trajectory/runs")).status, 200);
+        assert.equal(await readFile(join(first, path), "utf8"), "// moved\n" + text);
+    } finally {
+        try { await server.close(); } finally { await environment.cleanup(); }
     }
 });

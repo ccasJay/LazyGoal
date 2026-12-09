@@ -74,3 +74,14 @@ test("downward wheel at the bottom resumes following even when scrollTop cannot 
   assert.equal(resolveWheelFollow(120, { scrollHeight: 2400, scrollTop: 1200, clientHeight: 600 }), undefined);
   assert.equal(resolveWheelFollow(0, { scrollHeight: 2400, scrollTop: 1800, clientHeight: 600 }), undefined);
 });
+
+
+test("a read anchor is not treated as user scrolling when Focus changes viewport width", () => {
+  assert.equal(resolveScrollOutcome(
+    { scrollHeight: 1600, scrollTop: 1000, clientHeight: 600, clientWidth: 1440 },
+    { scrollHeight: 2500, scrollTop: 1420, clientHeight: 600, clientWidth: 318 },
+    undefined,
+    false,
+    true,
+  ), undefined);
+});

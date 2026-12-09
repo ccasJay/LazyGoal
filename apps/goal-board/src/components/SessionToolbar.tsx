@@ -1,50 +1,10 @@
-import { Activity, ListChecks, ListTree } from "lucide-react";
-import { TabsList, TabsTrigger } from "./ui/tabs";
 import { RunStatusIcon } from "./RunStatusIcon";
 import { useGoalSessionContext } from "../context/GoalSessionContext";
 import { selectConnectionPresentation } from "../connection-presentation";
-import { sessionStatus, sessionStatusTone, type SessionTab } from "../types";
-
-function SessionTabIcon({ tab }: { tab: SessionTab }) {
-  if (tab === "Trajectory") return <ListTree size={16} aria-hidden="true" />;
-  if (tab === "Plan") return <ListChecks size={16} aria-hidden="true" />;
-  return <Activity size={16} aria-hidden="true" />;
-}
+import { sessionStatus, sessionStatusTone } from "../types";
 
 /**
- * Goal 详情页顶栏中的视图切换控件。
- *
- * @remarks
- * 只在草稿会话或已读取的会话存在时渲染，避免在会话加载期间显示会立即消失的切换项。
- * 切换视图会同时清除 Trajectory 跳转目标，使新视图从浏览位置开始。
- *
- * @example
- * ```tsx
- * <SessionViewTabs />
- * ```
- */
-export function SessionViewTabs() {
-  const { session, setTrajectoryTarget, draftSessionOpen } = useGoalSessionContext();
-  if (!draftSessionOpen && session === null) return null;
-  const tabs = session?.goalPlan === undefined
-    ? (["Activity", "Trajectory"] as const)
-    : (["Activity", "Plan", "Trajectory"] as const);
-  return (
-    <div className="session-view-tabs">
-      <TabsList className="session-tab-buttons" aria-label="Goal session view">
-        {(draftSessionOpen ? (["Activity"] as const) : tabs).map(tab => (
-          <TabsTrigger key={tab} value={tab} onClick={() => setTrajectoryTarget(null)}
-            aria-label={tab} title={tab}>
-            <SessionTabIcon tab={tab} />
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </div>
-  );
-}
-
-/**
- * Goal 详情页顶栏中的 Run 状态与连接状态。
+ * 区域标题使用的 Run 状态。连接触点移至工作台底边。
  *
  * @remarks
  * 草稿会话尚未产生 Run，只展示本地 Runtime 标识；会话未加载时不渲染，避免占位。

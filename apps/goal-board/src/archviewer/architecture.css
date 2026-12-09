@@ -1033,3 +1033,5 @@
 .architecture-unavailable button {
   margin-top: 10px;
 }
+.architecture-function-source { height: auto; padding: 2px 4px; min-height: 24px; color: var(--accent-ink); }
+.architecture-function-source:hover { text-decoration: underline; }

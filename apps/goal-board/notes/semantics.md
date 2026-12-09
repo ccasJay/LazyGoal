@@ -15,6 +15,7 @@
 | 阅读与跟随 | Activity 窗口持有自动滚动状态；暂停滚动仍接收末尾窗口的新回答与终态并保留锚点，有更新方向缺口的历史页只累计提示。未读按新增来源水位计数，显式跳转回到最新。滚动恢复、锚点采集与程序滚动标记由同一 Hook 持有。 | [Goal Board](../README.md) | [Activity 窗口](../src/activity-page-window.ts)、[滚动 Hook](../src/hooks/useActivityScroll.ts) |
 | 模型无响应提示 | 模型六十秒无新公开响应时提示；显示来源时长与最近观察时间，不自动取消或重试。 | [Goal Board](../README.md) | [执行进度](../src/execution-progress.ts) |
 | Workspace shell | 当前项目的紧凑导航、Goal 搜索与可收起侧栏；主内容区在项目概览、会话与架构之间显式切换，打开架构不会清除 Goal 选择，项目概览是默认视图。侧栏可隐藏及拖动调宽，折叠状态与活动视图保存在工作区偏好 Cookie 中。 | [Goal Board](../README.md) | [WorkspaceShell](../src/components/WorkspaceShell.tsx)、[视图状态](../src/workspace-view.ts)、[ResizableSidebar](../src/components/ResizableSidebar.tsx) |
+| Goal 信息栏 | 宽屏 Activity 的非模态右栏或按需打开的模态抽屉。宽屏布局按工作区保存，和 Goal、审批及会话连接状态分开。 | [Goal Board](../README.md) | [Goal 信息](./overview.md#goal-信息)、[工作区偏好](../src/workspace-preferences.ts) |
 | 项目概览 | 主内容区的项目视图：Folders 段显示每个登记目录的路径、Git 分支与 `Main` 标签，非主目录提供 `Set as main`，每个目录可移除并在移除前说明 Goal 历史保留、重新挂载后可继续；没有目录时提示先添加目录，没有主目录时提示设置主目录。Goals 段列出该项目的 Goal、执行位置与目录脱离挂载或缺失的提示。 | [Goal Board](../README.md) | [项目概览](../src/components/ProjectOverview.tsx)、[展示判定](../src/desktop-project-presentation.ts) |
 | Architecture 层级投影 | 从文件边和当前层级派生可见节点、同层箭头与跨层入口；按组件 `sourceRoot` 计算目录，根 `src` 组件与分组同级，概览端点沿父链聚合；两端在层内画箭头，仅一端在层内进入入口，同一节点内部留待下钻，原始文件对不丢失。 | [Goal Board](../README.md) | [层级投影](../src/archviewer/architecture-graph.ts)、[模块说明](./overview.md#页面交互) |
 | Architecture 画布布局 | 按强连通分量与最长路径分层，每个依赖层按稳定顺序横向排成一行，同排卡片顶部对齐并按内容定高，层高取该层最高的卡片；同排相邻节点从侧边直连，被中间节点遮挡的长边沿行间隙绕行、命中点与违规徽标跟随绕行通道并按空隙收缩命中区，同一对节点的双向长边分走行上方与下方通道，其余边自上而下带方向箭头。缩放改变图的显示尺寸及滚动范围，节点排布保持稳定；各轴能容纳图时居中，超出时可拖动。 | [Goal Board](../README.md) | [画布布局](../src/archviewer/architecture-layout.ts)、[画布](../src/archviewer/ArchitectureCanvas.tsx) |
@@ -97,7 +98,7 @@
 | Prompt 记录 | 模型输入按调用折叠为一条记录，消息正文只在模型输入检查器中展开，不进入主事件流。 | [Goal Board](../README.md) | [TrajectoryRecords](../src/trajectory-records.tsx) |
 | 轨迹展示 Step | 列表和详情共享当前已加载事件的展示归组；筛选和未验证相邻的分页缺口不推断，归组不改写记录的 Step。 | [Goal Board](../README.md) | [展示投影](../src/trajectory-display-step.ts)、[轨迹详情](../src/trajectory-event-inspector.tsx) |
 | 选中 Goal 指标 | 选中 Goal 时先读取一次累计指标，随后由指标 SSE 更新；流已产生的快照不被初始读取覆盖，删除 Goal 会移除本地指标。 | [Goal Board](../README.md) | [Goal 读取](../src/hooks/useGoals.ts) |
-| 轨迹详情覆盖层 | 窄屏下详情覆盖记录列表，列表保持全宽；切换事件时旧详情立即隐藏且旧请求取消；相邻事件导航保留检查器焦点与页签偏好，直接选择事件回到 Summary。Trajectory 页不渲染输入区。 | [Goal Board](../README.md) | [详情读取](../src/hooks/useTrajectoryEventDetail.ts)、[事件检查器](../src/trajectory-event-inspector.tsx)、[样式](../src/trajectory.css) |
+| 轨迹详情覆盖层 | 窄屏下详情覆盖记录列表，列表保持全宽；切换事件时旧详情立即隐藏且旧请求取消；相邻事件导航保留检查器焦点与页签偏好，直接选择事件回到 Summary。Trajectory 自身不渲染输入区，Chat 可独立显示。 | [Goal Board](../README.md) | [详情读取](../src/hooks/useTrajectoryEventDetail.ts)、[事件检查器](../src/trajectory-event-inspector.tsx)、[样式](../src/trajectory.css) |
 | Think activity | 同一 Step 内独立展示的显式思考目标、进行状态及已提交分析；可定位原轨迹。 | [Goal Board](../README.md) | [活动投影](../src/activity-projector.ts)、[轨迹详情](../src/trajectory-event-summary.tsx) |
 | 审批参数编辑与审阅 | 同一工具的 JSON 参数编辑、只读预检与原／最终参数差异确认；再次编辑使旧审阅失效。 | [Goal Board](../README.md) | [交互面板](../src/interaction-panel.tsx) |
 | 步骤内进度 | 当前 Run 的公开进度按真实执行单元或 Action 放入对应节点折叠内容；未保存单元显示临时步骤，无身份不猜测归属，等待或终态隐藏临时进度。最多缓存二十条，不显示独立面板或推理正文。 | [Goal Board](../README.md) | [进度投影](../src/execution-progress.ts)、[时间线](../src/components/SessionTimeline.tsx) |
@@ -108,3 +109,6 @@
 | supervisor 标识 | 会话输入区在 Goal 持有身份时显示 Supervisor 标识；悬停或键盘聚焦显露卸任按钮，按钮在命令进行中禁用。 | [Goal Board](../README.md) | [输入区](../src/components/MessageComposer.tsx)、[会话](../src/components/GoalSession.tsx) |
 | Spec 草案列表 | 详情面板按 Run 列出已提交草案；正文按需只读加载，不缓存第二份正文。 | [Goal Board](../README.md) | [草案面板](../src/spec-drafts.tsx)、[详情面板](../src/panels.tsx) |
 | ChatGPT 套餐设置 | 从 Desktop 配置页发起浏览器授权，显示脱敏账户状态，支持显式刷新模型和打开 ChatGPT 用量页面。 | [Goal Board](../README.md) | [设置组件](../src/components/ChatGPTPlanSettings.tsx) |
+| Run 读取片段 | 同一 Goal、Run、调用和提交边界的正式读取结果；当前磁盘不是历史来源。 | [Goal Board](../README.md) | [提交结果选择](../src/files/recorded-code.ts) |
+| 当前 Goal 文件 | 来自该 Goal 冻结执行根的按需受权读取；正文、选中路径和目录展开仅在内存中。 | [Goal Board](../README.md) | [文件面板](../src/files/FilesPane.tsx) |
+| 架构函数源码 | 显示服务端复核的函数声明行，作为独立的只读 File Preview 标签打开，不覆盖之前的文档；返回时恢复图选择、视口与触发点。 | [Goal Board](../README.md) | [文件预览](../src/files/FilesPane.tsx) |

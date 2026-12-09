@@ -40,9 +40,12 @@ import {
 } from "./architecture-view-state";
 import { readWorkspaceCookie } from "../workspace-preferences";
 import { Button } from "../components/ui/button";
+import { DockButton } from "../components/DockChrome";
 
 /** 架构画布的当前工作区来源与刷新入口。 */
 export interface ArchitectureWorkspaceProps {
+  /** 在专注布局以及宽度还原时，忽略被动滚动，不写回常规位置。 */
+  readonly transientViewport?: boolean;
   /** 服务端返回的当前 Goal 执行目录源码架构图。 */
   readonly graph: BrowserArchitectureGraph;
   /** 当前 Goal 执行目录；用于按目录保存浏览现场，未就绪时为 `undefined`。 */
@@ -51,6 +54,8 @@ export interface ArchitectureWorkspaceProps {
   readonly api: GoalArchitectureApi;
   /** 请求上层重新扫描并保留当前画布状态。 */
   readonly onRefresh: () => void;
+  /** 请求宿主使用同一 Goal 的签名锚点停靠只读函数源码。 */
+  readonly onOpenSource: (path: string, anchor: string, title: string, trigger: HTMLElement) => void;
 }
 
 type CanvasScroll = { readonly left: number; readonly top: number };
@@ -88,15 +93,16 @@ const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
  *
  * @example
  * ```tsx
- * <ArchitectureWorkspace graph={graph} workspaceRoot={workspaceRoot} api={api} onRefresh={reload} />
+ * <ArchitectureWorkspace graph={graph} workspaceRoot={workspaceRoot} api={api} onRefresh={reload} onOpenSource={openSource} />
  * ```
  */
-export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: ArchitectureWorkspaceProps) {
+export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, onOpenSource, transientViewport = false }: ArchitectureWorkspaceProps) {
   const [scopeId, setScopeId] = useState<string | null>(null);
   const [selection, setSelection] = useState<ArchitectureSelection>(null);
   const [zoom, setZoom] = useState(1);
   const wheelZoomRef = useRef(zoom);
   wheelZoomRef.current = zoom;
+  const details = useRef<HTMLElement>(null);
   const [showArrows, setShowArrows] = useState(true);
   const [focusedNodeIds, setFocusedNodeIds] = useState(NO_FOCUSED_NODES);
   const [persistReady, setPersistReady] = useState(false);
@@ -104,6 +110,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
   const canvasRef = useRef<HTMLDivElement>(null);
   const pendingScrollRef = useRef<PendingCanvasScroll | null>(null);
   const scrollRef = useRef<CanvasScroll>({ left: 0, top: 0 });
+  const viewportLock = useRef(transientViewport);
+  useLayoutEffect(() => { viewportLock.current = transientViewport; }, [transientViewport]);
   const scopeViewportsRef = useRef(new Map<string | null, { readonly zoom: number; readonly scroll: CanvasScroll }>());
   const userActedRef = useRef(false);
   const restoredForRef = useRef<string | null>(null);
@@ -302,6 +310,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
     const canvas = canvasRef.current;
     if (canvas === null) return;
     const onScroll = () => {
+      if (viewportLock.current || canvas.clientWidth === 0 || canvas.clientHeight === 0) return;
       const next = { left: canvas.scrollLeft, top: canvas.scrollTop };
       if (next.left === scrollRef.current.left && next.top === scrollRef.current.top) return;
       scrollRef.current = next;
@@ -483,18 +492,9 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
   return (
     <>
       <div className="architecture-toolbar">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="architecture-back"
-          type="button"
-          onClick={goBack}
-          disabled={level.scopeId === null}
-          aria-label="Back"
-        >
-          <ChevronLeft size={14} aria-hidden="true" />
-          <span>Back</span>
-        </Button>
+        <DockButton label="Back" className="architecture-back" onClick={goBack} disabled={level.scopeId === null}>
+          <ChevronLeft aria-hidden="true" />
+        </DockButton>
 
         <nav className="architecture-breadcrumb" aria-label="Architecture breadcrumb">
           {level.breadcrumb.map((entry, index) => {
@@ -536,105 +536,38 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
 
         <div className="architecture-controls">
           {collectableScope !== undefined && metricsRefresh.available === true && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="architecture-metrics-refresh"
-              type="button"
-              aria-label="Refresh metrics"
-              title="Run tests and collect CRAP metrics for this component"
-              aria-busy={metricsRefresh.busy}
-              disabled={metricsRefresh.busy}
-              onClick={metricsRefresh.start}
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              <span aria-live="polite">{metricsRefresh.busy ? "Collecting…" : "Refresh metrics"}</span>
-            </Button>
+            <DockButton label={metricsRefresh.busy ? "Collecting metrics" : "Run tests and refresh metrics"}
+              className="architecture-metrics-refresh" data-architecture-action="refresh-metrics" aria-busy={metricsRefresh.busy} disabled={metricsRefresh.busy} onClick={metricsRefresh.start}>
+              <RefreshCw aria-hidden="true" />
+            </DockButton>
           )}
           {collectableScope !== undefined && metricsRefresh.available === false && (
             <span className="architecture-metrics-unavailable" role="status">
               Metrics collection is unavailable in this app.
             </span>
           )}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="architecture-focus-toggle"
-            type="button"
-            title="Show all connections at this level"
-            disabled={focusedNodeIds.size === 0}
-            onClick={clearFocus}
-          >
-            <Focus size={14} aria-hidden="true" />
-            <span>Clear focus</span>
-          </Button>
+          <DockButton label="Clear focus" className="architecture-focus-toggle" disabled={focusedNodeIds.size === 0} onClick={clearFocus}>
+            <Focus aria-hidden="true" />
+          </DockButton>
           {focusedNodeIds.size > 0 && (
             <span className="architecture-focus-target" title={focusedNode?.label}>
               {focusedNode === undefined ? `Focusing ${focusedNodeIds.size} nodes` : `Focusing ${focusedNode.label}`}
             </span>
           )}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="architecture-arrows-toggle"
-            type="button"
-            aria-pressed={showArrows}
-            title={showArrows ? "Hide dependency arrows" : "Show dependency arrows"}
-            onClick={toggleArrows}
-          >
-            <ArrowLeftRight size={14} aria-hidden="true" />
-            <span>Show arrows</span>
-          </Button>
+          <DockButton label={showArrows ? "Hide dependency arrows" : "Show dependency arrows"} className="architecture-arrows-toggle"
+            aria-pressed={showArrows} onClick={toggleArrows}><ArrowLeftRight aria-hidden="true" /></DockButton>
           <div className="architecture-zoom-controls" role="group" aria-label="Zoom">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="architecture-icon-button"
-              type="button"
-              aria-label="Zoom out"
-              title="Zoom out"
-              onClick={() => changeZoom(-ARCHITECTURE_ZOOM_STEP)}
-              disabled={zoom <= ARCHITECTURE_MIN_ZOOM}
-            >
-              <Minus size={14} aria-hidden="true" />
-            </Button>
+            <DockButton label="Zoom out" className="architecture-icon-button" onClick={() => changeZoom(-ARCHITECTURE_ZOOM_STEP)}
+              disabled={zoom <= ARCHITECTURE_MIN_ZOOM}><Minus aria-hidden="true" /></DockButton>
             <span className="architecture-zoom-value" aria-live="polite">{formatZoomPercent(zoom)}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="architecture-icon-button"
-              type="button"
-              aria-label="Zoom in"
-              title="Zoom in"
-              onClick={() => changeZoom(ARCHITECTURE_ZOOM_STEP)}
-              disabled={zoom >= ARCHITECTURE_MAX_ZOOM}
-            >
-              <Plus size={14} aria-hidden="true" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="architecture-icon-button"
-              type="button"
-              aria-label="Fit to canvas"
-              title="Fit to canvas at a readable scale"
-              onClick={fitToCanvas}
-              disabled={level.nodes.length === 0}
-            >
-              <Maximize2 size={14} aria-hidden="true" />
-            </Button>
+            <DockButton label="Zoom in" className="architecture-icon-button" onClick={() => changeZoom(ARCHITECTURE_ZOOM_STEP)}
+              disabled={zoom >= ARCHITECTURE_MAX_ZOOM}><Plus aria-hidden="true" /></DockButton>
+            <DockButton label="Fit to canvas" className="architecture-icon-button" onClick={fitToCanvas}
+              disabled={level.nodes.length === 0}><Maximize2 aria-hidden="true" /></DockButton>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="architecture-icon-button"
-            type="button"
-            aria-label="Refresh architecture"
-            title="Refresh architecture"
-            onClick={onRefresh}
-          >
-            <RefreshCw size={14} aria-hidden="true" />
-          </Button>
+          <DockButton label="Refresh architecture" className="architecture-icon-button" onClick={onRefresh}>
+            <RefreshCw aria-hidden="true" />
+          </DockButton>
         </div>
       </div>
 
@@ -672,7 +605,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
           onSelectConnection={selectConnection}
         />
 
-        <aside className="architecture-details" aria-labelledby="architecture-details-heading">
+        <aside ref={details} tabIndex={-1} className="architecture-details" aria-labelledby="architecture-details-heading">
           <h2 id="architecture-details-heading" ref={detailsHeadingRef} tabIndex={-1}>
             {selectedExternal !== undefined ? "External crate"
               : selectedFile !== undefined ? "File details"
@@ -685,7 +618,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh }: 
             ) : selectedExternal !== undefined ? (
               <ExternalCrateDetails crate={selectedExternal} />
             ) : selectedFile !== undefined ? (
-              <FileDetails file={selectedFile} moduleTitle={selectedNode?.moduleSummary?.title} />
+              <FileDetails file={selectedFile} moduleTitle={selectedNode?.moduleSummary?.title}
+                onSource={(anchor, title, trigger) => onOpenSource(selectedFile.path, anchor, title, trigger)} />
             ) : selectedNode !== undefined ? (
               <>
                 <div className="architecture-detail-title"><span>{selectedNode.label}</span></div>
@@ -745,11 +679,16 @@ function NodeDependencies({ direction, connections, onInspect }: {
 }
 
 interface FileDetailsProps {
+  readonly onSource: (anchor: string, title: string, trigger: HTMLElement) => void;
   readonly file: BrowserArchitectureFile;
   readonly moduleTitle: string | undefined;
 }
 
-function FileDetails({ file, moduleTitle }: FileDetailsProps) {
+function FileDetails({ file, moduleTitle, onSource }: FileDetailsProps) {
+  const functionEntry = (name: string, anchor: string | undefined, title = name) => anchor
+    ? <Button variant="ghost" size="sm" className="architecture-function-source" aria-label={`Open source for ${title}`}
+        onClick={event => onSource(anchor, title, event.currentTarget)}><code>{name}</code></Button>
+    : <><code>{name}</code><span className="architecture-detail-kind">Source location unavailable</span></>;
   const reExportsBySource = new Map<string, BrowserArchitectureReExport[]>();
   for (const reExport of file.members?.reExports ?? []) {
     const group = reExportsBySource.get(reExport.from);
@@ -810,7 +749,7 @@ function FileDetails({ file, moduleTitle }: FileDetailsProps) {
           <ul className="architecture-function-list">
             {file.publicFunctions.map((fn) => (
               <li key={`${fn.name}:${fn.line}`} className="architecture-function-item">
-                <code>{fn.name}</code>
+                {functionEntry(fn.name, fn.sourceAnchor)}
                 {fn.tauriCommand === true && (
                   <span className="architecture-detail-kind">Tauri command</span>
                 )}
@@ -829,7 +768,7 @@ function FileDetails({ file, moduleTitle }: FileDetailsProps) {
                 className="architecture-member"
               >
                 <div className="architecture-member-row">
-                  <code>{declaration.name}</code>
+                  {declaration.kind === "function" ? functionEntry(declaration.name, declaration.sourceAnchor) : <code>{declaration.name}</code>}
                   {declaration.exportName !== undefined
                     && declaration.exportName !== declaration.name && (
                     <span className="architecture-detail-kind">
@@ -845,7 +784,7 @@ function FileDetails({ file, moduleTitle }: FileDetailsProps) {
                         className="architecture-member"
                       >
                         <div className="architecture-member-row">
-                          <code>{member.name}</code>
+                          {functionEntry(member.name, member.sourceAnchor, `${declaration.name}.${member.name}`)}
                         </div>
                       </li>
                     ))}

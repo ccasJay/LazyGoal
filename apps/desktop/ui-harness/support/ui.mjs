@@ -21,10 +21,10 @@ export const SEND_BUTTON = ".composer-actions .send";
 export const USER_MESSAGE = ".message.user .message-body";
 export const COMMITTED_ASSISTANT = ".message.assistant:not(.transient-message) .message-body";
 export const SESSION_STATUS = ".session-state .task-state";
-export const SESSION_STREAM_STATE = ".session-state .stream-state";
+export const SESSION_STREAM_STATE = "button[data-dock-connection]";
 export const TIMELINE = ".timeline";
-export const ARCHITECTURE_VIEW_BUTTON = '//div[@aria-label="Goal view"]//button[normalize-space(.)="Architecture"]';
-export const CONVERSATION_VIEW_BUTTON = '//div[@aria-label="Goal view"]//button[normalize-space(.)="Conversation"]';
+export const ARCHITECTURE_VIEW_BUTTON = 'button[data-dock-toggle="architecture"]';
+export const CONVERSATION_VIEW_BUTTON = 'button[data-dock-toggle="chat"]';
 export const ARCHITECTURE_SOURCE_TAG = ".architecture-source .tag";
 export const ARCHITECTURE_SOURCE_PATH = ".architecture-source .architecture-source-path";
 
@@ -74,6 +74,13 @@ export async function waitForText(selector, needle, timeoutMs = 30_000) {
     }
     return false;
   }, { timeout: timeoutMs, interval: 200, timeoutMsg: `No element matching "${selector}" contained "${needle}"` });
+}
+
+/** 等待图标控件达到真实状态，而不要求在页面插入可见文字。 */
+export async function waitForAttribute(selector, attribute, value, timeoutMs = 30_000) {
+  await browser.waitUntil(async () => (await (await browser.$(selector)).getAttribute(attribute)) === value, {
+    timeout: timeoutMs, interval: 200, timeoutMsg: `No element matching "${selector}" has ${attribute}="${value}"`,
+  });
 }
 
 /** 当前页面是否有元素文字包含指定片段。 */

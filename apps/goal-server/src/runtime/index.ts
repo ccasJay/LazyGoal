@@ -31,7 +31,7 @@ export { admitTrigger, resumeUnroutedWorkTriggers } from "./trigger-admission";
 export type { TriggerAdmissionResult } from "./trigger-admission";
 export { decodeWorkerInteractionPayload } from "./worker-interaction";
 export type { WorkerInteractionPayload } from "./worker-interaction";
-export { allocateGoalWorkspace, inspectGoalWorktree, mergeGoalWorktree } from "./goal-workspace";
+export { allocateGoalWorkspace, inspectGoalWorktree, isAllocatedGoalWorktree, mergeGoalWorktree } from "./goal-workspace";
 export type { GoalWorkspace, GoalWorkspaceMergeAuthorization, GoalWorkspaceReview } from "./goal-workspace";
 export type {
     ExecutionCommands,

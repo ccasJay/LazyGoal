@@ -1,6 +1,7 @@
 import {
   acceptedCommandBinding,
   browserArchitectureGraphBinding,
+  browserGoalDirectoryPageBinding, browserGoalFileTextBinding, browserGoalFunctionSourceBinding,
   browserArchitectureMetricsRefreshStatusBinding,
   browserArchitectureReferencePreviewBinding,
   browserArchitectureSourceRevisionBinding,
@@ -269,6 +270,17 @@ export const browserApi = {
   specDraft(goalId: string, runId: string, signal?: AbortSignal): Promise<BrowserRunSpecContent> {
     return requestContract(`/api/goals/${encodeURIComponent(goalId)}/spec-drafts/${encodeURIComponent(runId)}`, browserRunSpecContentBinding, signal);
   },
+  goalDirectory(projectId: string, goalId: string, path: string, cursor?: string, signal?: AbortSignal) {
+    const params = new URLSearchParams({ path });
+    if (cursor !== undefined) params.set("cursor", cursor);
+    return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/directory?${params}`), browserGoalDirectoryPageBinding, signal, { cache: "no-store" });
+  },
+  goalFileText(projectId: string, goalId: string, path: string, signal?: AbortSignal) {
+    return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/text?${new URLSearchParams({ path })}`), browserGoalFileTextBinding, signal, { cache: "no-store" });
+  },
+  goalFunctionSource(projectId: string, goalId: string, path: string, anchor: string, signal?: AbortSignal) {
+    return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/function?${new URLSearchParams({ path, anchor })}`), browserGoalFunctionSourceBinding, signal, { cache: "no-store" });
+  },
   trajectoryRuns(goalId: string, offset = 0, signal?: AbortSignal): Promise<BrowserTrajectoryRuns> {
     return requestContract(`/api/goals/${encodeURIComponent(goalId)}/trajectory/runs?offset=${offset}`, browserTrajectoryRunsBinding, signal, {}, undefined, data => isNullableSafeInteger(data.nextOffset));
   },
@@ -287,10 +299,11 @@ export const browserApi = {
     return requestContract(`/api/goals/${encodeURIComponent(goalId)}/trajectory/timeline?${params}`, browserTrajectoryTimelineBinding, signal);
   },
 
-  trajectoryDetail(goalId: string, runId: string, sequence: number, watermark?: number, signal?: AbortSignal): Promise<BrowserTrajectoryDetail> {
+  trajectoryDetail(goalId: string, runId: string, sequence: number, watermark?: number, signal?: AbortSignal, projectId?: string): Promise<BrowserTrajectoryDetail> {
     const params = new URLSearchParams({ runId });
     if (watermark !== undefined) params.set("watermark", String(watermark));
-    return requestContract(`/api/goals/${encodeURIComponent(goalId)}/trajectory/events/${sequence}?${params}`, browserTrajectoryDetailBinding, signal);
+    const path = `/api/goals/${encodeURIComponent(goalId)}/trajectory/events/${sequence}?${params}`;
+    return requestContract(projectId ? projectApiPath(projectId, path) : path, browserTrajectoryDetailBinding, signal);
   },
 
   readMetrics(goalId: string, signal?: AbortSignal): Promise<SessionMetricsSnapshot> {

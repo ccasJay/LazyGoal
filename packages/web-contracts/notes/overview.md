@@ -74,3 +74,7 @@ Activity 页的 `stages` 按 Run 与阶段身份提供已提交声明的有界 `
 
 
 Spec 会话在完整会话与窄状态中携带可选的 `specDrafts` 摘要；`BrowserRunSpecContent` 是已提交草案正文的只读响应。两者都只描述已提交引用，不携带 Run 的待发布状态。
+
+## Goal 当前文件
+
+[只读 wire 类型](../src/wire.ts)分别表达直接子项目录页、完整受限文本，以及绑定源码指纹的函数声明行。可见文件只使用 Goal 根相对路径。函数凭据只随目标 Goal 架构图中的合法函数成员出现，客户端不从 CRAP、文件名或行号构造。读取方使用三个生成的 [HTTP 响应绑定](../src/bindings.ts)。
