@@ -83,11 +83,12 @@ export function WorkspaceShell({ followUpDrafts }: {
   const [restoredFor, setRestoredFor] = useState<string | null>(null);
   const explicitNavigation = useRef(false);
   const pendingSavedGoal = useRef<string | null>(null);
-  const [openingGoal, setOpeningGoal] = useState<string | null>(null);
+  const [goalOpening, setGoalOpening] = useState<{ id: string; source: "user" | "restore" } | null>(null);
+  const openingGoal = goalOpening?.id ?? null;
   const recordNavigation = (goalId: string | null = null) => {
     explicitNavigation.current = true;
     pendingSavedGoal.current = null;
-    setOpeningGoal(goalId);
+    setGoalOpening(goalId === null ? null : { id: goalId, source: "user" });
     setDrawerDestination(null);
   };
   const settingsButton = useRef<HTMLButtonElement>(null);
@@ -188,7 +189,7 @@ export function WorkspaceShell({ followUpDrafts }: {
     if (plan.session === null) return;
     if (plan.session.goalId !== null) {
       pendingSavedGoal.current = plan.session.goalId;
-      setOpeningGoal(plan.session.goalId);
+      setGoalOpening({ id: plan.session.goalId, source: "restore" });
       app.selectGoal(plan.session.goalId);
       setView("conversation");
     }
@@ -240,11 +241,11 @@ export function WorkspaceShell({ followUpDrafts }: {
   }, [drawerDestination, mobile, activeView, app.activeGoal?.goalId, app.draftSessionOpen, session?.goalId, collapsed]);
 
   useEffect(() => {
-    if (openingGoal !== null && app.activeGoal?.goalId === openingGoal) setOpeningGoal(null);
+    if (openingGoal !== null && app.activeGoal?.goalId === openingGoal) setGoalOpening(null);
     if (pendingSavedGoal.current === null || !app.goalsLoaded) return;
     if (!app.goals.some(goal => goal.goalId === pendingSavedGoal.current && !goal.archived)) {
       app.closeSession();
-      setOpeningGoal(null);
+      setGoalOpening(null);
       setPreferenceNotice(restoreNotice({ kind: "defaulted", reason: "goal-unavailable" }));
     }
     pendingSavedGoal.current = null;
@@ -275,6 +276,9 @@ export function WorkspaceShell({ followUpDrafts }: {
   const openingError = !opening ? null : registry.error ?? app.goalsError
     ?? (app.goalsLoaded ? "This Goal is no longer in the project list." : null);
   const sessionVisible = !opening && conversationAvailable && activeView === "conversation";
+  // 已知宽屏会话目的地沿用会话顶栏，列表到达时无需从概览高度跳到会话高度。
+  const sessionHeader = sessionVisible || (!mobile && opening && goalOpening?.source === "user"
+    && view === "conversation" && openingError === null);
   const retryGoalList = async () => { if (registry.error) registry.refresh(); else await refreshGoals(); };
   const openArchitecture = () => {
     setSettingsOpen(false);
@@ -405,7 +409,7 @@ export function WorkspaceShell({ followUpDrafts }: {
                 setTrajectoryTarget(null);
                 setSessionTab(value as SessionTab);
               }}>
-                <header className={`topbar${sessionVisible ? " session-topbar" : ""}`}>
+                <header className={`topbar${sessionHeader ? " session-topbar" : ""}`}>
                   <div className="topbar-identity">
                     <Button variant="ghost" size="sm" ref={sidebarToggle} className="icon workspace-toggle" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Show sidebar" : "Hide sidebar"} aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={() => setCollapsed(value => !value)}>
                       {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
