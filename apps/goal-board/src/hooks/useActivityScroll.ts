@@ -61,10 +61,11 @@ export interface ScrollMetrics {
   readonly scrollHeight: number;
   readonly scrollTop: number;
   readonly clientHeight: number;
+  readonly clientWidth?: number;
 }
 
 /**
- * 本次滚动对跟随、锚点与续读的影响；`undefined` 表示程序滚动或跟随期被动布局收缩，跳过用户意图判断。
+ * 本次滚动对跟随、锚点与续读的影响；`undefined` 表示程序滚动、视口变化或跟随期被动布局收缩，跳过用户意图判断。
  *
  * @example
  * ```ts
@@ -119,10 +120,12 @@ export function useActivityScroll({
   const restore = useCallback(() => {
     // 同一 Activity 在隐藏区域仍挂载；零宽高不是阅读位置。
     if (element === null || element.clientWidth === 0 || element.clientHeight === 0) return;
+    const previous = previousMetrics.current;
     const landing = restoreScrollPosition(element, anchor.current, following);
-    previousMetrics.current = readScrollMetrics(element);
-    if (landing === undefined) return;
-    programmaticTop.current = landing;
+    const current = readScrollMetrics(element);
+    previousMetrics.current = current;
+    // 宽度重排可能先由浏览器钳位，程序无需再移动；即便如此也不能把这次 scroll 认成用户操作。
+    if (landing !== undefined || viewportResized(current, previous)) programmaticTop.current = current.scrollTop;
   }, [element, following]);
 
   useLayoutEffect(() => {
@@ -231,7 +234,7 @@ function handleScroll(
   refs.previousMetrics.current = metrics;
   refs.programmaticTop.current = undefined;
   if (outcome === undefined) {
-    if (currentlyFollowing && isPassiveLayoutShift(metrics, previous)) restore();
+    if (viewportResized(metrics, previous) || (currentlyFollowing && isPassiveLayoutShift(metrics, previous))) restore();
     return;
   }
   setFollowing(outcome.following);
@@ -264,7 +267,7 @@ function handleReadingPositionClick(
  * @param programmaticTop - 最近一次程序滚动的实际落点。
  * @param currentlyFollowing - 滚动事件触发前是否处于自动跟随状态。
  * @param olderAvailable - 当前窗口之前是否仍有可读取的历史记录。
- * @returns 需要应用的跟随与锚点变更；程序滚动或跟随期被动布局收缩返回 `undefined`。
+ * @returns 需要应用的跟随与锚点变更；程序滚动、视口变化或跟随期被动布局收缩返回 `undefined`。
  * @example
  * ```ts
  * resolveScrollOutcome(
@@ -284,7 +287,7 @@ export function resolveScrollOutcome(
   olderAvailable: boolean,
 ): ScrollOutcome | undefined {
   if (programmaticTop !== undefined && Math.abs(metrics.scrollTop - programmaticTop) < 1) return undefined;
-  if (currentlyFollowing && isPassiveLayoutShift(metrics, previous)) return undefined;
+  if (viewportResized(metrics, previous) || (currentlyFollowing && isPassiveLayoutShift(metrics, previous))) return undefined;
   const movedUp = metrics.scrollTop < previous.scrollTop - 1;
   const following = !movedUp && resolveFollowing(metrics);
   return {
@@ -294,11 +297,16 @@ export function resolveScrollOutcome(
   };
 }
 
-/** 内容高度骤缩或视口高度改变时，浏览器钳位 `scrollTop` 属于被动布局变化。 */
+/** 视口变窄或变宽时，不让浏览器的被动钳位丢掉已暂停的阅读锚点。 */
+function viewportResized(metrics: ScrollMetrics, previous: ScrollMetrics): boolean {
+  const widthChanged = previous.clientWidth !== undefined && previous.clientWidth > 0 && metrics.clientWidth !== undefined
+    && Math.abs(metrics.clientWidth - previous.clientWidth) > 1;
+  return widthChanged || (previous.clientHeight > 0 && Math.abs(metrics.clientHeight - previous.clientHeight) > 1);
+}
+
+/** 内容骤缩也不应让跟随模式误判为主动滚动。 */
 function isPassiveLayoutShift(metrics: ScrollMetrics, previous: ScrollMetrics): boolean {
-  const heightShrank = previous.scrollHeight > 0 && metrics.scrollHeight < previous.scrollHeight - 1;
-  const viewportChanged = previous.clientHeight > 0 && Math.abs(metrics.clientHeight - previous.clientHeight) > 1;
-  return heightShrank || viewportChanged;
+  return previous.scrollHeight > 0 && metrics.scrollHeight < previous.scrollHeight - 1;
 }
 
 function readScrollMetrics(element: HTMLElement): ScrollMetrics {
@@ -306,6 +314,7 @@ function readScrollMetrics(element: HTMLElement): ScrollMetrics {
     scrollHeight: element.scrollHeight,
     scrollTop: element.scrollTop,
     clientHeight: element.clientHeight,
+    clientWidth: element.clientWidth,
   };
 }
 
