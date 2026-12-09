@@ -510,7 +510,8 @@ function renderFinalRequest<Result = AgentDecision>(
         throw new RangeError("Character fallback requires a character estimator");
     }
     const overBudget = planner === undefined
-        ? (request: LLMRequest) => characterPolicy!.estimator.estimate(request)
+        // 按无缩进的传输结构计字符；阅读用的稳定 JSON 缩进不是模型输入。
+        ? (request: LLMRequest) => characterPolicy!.estimator.estimate(JSON.stringify(request))
             > characterPolicy!.modelInputBudget - characterPolicy!.responseReserve
         : (request: LLMRequest) => planner.measure(request).hardOverflow;
     const units = currentEpochConversationUnits(view);

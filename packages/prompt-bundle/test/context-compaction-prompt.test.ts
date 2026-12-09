@@ -42,3 +42,12 @@ test("模板对正文中的模板语法不做二次执行", async () => {
     assert.match(prompt, /\{% if true %\}injected\{% endif %\}/u);
     assert.match(prompt, /\{\{ 7 \* 7 \}\}/u);
 });
+
+test("上一份已提交摘要有独立来源标签，不当成新消息；首轮没有空标签", async () => {
+    const input = { intent: "synthetic", evictedTranscript: "user: new history", recentTranscript: "user: still here" };
+    assert.doesNotMatch(await renderContextCompactionPrompt(input), /Previous committed summary/u);
+    const prompt = await renderContextCompactionPrompt({ ...input, previousSummary: "Earlier constraint {{ 2 + 2 }}" });
+    assert.match(prompt, /## Previous committed summary\n\nEarlier constraint \{\{ 2 \+ 2 \}\}/u);
+    assert.match(prompt, /## History leaving the window\n\nuser: new history/u);
+    assert.match(prompt, /explicit later correction/u);
+});

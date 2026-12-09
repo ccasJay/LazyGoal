@@ -1432,7 +1432,7 @@ async function assembleRuntimeComposition(
             };
             const policy = binding.modelContextPolicy;
             const overflow = binding.modelCapabilities === undefined
-                ? policy.estimator.estimate(request) > policy.modelInputBudget - policy.responseReserve
+                ? policy.estimator.estimate(JSON.stringify(request)) > policy.modelInputBudget - policy.responseReserve
                 : new TokenBudgetPlanner(binding.modelCapabilities).measure(request).hardOverflow;
             if (overflow) throw new ModelContextHardOverflowError();
             const response = await binding.decideAdapter.generate(request);

@@ -159,3 +159,20 @@ test("预算规划不修改固定 View 且策略报告不可变", () => {
     assert.equal(Object.isFrozen(plan.fixedInput), true);
     assert.equal(Object.isFrozen(policy), true);
 });
+
+test("两种明确编码分别按本地词表计数，用户的保留标记仍是普通文本", async () => {
+    const { resolveTokenEstimatorEncoding } = await import("../src/index");
+    const { getEncoding } = await import("js-tiktoken");
+    const text = "你好世界，今天我们来解决一个非常有趣的问题。🧩 <|endoftext|> ".repeat(7);
+    const totals = [];
+    for (const encoding of ["cl100k_base", "o200k_base"] as const) {
+        const estimator = resolveTokenEstimatorEncoding(encoding);
+        assert.equal(estimator.encoding, encoding);
+        assert.equal(estimator.unit, "token");
+        assert.equal(estimator.estimate(""), 0);
+        const expected = getEncoding(encoding).encode(text, [], []).length;
+        assert.equal(estimator.estimate(text), expected);
+        totals.push(expected);
+    }
+    assert.notEqual(totals[0], totals[1], "该夹具能探测误用了另一个编码");
+});

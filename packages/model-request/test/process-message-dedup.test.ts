@@ -339,3 +339,38 @@ test("文件存储重建后按已提交来源得到同样的最终请求", async
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+test("硬裁剪卸下最后一组旧 Run 调用与结果，不拒绝能容纳的请求、不丢当前指令", async () => {
+    const { createModelCapabilities, createTokenModelInputEstimator } = await import("../../context-budget/src/index");
+    const events = settledExchange({ observationOutput: "prior-observation ".repeat(150) });
+    const store = createInMemoryTrajectoryStore();
+    for (const event of events) {
+        const { eventId: _eventId, occurredAt: _time, sequence: _seq, ...draft } = event;
+        await store.append({ ...draft, runId: "older-run" } as never);
+    }
+    const assembler = new TrajectoryModelContextAssembler({ trajectoryStore: store, policy: createModelContextBudgetPolicy({ modelInputBudget: 500_000 }) });
+    const base = createGoalWithProcessMessage();
+    // 刻意使用可预测的合成单位找出夹缝边界；实际词表在 Runtime 集成测试覆盖。
+    const estimator = createTokenModelInputEstimator(value => JSON.stringify(value).length);
+    const budget = (hard: number) => createModelCapabilities({ contextWindowTokens: Math.ceil((hard + 1000) / 0.95), maxOutputTokens: 1000, tokenEstimator: estimator });
+    for (const hasOlderInstruction of [false, true]) {
+        const bodies = [...(hasOlderInstruction ? ["CURRENT USER: Keep the original constraints."] : []), "LATEST USER: Please continue."];
+        const messages = bodies.map((body, order) => testUserMessage(body, { goal: base, position: { afterSequence: 0, order } }));
+        const render = async (withPrior: boolean, hard: number) => {
+            const goal: Goal = { ...base, state: { ...base.state, messages, completedRuns: withPrior ? [{
+                runId: "older-run", status: "completed", stepCount: 1, committedThroughSequence: events.length, messageRange: { start: 0, end: 0 },
+            }] : [] } };
+            return (await buildStepRequest(goal, [], renderer, compactor, undefined, currentWorkingMemory, assembler,
+                undefined, budget(hard), "decide", undefined, identity)).request;
+        };
+        const bare = await render(false, 200_000), full = await render(true, 200_000);
+        assert.ok(full.messages.some(m => m.role === "tool"));
+        const hard = Math.floor((estimator.estimate(bare) + estimator.estimate(full)) / 2);
+        assert.ok(estimator.estimate(bare) < hard && estimator.estimate(full) > hard);
+        const selected = await render(true, hard);
+        assert.ok(estimator.estimate(selected) <= hard);
+        assert.equal(selected.messages.filter(m => m.role === "tool").length, 0);
+        assert.doesNotMatch(JSON.stringify(selected.messages), /provider-call|prior-observation/u);
+        for (const body of bodies) assert.match(JSON.stringify(selected.messages), new RegExp(body));
+    }
+});
