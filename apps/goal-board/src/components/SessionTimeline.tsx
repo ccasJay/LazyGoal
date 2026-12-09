@@ -15,15 +15,7 @@ import { isActiveStatus, needsAttentionStatus, selectStageSectionPresentation, s
 import { cn } from "../ui-utils";
 import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollapsible, TraceCollapsibleTrigger, TraceCollapsibleContent } from "./ui/trace";
 
-/** Run 状态徽章映射到 ui-chip 语义变体（className 级重接线，无行为语义）。 */
-const RUN_STATUS_CHIP: Record<string, string> = {
-  running: "ui-chip-accent",
-  interrupted: "ui-chip-warn",
-  waiting: "ui-chip-warn",
-  completed: "ui-chip-ok",
-  failed: "ui-chip-bad",
-};
-
+import { runStatusChip } from "../run-status-chip";
 import type { ExecutionProgressEntry } from "../execution-progress";
 
 const SessionMessage = memo(function SessionMessage({
@@ -491,8 +483,7 @@ export function SessionTimeline({
           ? stableVisible.filter(entry => entry.kind !== "fact" || entry.eventType !== "session_input_applied")
           : stableVisible;
         const runResult = runResultLabel(run, currentRunId);
-        const runInterrupted = currentRunInterrupted && run.runId === currentRunId;
-        const runStatusPresentation = runInterrupted ? "interrupted" : run.status;
+        const chip = runStatusChip(run.runId, run.status, { id: currentRunId, status: runStatus, interrupted: currentRunInterrupted });
         const runLive = expanded && run.runId === currentRunId
           ? liveEntries.filter((entry) => entry.runId === run.runId)
           : [];
@@ -524,10 +515,10 @@ export function SessionTimeline({
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
           <Collapsible open={expanded} onOpenChange={open => setExpandedRuns(current => new Map(current).set(run.runId, open))}>
             <div className="timeline-run-header">
-              <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", runStatusPresentation)} data-item-id={run.itemId}>
+              <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", chip.state)} data-item-id={run.itemId}>
                 <ChevronRight data-icon="inline-start" className={cn(expanded && "rotate-90")} />
                 <strong>Run {run.position.runOrder + 1}</strong>
-                <span className={`timeline-run-status ui-chip ${RUN_STATUS_CHIP[runStatusPresentation] ?? "ui-chip-plain"}`}><RunStatusIcon status={runStatusPresentation} />{formatRunStatus(runStatusPresentation)}</span>
+                <span className={`timeline-run-status ui-chip ${chip.tone}`}><RunStatusIcon status={chip.state} />{chip.label}</span>
                 {run.queuedStart && <span className="timeline-run-result">Started from queue</span>}
                 {runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
                 {run.detail?.code && <code className="timeline-run-error-code">{run.detail.code}</code>}
@@ -1617,7 +1608,7 @@ function activityIconForStatus(status: ActivityGroupStatus, member?: ActivityGro
   return <FileText />;
 }
 
-/** 活动与 Run 状态共用的文案；领域特有状态在各自函数中先处理。 */
+/** 活动组的生命周期文案；重试和审批状态由 activityStatusLabel 单独处理。 */
 const sharedStatusLabels: Readonly<Record<string, string | undefined>> = {
   running: "Running",
   waiting: "Waiting",
@@ -1637,13 +1628,6 @@ function interactionLabel(kind: string): string {
   if (kind === "question") return "Question awaiting your response";
   if (kind === "action_recovery") return "Action result awaiting your decision";
   return "Action awaiting your approval";
-}
-
-function formatRunStatus(status: string): string {
-  if (status === "created") return "Starting";
-  if (status === "cancelled") return "Stopped";
-  if (status === "interrupted") return "Interrupted";
-  return sharedStatusLabels[status] ?? "Pending";
 }
 
 function runResultLabel(
