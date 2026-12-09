@@ -47,7 +47,10 @@ export function checkRelativePath(value: string, allowRoot: boolean): void {
     if (protectedFilePath(value)) throw new GoalFileError("file_access_denied", 403);
 }
 
-const sameNode = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.ino;
+type NodeIdentity = Pick<BigIntStats, "dev" | "ino">;
+/** 本次项目授权所确认的根路径及文件系统节点；任何根句柄都必须与此授权身份相同。 */
+export type BoundGoalFileRoot = NodeIdentity & { readonly path: string };
+const sameNode = (a: NodeIdentity, b: NodeIdentity) => a.dev === b.dev && a.ino === b.ino;
 // Darwin open(2) 保证在整个路径解析期间拒绝任何符号链接，不仅是最后一段。
 const darwinNoFollowAny = 0x20000000;
 const readFlags = constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW;
@@ -68,20 +71,21 @@ type Opened = { handle: FileHandle; path: string; stats: BigIntStats };
 
 /** 先识别普通文件/目录再以只读方式打开；已打开句柄必须仍与当前授权路径指向同一节点。 */
 async function withEntry<T>(
-    root: string, path: string, directory: boolean, read: (entry: Opened) => Promise<T>,
+    root: BoundGoalFileRoot, path: string, directory: boolean, read: (entry: Opened) => Promise<T>,
 ): Promise<T> {
     const handles: FileHandle[] = [];
     let missingRoot = true;
     try {
         if (process.platform !== "linux" && process.platform !== "darwin") throw new GoalFileError("file_read_unavailable", 503);
-        if (await realpath(root) !== root) throw new GoalFileError("file_access_denied", 403);
+        if (await realpath(root.path) !== root.path) throw new GoalFileError("file_access_denied", 403);
         const flags = readFlags | (process.platform === "darwin" ? darwinNoFollowAny : 0);
-        const rootHandle = await open(root, flags | constants.O_DIRECTORY);
+        const rootHandle = await open(root.path, flags | constants.O_DIRECTORY);
         handles.push(rootHandle);
         const rootStats = await rootHandle.stat({ bigint: true });
+        if (!sameNode(root, rootStats)) throw new GoalFileError("goal_root_unmounted", 403);
         missingRoot = false;
         let current = rootHandle;
-        let full = root;
+        let full = root.path;
         const parts = path === "" ? [] : path.split("/");
         for (const [index, part] of parts.entries()) {
             full = join(full, part);
@@ -97,7 +101,7 @@ async function withEntry<T>(
         }
         const stats = await current.stat({ bigint: true });
         const validate = async () => {
-            if (await realpath(full) !== full || !sameNode(rootStats, await lstat(root, { bigint: true }))
+            if (await realpath(full) !== full || !sameNode(rootStats, await lstat(root.path, { bigint: true }))
                 || !sameNode(stats, await lstat(full, { bigint: true }))) throw new GoalFileError("file_access_denied", 403);
             if (process.platform === "linux" && await realpath(`/proc/self/fd/${current.fd}`) !== full) {
                 throw new GoalFileError("file_access_denied", 403);
@@ -114,7 +118,7 @@ async function withEntry<T>(
     }
 }
 
-export async function readGoalText(root: string, path: string): Promise<string> {
+export async function readGoalText(root: BoundGoalFileRoot, path: string): Promise<string> {
     checkRelativePath(path, false);
     return withEntry(root, path, false, async ({ handle, stats }) => {
         if (/\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|bz2|xz|7z|tar|wasm|exe|so|dylib|dll|class|sqlite3?|mp[34]|woff2?|ttf|otf)$/i.test(path)) {
@@ -142,7 +146,7 @@ export async function readGoalText(root: string, path: string): Promise<string> 
     });
 }
 
-export async function listGoalDirectory(root: string, path: string) {
+export async function listGoalDirectory(root: BoundGoalFileRoot, path: string) {
     checkRelativePath(path, true);
     return withEntry(root, path, true, async ({ handle, path: full, stats }) => {
         const target = process.platform === "linux" ? `/proc/self/fd/${handle.fd}` : full;

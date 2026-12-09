@@ -30,7 +30,7 @@ export function createBrowserGoalFiles(resolveRoot: (goalId: string) => Promise<
         const info = await lstat(root, { bigint: true }).catch(() => undefined);
         if (info === undefined || !info.isDirectory()) throw new GoalFileError("goal_root_missing", 503);
         if (await realpath(root) !== root) throw new GoalFileError("file_access_denied", 403);
-        return { root, scope: JSON.stringify([goalId, root, String(info.dev), String(info.ino)]) };
+        return { root: { path: root, dev: info.dev, ino: info.ino }, scope: JSON.stringify([goalId, root, String(info.dev), String(info.ino)]) };
     };
     const signature = (scope: string, kind: string, path: string, body: string) =>
         createHmac("sha256", key).update(JSON.stringify([scope, kind, path, body])).digest("base64url");
@@ -48,7 +48,7 @@ export function createBrowserGoalFiles(resolveRoot: (goalId: string) => Promise<
     };
     const functionAnchors = async (goalId: string, scanRoot: string) => {
         const source = await scopeFor(goalId).catch(() => undefined);
-        if (source === undefined || source.root !== scanRoot) return undefined;
+        if (source === undefined || source.root.path !== scanRoot) return undefined;
         return (path: string, hash: string, identity: string, line: number) => {
             try { checkRelativePath(path, false); } catch { return undefined; }
             return pack(source.scope, "function", path, [hash, line, createHash("sha256").update(identity).digest("hex")]);

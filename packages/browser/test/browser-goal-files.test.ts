@@ -1,9 +1,10 @@
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
-import { link, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { GoalFileError, listGoalDirectory, readGoalText } from "../src/goal-file-reader";
 import { createBrowserGoalFiles } from "../src/browser-goal-files";
 import type { BrowserGoalDirectoryPage } from "../../web-contracts/src/index";
 
@@ -75,4 +76,16 @@ test("the file owner rechecks permission before releasing an otherwise successfu
     const response = await files.routes.request("/goals/a/files/text?path=note");
     assert.equal(response.status, 403); assert.deepEqual(await response.json(), { error: "goal_root_unmounted" });
     assert.equal(response.headers.get("cache-control"), "no-store"); assert.equal(checks, 2);
+}));
+
+test("opening a file or listing a directory requires the exact root node approved by its owner", async () => fixture(async root => {
+    const first = join(root, "first"), second = join(root, "second");
+    await Promise.all([mkdir(first), mkdir(second)]);
+    await writeFile(join(second, "note"), "independent fixture");
+    const approved = await lstat(first, { bigint: true });
+    const mismatched = { path: second, dev: approved.dev, ino: approved.ino };
+    for (const read of [() => readGoalText(mismatched, "note"), () => listGoalDirectory(mismatched, "")]) {
+        await assert.rejects(read, (error: unknown) => error instanceof GoalFileError
+            && error.code === "goal_root_unmounted" && error.status === 403);
+    }
 }));
