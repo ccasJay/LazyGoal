@@ -3,14 +3,42 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 // goal-board-view-adoption WDIO 验收：真实 goal 会话跑通 4 视图 × 双主题（产品入口切夜）+ 持久化断言。
-import * as ui from "file:///Users/sawyerlau/Project/LazyGoal/apps/desktop/ui-harness/support/ui.mjs";
+import * as ui from "../../../../desktop/ui-harness/support/ui.mjs";
+import { assertScreenshotTheme } from "../../../../desktop/ui-harness/support/theme-frame.mjs";
 
 const artifacts = process.env.UI_HARNESS_ARTIFACTS;
 const projectDirectory = process.env.UI_HARNESS_PROJECT_DIRECTORY;
 const MODEL_ID = "deepseek-v4-1-flash-1017";
 
-function shot(name) {
-  return ui.saveViewportScreenshot(join(artifacts, name)).catch(() => {});
+async function shot(name, theme) {
+  if (theme !== undefined) await waitForTheme(theme);
+  const path = join(artifacts, name);
+  await ui.saveViewportScreenshot(path);
+  if (theme !== undefined) await assertScreenshotTheme(path, theme);
+}
+
+async function waitForTheme(theme) {
+  await browser.waitUntil(async () => {
+    const state = await readState();
+    return state.theme === theme && state.scheme === (theme === "day" ? "light" : "dark");
+  }, { timeout: 5_000, timeoutMsg: `The renderer did not apply the ${theme} palette` });
+}
+
+/** Drive the product control even when the previous run left a different theme selected. */
+async function chooseTheme(theme) {
+  await ui.click(".workspace-settings");
+  await ui.waitForDisplayed(".settings-dialog");
+  await ui.click('//nav[@aria-label="Settings"]//button[normalize-space(.)="Appearance"]');
+  const option = await ui.waitForDisplayed(`button[role="radio"][value="${theme}"]`);
+  await option.click();
+  assert.equal(await option.getAttribute("aria-checked"), "true");
+  await waitForTheme(theme);
+}
+async function closeSettings() {
+  await browser.keys("Escape");
+  await browser.waitUntil(async () => browser.execute(() =>
+    [...document.querySelectorAll(".settings-dialog")].every(e => e.getClientRects().length === 0)),
+    { timeout: 5_000, timeoutMsg: "Settings did not close" });
 }
 
 async function readState() {
@@ -19,7 +47,8 @@ async function readState() {
     return {
       status: text(".session-state .task-state"),
       stream: text(".session-state .stream-state"),
-      theme: document.documentElement.dataset.theme ?? "day",
+      theme: document.documentElement.dataset.theme,
+      scheme: getComputedStyle(document.documentElement).colorScheme,
       bodyBg: getComputedStyle(document.body).backgroundColor,
     };
   });
@@ -93,19 +122,21 @@ async function goConversation() {
   await ui.click(ui.CONVERSATION_VIEW_BUTTON);
 }
 
-/** 依次截四视图，前缀区分 day/night。导航等待后直接截图，不加 pause、不加 execute 往返——
- * 截图帧新鲜度由 harness 工具自身保障（vendored webdriver 插件在 take_screenshot 前做双 rAF 等帧）。
- * 有意复刻曾拍出旧帧的裸模式：若截图再次翻旧帧，说明工具修复无效。 */
-async function shootViews(prefix) {
+/** 每次截图先检查目标视图就绪，随后验证落盘像素；不同哈希本身不能证明主题正确。 */
+async function shootViews(theme) {
   await goSession();
-  await shot(`${prefix}-session.png`);
+  await ui.click('.session-view-tabs button[aria-label="Activity"]');
+  await ui.waitForDisplayed(ui.TIMELINE);
+  await shot(`${theme}-session.png`, theme);
   await goTrajectory();
-  await shot(`${prefix}-trajectory.png`);
+  await ui.waitForDisplayed(".tr-timeline");
+  await shot(`${theme}-trajectory.png`, theme);
   await goArchitecture();
-  await shot(`${prefix}-arch.png`);
+  await ui.waitForDisplayed(".architecture-canvas");
+  await shot(`${theme}-arch.png`, theme);
   await goConversation();
   await goOverview();
-  await shot(`${prefix}-shell.png`);
+  await shot(`${theme}-shell.png`, theme);
 }
 
 describe("view-adoption WDIO 验收：真实 goal × 4 视图 × 双主题", () => {
@@ -144,8 +175,11 @@ describe("view-adoption WDIO 验收：真实 goal × 4 视图 × 双主题", () 
     assert.equal(finalState.status, "Completed", `Goal 未到 Completed：${finalState.status}`);
 
     // —— day 四视图 ——
+    await chooseTheme("day");
+    await shot("02-settings-day.png", "day");
+    await closeSettings();
     await shootViews("day");
-    await shot("01-day-done.png");
+    await shot("01-day-done.png", "day");
 
     // —— 轨迹结构断言（R1.2：轨道查看器结构冻结存在性）——
     await goSession();
@@ -161,29 +195,18 @@ describe("view-adoption WDIO 验收：真实 goal × 4 视图 × 双主题", () 
     assert.deepEqual(rail.lanes, ["Context", "Model", "Tools"], `泳道标签不符：${JSON.stringify(rail.lanes)}`);
     assert.ok(rail.spans > 0 && rail.records > 0, `轨道/账本为空：${JSON.stringify(rail)}`);
 
-    // —— 产品入口切夜：Settings → Appearance → Theme → Night ——
-    await ui.click(".workspace-settings");
-    await ui.waitForDisplayed(".settings-dialog");
-    const appearanceNav = await browser.$('//nav[@aria-label="Settings"]//button[normalize-space(.)="Appearance"]');
-    await appearanceNav.waitForDisplayed({ timeout: 5_000, timeoutMsg: "Appearance 分区导航未出现" });
-    await appearanceNav.click();
-    await shot("02-settings-day.png");
-    const night = await browser.$('button[role="radio"][value="night"]');
-    await night.waitForDisplayed({ timeout: 5_000, timeoutMsg: "Theme Night 选项未出现" });
-    await night.click();
-    await browser.waitUntil(async () => (await readState()).theme === "night",
-      { timeout: 5_000, timeoutMsg: "产品入口切夜未即时生效" });
-    await shot("03-settings-night.png");
-    await browser.keys("Escape");
-    await browser.waitUntil(async () => browser.execute(() =>
-      document.querySelector(".settings-dialog") === null || [...document.querySelectorAll(".settings-dialog")].every((e) => e.getClientRects().length === 0)),
-      { timeout: 5_000 }).catch(() => {});
+    await chooseTheme("night");
+    await shot("03-settings-night.png", "night");
+    await closeSettings();
 
     // —— night 四视图 ——
     await shootViews("night");
-    await shot("04-night-done.png");
+    await shot("04-night-done.png", "night");
 
     // —— 持久化断言（产品入口写入 localStorage + data-theme 保持）——
+    await browser.refresh();
+    await ui.waitForDisplayed(".workspace-settings");
+    await waitForTheme("night");
     const persisted = await browser.execute(() => ({
       theme: document.documentElement.dataset.theme ?? "day",
       stored: window.localStorage.getItem("lazygoal_theme"),
@@ -195,17 +218,8 @@ describe("view-adoption WDIO 验收：真实 goal × 4 视图 × 双主题", () 
     assert.equal(persisted.cookieResidue, false, "不应残留 cookie 写入");
     assert.equal(persisted.bodyBg, "rgb(25, 24, 22)", `night 面板底色不符：${persisted.bodyBg}`);
 
-    // —— 切回 day，保持现场干净 ——
-    await ui.click(".workspace-settings");
-    await ui.waitForDisplayed(".settings-dialog");
-    const appearanceNav2 = await browser.$('//nav[@aria-label="Settings"]//button[normalize-space(.)="Appearance"]');
-    await appearanceNav2.waitForDisplayed({ timeout: 5_000 });
-    await appearanceNav2.click();
-    const day = await browser.$('button[role="radio"][value="day"]');
-    await day.waitForDisplayed({ timeout: 5_000 });
-    await day.click();
-    await browser.waitUntil(async () => (await readState()).theme === "day", { timeout: 5_000 });
-    await browser.keys("Escape");
+    await chooseTheme("day");
+    await closeSettings();
   });
 
   after(async () => {
