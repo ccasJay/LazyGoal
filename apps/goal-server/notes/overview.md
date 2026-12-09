@@ -236,3 +236,7 @@ Worker 推进 Run 或应用交互与权限回复前，从 Supervisor 读取已�
 ## 固定上游草案校验
 
 `packages/spec-writing/vendor` 随发行物提供固定提交的 LazySpec plan 检查器。Spec 输入在创建 Run 前检查解释器与检查器；Worker 在提交草案时用临时逻辑路径调用同一检查器，正文问题作为模型反馈，不写入工作区。
+
+## Goal 的只读执行目录
+
+Desktop 的 Files 路由仅使用 [冻结根检查](../src/project-file-root.ts)成功返回的位置。共享模式要求项目仍挂载原目录并复核原根，独立 worktree 还要匹配本项目数据目录中的 Goal 工作树及 Git 分支登记。读取前后重新核对挂载，丢失时不使用现主目录/其他目录，也不影响现有 Trajectory 的历史读取。

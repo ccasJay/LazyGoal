@@ -268,3 +268,6 @@ export {
 } from "./validation";
 
 export type { BrowserReasoningEffort } from "./wire";
+
+export type { BrowserGoalDirectoryPage, BrowserGoalFileText, BrowserGoalFunctionSource } from "./wire";
+export { browserGoalDirectoryPageBinding, browserGoalFileTextBinding, browserGoalFunctionSourceBinding } from "./bindings";

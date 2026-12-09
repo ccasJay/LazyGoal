@@ -21,6 +21,7 @@
 
 | 桌面操作 | 项目段后的实际请求 | 后端与验收证据 |
 | --- | --- | --- |
+| Goal 文件树、当前文本及 ArchViewer 函数 | `GET /api/projects/{projectId}/goals/{goalId}/files/{directory,text,function}` | [受鉴权项目路由](../src/desktop-project-read-routes.ts)每次复核仍挂载的冻结根。目录按相对路径/游标分层查询，正文上限 256 KiB；函数凭据失效不回退到当前文件。[真实 HTTP 验收](../test/desktop-project-routes.integration.test.ts) |
 | 查找、打开 Goal 和读会话 | `GET /api/goals`、`GET /api/goals/{goalId}`、同一路径的 `?view=state`、`GET /api/goals/{goalId}/activity` | 已挂载。WDIO 覆盖新建后显示会话和切回后读取原 Goal。 |
 | 创建 Goal、继续发消息、回复问题、停止、解除 blocked 等待、归档或删除 | `POST /api/control`，通过命令 `kind` 区分动作；blocked 等待用 `resume` 携带非空 `content` | 已挂载。[桌面 HTTP 验收](../test/desktop-http.integration.test.ts) 覆盖 blocked 文本恢复、同身份重试、旧修订与待交互拒绝；其他命令见 [控制契约](../../../packages/browser/test/browser-control-intents.test.ts)。Goal 的项目目录已从登记表移除时，会推进执行的输入（含 `/api/control` 的 `session_input`）返回 `400 goal_workspace_unmounted`，直接输入路由另带原目录；读取详情、轨迹与归档不受影响。 |
 | 新建 Goal 时选模 | `POST /api/control` 的 `create_session` 携带模型 ID 与连接名 | 项目端口解析已保存连接和可用模型，选择只绑定到新 Goal。未知连接或不可选模型返回 `409 model_not_selectable`。 |

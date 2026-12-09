@@ -1,11 +1,10 @@
 import { Button } from "./ui/button";
-import { TabsContent } from "./ui/tabs";
+import { createPortal } from "react-dom";
 import { BrowserApiError, browserApi } from "../api";
 import { isDesktopRuntime } from "../api-connection";
 import { dispatchBrowserInput, goalDisplayTitle, isInterruptedRun, type SessionTab } from "../types";
 import { Input } from "./ui/input";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { useFollowUpDraft, type createFollowUpDrafts } from "../follow-up-drafts";
 import { useActivityScroll } from "../hooks/useActivityScroll";
@@ -72,6 +71,11 @@ export function GoalSession({
   onManageFolders,
   onOpenProviderSettings,
   visibleTab,
+  detailsTarget,
+  trajectoryMount,
+  planMount,
+  onOpenTrajectory,
+  onOpenPlan,
   projectId,
   followUpDrafts,
   onReopenProject,
@@ -103,6 +107,16 @@ export function GoalSession({
   onOpenProviderSettings: (draftInput: HTMLTextAreaElement | null) => void;
   /** 当前有对应标签的会话视图；草稿只提供 Activity。 */
   visibleTab: SessionTab;
+  /** 独立详情区仅在可见时提供容器，不替换会话及其订阅。 */
+  detailsTarget: HTMLElement | null;
+  /** 轨迹和计划共享主区；Chat 不随该区的显隐重建。 */
+  trajectoryMount: HTMLElement | null;
+  /** 当前 Goal 的计划标签内容容器。 */
+  planMount: HTMLElement | null;
+  /** 显示已定位实际事件的轨迹区。 */
+  onOpenTrajectory: (target: { runId: string; executionUnitId: string }) => void;
+  /** 在独立检查区显示当前 Goal 的计划。 */
+  onOpenPlan: () => void;
   /** 草稿以登记项目的身份区分，不以目录路径或运行身份区分。 */
   projectId: string;
   /** 应用窗口持有的跟进草稿。 */
@@ -129,13 +143,9 @@ export function GoalSession({
     activityError,
     earlierActivityFailed,
     loadingEarlier,
-    setSessionTab,
     trajectoryTarget,
-    setTrajectoryTarget,
     follow,
     setFollow,
-    goalInfoOpen,
-    setGoalInfoOpen,
     exemptions,
     exemptionsLoading,
     exemptionsError,
@@ -167,6 +177,7 @@ export function GoalSession({
     draftModelName,
     loadDraftDefault,
   } = useGoalSessionContext();
+  const goalInfoOpen = detailsTarget !== null;
   const scopeBlocked = scopeBlock !== undefined;
   const scopeNotice = scopeBlock === undefined ? null : (
     <div className="composer-blocked" role="status">
@@ -328,11 +339,12 @@ export function GoalSession({
     && (session.runStatus === "running" || waitingArea.processing || questionPopover);
   const pendingSteers = session?.pendingSteers ?? [];
   const currentRun = activityPage?.runs.find((run) => run.current);
-  const activityPlan = visibleTab === "Activity" ? session?.goalPlan : undefined;
+  const activityPlan = session?.goalPlan;
   const activePlanItem = activityPlan?.items.find(item => item.status === "in_progress");
   const [draftNoticeDismissed, setDraftNoticeDismissed] = useState(false);
   const [decisionSummaries, setDecisionSummaries] = useState<readonly AcceptedDecisionSummary[]>([]);
   const waitingInteraction = session !== null && waitingArea.interaction && (
+    <div className="dock-waiting-target" data-dock-waiting tabIndex={-1}>
     <WaitingInteraction
       session={session}
       busy={commandBusy || !connection.allowsNewDecisions || sessionError !== null}
@@ -350,6 +362,7 @@ export function GoalSession({
         );
       }}
     />
+    </div>
   );
   const followUpDraft = useFollowUpDraft(followUpDrafts, projectId, session?.goalId ?? null);
   const { text: continuationText, update: setContinuationText, clearSubmitted } = followUpDraft;
@@ -455,7 +468,7 @@ export function GoalSession({
       projection: timelineProjection,
       runStatus: session?.runStatus,
       continuationAvailable,
-    pendingSteerCount: desktop ? pendingSteers.length : 0,
+      pendingSteerCount: desktop ? pendingSteers.length : 0,
     }),
     [timelineProjection, session?.runStatus, continuationAvailable, desktop, pendingSteers.length],
   );
@@ -468,49 +481,53 @@ export function GoalSession({
     layout: timelineLayout,
   });
 
-  return (
-    <section className={`session${draftSessionOpen || visibleTab === "Activity" ? " session-activity" : ""}`}>
-      {goalInfoOpen && session && (
-        <Sheet open onOpenChange={open => { if (!open) setGoalInfoOpen(false); }}>
-          <SheetContent showCloseButton={false} className="goal-info-panel" aria-describedby={undefined}>
-            <header>
-              <SheetTitle>Goal information</SheetTitle>
-              <Button variant="ghost" size="sm"
-                className="icon"
-                aria-label="Close Goal information"
-                onClick={() => setGoalInfoOpen(false)}
-              >
-                <X size={17} />
-              </Button>
-            </header>
-            {fullSession === null ? (
-              <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
-                <p>{fullSessionLoading ? "Loading Goal details…" : fullSessionError ?? "Goal details are not loaded."}</p>
-                {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Goal details</Button>}
-              </div>
-            ) : (
-              <GoalDetails
-                session={fullSession}
-                tab="Details"
-                exemptions={exemptions}
-                exemptionsLoading={exemptionsLoading}
-                exemptionsError={exemptionsError}
-                revokingExemptionId={revokingExemptionId}
-                onRevokeExemption={(exemption) => void onRevokeExemption(exemption)}
-                archived={activeGoal?.archived === true}
-                onArchive={activeGoal && onChangeArchive
-                  ? () => void onChangeArchive(activeGoal, !activeGoal.archived)
-                  : undefined}
-                onDelete={activeGoal ? () => void onDeleteGoal?.(activeGoal) : undefined}
-                recordBusy={manageBusyId === fullSession.goalId}
-              />
-            )}
-          </SheetContent>
-        </Sheet>
-      )}
+  const information = !goalInfoOpen ? null : fullSession === null ? (
+    <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
+      <p>{fullSessionLoading ? "Loading Goal details…" : fullSessionError ?? "Goal details are not loaded."}</p>
+      {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Goal details</Button>}
+    </div>
+  ) : (
+    <GoalDetails
+      session={fullSession}
+      tab="Details"
+      exemptions={exemptions}
+      exemptionsLoading={exemptionsLoading}
+      exemptionsError={exemptionsError}
+      revokingExemptionId={revokingExemptionId}
+      onRevokeExemption={(exemption) => void onRevokeExemption(exemption)}
+      archived={activeGoal?.archived === true}
+      onArchive={activeGoal && onChangeArchive ? () => void onChangeArchive(activeGoal, !activeGoal.archived) : undefined}
+      onDelete={activeGoal ? () => void onDeleteGoal?.(activeGoal) : undefined}
+      recordBusy={manageBusyId === fullSession.goalId}
+    />
+  );
 
+  const [seenTrajectory, setSeenTrajectory] = useState<string>();
+  useLayoutEffect(() => {
+    if (visibleTab === "Trajectory" && sessionGoalId !== undefined) setSeenTrajectory(sessionGoalId);
+  }, [visibleTab, sessionGoalId]);
+  const keepTrajectory = visibleTab === "Trajectory" || (sessionGoalId !== undefined && seenTrajectory === sessionGoalId);
+  const loadingInspection = (tab: "Trajectory" | "Plan") => (
+    <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
+      <p>{fullSessionLoading ? `Loading ${tab}…` : fullSessionError ?? `${tab} is not loaded.`}</p>
+      {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load {tab}</Button>}
+    </div>
+  );
+  return (
+    <>
+    {detailsTarget && createPortal(information, detailsTarget)}
+    {trajectoryMount && session && keepTrajectory && createPortal(
+      fullSession === null ? loadingInspection("Trajectory") : <SessionBoundary label="Trajectory view" onReload={() => void refreshSelectedSession()}>
+        <Trajectory key={`${fullSession.goalId}:${trajectoryTarget?.nonce ?? "browse"}`}
+          session={fullSession} currentRun={{ id: session.currentRunId, status: session.runStatus, interrupted: currentRunInterrupted }} target={trajectoryTarget} />
+      </SessionBoundary>, trajectoryMount)}
+    {planMount && visibleTab === "Plan" && session?.goalPlan !== undefined && createPortal(
+      fullSession === null ? loadingInspection("Plan") : <GoalDetails session={fullSession} tab="Plan" exemptions={exemptions}
+        exemptionsLoading={exemptionsLoading} exemptionsError={exemptionsError} revokingExemptionId={revokingExemptionId}
+        onRevokeExemption={(exemption) => void onRevokeExemption(exemption)} />, planMount)}
+    <section className="session session-activity">
       {draftSessionOpen ? (
-        <TabsContent value="Activity" className="session-tab-panel mt-0">
+        <div className="session-tab-panel">
           {sessionError && <div className="ui-feedback command-error" role="alert">
             <p>{sessionError}</p>
             <Button variant="ghost" size="sm" className="secondary" onClick={() => void refreshSelectedSession()}>Reload session</Button>
@@ -615,7 +632,7 @@ export function GoalSession({
             </div>
             {desktop && <div className="session-metrics" aria-hidden="true" />}
           </div>
-        </TabsContent>
+        </div>
       ) : sessionLoading && session === null ? (
         <div className="ui-empty session-empty">
           <span className="loading-mark" />
@@ -654,43 +671,7 @@ export function GoalSession({
               {liveRecovery.error !== undefined && <span>{liveRecovery.error}</span>}
             </div>
           )}
-          <TabsContent value="Trajectory" className="session-tab-panel mt-0">
-            {visibleTab === "Trajectory" && (fullSession === null ? (
-                <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
-                  <p>{fullSessionLoading ? "Loading Trajectory…" : fullSessionError ?? "Trajectory is not loaded."}</p>
-                  {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Trajectory</Button>}
-                </div>
-              ) : (
-                <SessionBoundary label="Trajectory view" onReload={() => void refreshSelectedSession()}>
-                  <Trajectory
-                    key={`${fullSession.goalId}:${trajectoryTarget?.nonce ?? "browse"}`}
-                    session={fullSession}
-                    currentRun={{ id: session.currentRunId, status: session.runStatus, interrupted: currentRunInterrupted }}
-                    target={trajectoryTarget}
-                  />
-                </SessionBoundary>
-            ))}
-          </TabsContent>
-          {session.goalPlan !== undefined && <TabsContent value="Plan" className="session-tab-panel mt-0">
-            {visibleTab === "Plan" && (fullSession === null ? (
-                <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
-                  <p>{fullSessionLoading ? "Loading Plan…" : fullSessionError ?? "Plan is not loaded."}</p>
-                  {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Plan</Button>}
-                </div>
-              ) : (
-                <GoalDetails
-                  session={fullSession}
-                  tab="Plan"
-                  exemptions={exemptions}
-                  exemptionsLoading={exemptionsLoading}
-                  exemptionsError={exemptionsError}
-                  revokingExemptionId={revokingExemptionId}
-                  onRevokeExemption={(exemption) => void onRevokeExemption(exemption)}
-                />
-            ))}
-          </TabsContent>}
-          <TabsContent value="Activity" className="session-tab-panel mt-0">
-            {visibleTab === "Activity" && (
+          <div className="session-tab-panel">
               <SessionBoundary label="Activity view" onReload={() => void refreshSelectedSession()}>
                 <div className="timeline-region">
                   {waitingGuide !== undefined && !follow && (
@@ -743,10 +724,7 @@ export function GoalSession({
                         streamConnected={connection.allowsNewDecisions}
                         retryingRunId={retryingRunId}
                         onRetryRun={(runId) => void onRetryFailedRun(runId)}
-                        onOpenTrajectory={(target) => {
-                          setTrajectoryTarget({ ...target, nonce: Date.now() });
-                          setSessionTab("Trajectory");
-                        }}
+                        onOpenTrajectory={onOpenTrajectory}
                         onLoadEarlier={() => void loadEarlierActivity()}
                         onLoadNewer={() => void loadNewerActivity()}
                         olderItemCount={activityWindow.page?.gaps
@@ -786,8 +764,7 @@ export function GoalSession({
                   )}
                 </div>
               </SessionBoundary>
-            )}
-          </TabsContent>
+          </div>
 
           {commandError && (
             <div className="ui-feedback command-error" role="alert">
@@ -803,8 +780,7 @@ export function GoalSession({
             </div>
           )}
 
-          {visibleTab !== "Trajectory" && (
-            <div className={desktop ? "composer-area desktop-composer-area" : "composer-area"}>
+          <div className={desktop ? "composer-area desktop-composer-area" : "composer-area"}>
               {scopeNotice}
               {compacting && (
                 <div className="command-notice compact-status" role="status">
@@ -832,7 +808,7 @@ export function GoalSession({
                   )}
                 </div>
               )}
-              {visibleTab === "Activity" && decisionSummaries.length > 0 && (
+              {decisionSummaries.length > 0 && (
                 <div className="decision-summaries" aria-label="Saved interaction decisions">
                   {decisionSummaries.map((entry) => (
                     <div className="decision-summary" key={`${entry.runId}:${entry.interactionId}`}>
@@ -881,7 +857,7 @@ export function GoalSession({
                   {!questionPopover && waitingInteraction}
                   {activityPlan !== undefined && (
                     <Button variant="ghost" size="sm" type="button" className="activity-dock-plan"
-                      onClick={() => setSessionTab("Plan")}>
+                      onClick={onOpenPlan}>
                       <ListChecks size={14} aria-hidden="true" />
                       <strong>Plan</strong>
                       {activePlanItem !== undefined && <span>{activePlanItem.content}</span>}
@@ -1130,11 +1106,11 @@ export function GoalSession({
                 </div>
               )}
               {desktop && <SessionMetricsBar state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />}
-            </div>
-          )}
+          </div>
         </>
       )}
     </section>
+    </>
   );
 }
 

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 
@@ -9,6 +10,8 @@ import { BrowserApiError } from "../api";
 import { Button } from "../components/ui/button";
 import { ArchitectureWorkspace } from "./ArchitectureWorkspace";
 import { useArchitectureSourceUpdates } from "./architecture-source-updates";
+import { pathDisplayName } from "../desktop-project-presentation";
+import type { ArchitectureWorkspaceProps } from "./ArchitectureWorkspace";
 import {
   goalArchitectureApi,
   selectGoalArchitectureFailureView,
@@ -45,6 +48,14 @@ export interface ArchitecturePageProps {
   readonly workspace?: BrowserGoalWorkspace;
   /** 返回会话视图。不可用状态只提供该返回入口，不提供重试。 */
   readonly onViewConversation: () => void;
+  /** 隐藏时暂停后台源版本探测；已经选中的图与滚动仍保留。 */
+  readonly visible?: boolean;
+  /** Main 标题栏命令；由外壳负责暂时专注和焦点还原。 */
+  readonly focusControl?: ReactNode;
+  /** 专注布局造成的画布位移不写入常规浏览位置。 */
+  readonly transientViewport?: boolean;
+  /** 由工作台停靠签名函数预览；不在图内创建浮窗。 */
+  readonly onOpenSource: ArchitectureWorkspaceProps["onOpenSource"];
 }
 
 /**
@@ -52,8 +63,7 @@ export interface ArchitecturePageProps {
  *
  * @remarks
  * 扫描根来自该 Goal 记录的执行位置：本地执行读取原目录，worktree 执行读取该 worktree，
- * 切换项目主目录不会改变结果。顶部始终显示来源标签（`Local folder` 或 `Worktree`）与绝对
- * 路径。没有记录执行位置、或 sidecar 报告该目录已删除时显示不可用状态：说明原因、给出原
+ * 切换项目主目录不会改变结果。区域标题显示来源标签（`Local folder` 或 `Worktree`）与目录名，完整路径可按需查看。没有记录执行位置、或 sidecar 报告该目录已删除时显示不可用状态：说明原因、给出原
  * 位置并提供返回会话的入口，不提供重试，因为重试不会恢复目录。其他读取失败保留重试。
  *
  * 主窗口只挂载一个 Architecture 视图；切换 Goal 时按 `goalId` 递增请求令牌，迟到的旧结果
@@ -62,10 +72,10 @@ export interface ArchitecturePageProps {
  * @example
  * ```tsx
  * <ArchitecturePage projectId={projectId} goalId={goalId} workspace={goal.execution?.workspace}
- *   onViewConversation={() => setView("conversation")} />
+ *   onViewConversation={openChat} onOpenSource={openSource} />
  * ```
  */
-export function ArchitecturePage({ projectId, goalId, workspace, onViewConversation }: ArchitecturePageProps) {
+export function ArchitecturePage({ projectId, goalId, workspace, onViewConversation, onOpenSource, visible = true, focusControl, transientViewport = false }: ArchitecturePageProps) {
   const api = useMemo(() => goalArchitectureApi(projectId, goalId), [projectId, goalId]);
   const [loadState, setLoadState] = useState<LoadState>({ kind: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
@@ -108,20 +118,21 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
     readSourceRevision: api.readSourceRevision,
     graphRevision: view.kind === "ready" ? view.graph.sourceRevision : undefined,
     loadId: view.kind === "ready" ? view.loadId : undefined,
-    refreshing: view.kind === "ready" && view.refreshing,
+    refreshing: !visible || (view.kind === "ready" && view.refreshing),
   });
   const reload = useCallback(() => setReloadToken(value => value + 1), []);
 
   return (
     <div className="architecture-page">
-      <header className="architecture-head">
+      <header className="architecture-head dock-header">
         <h1>Architecture</h1>
         <div className="architecture-source">
           {workspace === undefined
             ? <span className="tag">No execution folder</span>
             : <span className="tag">{workspace.mode === "worktree" ? "Worktree" : "Local folder"}</span>}
-          {workspace !== undefined && <code className="architecture-source-path">{workspace.root}</code>}
+          {workspace !== undefined && <code className="architecture-source-path" title={workspace.root}>{pathDisplayName(workspace.root)}</code>}
         </div>
+        {focusControl}
       </header>
       {view.kind === "loading" && (
         <div className="ui-empty architecture-status" role="status">Scanning Goal sources.</div>
@@ -169,6 +180,8 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
             workspaceRoot={workspaceRoot}
             api={api}
             onRefresh={reload}
+            onOpenSource={onOpenSource}
+            transientViewport={transientViewport}
           />
         </>
       )}

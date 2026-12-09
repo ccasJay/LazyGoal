@@ -123,3 +123,16 @@ test("只切项目时仍恢复上次 Goal / Tab；真正空或已归档则明确
     if (plan.kind === "defaulted") assert.match(plan.notice ?? "", /project overview/);
   }
 });
+
+test("同一工作区保存宽屏 Goal 信息栏，旧布局仍默认关闭", () => {
+  const goalInformation = { open: true, width: 386 };
+  assert.deepEqual(decodeWorkspacePreferences(encodeWorkspacePreferences({ ...layout, goalInformation })), {
+    kind: "valid", value: { ...layout, goalInformation },
+  });
+  assert.deepEqual(decodeWorkspacePreferences(encodeWorkspacePreferences(layout)), { kind: "valid", value: layout });
+  for (const value of [{ open: true, width: 700 }, { open: false, width: 333.3 }, { open: "true", width: 344 }, null]) {
+    assert.deepEqual(decodeWorkspacePreferences(encodeURIComponent(JSON.stringify({ ...layout, goalInformation: value }))), {
+      kind: "invalid", reason: "goal-information",
+    });
+  }
+});

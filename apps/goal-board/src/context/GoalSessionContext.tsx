@@ -64,8 +64,6 @@ export interface GoalSessionContextValue {
   readonly setTrajectoryTarget: (target: { runId: string; executionUnitId: string; nonce: number } | null) => void;
   readonly follow: boolean;
   readonly setFollow: (follow: boolean | ((current: boolean) => boolean)) => void;
-  readonly goalInfoOpen: boolean;
-  readonly setGoalInfoOpen: (open: boolean | ((current: boolean) => boolean)) => void;
   readonly exemptions: readonly BrowserPermissionExemptionSummary[];
   readonly exemptionsLoading: boolean;
   readonly exemptionsError: string | null;

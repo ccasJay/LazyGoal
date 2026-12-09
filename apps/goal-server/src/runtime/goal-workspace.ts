@@ -97,7 +97,7 @@ export async function allocateGoalWorkspace(
     if (status.trim() !== "") throw new Error("Isolated worktree requires a clean project workspace");
     const baseBranch = (await git(project, ["symbolic-ref", "--quiet", "--short", "HEAD"])).trim();
     const baseCommit = (await git(project, ["rev-parse", "--verify", "HEAD"])).trim();
-    const key = createHash("sha256").update(goalId).digest("hex").slice(0, 24);
+    const key = goalWorktreeKey(goalId);
     const branch = `lazygoal/goal-${key}`;
     const worktreeRoot = resolve(dataDirectory, "worktrees");
     await mkdir(worktreeRoot, { recursive: true, mode: 0o700 });
@@ -195,6 +195,20 @@ export async function mergeGoalWorktree(
     if (await exists(workspace.executionRoot)) await git(projectRoot, ["worktree", "remove", workspace.executionRoot]);
     await git(projectRoot, ["branch", "-d", workspace.branch]);
     return (await git(projectRoot, ["rev-parse", "HEAD"])).trim();
+}
+
+function goalWorktreeKey(goalId: string): string {
+    return createHash("sha256").update(goalId).digest("hex").slice(0, 24);
+}
+
+/** 只读验证当前 Goal 的正规分配位置与 Git 登记分支，不创建、修复或切换工作树。 */
+export async function isAllocatedGoalWorktree(
+    dataDirectory: string, goalId: string, workspace: Pick<GoalWorkspace, "projectRoot" | "executionRoot"> & { readonly branch?: string },
+): Promise<boolean> {
+    const key = goalWorktreeKey(goalId);
+    const worktrees = resolve(await realpath(dataDirectory), "worktrees");
+    if (workspace.executionRoot !== resolve(worktrees, key) || workspace.branch !== `lazygoal/goal-${key}`) return false;
+    return (await registeredWorktree(workspace.projectRoot, workspace.executionRoot))?.branch === workspace.branch;
 }
 
 async function registeredWorktree(projectRoot: string, path: string): Promise<{ readonly branch: string } | undefined> {

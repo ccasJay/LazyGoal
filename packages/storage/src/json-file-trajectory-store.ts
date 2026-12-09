@@ -691,7 +691,7 @@ export class JsonFileTrajectoryStore implements TrajectoryStore, TrajectoryQuery
         const event = await this.readEventAtRow(context, row);
         const relatedRows = row.actionId === undefined
             ? []
-            : index.rowsByAction(row.actionId, context.committedThroughSequence);
+            : index.rowsByAction(row.actionId, context.committedThroughSequence, context.excludedSequences);
         const find = (eventType: string) => relatedRows.find((candidate) => candidate.eventType === eventType);
         const decisionRow = find("decision_received");
         const actionRow = find("action_staged");

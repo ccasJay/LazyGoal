@@ -32,7 +32,7 @@ async function modelCalls(path) {
 
 async function composerLayout(relativeToStatusBar = false) {
   return browser.execute((relative) => {
-    const anchor = relative ? document.querySelector(".statusbar").getBoundingClientRect().top : 0;
+    const anchor = relative ? document.querySelector(".dock-strip").getBoundingClientRect().top : 0;
     const selectors = [".desktop-composer .composer", ".desktop-composer textarea", ".desktop-composer .permission-trigger",
       ".desktop-model-slot", ".desktop-stop-slot", ".desktop-composer .send"];
     return selectors.map(selector => {
@@ -224,7 +224,7 @@ describe("desktop project flow", () => {
       window.__uiHarnessDraftCatalog.restore();
       delete window.__uiHarnessDraftCatalog;
     });
-    await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected");
+    await ui.waitForAttribute(ui.SESSION_STREAM_STATE, "data-dock-connection", "linked");
     await writeFile(goalA.startMarker, "start");
     await ui.waitForText(".message.assistant.transient-message .message-body", goalA.partial);
     await ui.saveViewportScreenshot(join(artifacts, "02-project-a-streaming.png"));
@@ -260,23 +260,28 @@ describe("desktop project flow", () => {
     const projectBDataDirectory = await projectDataDirectory("project-b");
     await attachCrapSnapshots(projectBDataDirectory);
 
-    // 从顶栏打开 Architecture：来源是该 Goal 的实际执行目录，主窗口只挂载一个架构视图。
+    // 从底边打开 Architecture：来源仍是该 Goal 的实际执行目录，Chat 与图独立。
     await ui.click(ui.ARCHITECTURE_VIEW_BUTTON);
     await ui.waitForText(ui.ARCHITECTURE_SOURCE_TAG, "Local folder");
-    await ui.waitForText(ui.ARCHITECTURE_SOURCE_PATH, await realpath(projectB));
+    await ui.waitForAttribute(ui.ARCHITECTURE_SOURCE_PATH, "title", await realpath(projectB));
     assert.equal(await browser.$$(".architecture-page").length, 1,
       "the window must mount exactly one Architecture view");
-    assert.equal(await browser.execute(() => {
-      const pressed = document.querySelector('[aria-label="Goal view"] button[aria-pressed="true"]');
-      return pressed === null ? null : pressed.textContent.trim();
-    }), "Architecture");
+    const architectureTab = 'button[role="tab"][data-main-tab="architecture"]';
+    await ui.waitForAttribute(architectureTab, "aria-selected", "true");
+    await ui.click(ui.ARCHITECTURE_VIEW_BUTTON);
+    assert.equal((await browser.$$(architectureTab)).length, 1, "relaunching Architecture must reuse its Main tab");
+    await ui.click('button[aria-label="Focus Architecture"]');
+    await ui.waitForAttribute(".docked-app", "data-focus-region", "architecture");
+    await ui.click('button[aria-label="Restore Architecture layout"]');
+    await ui.waitForAttribute(architectureTab, "aria-selected", "true");
+    assert.equal(await (await browser.$(ui.ARCHITECTURE_VIEW_BUTTON)).getText(), "", "dock buttons are icon-only");
     await ui.saveViewportScreenshot(join(artifacts, "03-project-b-architecture-source.png"));
 
     await ui.openArchitectureScope("packages/runtime");
     await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
-    const refreshMetrics = 'button[aria-label="Refresh metrics"]';
+    const refreshMetrics = 'button[data-architecture-action="refresh-metrics"]';
     await ui.click(refreshMetrics);
-    await ui.waitForText(refreshMetrics, "Collecting…");
+    await ui.waitForAttribute(refreshMetrics, "aria-busy", "true");
     await ui.waitForText(".architecture-node-crap", "CRAP 1.0");
     await ui.saveViewportScreenshot(join(artifacts, "03-project-b-architecture-metrics.png"));
 
@@ -305,8 +310,8 @@ describe("desktop project flow", () => {
     await ui.openArchitectureScope("apps/goal-board");
     await ui.waitForText(".architecture-node-crap", "CRAP 6.0");
     await ui.click(refreshMetrics);
-    await ui.waitForText(refreshMetrics, "Collecting…");
-    await ui.waitForText(refreshMetrics, "Refresh metrics");
+    await ui.waitForAttribute(refreshMetrics, "aria-busy", "true");
+    await ui.waitForAttribute(refreshMetrics, "aria-busy", "false");
     await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
     const goalBoardSnapshotPath = join(projectBDataDirectory, "architecture-crap", "apps%2Fgoal-board.json");
     const goalBoardSnapshot = JSON.parse(await readFile(goalBoardSnapshotPath, "utf8"));
@@ -334,17 +339,21 @@ describe("desktop project flow", () => {
     assert.equal(failedGoalBoardSnapshot.coverage.tool, "c8");
     await writeFile(goalBoardTestFile, passingGoalBoardTest);
 
-    // 回到会话：同一主窗口复用一个架构视图，返回后不再挂载。
-    await ui.click(ui.CONVERSATION_VIEW_BUTTON);
+    // 关闭 Main 标签而非再次点击启动器；Chat 不换 Goal。
+    await ui.click('button[aria-label="Close Architecture"]');
+    await (await browser.$(architectureTab)).waitForExist({ reverse: true });
+    const chat = await ui.waitForDisplayed(ui.CONVERSATION_VIEW_BUTTON);
+    if (await chat.getAttribute("aria-pressed") !== "true") await chat.click();
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);
-    assert.equal(await browser.$$(".architecture-page").length, 0,
-      "returning to conversation must unmount the Architecture view");
+    assert.equal(await (await browser.$(".architecture-page")).isDisplayed(), false);
+    assert.equal(await browser.$$(".architecture-page").length, 1,
+      "closing the Architecture tab keeps the graph state scoped to the current Goal");
 
     const specComposer = await ui.waitForDisplayed('textarea[aria-label="Continue this Goal"]');
     await specComposer.setValue("/spec Design a small desktop interaction.");
     await ui.click(".composer-actions .send");
     await ui.waitForText(ui.COMMITTED_ASSISTANT, "Spec draft saved: demo-valid.");
-    await ui.click('button[aria-label="Goal information and permissions"]');
+    await ui.click('button[data-dock-toggle="details"]');
     await ui.click(".spec-drafts-panel button");
     await ui.waitForText(".spec-draft-content", "status: proposed");
     await ui.saveViewportScreenshot(join(artifacts, "04b-desktop-spec-draft.png"));
@@ -498,7 +507,7 @@ describe("desktop project flow", () => {
     await ui.saveViewportScreenshot(join(artifacts, "06-desktop-before-start.png"));
     await ui.click(ui.SEND_BUTTON);
     await ui.waitForText(ui.USER_MESSAGE, goalSteer.intent);
-    await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected");
+    await ui.waitForAttribute(ui.SESSION_STREAM_STATE, "data-dock-connection", "linked");
     await waitFor(() => fileExists(goalSteer.waitingMarker), {
       timeoutMs: 30_000,
       message: "project B's Steer model request did not start",
@@ -710,7 +719,7 @@ describe("desktop project flow", () => {
       };
     });
     await ui.openGoalInSidebar("project-a", goalModelA.intent);
-    await ui.waitForText(ui.SESSION_STREAM_STATE, "Goal missing");
+    await ui.waitForAttribute(ui.SESSION_STREAM_STATE, "aria-label", "Goal missing");
     const rejectedCalls = await browser.execute(() => window.__uiHarnessRejectedStreamCalls);
     assert.equal(rejectedCalls, 1, "a rejected subscription must not retry");
     await new Promise((resolve) => setTimeout(resolve, 1_600));
@@ -737,7 +746,7 @@ describe("desktop project flow", () => {
       };
     });
     await ui.openGoalInSidebar("project-a", goalA.intent);
-    await ui.waitForText(ui.SESSION_STREAM_STATE, "Connected", 30_000);
+    await ui.waitForAttribute(ui.SESSION_STREAM_STATE, "data-dock-connection", "linked", 30_000);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalA.partial + goalA.rest);
     await ui.saveViewportScreenshot(join(artifacts, "11-stream-reconnected.png"));
 

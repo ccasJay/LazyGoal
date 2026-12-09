@@ -1,0 +1,168 @@
+/* 所有区域共用一条分隔线，从各自表头贯穿到同一操作条。 */
+.docked-app { --dock-bar: 32px; --dock-target: 28px; height: 100dvh; }
+.docked-body {
+  display: grid; grid-template-rows: minmax(0, 1fr); flex: 1; min-inline-size: 0; min-block-size: 0;
+  gap: var(--border-width); position: relative; overflow: hidden; background: var(--line);
+}
+.docked-slot, .docked-stage > * {
+  display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow: hidden; background: var(--panel);
+}
+.docked-body [data-dock-slot][hidden], .docked-stage > [hidden], .dock-inspection-body[hidden] { display: none; }
+.docked-slot[data-dock-slot="workspace"] { grid-area: workspace; background: var(--surface); }
+.docked-slot[data-dock-slot="chat"] { grid-area: chat; }
+.docked-slot[data-dock-slot="tree"] { grid-area: tree; background: var(--surface); }
+.docked-slot[data-dock-slot="details"] { grid-area: details; }
+.docked-slot[data-dock-slot="stage"] { grid-area: stage; }
+.docked-app .docked-workspace { padding: 0; }
+.docked-workspace .workspace-sidebar-content { padding-inline: 7px; padding-block-end: 5px; }
+.docked-app .workspace-brand-row {
+  display: flex; justify-content: space-between; margin: 0 -7px 6px;
+  padding-inline: 10px 5px; min-height: var(--dock-bar);
+}
+.docked-app .workspace-brand-row .sidebar-brand { min-height: var(--dock-target); }
+.docked-app .dock-brand-night, :root[data-theme="night"] .docked-app .dock-brand-day { display: none; }
+:root[data-theme="night"] .docked-app .dock-brand-night { display: inline-flex; }
+.docked-app .workspace-brand-row img { height: 20px; width: 84px; object-position: left; }
+.docked-body[data-room="narrow"] .workspace-brand-row img { width: 19px; }
+.docked-app .dock-nav-hide { margin-inline-start: auto; }
+.docked-app .workspace-quick-actions { margin-block-end: 8px; }
+.docked-app .workspace-search kbd { font-size: 10px; }
+.docked-app .workspace-project-name { min-width: 0; }
+
+.docked-app .dock-header {
+  display: flex; flex: 0 0 var(--dock-bar); align-items: center; flex-direction: row; justify-content: space-between;
+  gap: 6px; height: var(--dock-bar); min-block-size: var(--dock-bar); min-inline-size: 0;
+  margin-block-start: 0; padding: 0 6px 0 10px;
+  border-block-end: var(--border-width) solid var(--line); background: var(--surface); color: var(--text-secondary);
+}
+.docked-app .dock-header :is(h1, h2) {
+  display: block; min-inline-size: 0; flex: 1; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text); font-size: var(--font-size-xs); font-weight: 650; letter-spacing: 0;
+}
+.docked-app .dock-header :is(h1, h2) > svg { display: inline-block; width: 14px; height: 14px; margin-inline-end: 6px; vertical-align: -3px; color: var(--muted); }
+.dock-chat-header .session-state { min-width: 0; flex: 0 1 auto; gap: 4px; }
+.dock-chat-header .stream-state { display: none; }
+.dock-chat-header .task-state { max-width: 118px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.dock-strip {
+  display: flex; flex: 0 0 var(--dock-bar); align-items: center; justify-content: space-between;
+  height: var(--dock-bar); min-inline-size: 0; gap: 4px; padding-inline: 5px;
+  border-block-start: var(--border-width) solid var(--line); background: var(--surface);
+}
+.dock-actions { display: flex; align-items: center; gap: 1px; min-inline-size: 0; }
+.dock-strip > .dock-actions { flex: none; }
+.dock-seam { inline-size: var(--border-width); block-size: 13px; margin-inline: 2px; background: var(--line); }
+.docked-app .dock-button {
+  flex: none; inline-size: var(--dock-target); block-size: var(--dock-target); min-block-size: 0; padding: 0;
+  color: var(--muted); border-radius: var(--radius-small);
+}
+.docked-app .dock-button > svg { inline-size: 15px; block-size: 15px; }
+.docked-app .dock-button[aria-pressed="true"] { background: var(--accent-selected); color: var(--accent-selected-ink); }
+.docked-app .dock-button[aria-pressed="true"]:hover { background: var(--surface-active); }
+.docked-app .dock-button.dock-attention { color: var(--warning); background: var(--warning-soft); }
+.docked-app .dock-button.dock-connected { color: var(--success); }
+.docked-app .dock-button:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+
+
+.main-work-area, .main-tab-content, .main-panel, .main-preview-group, .main-inspection-group, [data-main-panel] {
+  display: flex; flex: 1; flex-direction: column; min-inline-size: 0; min-block-size: 0; overflow: hidden;
+}
+.docked-app [data-main-panel] { margin-block-start: 0; }
+.main-work-area[hidden], .main-tab-content > [hidden], .main-tab-content [data-main-panel][data-state="inactive"],
+.main-tab-content .main-empty[hidden] { display: none; }
+.docked-app .main-tabbar {
+  display: flex; flex: 0 0 var(--dock-bar); justify-content: flex-start; align-items: stretch;
+  min-width: 0; min-height: var(--dock-bar); height: var(--dock-bar); gap: 0; padding: 0;
+  overflow-x: auto; scrollbar-width: none; border-radius: 0; border-block-end: var(--border-width) solid var(--line);
+  background: var(--surface-raised);
+}
+.docked-app header.main-tabbar { align-items: center; padding-inline: 10px; }
+.main-tab {
+  display: flex; min-width: 0; flex: 0 0 auto; align-items: center; max-width: min(236px, 65vw);
+  border-inline-end: var(--border-width) solid var(--line); color: var(--muted);
+}
+.main-tab[data-active] {
+  color: var(--accent-selected-ink); background: var(--panel); box-shadow: inset 0 calc(-1 * var(--border-width)) var(--focus-ring);
+}
+.docked-app .main-tab-trigger {
+  display: flex; min-width: 0; min-height: 0; height: 100%; gap: 6px; padding: 0 8px; border-radius: 0;
+  color: inherit; background: transparent; font-size: var(--font-size-xs); font-weight: 520;
+}
+.main-tab-trigger > svg { width: 14px; height: 14px; }
+.main-tab-trigger > span { overflow: hidden; text-overflow: ellipsis; }
+.main-tab[data-preview] .main-tab-trigger > span { font-style: italic; }
+.docked-app .main-tab-trigger:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: -2px; box-shadow: none; }
+.docked-app .main-tab .main-tab-action { inline-size: 26px; block-size: 26px; }
+.docked-app .main-tab .main-tab-action > svg { inline-size: 13px; block-size: 13px; }
+.docked-app .dock-button[data-main-current] { color: var(--accent-selected-ink); background: var(--accent-selected); }
+.docked-app .dock-button.dock-waiting { box-shadow: inset 0 0 0 var(--border-width) var(--warning-border); }
+.main-empty { flex: 1; place-content: center; text-align: center; }
+.main-empty .dock-actions { justify-content: center; }
+.docked-app[data-focus-region="chat"] .dock-chat-header h2 { flex: 1; }
+.docked-app[data-focus-region="chat"] .docked-chat .session { --conversation-width: min(840px, 100%); }
+.docked-app[data-focus-region="chat"] .docked-chat .desktop-composer-area:has(> .session-metrics:not([aria-hidden="true"])) {
+  padding-block-end: 0;
+}
+
+.docked-chat { container: dock-chat / inline-size; }
+.docked-chat .session { --conversation-width: min(840px, 100%); min-block-size: 0; }
+.docked-body[data-activity-width="wide"] .docked-chat .session { --conversation-width: 100%; }
+.docked-chat .timeline { min-block-size: 0; }
+.dock-waiting-target:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+@container dock-chat (max-width: 530px) {
+  .docked-chat .timeline { padding-inline: 11px; }
+  .docked-chat .composer-area { padding-inline: 8px; padding-block-end: 10px; }
+  .docked-chat .desktop-composer-area > .session-metrics { justify-content: flex-start; flex-wrap: wrap; gap: 2px 10px; height: auto; }
+  .docked-chat .message, .docked-chat .user-bubble, .docked-chat .timeline-item { max-width: 100%; overflow-wrap: anywhere; }
+}
+
+.docked-architecture { container: dock-architecture / inline-size; }
+.docked-app .architecture-source { flex: none; flex-wrap: nowrap; gap: 5px; min-inline-size: 0; max-inline-size: 57%; white-space: nowrap; }
+.docked-app .architecture-source-path { text-overflow: ellipsis; overflow: hidden; }
+.docked-app .architecture-toolbar { min-height: var(--dock-bar); padding-block: 0; column-gap: 5px; }
+.docked-app .architecture-controls { gap: 2px; }
+.docked-app .architecture-arrows-toggle[aria-pressed="true"] { background: var(--accent-selected); color: var(--accent-selected-ink); }
+.docked-app .architecture-zoom-value { display: inline-block; min-width: 30px; }
+.docked-app .architecture-body { grid-template-columns: minmax(0, 1fr) minmax(204px, 29%); grid-template-rows: minmax(0, 1fr); }
+.docked-app .architecture-details { border-inline-start: var(--border-width) solid var(--line); border-block-start: 0; }
+@container dock-architecture (max-width: 575px) {
+  .docked-app .architecture-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, .6fr); }
+  .docked-app .architecture-details { border-inline-start: 0; border-block-start: var(--border-width) solid var(--line); }
+}
+@container dock-architecture (max-width: 710px) {
+  .docked-app .architecture-counts { display: none; }
+}
+
+.dock-file-preview, .docked-tree, .dock-inspection-body, .docked-details-body {
+  display: flex; flex-direction: column; flex: 1; min-block-size: 0; min-inline-size: 0;
+}
+.dock-file-preview .files-document-head {
+  position: relative; padding: 6px 39px 6px 10px; background: var(--panel); gap: 2px;
+}
+.dock-file-preview .files-document-head > .dock-button { position: absolute; inset-block-start: 5px; inset-inline-end: 6px; }
+.dock-file-preview .files-document-head h3 { font-size: var(--font-size-xs); }
+.dock-file-preview .files-code-view { position: relative; }
+.dock-file-preview .files-code-view > .files-find { position: absolute; inset-block-start: 2px; inset-inline-end: 7px; z-index: 2; background: var(--surface); }
+.dock-file-preview .cm-panels-top { padding-inline-end: 34px; }
+.docked-tree-root { display: flex; gap: 7px; padding: 8px 10px; font-size: var(--font-size-xs); color: var(--muted); border-block-end: var(--border-width) solid var(--line); }
+.docked-tree-root > div { display: grid; min-inline-size: 0; }
+.docked-tree-root span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docked-tree-root strong { color: var(--text-secondary); font-weight: 550; }
+.docked-details-body { overflow: auto; }
+.dock-overview .project-page { background: var(--panel); }
+.dock-overview .state-stale { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px; }
+
+@media (pointer: coarse) {
+  .docked-app { --dock-target: 32px; --dock-bar: 34px; }
+}
+@media (max-width: 455px) {
+  .dock-strip { padding-inline: 2px; gap: 1px; }
+  .dock-seam { margin-inline: 1px; }
+}
+@media (max-width: 375px) {
+  .dock-strip { overflow-x: auto; scrollbar-width: none; }
+}
+
+.docked-details { position: relative; }
+.dock-side-resize { position: absolute; inset: 0 auto 0 0; inline-size: 6px; z-index: 2; cursor: col-resize; touch-action: none; }
+.dock-side-resize:is(:hover, :focus-visible, :active) { box-shadow: inset 1px 0 var(--focus-ring); outline: none; }

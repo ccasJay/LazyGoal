@@ -1,5 +1,6 @@
 import type {
   BrowserArchitectureDependencyKind,
+  BrowserGoalFunctionSource,
   BrowserArchitectureGraph,
   BrowserArchitectureMetricsRefreshStatus,
   BrowserArchitectureReferencePreview,
@@ -26,6 +27,8 @@ export interface GoalArchitectureApi {
   readonly readGraph: (signal?: AbortSignal) => Promise<BrowserArchitectureGraph>;
   /** 读取该 Goal 执行目录当前的源码版本。 */
   readonly readSourceRevision: (signal?: AbortSignal) => Promise<BrowserArchitectureSourceRevision>;
+  /** 复核图中函数的作用域、唯一身份和源码版本；无法验证时不退回整文件。 */
+  readonly readFunction: (path: string, anchor: string, signal?: AbortSignal) => Promise<BrowserGoalFunctionSource>;
   /** 读取该 Goal 执行目录中一条文件依赖的源码预览。 */
   readonly readReference: (
     from: string,
@@ -55,6 +58,7 @@ export interface GoalArchitectureApi {
  */
 export function goalArchitectureApi(projectId: string, goalId: string): GoalArchitectureApi {
   return {
+    readFunction: (path, anchor, signal) => browserApi.goalFunctionSource(projectId, goalId, path, anchor, signal),
     readGraph: signal => browserApi.readGoalArchitecture(projectId, goalId, signal),
     readSourceRevision: signal => browserApi.readGoalArchitectureSourceRevision(projectId, goalId, signal),
     readReference: (from, to, signal, kind) =>

@@ -56,13 +56,18 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 
 .session { --conversation-width: min(840px, max(480px, 85%)); position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; background: var(--panel); }
 .workspace-shell[data-activity-width="wide"] .session { --conversation-width: 100%; }
-.goal-info-backdrop { position: absolute; inset: 0; z-index: 18; background: var(--overlay); backdrop-filter: blur(1.5px); animation: fadeIn .18s ease; }
 .session-tab-panel:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-.session .goal-info-panel { position: fixed; top: 0; right: 0; bottom: 0; left: auto; width: min(520px, 88vw); border-left: var(--border-width) solid var(--line); background: var(--surface); box-shadow: -4px 0 16px var(--shadow-strong); z-index: 20; display: flex; flex-direction: column; animation: drawerSlideIn .22s cubic-bezier(0.16, 1, 0.3, 1); }
 .goal-info-toggle { color: var(--muted); }
+.goal-info-toggle[aria-expanded="true"], .statusbar .goal-info-toggle[aria-expanded="true"] { background: var(--surface-active); color: var(--accent-ink); }
+.goal-information-layout { min-width: 0; min-height: 0; }
+.goal-information-canvas { display: flex; }
+.goal-info-panel.goal-info-docked { width: 100%; height: 100%; min-width: 0; background: var(--surface); }
+.goal-info-docked:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: -1px; }
+.goal-info-docked > header { flex: none; }
+.goal-info-docked > header h2 { font-size: var(--font-size-base); font-weight: 600; }
+.goal-information-resize:is(:hover, :focus-visible, [data-resize-handle-active]) { background: var(--focus-ring); }
 .goal-info-panel > header { display: flex; align-items: center; justify-content: space-between; padding: 12px 22px; border-bottom: var(--border-width) solid var(--line); }
 .goal-info-panel .detail-panel { flex: 1; min-height: 0; overflow: auto; }
-@keyframes drawerSlideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
 .floating-approval-guide { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 15; display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border: var(--border-width) solid var(--warning-border); border-radius: var(--radius-control); background: var(--warning-soft); color: var(--warning); font-size: var(--font-size-xs); font-weight: 550; box-shadow: 0 2px 8px var(--shadow); cursor: pointer; transition: background .15s ease, border-color .15s ease, transform .15s ease; user-select: none; animation: dropDown .2s cubic-bezier(0.16, 1, 0.3, 1); }
