@@ -2,8 +2,10 @@ import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Code2, FolderTree, Folder, History, PanelLeftClose } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet";
+import { browserApi } from "../api";
 import { FilesContext, type FilesScope } from "./files-context";
 import { FileTree, useFileTree } from "./FileTree";
+import { fileError } from "./file-errors";
 import { currentRelativePath, type FileTarget } from "./files-state";
 import { requestRange } from "./recorded-code";
 
@@ -23,14 +25,28 @@ export default function FilesPane({ scope, target, layout, onClose }: {
   const current = target.kind === "current" ? target : undefined;
   const history = target.kind === "record" ? target.record : current?.record;
   const record = target.kind === "record" ? target.record : undefined;
+  const [read, setRead] = useState<{ path: string; text?: string; error?: string }>();
+  const [reload, setReload] = useState(0);
   const path = current?.path;
+  useEffect(() => {
+    if (!path) return;
+    const ctl = new AbortController();
+    setRead(undefined);
+    void browserApi.goalFileText(scope.projectId, scope.goalId, path, ctl.signal)
+      .then(result => { if (!ctl.signal.aborted) setRead(result.path === path ? result : { path, error: "The returned file does not match this location." }); })
+      .catch(e => { if (!ctl.signal.aborted) setRead({ path, error: fileError(e) }); });
+    return () => ctl.abort();
+  }, [path, scope.projectId, scope.goalId, reload]);
   useEffect(() => {
     // Radix 在抽屉关闭时自行还焦；打开历史、空白布局时也要有可达的返回入口。
     if (target.kind === "browse" && !drawer) backButton.current?.focus({ preventScroll: true });
   }, []);
   useEffect(() => { if (wide) setDrawer(false); }, [wide]);
   const entryPath = record?.path ?? path;
+  const result = read?.path === path ? read : undefined;
   const relativeHistory = history && currentRelativePath(history.path, scope.root);
+  const line = current?.line;
+  const invalidLine = line !== undefined && result?.text !== undefined && (line < 1 || line > result.text.split(/\r\n|\r|\n/u).length);
   const renderTree = () => <FileTree tree={tree} selected={path} onChoose={selected => {
     if (drawer) { selectedFromDrawer.current = true; setDrawer(false); }
     const trigger = treeButton.current ?? backButton.current;
@@ -68,9 +84,13 @@ export default function FilesPane({ scope, target, layout, onClose }: {
               {record ? "Open current file" : "Back to Run record"}
             </Button>}
           </div>
-          {record && <Suspense fallback={<p role="status">Opening code…</p>}>
-            <ReadOnlyCode path={record.path} text={record.text} label="Recorded code" firstLine={record.startLine} focus />
-          </Suspense>}
+          {invalidLine && <p className="file-read-notice" role="status">The recorded line is no longer in this file.</p>}
+          {record || result?.text !== undefined ? <Suspense fallback={<p role="status">Opening code…</p>}>
+            <ReadOnlyCode path={entryPath} text={record?.text ?? result!.text!} label={record ? "Recorded code" : "Current file code"}
+              firstLine={record?.startLine} locate={invalidLine ? undefined : line} focus />
+          </Suspense> : result?.error ? <div role="alert" className="ui-empty"><p>{result.error}</p>
+            <Button variant="outline" size="sm" onClick={() => setReload(n=>n+1)}>Reload file</Button></div> :
+            <p className="ui-empty" role="status">Reading file…</p>}
         </> : <div className="ui-empty files-empty"><FolderTree size={25}/><h3>Select a file to read</h3>
           <p className="files-root-label">{scope.root ?? "No recorded execution folder"}</p>
           {(!wide || !treeShown) && <Button variant="outline" size="sm" onClick={() => wide ? setTreeShown(true) : setDrawer(true)}>Browse files</Button>}
