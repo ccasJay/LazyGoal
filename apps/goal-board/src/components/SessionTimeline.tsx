@@ -482,7 +482,10 @@ export function SessionTimeline({
         const runVisible = hasLeadingUserMessage
           ? stableVisible.filter(entry => entry.kind !== "fact" || entry.eventType !== "session_input_applied")
           : stableVisible;
-        const runResult = runResultLabel(run, currentRunId);
+        const terminal = entries.find(entry => entry.kind === "terminal");
+        const showHeaderDetail = !expanded || terminal?.detail === undefined;
+        const detail = terminal?.detail ?? run.detail;
+        const runResult = detail?.message ?? runResultLabel(run, currentRunId);
         const chip = runStatusChip(run.runId, run.status, { id: currentRunId, status: runStatus, interrupted: currentRunInterrupted });
         const runLive = expanded && run.runId === currentRunId
           ? liveEntries.filter((entry) => entry.runId === run.runId)
@@ -520,8 +523,8 @@ export function SessionTimeline({
                 <strong>Run {run.position.runOrder + 1}</strong>
                 <span className={`timeline-run-status ui-chip ${chip.tone}`}><RunStatusIcon status={chip.state} />{chip.label}</span>
                 {run.queuedStart && <span className="timeline-run-result">Started from queue</span>}
-                {runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
-                {run.detail?.code && <code className="timeline-run-error-code">{run.detail.code}</code>}
+                {showHeaderDetail && runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
+                {showHeaderDetail && detail?.code && <code className="timeline-run-error-code">{detail.code}</code>}
               </Button></CollapsibleTrigger>
               {retryable && <Button
                 type="button"
@@ -1375,13 +1378,15 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
     return renderLiveReasoningBlock(item, options);
   }
 
+  const completedReveal = options.runStatus === "completed" && item.runId === options.currentRunId;
   return (
-    <article className="message assistant transient-message" key={item.itemId} data-item-id={item.itemId} data-run-id={item.runId} aria-label="Uncommitted assistant activity">
+    <article className="message assistant transient-message" key={item.itemId} data-item-id={item.itemId} data-run-id={item.runId}
+      aria-label={completedReveal ? "Assistant reply" : "Uncommitted assistant activity"}>
       <div className="message-content">
         <div className="message-meta">
           <strong>LazyGoal</strong>
-          <small>{item.active ? "Streaming" : "Draft"}</small>
-          {item.active && <span className="cursor" aria-hidden="true" />}
+          {!completedReveal && <small>{item.active ? "Streaming" : "Draft"}</small>}
+          {!completedReveal && item.active && <span className="cursor" aria-hidden="true" />}
         </div>
         <div className="message-body markdown-body">
           <AssistantMarkdown content={item.content} />
@@ -1634,7 +1639,6 @@ function runResultLabel(
   run: Extract<SessionTimelineEntry, { kind: "run" }>,
   currentRunId: string,
 ): string | undefined {
-  if (run.detail?.message !== undefined) return run.detail.message;
   if (run.status === "failed") return "Failure reason unavailable";
   if (run.status === "completed" || run.status === "cancelled") return undefined;
   return run.runId === currentRunId ? "Current run" : undefined;

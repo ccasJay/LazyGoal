@@ -9,6 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createOpenAICompatibleAdapter, DefaultProviderModelFetcher } from "../../../packages/llm-adapters/src/index";
 import { readAssistantText, readToolCalls } from "../../../packages/llm-core/src/index";
+import { ModelRequestFailure } from "../../../packages/execution-control/src/index";
 import { InMemoryToolRegistry } from "../../../packages/tool-core/src/index";
 import { createRuntimeComposition } from "../src/runtime/index";
 
@@ -50,12 +51,14 @@ test("离线回复器经正式目录、适配器和 Goal Runtime 工作", { time
 
     await t.test("固定失败、错误模型及非模拟密钥均不返回成功", async () => {
         const failing = createOpenAICompatibleAdapter({ ...config, model: "offline-error" });
-        await assert.rejects(failing.generate(request), /HTTP 400/);
+        const isRequestRejection = (error: unknown) => error instanceof ModelRequestFailure
+            && error.message === "The model provider rejected the request (HTTP 400).";
+        await assert.rejects(failing.generate(request), isRequestRejection);
         assert.ok(failing.stream);
         const stream = failing.stream(request);
         await assert.rejects(async () => {
             for await (const event of stream) assert.notEqual(event.kind, "completed");
-        }, /HTTP 400/);
+        }, isRequestRejection);
         const missing = createOpenAICompatibleAdapter({ ...config, model: "missing" });
         await assert.rejects(missing.generate(request), /HTTP 404/);
         const wrongKey = createOpenAICompatibleAdapter({ ...config, apiKey: "wrong-test-key" });

@@ -1,5 +1,6 @@
 import {
     ExecutionAbortedError,
+    ModelRequestFailure,
     isExecutionAbortedError,
     throwIfAborted,
     type ExecutionControl,
@@ -89,7 +90,7 @@ const DEFAULT_TOOL_CALL_IDS: ChatCompletionsToolCallIdPolicy = {
  * @returns 归一化后的完整响应。
  * @throws ChatCompletionsIncompleteError 终态或协议内容不可接受时抛出。
  * @throws ChatCompletionsRefusalError 模型明确拒绝时抛出。
- * @throws ModelHttpRequestError 供应商返回非 2xx 状态时抛出，并由通用分类器进一步收窄。
+ * @throws ModelRequestFailure 普通 HTTP 拒绝仅公开状态码；窗口拒绝与暂时故障沿用各自分类。
  * @throws ExecutionAbortedError 调用已取消时抛出。
  *
  * @example
@@ -133,7 +134,7 @@ export async function generateChatCompletions(
  * @returns 归一化流事件；最后一次事件是 `completed`。
  * @throws ChatCompletionsIncompleteError 终态或协议内容不可接受时抛出。
  * @throws ChatCompletionsRefusalError 模型明确拒绝时抛出。
- * @throws ModelHttpRequestError 供应商返回非 2xx 状态时抛出。
+ * @throws ModelRequestFailure 普通 HTTP 拒绝仅公开状态码；窗口拒绝与暂时故障沿用各自分类。
  * @throws ExecutionAbortedError 调用已取消时抛出。
  *
  * @example
@@ -238,7 +239,12 @@ function classifyFailure(error: unknown, control: ExecutionControl | undefined):
     if (control?.signal?.aborted) return new ExecutionAbortedError();
     const contextRejection = classifyContextWindowRejection(error);
     if (contextRejection !== undefined) return contextRejection;
-    return classifyTransientModelFailure(error) ?? error;
+    const transient = classifyTransientModelFailure(error);
+    if (transient !== undefined) return transient;
+    if (error instanceof ModelHttpRequestError) {
+        return new ModelRequestFailure(`The model provider rejected the request (HTTP ${error.status}).`);
+    }
+    return error;
 }
 
 async function* readBody(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
