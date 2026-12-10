@@ -30,7 +30,7 @@ import type {
     SessionMessageQuery,
     SessionOutputEvent,
 } from "../../../packages/runtime/src/index";
-import { DEFAULT_LIFECYCLE_GRACE_PERIOD_MS, SessionInputAdmission } from "../../../packages/runtime/src/index";
+import { DEFAULT_LIFECYCLE_GRACE_PERIOD_MS, SessionInputAdmission, hasUnsettledSessionWork } from "../../../packages/runtime/src/index";
 import { isLiveEvent, type BrowserGoalEvent } from "../../../packages/web-contracts/src/index";
 import {
     refreshArchitectureCrap,
@@ -43,7 +43,7 @@ import type { Trigger } from "../../../packages/runtime/src/trigger";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { GoalSnapshotProtocolError } from "../../../packages/storage/src/goal-snapshot";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
-import type { TriggerIngressPrincipal } from "../../../packages/storage/src/trigger-ingress";
+import { validateAuthorizedTrigger, type TriggerIngressPrincipal } from "../../../packages/storage/src/trigger-ingress";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
 import type {
     TriggerGoalQueueRecord,
@@ -64,11 +64,13 @@ import {
     WorkerScheduler,
     DESKTOP_PROJECT_RUNTIME_ENV,
     allocateGoalWorkspace,
+    WorkerExecutionUnavailableError,
     admitTrigger,
     createRuntimeComposition,
     deriveTriggerName,
     resolveWorkspaceRoot,
     resumeUnroutedWorkTriggers,
+    resumeUnroutedWorkTrigger,
     summarizeTriggerName,
     type CommittedAnswerPush,
     type RuntimeComposition,
@@ -148,6 +150,8 @@ export class ProjectMainFolderRequiredError extends Error {
  * ```
  */
 export interface CreateGoalRequest {
+    /** 原始浏览器创建参数的稳定指纹，同身份重试时不重新解析绑定。 */
+    readonly requestKey?: string;
     /** 此次用户创建时显式提交的引用。 */
     readonly skillSelection?: SkillSelection | null;
     readonly goalId?: string;
@@ -671,7 +675,7 @@ export class ProjectInstance {
      * ```
      */
     createGoal(request: CreateGoalRequest): Promise<Goal> {
-        return this.runAccepted(async () => {
+        return this.runAccepted(() => this.owner.runExclusive(JSON.stringify(["manual-submit", request.inputId]), async () => {
             const inputId = request.inputId;
             if (this.triggers.read(inputId) !== undefined) throw new Error("Input ID already exists");
             if (request.intent.trim().length === 0) throw new Error("Goal intent must not be empty");
@@ -723,14 +727,45 @@ export class ProjectInstance {
                         }),
                     });
                 },
+                request.requestKey ?? inputId,
             );
             if (admission.kind === "rejected") throw new Error("Goal ID conflicts with an existing Goal");
             if (admission.kind !== "accepted") throw new Error(`Goal admission was ${admission.kind}`);
-            await this.scheduler.pump();
+            await this.dispatchAcceptedStart(admission.goalId);
             const goal = await this.goals.restore(admission.goalId);
             if (goal === undefined) throw new Error("Created Goal snapshot is missing");
             return goal;
+        }));
+    }
+
+    /** 发布中断后沿用同一已冻结的创建意图，绝不再调 Worker 构造器。 */
+    finishManualPublication(inputId: string, goalId: string): Promise<void> {
+        return this.runAccepted(async () => {
+            if (this.triggers.frozenGoal(inputId)?.id !== goalId) throw new Error("Manual Goal identity does not match");
+            if (this.triggers.routeStatus(inputId) === "unrouted") {
+                try {
+                    await resumeUnroutedWorkTrigger(this.owner, this.triggers, this.goals, undefined, inputId,
+                        async () => { throw new Error("No frozen manual Goal"); });
+                } catch (error) {
+                    // 另一个同身份请求可以先完成发布。
+                    if (this.triggers.queuedGoalForTrigger(inputId) !== goalId) throw error;
+                }
+                if (this.triggers.queuedGoalForTrigger(inputId) === goalId) await this.dispatchAcceptedStart(goalId);
+            }
         });
+    }
+
+    private async dispatchAcceptedStart(goalId: string): Promise<void> {
+        try { await this.scheduler.pump(); } catch (error) {
+            // 收据先于派发提交。仅原始尚未运行且未认领的快照可显示“启动受阻”；已认领项走既有检查点恢复。
+            const queued = this.triggers.queueRecord(goalId);
+            const live = await this.goals.restore(goalId);
+            if (queued?.status === "queued" && live?.state.run.status === "created"
+                && this.triggers.frozenGoal(queued.triggerId)?.state.run.id === live.state.run.id) {
+                this.triggers.holdUnclaimedStart(goalId, live.state.run.id);
+            }
+            if (!(error instanceof WorkerExecutionUnavailableError)) process.stderr.write("Goal admitted but initial dispatch did not complete.\n");
+        }
     }
 
     /**
@@ -1075,7 +1110,10 @@ export class ProjectInstance {
             }
             const goal = await this.goals.restore(goalId);
             const kind = projectInputKind(trigger);
-            const targetRunId = triggerRunId(trigger);
+            // 首条收据属于冻结的第一个 Run，不能因为后续续聊而改写。
+            const firstRunId = trigger.type === "work" && !("goalId" in trigger) ? this.triggers.frozenGoal(inputId)?.state.run.id : undefined;
+            const targetRunId = firstRunId ?? triggerRunId(trigger);
+            const appliedRunId = firstRunId ?? goal?.state.run.id;
             return {
                 ok: true,
                 found: true,
@@ -1087,11 +1125,9 @@ export class ProjectInstance {
                     status: routeStatus === "unrouted" ? "pending"
                         : kind === "message" && this.triggers.queuedGoalForTrigger(inputId) === undefined ? "cleared"
                             : "applied",
-                    admittedAtRevision: 0,
+                    admittedAtRevision: this.triggers.startRetryRevision(inputId) ?? 0,
                     ...(targetRunId === undefined ? {} : { targetRunId }),
-                    ...(routeStatus === "routed" && goal !== undefined
-                        ? { appliedRunId: goal.state.run.id }
-                        : {}),
+                    ...(routeStatus === "routed" && appliedRunId !== undefined ? { appliedRunId } : {}),
                 },
             };
         });
@@ -1136,6 +1172,27 @@ export class ProjectInstance {
             if (this.triggers.read(request.inputId) !== undefined) throw new Error("Input ID already exists");
             const goal = await this.goals.restore(request.goalId);
             if (goal === undefined) throw new Error("Goal was not found");
+            if (this.triggers.startBlocked(request.goalId)) {
+                await this.owner.runExclusive(JSON.stringify(["first-launch", request.goalId]), async () => {
+                    const live = await this.goals.restore(request.goalId);
+                    if (!live || live.state.run.status !== "created" || live.state.run.id !== request.runId
+                        || (live.state.commitRevision ?? 0) !== request.commitRevision || live.state.modelSelection === undefined) {
+                        throw new Error("Goal start no longer matches the original submission");
+                    }
+                    const original = live.definition.triggerContext?.triggerId;
+                    if (!original || !this.triggers.isUnclaimedFirstRun(request.goalId, original, live.state.run.id)) {
+                        throw new Error("Goal start has no unclaimed creation evidence");
+                    }
+                    const retry = validateAuthorizedTrigger({ id: request.inputId, name: "Retry Goal start", type: "instruction",
+                        source: { role: "external", externalId: this.externalId }, target: "supervisor",
+                        goalId: request.goalId, replyTo: original,
+                        payload: { action: "resume", runId: request.runId, acknowledgeUnknownEffects: request.acknowledgeUnknownEffects === true },
+                        sentAt: new Date().toISOString() }, this.userPrincipal(false, request.goalId));
+                    this.triggers.retryUnclaimedStart(request.goalId, retry, request.commitRevision);
+                    await this.dispatchAcceptedStart(request.goalId);
+                });
+                return { goalId: request.goalId, runId: request.runId, inputId: request.inputId };
+            }
             const recovery = this.triggers.workerRecovery(request.goalId);
             if (recovery === undefined || goal.state.run.id !== request.runId
                 || (goal.state.commitRevision ?? 0) !== request.commitRevision) {
@@ -1171,6 +1228,26 @@ export class ProjectInstance {
             }
             return { goalId: request.goalId, runId: request.runId, inputId: request.inputId };
         });
+    }
+
+    /** 仅删除从未绑定 Worker、没有待处理输入、由用户明确放弃的首启；与恢复互斥。 */
+    discardUnclaimedStart(goalId: string): ReturnType<RuntimeComposition["manageGoal"]["delete"]> {
+        return this.runAccepted(() => this.owner.runExclusive(JSON.stringify(["first-launch", goalId]), async () => {
+            if (!this.triggers.startBlocked(goalId)) return "goal_not_terminal";
+            const goal = await this.goals.restore(goalId);
+            if (!goal) return "goal_not_found";
+            const queue = this.triggers.queueRecord(goalId);
+            const original = goal.definition.triggerContext?.triggerId;
+            if (!original || !this.triggers.isUnclaimedFirstRun(goalId, original, goal.state.run.id)
+                || goal.state.run.status !== "created" || (queue && (queue.status !== "queued" || queue.workerId !== undefined))
+                || this.scheduler.assignments().some(item => item.goalId === goalId) || this.triggers.workerRecovery(goalId)) return "goal_not_terminal";
+            if (hasUnsettledSessionWork(goal) || this.triggers.listGoalTriggers(goalId).some(event =>
+                this.triggers.routeStatus(event.id) === "unrouted")) return "goal_has_pending_inputs";
+            this.triggers.beginDiscardUnclaimed(goalId);
+            const result = await this.runtime.manageGoal.delete(goalId, goal.state.run.id);
+            if (result === "ok") this.triggers.finishDiscardUnclaimed(goalId);
+            return result;
+        }));
     }
 
     /**
@@ -1590,6 +1667,7 @@ export class ProjectInstance {
         return {
             ...state,
             executionOwner,
+            ...(this.triggers.startBlocked(goalId) ? { startBlocked: true } : {}),
             needsRecovery: recoveryPending || (!executionOwner
                 && (state.runStatus === "created" || state.runStatus === "running" || interruptionActive)),
         };
@@ -1850,6 +1928,12 @@ export async function startProject(options: {
         });
         for (const goalId of startupScan.isolated) workerScheduler.isolateGoal(goalId);
         for (const queued of triggers.goalQueueRecords()) {
+            // 升级旧版：无模型且无原请求信息的已发布 Web 首启，绝不猜测默认模型或持续显示 Starting。
+            if (queued.status === "queued" && triggers.goalOrigin(queued.triggerId) === "web-manual"
+                && triggers.manualRequestKey(queued.triggerId) === undefined) {
+                const old = await goals.restore(queued.goalId);
+                if (old?.state.run.status === "created" && old.state.modelSelection === undefined) triggers.holdUnclaimedStart(queued.goalId, old.state.run.id);
+            }
             await goals.releaseCreationIntent(queued.triggerId);
         }
         await resumeUnroutedWorkTriggers(owner, triggers, goals, projectRuntime.adapter,

@@ -30,6 +30,11 @@ export interface RunControlContextValue {
   readonly commandError: string | null;
   /** 新 Goal 的创建被正在执行的其他 Goal 阻塞。 */
   readonly draftGoalBusy: boolean;
+  /** 首次提交待核验时只开放查询；明确未创建后才允许按原载荷重试或编辑。 */
+  readonly draftStartRecovery?: {
+    readonly retryable: boolean; readonly allowEdit: boolean; readonly reserved: boolean; readonly modelId?: string; readonly needsOriginalText: boolean;
+    readonly onAction: () => Promise<void>; readonly onEdit: () => void;
+  } | null;
   readonly setCommandError: (error: string | null) => void;
   readonly stoppingRunId: string | null;
   /** 新建 Goal；未选择技能时省略，明确选择时随原收据一并提交。 */

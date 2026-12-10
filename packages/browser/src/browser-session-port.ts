@@ -1083,6 +1083,7 @@ export function projectSessionState(goalId: string, state: GoalSessionState): Br
             })),
         },
         needsRecovery: state.needsRecovery,
+        ...(state.startBlocked ? { startBlocked: true } : {}),
         ...(state.interruption === undefined
             ? {}
             : {

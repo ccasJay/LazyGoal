@@ -1,3 +1,4 @@
+import { WorkerExecutionUnavailableError } from "./worker-execution-error";
 import { createHash, randomUUID } from "node:crypto";
 import { canonicalJson } from "../../../../packages/contracts/src/index";
 import type { ProjectPermissionProfile } from "../../../../packages/permission/src/index";
@@ -1123,13 +1124,12 @@ export class WorkerScheduler {
     }
 
     private async dispatchQueuedGoals(): Promise<void> {
-        for (;;) {
-            const nextGoalId = this.options.triggers.nextQueuedGoal();
-            if (nextGoalId === undefined) return;
+        // 对可运行项保持 FIFO；无模型或明确首启失败的单项不能阻塞之后的健康 Goal。
+        for (const nextGoalId of this.options.triggers.dispatchCandidates()) {
+            if (this.isolatedGoals.has(nextGoalId)) continue;
             const goal = await this.options.goals.restore(nextGoalId);
             if (goal === undefined) throw new Error("Queued Goal snapshot is missing");
-            // 没有工作模型的 Goal 不能派发：保持队首记录待派发，等选模命令写入后再由 pump 认领。
-            if (goal.state.modelSelection === undefined) return;
+            if (goal.state.modelSelection === undefined) continue;
             const workspace = goal.definition.triggerContext?.authorization.workspace;
             if (workspace === undefined || !workspace.projectRoot.trim() || !workspace.executionRoot.trim()) throw new Error("Queued Goal has no authorized workspace");
 
@@ -1139,29 +1139,31 @@ export class WorkerScheduler {
             if (slot === undefined) {
                 const workerId = `worker-${randomUUID()}`;
                 const generation = randomUUID();
-                const registration = await createWorkerProcessRegistration(
-                    this.options.dataDirectory,
-                    workerId,
-                    generation,
-                    workspace,
-                    this.options.additionalRoots ?? [],
-                );
-                let process: SupervisorWorkerProcess;
                 try {
-                    process = await SupervisorWorkerProcess.start(this.workerOptions(registration));
+                    const registration = await createWorkerProcessRegistration(this.options.dataDirectory, workerId, generation,
+                        workspace, this.options.additionalRoots ?? []);
+                    let process: SupervisorWorkerProcess;
+                    try {
+                        process = await SupervisorWorkerProcess.start(this.workerOptions(registration));
+                    } catch (error) {
+                        await removeWorkerProcessRegistration(this.options.dataDirectory, workerId);
+                        throw error;
+                    }
+                    slot = { workerId, generation, process, projectRoot: workspace.projectRoot, executionRoot: workspace.executionRoot };
+                    this.workers.set(workerId, slot);
+                    this.observeWorkerExit(slot);
+                    await this.recordWorkerLifecycle(registration.workerId, registration.generation,
+                        { type: "worker_started", pid: await process.probe() });
                 } catch (error) {
-                    await removeWorkerProcessRegistration(this.options.dataDirectory, workerId);
+                    if (error instanceof WorkerExecutionUnavailableError && goal.state.run.status === "created"
+                        && this.options.triggers.holdUnclaimedStart(nextGoalId, goal.state.run.id)) continue;
                     throw error;
                 }
-                slot = { workerId, generation, process, projectRoot: workspace.projectRoot, executionRoot: workspace.executionRoot };
-                this.workers.set(workerId, slot);
-                this.observeWorkerExit(slot);
-                await this.recordWorkerLifecycle(registration.workerId, registration.generation,
-                    { type: "worker_started", pid: await process.probe() });
             }
 
-            const claimed = await this.options.triggers.claimNextGoal(this.options.owner, slot.workerId, slot.generation);
-            if (claimed !== nextGoalId) throw new Error("Goal queue head changed before dispatch");
+            const claimed = await this.options.triggers.claimNextGoal(this.options.owner, slot.workerId, slot.generation, nextGoalId);
+            if (claimed === undefined) continue;
+            if (claimed !== nextGoalId) throw new Error("Goal queue identity changed before dispatch");
             void slot.process.advance(nextGoalId)
                 .then((progress) => this.reportProgress(slot, nextGoalId, progress))
                 .catch(() => undefined);

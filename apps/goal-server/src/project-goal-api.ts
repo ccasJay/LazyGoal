@@ -398,7 +398,11 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         list: () => listProjectGoals(goals, triggers, scheduler),
         setArchived: (goalId, archived) =>
             manageTerminalGoal(goalId, () => runtime.manageGoal.setArchived(goalId, archived)),
-        deleteGoal: (goalId) => manageTerminalGoal(goalId, () => runtime.manageGoal.delete(goalId)),
+        deleteGoal: async (goalId) => {
+            if (!triggers.startBlocked(goalId)) return manageTerminalGoal(goalId, () => runtime.manageGoal.delete(goalId));
+            const outcome = await project.discardUnclaimedStart(goalId);
+            return outcome === "ok" ? { ok: true } : { ok: false, error: outcome };
+        },
         read: async (goalId) => {
             const goal = await readBrowserGoalSession(goalId, goals, runtime.readWorkspaceTrajectory);
             if (goal === undefined) return undefined;

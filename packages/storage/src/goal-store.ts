@@ -370,9 +370,10 @@ export class JsonFileGoalStore implements GoalStore, GoalCatalog {
     }
 
     /**
-     * 删除一个终态 Goal 的目录，包含快照、Run 执行文件与 Goal 级索引。
+     * 删除终态 Goal，或宿主已冻结并确认从未派发的首个 Run，包含快照、Run 执行文件与 Goal 级索引。
      *
      * @param goalId - 要删除的正式工作区 Goal 身份。
+     * @param unclaimedFirstRunId - 仅由已验证首个 Run、无认领史和待处理输入的项目删除入口传入。
      * @returns 快照不存在时为 false；删除成功时为 true。
      * @throws Goal 未终止或文件系统失败时拒绝。
      * @example
@@ -380,11 +381,13 @@ export class JsonFileGoalStore implements GoalStore, GoalCatalog {
      * await store.deleteTerminal("goal-1");
      * ```
      */
-    async deleteTerminal(goalId: string): Promise<boolean> {
+    async deleteTerminal(goalId: string, unclaimedFirstRunId?: string): Promise<boolean> {
         const goal = await this.restore(goalId);
         if (goal === undefined) return false;
         const status = goal.state.run.status;
-        if (!isRunEnded(status)) throw new Error("goal_not_terminal");
+        if (!isRunEnded(status) && !(status === "created" && unclaimedFirstRunId === goal.state.run.id)) {
+            throw new Error("goal_not_terminal");
+        }
         await rm(goalDirectory(this.directory, goalId), { recursive: true, force: true });
         this.revisionHints.delete(goalId);
         return true;

@@ -46,6 +46,7 @@ import { useQueue } from "../hooks/useQueue";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
 import { ContinuationComposer } from "./ContinuationComposer";
 import { ResumeRunButton, RunRecoveryActions, RunRecoveryRow } from "./RunRecoveryControls";
+import { DeleteGoalButton } from "./DeleteGoalButton";
 import { SessionBoundary } from "./error-boundary";
 import { projectSessionTimeline } from "../session-timeline";
 import { selectWaitingArea } from "../session-waiting";
@@ -212,6 +213,7 @@ export function GoalSession({
     dismissCompactNotice,
     commandError,
     draftGoalBusy,
+    draftStartRecovery,
     setCommandError,
     stoppingRunId,
     onSubmitDraftMessage,
@@ -320,6 +322,10 @@ export function GoalSession({
   const waitingGuide = questionPopover ? undefined : waitingArea.guide;
   const continuationAvailable = session?.continuation?.available === true;
   const recoveryRequired = session?.execution?.state === "recoverable";
+  const authoritativeState = control.state.snapshot?.session;
+  const startBlocked = session?.runStatus === "created" && recoveryRequired
+    && authoritativeState?.goalId === session.goalId && authoritativeState.runId === session.currentRunId
+    && authoritativeState.startBlocked === true;
   // 被中断与恢复入口共用同一执行状态来源，保证 Run 徽标与 Resume 按钮同生命周期。
   const currentRunInterrupted = session !== null && isInterruptedRun(session.runStatus, session.execution?.state);
   const workbench = selectWorkbenchActions({
@@ -523,6 +529,7 @@ export function GoalSession({
       archived={activeGoal?.archived === true}
       onArchive={activeGoal && onChangeArchive ? () => void onChangeArchive(activeGoal, !activeGoal.archived) : undefined}
       onDelete={activeGoal ? () => void onDeleteGoal?.(activeGoal) : undefined}
+      allowDeleteUnstarted={startBlocked && fullSession.goalId === session?.goalId && connection.allowsNewDecisions && sessionError === null}
       recordBusy={manageBusyId === fullSession.goalId}
     />
   );
@@ -584,6 +591,15 @@ export function GoalSession({
               </Button>
             </div>
           )}
+          {draftStartRecovery && !commandBusy && (
+            <div className="command-notice" aria-label="Goal creation recovery">
+              <span>{draftStartRecovery.needsOriginalText ? "Re-enter your original message to retry with the same model." : draftStartRecovery.retryable ? "Retry with the original message and model." : "A previous Goal start needs confirmation."}</span>
+              {!draftStartRecovery.needsOriginalText && <Button variant="outline" size="sm" type="button" onClick={() => void draftStartRecovery.onAction()}>
+                {draftStartRecovery.retryable ? draftStartRecovery.reserved ? "Finish original start" : "Retry original message" : "Check creation status"}
+              </Button>}
+              {draftStartRecovery.allowEdit && <Button variant="ghost" size="sm" type="button" onClick={draftStartRecovery.onEdit}>Edit draft</Button>}
+            </div>
+          )}
           {!desktop && draftModelCatalog?.defaultModelNotice && !draftNoticeDismissed && (
             <div className="command-notice" role="status">
               <span>
@@ -636,8 +652,8 @@ export function GoalSession({
                     {renderPermissionControl(false)}
                     {thinkingEffortControl}
                     {!desktop && <CurrentModelControl
-                      label={draftModelName}
-                      enabled={!commandBusy}
+                      label={draftStartRecovery?.modelId ?? draftModelName}
+                      enabled={!commandBusy && !draftStartRecovery}
                       onClick={() => setModelPickerTarget({ kind: "draft" })}
                     />}
                   </>
@@ -645,7 +661,7 @@ export function GoalSession({
                 sendControls={desktop && <>
                   <div className="desktop-context-slot" />
                   <div className="desktop-model-slot">
-                    <CurrentModelControl label={draftModelName} enabled={!commandBusy}
+                    <CurrentModelControl label={draftStartRecovery?.modelId ?? draftModelName} enabled={!commandBusy && !draftStartRecovery}
                       onClick={() => setModelPickerTarget({ kind: "draft" })} />
                   </div>
                   <div className="desktop-stop-slot" />
@@ -656,7 +672,7 @@ export function GoalSession({
                   onDraftTextChange(current => current === draftText ? "" : current);
                   if (includedSkill) onDraftSkillChange(current => current === draftSkill ? undefined : current);
                 }}
-                submitBlocked={draftModelId === null || scopeBlocked}
+                submitBlocked={scopeBlocked || (draftStartRecovery ? !draftStartRecovery.needsOriginalText : draftModelId === null)}
                 submitBlockedReason={draftSubmitBlockedReason}
               />
             </div>
@@ -1009,9 +1025,15 @@ export function GoalSession({
               {session.runStatus === "created" && (recoveryRequired ? (
                 <RunRecoveryRow
                   resume={workbench.resume}
-                  busy={commandBusy}
+                  busy={commandBusy || (startBlocked && unverifiedActions.some(action => action.actionId === "resume"))}
                   metrics={metricsByGoal[session.goalId]}
                   modelLabel={currentModelName}
+                  startBlocked={startBlocked}
+                  chooseModel={startBlocked && !session.currentModelId && canSwitchCurrentModel
+                    ? () => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId }) : undefined}
+                  deleteAction={startBlocked && activeGoal && onDeleteGoal && <DeleteGoalButton key={session.goalId}
+                    title={goalDisplayTitle(session)} disabled={commandBusy || !connection.allowsNewDecisions || sessionError !== null || manageBusyId === session.goalId || unverifiedActions.some(action => action.actionId === "resume")}
+                    busy={manageBusyId === session.goalId} onDelete={() => void onDeleteGoal(activeGoal)} />}
                   onResume={onSubmitResume}
                 />
               ) : (

@@ -208,7 +208,9 @@ export function useGoals({
           return;
         }
       } else if (receipt.status === "rejected") {
-        setManageError("Deletion failed: the Goal is not in a terminal state or has pending inputs.");
+        setManageError(goal.runStatus === "created" && goal.execution?.state === "recoverable"
+          ? "This Goal could not be deleted. Its start may have changed. Check its current status before trying again."
+          : "Deletion failed: the Goal is not in a terminal state or has pending inputs.");
         await refreshGoals();
         return;
       }

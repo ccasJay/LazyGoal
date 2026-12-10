@@ -77,7 +77,7 @@
 | GoalSessionContext | 局部持有 Goal 窄状态、固定 Activity 页、按需完整会话及视图状态。 | [Goal Board](../README.md) | [上下文契约](../src/context/GoalSessionContext.tsx) |
 | RunControlContext | 隔离支持的命令分发、控制意图状态与原子单飞防重锁；不持有普通消息队列。 | [Goal Board](../README.md) | [模块说明](./overview.md) |
 | `/compact` 命令 | 续接输入框识别的无参 Slash 命令；只提交一次 `compact` 会话输入，不写入对话，失败时展示稳定原因。 | [Goal Board](../README.md) | [输入分发](../src/types.ts)、[运行命令](../src/hooks/useRunCommands.ts) |
-| New Goal 草稿 | 仅保存在页面状态的未提交首个意图；提交结果不明时保留原身份，受理成功后由服务端 Goal 与 Trigger 收据接管。 | [Goal Board](../README.md) | [MessageComposer](../src/components/MessageComposer.tsx) |
+| New Goal 草稿 | 未提交正文不写入浏览器存储。首次提交不明时按原 Goal／inputId 查收据，读取失败不重发；本标签页仅缓存收据身份、模型／技能选择及正文摘要；刷新后先核验，明确未命中且重新输入原文才重试。读到 404 不代表原请求已经结束，只能按原样重试。只有明确的 execution_unavailable 受理前拒绝才允许改草稿；已有 pending 首条记录但尚未发布时只能完成原提交，不另建 Goal；已删除收据不重放。已持久化且服务端确认 Worker 从未认领的 Goal 显示 Retry start 与需二次确认的 Delete goal；未确认的执行状态不可按未启动删除。 | [Goal Board](../README.md) | [MessageComposer](../src/components/MessageComposer.tsx) |
 | Runtime Skill 选择 | 用目录确认的来源和版本作为新建、续发或排队意图的一部分；未发送选择与当前已激活 Skill 分开。已激活来源由服务端投影，Agent 调用沿用 Activity 和 Trajectory。 | [Goal Board](../README.md) | [Runtime Skills](./overview.md#runtime-skills)、[输入区](../src/components/MessageComposer.tsx) |
 | 新 Goal 输入 | 输入框只创建 Goal 并提交首个意图；Steer 与队列操作仍不提供。 | [Goal Board](../README.md) | [输入区](../src/components/MessageComposer.tsx)、[会话视图](../src/components/GoalSession.tsx) |
 | 终态续接输入 | 仅在宿主投影 `continuation.available` 时出现在 Activity：手动创建、当前 Run 已结算终态且连接已确认。提交绑定该终态 Run；结果不明按原 `inputId` 核验，不自动重发；非手动来源或运行中的 Goal 不显示输入框。 | [Goal Board](../README.md) | [输入区](../src/components/MessageComposer.tsx)、[会话视图](../src/components/GoalSession.tsx) |

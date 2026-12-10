@@ -1,12 +1,10 @@
 import { Button } from "./components/ui/button";
 import { Label } from "./components/ui/label";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "./components/ui/alert-dialog";
+import { DeleteGoalButton } from "./components/DeleteGoalButton";
 import { goalDisplayTitle } from "./types";
-import { useRef } from "react";
 
 import { SpecDraftsPanel } from "./spec-drafts";
-import { Check, Circle, Clock3, Shield, Archive, Trash2, X } from "lucide-react";
+import { Check, Circle, Clock3, Shield, Archive, X } from "lucide-react";
 
 import type {
   BrowserGoalSession,
@@ -39,6 +37,7 @@ export function GoalDetails({
   onArchive,
   onDelete,
   recordBusy = false,
+  allowDeleteUnstarted = false,
 }: {
   session: BrowserGoalSession;
   tab: Exclude<SessionTab, "Activity">;
@@ -51,8 +50,8 @@ export function GoalDetails({
   onArchive?: () => void;
   onDelete?: () => void;
   recordBusy?: boolean;
+  allowDeleteUnstarted?: boolean;
 }) {
-  const deleteConfirmationOpen = useRef(false);
   if (tab === "Plan") {
     const plan = session.goalPlan;
     if (plan === undefined) return null;
@@ -162,29 +161,8 @@ export function GoalDetails({
         <div className="goal-record-actions">
           {onArchive && <Button variant="ghost" size="sm" type="button" className="goal-archive-action" disabled={recordBusy || !terminal} onClick={onArchive}><Archive size={14} /> {archived ? "Unarchive goal" : "Archive goal"}</Button>}
           {onDelete && (
-            <AlertDialog key={session.goalId} onOpenChange={open => { deleteConfirmationOpen.current = open; }}>
-              <AlertDialogTrigger asChild>
-                <Button variant="ghost" size="sm" type="button" disabled={recordBusy || !terminal}>
-                  <Trash2 size={14} aria-hidden="true" /> {recordBusy ? "Deleting…" : "Delete goal"}
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
-                <AlertDialogHeader>
-                  <AlertDialogTitle className="break-words">Delete {goalDisplayTitle(session)}?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    This permanently removes this Goal and its saved history from the workspace. You cannot undo this.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction className="destructive-confirm" onClick={() => {
-                    if (!deleteConfirmationOpen.current || recordBusy || !terminal) return;
-                    deleteConfirmationOpen.current = false;
-                    onDelete();
-                  }}>Delete goal</AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+            <DeleteGoalButton key={session.goalId} title={goalDisplayTitle(session)} busy={recordBusy}
+              disabled={recordBusy || !(terminal || allowDeleteUnstarted)} onDelete={onDelete} />
           )}
         </div>
       </section>}

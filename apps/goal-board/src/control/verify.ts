@@ -1,6 +1,6 @@
 import type { BrowserControlIntentCommand } from "../../../../packages/web-contracts/src/index";
 import { permissionProfilesEqual } from "../permission-profile";
-import { browserApi } from "../api";
+import { BrowserApiError, browserApi } from "../api";
 import type { ControlVerification } from "./types";
 
 /** 核验结论；只有 `not_applied` 允许以原身份重试，`expired` 表示目标 Run 已变化。 */
@@ -43,19 +43,24 @@ export async function verifyControlIntent(intent: BrowserControlIntentCommand): 
   }
 }
 
-async function verifyCreateSession(goalId: string, inputId: string): Promise<ControlVerification> {
+/**
+ * 核验首条消息的持久收据；pending 已预留原身份，未发布到队列，只允许原样完成提交。
+ * 只有明确的 Goal 404 或未命中收据才允许重试。读取失败不能视为未创建。
+ * @example await verifyCreateSession(goalId, inputId);
+ */
+export async function verifyCreateSession(goalId: string, inputId: string): Promise<ControlVerification> {
   try {
-    const state = await browserApi.readGoalSessionState(goalId);
-    if (state.goal.goalId !== goalId) return "unknown";
-  } catch {
-    return "not_applied";
-  }
-  try {
-    const receipt = await browserApi.readInputReceipt(goalId, inputId);
-    if (!receipt.ok) return "unknown";
-    return receiptVerdict(receipt);
-  } catch {
-    return "unknown";
+    const result = await browserApi.readInputReceipt(goalId, inputId);
+    if (!result.ok) return "unknown";
+    if (!result.found) return "not_applied";
+    const receipt = result.receipt;
+    if (receipt?.goalId !== goalId || receipt.inputId !== inputId || receipt.kind !== "message") return "unknown";
+    if (receipt.status === "pending") return "unpublished";
+    if (receipt.status === "cleared") return "expired";
+    return receipt.status === "applied" ? "applied" : "unknown";
+  } catch (error) {
+    return error instanceof BrowserApiError && error.status === 404 && error.code.toLowerCase() === "goal_not_found"
+      ? "not_applied" : "unknown";
   }
 }
 
