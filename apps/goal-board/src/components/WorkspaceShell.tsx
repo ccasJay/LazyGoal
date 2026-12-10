@@ -25,8 +25,8 @@ import { DockButton, DockColumnResize, DockSideResize } from "./DockChrome";
 import { MainTabStrip } from "./MainTabStrip";
 import { Tabs, TabsContent } from "./ui/tabs";
 import { TooltipProvider } from "./ui/tooltip";
-import { DEFAULT_DOCK, DOCK_COLUMNS, dockAppearance, resizeDockColumn, setDockPanel,
-  type DockColumn, type DockPanel, type DockPreference, type FocusRegion } from "../dock-layout";
+import { DEFAULT_DOCK, DOCK_COLUMNS, dockAppearance, dockSplitPose, resizeDockColumn, setDockPanel,
+  type DockColumn, type DockPanel, type DockPreference, type DockSplitPose, type FocusRegion } from "../dock-layout";
 import { selectWaitingArea } from "../session-waiting";
 import { selectConnectionPresentation } from "../connection-presentation";
 import "../docked-workbench.css";
@@ -58,7 +58,7 @@ const FilesPane = lazy(() => import("../files/FilesPane"));
 const FileTreePane = lazy(() => import("../files/FileTreePane"));
 
 type FocusViewport = { element: HTMLElement; left: number; top: number };
-type PendingFocusViewport = FocusViewport & { region: FocusRegion; scope: string };
+type PendingFocusViewport = FocusViewport & { scope: string };
 
 type ColumnSizing = { frame: string; widths: NonNullable<DockPreference["widths"]>; detailsWidth: number };
 
@@ -104,10 +104,12 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
   const [goalInformation, setGoalInformation] = useState(DEFAULT_GOAL_INFORMATION);
   const [dockPreference, setDockPreference] = useState(DEFAULT_DOCK);
   const [columnSizing, setColumnSizing] = useState<ColumnSizing | null>(null);
+  const [splitMotion, setSplitMotion] = useState<{ frame: string; pose: DockSplitPose; settling?: boolean } | null>(null);
+  const splitAnimation = useRef<number | undefined>(undefined);
   const [focusedDock, setFocusedDock] = useState<"chat" | "tree" | "details" | "main" | null>("chat");
   const [workbenchFocus, setWorkbenchFocus] = useState<{
     scope: string; region: FocusRegion; opener: HTMLElement;
-    viewport?: FocusViewport;
+    viewports: readonly FocusViewport[];
   } | null>(null);
   const [pendingViewports, setPendingViewports] = useState<readonly PendingFocusViewport[]>([]);
   const touchedDock = useRef(false);
@@ -343,12 +345,17 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
   }
 
   const contentRef = useRef<HTMLElement>(null);
-  const [contentWidth, setContentWidth] = useState(window.innerWidth);
+  const [{ width: contentWidth, gap }, setContentSize] = useState({ width: window.innerWidth, gap: 1 });
   useLayoutEffect(() => {
     const content = contentRef.current;
     if (!content) return;
     // 观测包含所有区域的外层，避免因开关侧栏而在断点之间来回变化。
-    const measure = () => setContentWidth(content.clientWidth);
+    const measure = () => {
+      const width = content.clientWidth;
+      // 拖动预览会把可见接缝一起收纳，基准仍取主题的分隔线宽度。
+      const gap = Number.parseFloat(getComputedStyle(content).getPropertyValue("--border-width")) || 0;
+      setContentSize(previous => previous.width === width && previous.gap === gap ? previous : { width, gap });
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(content);
@@ -370,20 +377,31 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
   const focused = workbenchFocus?.scope === focusScope ? workbenchFocus : null;
   const layout: Parameters<typeof dockAppearance>[0] = {
     width: contentWidth, preference: dockPreference, navigator: !collapsed, narrowPanel: focusedDock,
-    focusRegion: focused?.region ?? null, ...(mainRegion === undefined ? {} : { mainRegion }), enabled: controlsEnabled, project: !sessionVisible,
-    draft: app.draftSessionOpen, detailsWidth: goalInformation.width };
+    focusRegion: null, ...(mainRegion === undefined ? {} : { mainRegion }), enabled: controlsEnabled, project: !sessionVisible,
+    draft: app.draftSessionOpen, detailsWidth: goalInformation.width, gap };
   const restingPlan = dockAppearance(layout);
-  const columnFrame = `${preferenceScope}/${contentWidth}/${restingPlan.areas}/${goalInformation.width}`;
+  const columnFrame = JSON.stringify([preferenceScope, focusScope, contentWidth, gap, restingPlan.areas, goalInformation.width]);
   const currentColumnFrame = useRef(columnFrame);
   useLayoutEffect(() => {
     currentColumnFrame.current = columnFrame;
     setColumnSizing(previous => previous?.frame === columnFrame ? previous : null);
+    setSplitMotion(previous => previous?.frame === columnFrame ? previous : null);
+    return () => {
+      if (splitAnimation.current !== undefined) cancelAnimationFrame(splitAnimation.current);
+      splitAnimation.current = undefined;
+    };
   }, [columnFrame]);
   const activeSizing = columnSizing?.frame === columnFrame ? columnSizing : null;
-  const plan = activeSizing === null ? restingPlan : dockAppearance({ ...layout,
+  const normalPlan = activeSizing === null ? restingPlan : dockAppearance({ ...layout,
     preference: { ...dockPreference, widths: activeSizing.widths }, detailsWidth: activeSizing.detailsWidth });
-  const divider = (column: DockColumn, label: string) => {
-    const boundary = plan.boundaries[column];
+  const split = normalPlan.split;
+  const pose = splitMotion?.frame === columnFrame ? splitMotion.pose : undefined;
+  const plan = focused !== null && pose === undefined
+    ? dockAppearance({ ...layout, focusRegion: focused.region }) : normalPlan;
+  const collapsing = (slot: "workspace" | "chat" | "stage" | "tree" | "details") =>
+    pose?.focus != null && slot !== (pose.focus === "chat" ? "chat" : "stage");
+  const divider = (column: Exclude<DockColumn, "chat">, label: string) => {
+    const boundary = pose === undefined ? plan.boundaries[column] : undefined;
     if (!boundary) return null;
     const remember = (widths: ColumnSizing["widths"]) =>
       setDockPreference(current => ({ ...current, widths: { ...current.widths, ...widths } }));
@@ -423,6 +441,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
     visitedDocuments.current.get(filesScopeKey)?.add(activeTab.id);
   }, [filesScopeKey, treeVisible, architectureVisible, previewVisible, activeTab?.id]);
   const graphPane = useRef<HTMLElement>(null);
+  const stagePane = useRef<HTMLDivElement>(null);
   const chatPane = useRef<HTMLElement>(null);
   const mainEmpty = useRef<HTMLElement>(null);
   const [sourceIntent, setSourceIntent] = useState<{ scope: string; tabId: MainTab["id"] } | null>(null);
@@ -448,13 +467,32 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
     });
   }
 
+  function captureViewports(): readonly FocusViewport[] {
+    const elements = [
+      chatPane.current?.querySelector<HTMLElement>(".timeline"),
+      ...(stagePane.current?.querySelectorAll<HTMLElement>(
+        '.main-tabbar, [data-main-panel][data-state="active"] :is(.cm-scroller, .architecture-canvas, .tr-records, .tr-inspector, .detail-panel)',
+      ) ?? []),
+    ];
+    return elements.flatMap(element => element?.getClientRects().length
+      ? [{ element, left: element.scrollLeft, top: element.scrollTop }] : []);
+  }
+
+  function restoreViewports(viewports: readonly FocusViewport[], scope = focusScope) {
+    if (scope === null || viewports.length === 0) return;
+    setPendingViewports(previous => [
+      ...previous.filter(item => !viewports.some(viewport => viewport.element === item.element)),
+      ...viewports.map(viewport => ({ ...viewport, scope })),
+    ]);
+  }
+
+  function enterFocus(region: FocusRegion, opener: HTMLElement, viewports = captureViewports()) {
+    if (focusScope !== null) setWorkbenchFocus({ scope: focusScope, region, opener, viewports });
+  }
+
   function leaveFocus(returnFocus: boolean) {
     if (focused === null) return;
-    const viewport = focused.viewport;
-    if (viewport) {
-      setPendingViewports(previous => [...previous.filter(item => item.element !== viewport.element),
-        { ...viewport, scope: focused.scope, region: focused.region }]);
-    }
+    restoreViewports(focused.viewports, focused.scope);
     setWorkbenchFocus(null);
     if (returnFocus) requestAnimationFrame(() => {
       if (focused.opener.isConnected && focused.opener.getClientRects().length) focused.opener.focus({ preventScroll: true });
@@ -503,16 +541,106 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
     return <DockButton label={active ? `Restore ${title} layout` : `Focus ${title}`} aria-pressed={active}
       data-focus-control={region} onClick={event => {
         if (active) leaveFocus(true);
-        else if (focusScope !== null) {
-          const element = region === "architecture" ? graphPane.current?.querySelector<HTMLElement>(".architecture-canvas")
-            : region === "preview" ? document.querySelector<HTMLElement>("#dock-preview [data-state=active] .cm-scroller") : null;
-          setWorkbenchFocus({ scope: focusScope, region, opener: event.currentTarget,
-            ...(element ? { viewport: { element, left: element.scrollLeft, top: element.scrollTop } } : {}),
-          });
-        }
+        else enterFocus(region, event.currentTarget);
       }}>
       {active ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
     </DockButton>;
+  }
+
+  function splitDivider() {
+    if (split === undefined) return null;
+    const from = focused?.region ?? null;
+    const edgePosition = from === "main" ? 0 : split.width;
+
+    const resize = (requested: number) => {
+      const width = Math.min(split.chat.max, Math.max(split.chat.min, Math.round(requested)));
+      if (Math.abs(requested - split.chat.width) < 0.25) return;
+      const before = Object.fromEntries(Object.entries(normalPlan.boundaries).map(([name, range]) => [name, range.width]));
+      setColumnSizing({ frame: columnFrame, widths: { ...before, chat: width }, detailsWidth: normalPlan.detailsSize });
+      setDockPreference(current => ({ ...current, widths: { ...current.widths, chat: width } }));
+    };
+
+    const startWidth = from === null ? split.chat.width : edgePosition;
+    const boundary = from === null ? { ...split.chat, width: pose?.chatWidth ?? startWidth }
+      : { width: startWidth, min: 0, max: split.width };
+    const x = pose?.x ?? (from === null ? split.origin + split.chat.width : edgePosition);
+    const edge = x <= 0 ? "start" : x >= split.width ? "end" : undefined;
+    return <DockColumnResize column="chat" label="Chat" boundary={boundary}
+      floating={{ x, edge, focused: from !== null }} disabled={splitMotion?.settling}
+      onResize={resize}
+      onCancel={() => setSplitMotion(null)}
+      onReset={() => {
+        if (from !== null) { leaveFocus(true); return; }
+        setColumnSizing(null);
+        setDockPreference(current => ({ ...current, widths: { ...current.widths, chat: DOCK_COLUMNS.chat.initial } }));
+      }}
+      onBegin={opener => {
+        const viewports = captureViewports();
+        let previewed = false;
+        const restoreGesture = () => {
+          if (from === null) restoreViewports(viewports);
+          else requestAnimationFrame(() => {
+            for (const item of viewports) {
+              if (item.element.getClientRects().length) item.element.scrollTo({ left: item.left, top: item.top });
+            }
+          });
+        };
+        const settleBack = (position: number) => {
+          const rest = from === null ? split.origin + split.chat.width : edgePosition;
+          if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || rest === position) {
+            setSplitMotion(null);
+            restoreGesture();
+            return;
+          }
+          const started = performance.now();
+          const frame = (now: number) => {
+            if (currentColumnFrame.current !== columnFrame) return;
+            const progress = Math.min(1, (now - started) / 140);
+            if (progress === 1) {
+              setSplitMotion(null);
+              restoreGesture();
+              splitAnimation.current = undefined;
+            } else {
+              const x = rest + (position - rest) * (1 - progress) ** 3;
+              setSplitMotion({ frame: columnFrame, pose: dockSplitPose(split, x, from), settling: true });
+              splitAnimation.current = requestAnimationFrame(frame);
+            }
+          };
+          setSplitMotion({ frame: columnFrame, pose: dockSplitPose(split, position, from), settling: true });
+          splitAnimation.current = requestAnimationFrame(frame);
+        };
+        return {
+          resize: (requested, commit) => {
+            if (currentColumnFrame.current !== columnFrame) return;
+            const position = (from === null ? split.origin : 0) + requested;
+            const next = dockSplitPose(split, position, from);
+            if (!commit) {
+              previewed ||= next.focus !== null;
+              setSplitMotion({ frame: columnFrame, pose: next });
+              return;
+            }
+            if (from !== null) {
+              if (next.focus === null) { setSplitMotion(null); leaveFocus(true); }
+              else if (previewed && position !== edgePosition) settleBack(position);
+              else setSplitMotion(null);
+            } else if (next.focus !== null && !next.full) {
+              settleBack(position);
+            } else {
+              setSplitMotion(null);
+              if (next.full && next.focus !== null) enterFocus(next.focus, opener, viewports);
+              else {
+                resize(next.chatWidth);
+                if (previewed) restoreGesture();
+              }
+            }
+          },
+          cancel: () => {
+            if (currentColumnFrame.current !== columnFrame) return;
+            setSplitMotion(null);
+            if (previewed) restoreGesture();
+          },
+        };
+      }} />;
   }
 
   function activateDock(panel: "chat" | "tree" | "details") {
@@ -537,7 +665,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
   }
 
   function revealMain() {
-    leaveFocus(false);
+    if (focused?.region === "chat") leaveFocus(false);
     setFocusedDock("main");
     if (mobile) setCollapsed(true);
   }
@@ -551,7 +679,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
   function launchFiles() {
     if (filesScopeKey === null) return;
     const next = changeMain(openMainFiles);
-    if (next?.active === "files" && !mobile && !shown("tree")) activateDock("tree");
+    if (next?.active === "files" && !mobile && focused?.region !== "main" && !shown("tree")) activateDock("tree");
     revealMain();
   }
 
@@ -563,10 +691,9 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
     if (next?.active === null || next === null) return;
     if (target.kind === "function") {
       const canvas = graphPane.current?.querySelector<HTMLElement>(".architecture-canvas");
+      const saved = focused?.viewports.find(viewport => viewport.element === canvas);
       graphReturns.current.set(next.active, { scope: filesScopeKey, opener: trigger,
-        scroll: focused?.region === "architecture" && focused.viewport
-          ? { left: focused.viewport.left, top: focused.viewport.top }
-          : canvas ? { left: canvas.scrollLeft, top: canvas.scrollTop } : undefined });
+        scroll: saved ? { left: saved.left, top: saved.top } : canvas ? { left: canvas.scrollLeft, top: canvas.scrollTop } : undefined });
       setSourceIntent({ scope: filesScopeKey, tabId: next.active });
     } else setSourceIntent(null);
     revealMain();
@@ -746,14 +873,15 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
         <TooltipProvider delayDuration={240}>
           <div className="app-frame docked-app" data-focus-region={focused?.region}>
             <main className="docked-body" ref={contentRef} data-room={plan.room} data-activity-width={activityWidth}
-              style={{ gridTemplateColumns: plan.columns, gridTemplateAreas: plan.areas }}>
+              data-split-preview={pose?.focus ?? undefined}
+              style={{ gridTemplateColumns: pose?.columns ?? plan.columns, gridTemplateAreas: plan.areas, columnGap: pose?.gap }}>
               <section id="dock-workspace" className="docked-slot docked-workspace workspace-sidebar" data-dock-slot="workspace"
-                aria-label="Workspace navigation" hidden={!shown("workspace")}>
+                aria-label="Workspace navigation" hidden={!shown("workspace")} inert={collapsing("workspace")}>
                 {navigation}
               </section>
               {divider("workspace", "Workspace navigation")}
               <FilesContext.Provider value={filesScope ? { scope: filesScope, open: openFiles, watermarks: app.sessionContextValue.activityPage?.window ?? [] } : null}>
-                <section id="dock-chat" ref={chatPane} className="docked-slot docked-chat" data-dock-slot="chat" aria-label="Chat" hidden={!chatVisible}>
+                <section id="dock-chat" ref={chatPane} className="docked-slot docked-chat" data-dock-slot="chat" aria-label="Chat" hidden={!chatVisible} inert={collapsing("chat")}>
                   <header className="dock-header dock-chat-header" tabIndex={-1}>
                     <h2 title={app.activeGoal?.intent}><MessageSquare aria-hidden="true" />
                       {app.activeGoal && !app.draftSessionOpen ? goalDisplayTitle(app.activeGoal) : "New goal"}</h2>
@@ -791,8 +919,8 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                     </Popover>
                   </SessionBoundary>}
                 </section>
-                {divider("chat", "Chat")}
-                <div className="docked-slot docked-stage" data-dock-slot="stage" hidden={!plan.hasStage}>
+                {splitDivider()}
+                <div id="dock-main" ref={stagePane} className="docked-slot docked-stage" data-dock-slot="stage" hidden={!plan.hasStage} inert={collapsing("stage")}>
                   <section className="dock-overview" hidden={sessionVisible}>
                     {preferenceNotice !== undefined && <div className="state-stale" role="status">
                       <span>{preferenceNotice}</span><DockButton label="Dismiss layout notice" onClick={() => setPreferenceNotice(undefined)}><X aria-hidden="true" /></DockButton>
@@ -826,6 +954,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                         <h2>{app.activeGoal ? goalDisplayTitle(app.activeGoal) : "New goal"}</h2>
                         <p>{filesScope ? "Open a file, Architecture, or Trajectory." : "Open Chat to continue."}</p>
                         <div className="dock-actions">
+                          {filesScope && focusControl("main", "Main Work Area")}
                           {filesScope ? <>
                             <DockButton label="Open files" onClick={launchFiles}><FolderTree aria-hidden="true" /></DockButton>
                             <DockButton label="Open Architecture" onClick={() => openTool("architecture")}><Network aria-hidden="true" /></DockButton>
@@ -838,8 +967,9 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                           {filesScope && (architectureVisible || visitedArchitecture === filesScopeKey) &&
                             <SessionBoundary label="Architecture" onReload={() => window.location.reload()}>
                               <ArchitecturePage key={filesScopeKey!} projectId={filesScope.projectId} goalId={filesScope.goalId}
-                                workspace={executionWorkspace} visible={architectureVisible} focusControl={focusControl("architecture", "Architecture")}
-                                transientViewport={focused?.region === "architecture" || pendingViewports.some(item => item.scope === focusScope && item.region === "architecture")}
+                                workspace={executionWorkspace} visible={architectureVisible} focusControl={focusControl("main", "Architecture")}
+                                transientViewport={focused !== null || pose?.focus != null
+                                  || pendingViewports.some(item => item.scope === focusScope && graphPane.current?.contains(item.element))}
                                 onViewConversation={() => activateDock("chat")}
                                 onOpenSource={(path, anchor, title, trigger) => openFiles({ kind: "function", path, anchor, title }, trigger)} />
                             </SessionBoundary>}
@@ -854,7 +984,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                               <FilesPane key={filesScopeKey!} scope={filesScope} scopeKey={filesScopeKey!}
                                 target={tab.kind === "files" ? { kind: "browse" } : tab.target} editorDrafts={fileEditorDrafts}
                                 onPinDraft={() => changeMain(previous => pinMainTab(previous, tab.id))}
-                                focusControl={focusControl("preview", "File Preview")}
+                                focusControl={focusControl("main", "File Preview")}
                                 focusBack={active && mobile && sourceIntent?.scope === filesScopeKey && sourceIntent?.tabId === tab.id}
                                 onBackToArchitecture={tab.kind === "document" && tab.target.kind === "function" ? () => backToArchitecture(tab.id) : undefined}
                                 onTree={() => activateDock("tree")} />
@@ -864,11 +994,11 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                       </div>
                       <section id="dock-inspection" className="main-inspection-group" hidden={mainRegion !== "inspection"} aria-label="Run inspection">
                         <TabsContent value="trajectory" forceMount data-main-panel className="docked-inspection" inert={activeTab?.kind !== "trajectory"}>
-                          <header className="dock-header"><h2><ListTree aria-hidden="true" />Trajectory</h2></header>
+                          <header className="dock-header"><h2><ListTree aria-hidden="true" />Trajectory</h2>{focusControl("main", "Main Work Area")}</header>
                           <div ref={setTrajectoryMount} className="dock-inspection-body" />
                         </TabsContent>
                         <TabsContent value="plan" forceMount data-main-panel className="docked-inspection" inert={activeTab?.kind !== "plan"}>
-                          <header className="dock-header"><h2><ListChecks aria-hidden="true" />Plan</h2></header>
+                          <header className="dock-header"><h2><ListChecks aria-hidden="true" />Plan</h2>{focusControl("main", "Main Work Area")}</header>
                           <div ref={setPlanMount} className="dock-inspection-body" />
                         </TabsContent>
                       </section>
@@ -876,7 +1006,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                   </Tabs>
                 </div>
                 {divider("tree", "File Tree")}
-                <div id="dock-tree" className="docked-slot" data-dock-slot="tree" hidden={!treeVisible}>
+                <div id="dock-tree" className="docked-slot" data-dock-slot="tree" hidden={!treeVisible} inert={collapsing("tree")}>
                   {filesScope && (treeVisible || visitedTree === filesScopeKey) && <Suspense fallback={<p role="status">Opening File Tree…</p>}>
                     <FileTreePane key={filesScopeKey!} scope={filesScope} visible={treeVisible}
                       selected={activeTab?.kind === "document" && (activeTab.target.kind === "current" || activeTab.target.kind === "function") ? activeTab.target.path : undefined}

@@ -181,3 +181,9 @@
   inline-size: var(--border-width); pointer-events: none;
 }
 .dock-column-resize:is(:hover, [data-dragging])::after { background: var(--focus-ring); }
+
+/* 共享边界始终为同一元素，外侧最大位置也可在窗内反拖。 */
+.dock-split-resize { position: absolute; inset-block: 0; transform: translateX(-50%); }
+.dock-split-resize[data-edge="start"] { transform: none; }
+.dock-split-resize[data-edge="end"] { transform: translateX(-100%); }
+.docked-body[data-split-preview] > [inert] { pointer-events: none; }

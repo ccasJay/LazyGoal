@@ -18,14 +18,29 @@ export const DockButton = forwardRef<HTMLButtonElement, Omit<ButtonProps, "size"
 ));
 DockButton.displayName = "DockButton";
 
-/** 工作台分隔线：鼠标、触控和键盘都操作同一可见边界。 */
-export function DockColumnResize({ column, label, boundary, onResize, onCancel, onReset }: {
+type ResizeGesture = { resize: (width: number, commit: boolean) => void; cancel: () => void };
+
+/**
+ * 工作台分隔线：鼠标、触控和键盘都操作同一可见边界。
+ * @remarks 共享边界悬在网格之上，收纳或恢复时不卸载捕获指针的元素。
+ * @example
+ * ```tsx
+ * <DockColumnResize column="chat" label="Chat" boundary={boundary} onResize={resize}
+ *   onCancel={cancel} onReset={reset} floating={{ x }} />
+ * ```
+ */
+export function DockColumnResize({ column, label, boundary, onResize, onCancel, onReset, floating, onBegin, disabled }: {
   column: DockColumn;
   label: string;
   boundary: DockColumnBoundary;
   onResize: (width: number, commit: boolean) => void;
   onCancel: () => void;
   onReset: () => void;
+  /** 共享边界相对于工作区的像素位置；完全专注后把命中范围留在窗内。 */
+  floating?: { x: number; edge?: "start" | "end"; focused?: boolean };
+  /** 捕获当前布局与滚动位置；后续帧和取消都由此手势处理。 */
+  onBegin?: (opener: HTMLElement) => ResizeGesture;
+  disabled?: boolean;
 }) {
   const drag = useRef<{ id: number; startX: number; startWidth: number; resize: typeof onResize; cancel: typeof onCancel } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -37,15 +52,19 @@ export function DockColumnResize({ column, label, boundary, onResize, onCancel, 
     setDragging(false);
     active.cancel();
   };
-  return <div role="separator" className="dock-column-resize" data-column={column} data-dragging={dragging || undefined}
-    tabIndex={0} style={{ gridArea: column }}
-    aria-controls={`dock-${column}`} aria-label={`Resize ${label}`} aria-orientation="vertical"
+  return <div role="separator" className={floating ? "dock-column-resize dock-split-resize" : "dock-column-resize"}
+    data-column={column} data-dragging={dragging || undefined} data-edge={floating?.edge}
+    tabIndex={0} style={floating ? { left: floating.x } : { gridArea: column }}
+    aria-disabled={disabled || undefined}
+    aria-controls={floating ? "dock-chat dock-main" : `dock-${column}`}
+    aria-label={floating?.focused ? "Restore Chat and Main split" : `Resize ${label}`} aria-orientation="vertical"
     aria-valuemin={boundary.min} aria-valuemax={boundary.max} aria-valuenow={boundary.width}
     aria-valuetext={`${boundary.width} pixels`}
     onPointerDown={event => {
-      if (event.button !== 0 || !event.isPrimary || drag.current !== null) return;
+      if (disabled || event.button !== 0 || !event.isPrimary || drag.current !== null) return;
       event.preventDefault();
-      drag.current = { id: event.pointerId, startX: event.clientX, startWidth: boundary.width, resize: onResize, cancel: onCancel };
+      const gesture = onBegin?.(event.currentTarget) ?? { resize: onResize, cancel: onCancel };
+      drag.current = { id: event.pointerId, startX: event.clientX, startWidth: boundary.width, ...gesture };
       event.currentTarget.focus({ preventScroll: true });
       event.currentTarget.setPointerCapture(event.pointerId);
       setDragging(true);
@@ -63,7 +82,7 @@ export function DockColumnResize({ column, label, boundary, onResize, onCancel, 
     }}
     onPointerCancel={event => { if (drag.current?.id === event.pointerId) cancel(); }}
     onLostPointerCapture={event => { if (drag.current?.id === event.pointerId) cancel(); }}
-    onDoubleClick={onReset}
+    onDoubleClick={() => { if (!disabled) onReset(); }}
     onKeyDown={event => {
       if (drag.current !== null) {
         if (event.key === "Escape") {
@@ -74,7 +93,14 @@ export function DockColumnResize({ column, label, boundary, onResize, onCancel, 
         }
         return;
       }
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (disabled || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (floating?.focused) {
+        if (event.key === "Enter" || event.key === (floating.edge === "end" ? "ArrowLeft" : "ArrowRight")) {
+          event.preventDefault();
+          onReset();
+        }
+        return;
+      }
       const step = event.shiftKey ? 40 : 16;
       const value = event.key === "ArrowLeft" ? boundary.width - direction * step
         : event.key === "ArrowRight" ? boundary.width + direction * step
