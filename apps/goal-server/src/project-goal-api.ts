@@ -212,6 +212,7 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             provider: model.provider,
             availabilitySource: model.availabilitySource,
             metadataSource: model.metadataSource,
+            ...(model.agentCapabilitiesConfirmed === true ? { agentCapabilitiesConfirmed: true } : {}),
             selectable: model.selectable,
             ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
             ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),

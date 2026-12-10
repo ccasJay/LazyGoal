@@ -47,6 +47,8 @@ export interface LlmModelDescriptor {
     readonly availabilitySource: ModelAvailabilitySource;
     /** 元数据来源。 */
     readonly metadataSource: ModelMetadataSource;
+    /** 目录元数据明确声明文本生成和工具调用均可用；缺省不代表支持。 */
+    readonly agentCapabilitiesConfirmed?: boolean | undefined;
     /** 当前协议实现与容量条件下是否允许被选择。 */
     readonly selectable: boolean;
     /** 不可选择的具体原因。 */

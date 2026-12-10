@@ -2,7 +2,7 @@ import {
   readConnection,
   selectWorkspaceForConnection,
 } from "./api-connection";
-import { createProject, openRegisteredProject, type DesktopRegisteredProject } from "./desktop-projects";
+import { createProject, DesktopProjectError, openRegisteredProject, type DesktopRegisteredProject } from "./desktop-projects";
 import { folderSetupAction } from "./desktop-project-presentation";
 
 /** 恢复上次查看项目时使用的 cookie 名称。 */
@@ -202,6 +202,39 @@ export async function chooseProjectDirectory(): Promise<string | null> {
   const { open } = await import("@tauri-apps/plugin-dialog");
   const directory = await open({ directory: true, multiple: false, title: "Add folder" });
   return typeof directory === "string" ? directory : null;
+}
+
+/**
+ * 从系统选择器创建带主目录的项目，并打开未发送的首个 Goal 草稿。
+ *
+ * @remarks 用户取消不创建项目。已有同一主目录时复用项目，登记失败不会留下空壳；
+ * 选择文件夹不向模型发消息，也不改变工作区写入审批。
+ * @param projects - 当前宿主已登记的项目。
+ * @param choose - 原生目录选择器（测试可注入取消或路径）。
+ * @example
+ * ```ts
+ * await startProjectFromFolder(projects);
+ * ```
+ */
+export async function startProjectFromFolder(
+  projects: readonly DesktopRegisteredProject[],
+  choose: () => Promise<string | null> = chooseProjectDirectory,
+): Promise<void> {
+  const connection = readConnection();
+  if (connection === undefined) throw new Error("desktop_connection_missing");
+  const directory = await choose();
+  if (!directory || readConnection() !== connection) return;
+  const matches = projects.filter(project => project.folders.some(folder =>
+    folder.folderId === project.mainFolderId && folder.path === directory));
+  if (matches.length > 1) throw new DesktopProjectError("project_folder_ambiguous");
+  const name = (directory.split(/[\\/]/).filter(Boolean).at(-1)?.trim() || "Project").slice(0, 72).replace(/[\uD800-\uDBFF]$/, "");
+  const project = matches[0] ?? await createProject(name, undefined, directory);
+  if (readConnection() !== connection) return;
+  // 先完成打开，失败时项目仍在侧栏可重试，但不会遗留待发送的草稿意图。
+  if (project.state !== "opened") await openRegisteredProject(project.projectId);
+  if (readConnection() !== connection) return;
+  requestProjectIntent(project.projectId, { kind: "draft" });
+  if (selectWorkspaceForConnection(connection, project.projectId)) rememberLastProject(project.projectId);
 }
 
 let pendingSidebarFocus: string | null = null;

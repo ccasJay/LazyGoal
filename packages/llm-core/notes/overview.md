@@ -27,3 +27,5 @@
 ## 依赖方向与限制
 
 本包只依赖 `contracts`、`model-contracts` 与 `execution-control`；不包含供应商 SDK、不读环境、不建网络连接、不拥有 Runtime 状态、重试次数或模型目录实现。原生消息与 continuation 引用 `model-contracts`，JSON/Schema 类型引用 `contracts`，不在本包复制对话或决策协议。公共契约见 [src/index.ts](../src/index.ts)。
+
+首个 Goal 的模型预选区分「可手选」与「已确认可用于 Agent」：只有目录明确支持文本生成及工具调用才给出 `agentCapabilitiesConfirmed`，未知能力不会投影为已确认。

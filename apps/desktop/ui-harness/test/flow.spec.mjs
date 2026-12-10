@@ -117,7 +117,6 @@ async function openProject(name, directory) {
   if (!await (await browser.$(ui.projectRowSelector(name))).isExisting()) {
     await ui.createProject(name);
     await ui.addProjectFolder(directory);
-    await ui.click(ui.SET_MAIN_FOLDER_BUTTON);
     await ui.waitForText(ui.FOLDER_MAIN_TAG, "Main");
   }
   // 展开态下点行主体只折叠列表；再展开才会装配项目，因此按需再点一次直到项目打开。

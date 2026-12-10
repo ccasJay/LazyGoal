@@ -316,6 +316,14 @@
 .project-home-sidebar { width: 240px; border-right: var(--border-width) solid var(--line); }
 .project-home-main { align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-6); }
 .project-home-main h1 { margin: 0; font-size: var(--font-size-title); }
+.project-start { width: min(100%, 32rem); display: grid; gap: var(--space-3); }
+.project-start-steps { display: flex; flex-wrap: wrap; column-gap: 1.6rem; row-gap: .25rem; color: var(--muted); font-size: var(--font-size-xs); padding-inline-start: 1rem; margin: 0; }
+.project-start-steps [aria-current="step"] { color: var(--accent-ink); font-weight: 600; }
+.project-start p { margin: 0; line-height: 1.5; }
+.project-start-setup { display: grid; gap: var(--space-2); margin-block: var(--space-2); }
+.project-start-setup select { max-width: 100%; width: fit-content; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--control-border); border-radius: var(--radius-control); padding: 4px 8px; }
+.project-start-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.project-start-example, .project-start-setup small { color: var(--muted); }
 .project-home-main .project-picker-error { max-width: 520px; }
 @media (max-width: 560px) { .project-home-sidebar { width: min(190px, 45%); } }
 .project-page { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 38px 24px 28px; }

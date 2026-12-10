@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 
 import {
     normalizeProjectName,
@@ -127,13 +128,14 @@ export class ProjectRegistry {
     }
 
     /**
-     * 创建一个没有目录的项目。
+     * 创建空项目或登记带主目录的新项目。
      *
      * @remarks
      * 项目名会去掉首尾空白；空名或超过 72 字符时拒绝。新项目以新生成的 `projectId`
-     * 追加到登记表末尾，此时没有主目录，也还不能被打开。
+     * 追加到登记表末尾。提供目录时，先验证目录存在，再在同一次登记表写入中设为主目录。
      *
      * @param name - 用户给定的项目名。
+     * @param directory - 可选的用户选定的绝对目录；缺失时创建空项目。
      * @returns 新建项目，或可映射为界面文案的失败原因。
      * @throws 底层文件系统写入失败时传播原错误。
      * @example
@@ -141,17 +143,21 @@ export class ProjectRegistry {
      * const created = await registry.create("Desktop Suite");
      * ```
      */
-    create(name: string): Promise<ProjectRegistryResult> {
+    async create(name: string, directory?: string): Promise<ProjectRegistryResult> {
         const normalized = normalizeProjectName(name);
         if (normalized.length === 0 || normalized.length > PROJECT_NAME_MAX_LENGTH) {
-            return Promise.resolve({ ok: false, error: "invalid_project_request" });
+            return { ok: false, error: "invalid_project_request" };
         }
+        if (directory !== undefined && !isAbsolute(directory)) return { ok: false, error: "invalid_project_request" };
+        const path = directory === undefined ? undefined : await resolveDirectory(directory);
+        if (directory !== undefined && path === undefined) return { ok: false, error: "project_not_found" };
+        const folder = path === undefined ? undefined : { folderId: randomUUID(), path };
         return this.mutate((projects) => {
             const project: RegisteredProject = {
                 projectId: randomUUID(),
                 name: normalized,
-                mainFolderId: null,
-                folders: [],
+                mainFolderId: folder?.folderId ?? null,
+                folders: folder === undefined ? [] : [folder],
             };
             return {
                 projects: [...projects, project],
@@ -166,7 +172,7 @@ export class ProjectRegistry {
      *
      * @remarks
      * 目录必须存在且是目录，添加时按 `realpath` 规范化；同一项目内重复添加同一路径返回
-     * 已有条目，不追加第二个。主目录不会被自动设置。
+     * 已有条目，不追加第二个。首次向空项目添加目录时设为主目录；之后不会替换已有选择。
      *
      * @param projectId - 目标项目标识。
      * @param directory - 用户选择的目录。
@@ -187,9 +193,11 @@ export class ProjectRegistry {
             if (existing !== undefined) {
                 return { projects, write: false, result: { ok: true, project } };
             }
+            const folder = { folderId: randomUUID(), path };
             const updated: RegisteredProject = {
                 ...project,
-                folders: [...project.folders, { folderId: randomUUID(), path }],
+                mainFolderId: project.folders.length === 0 ? folder.folderId : project.mainFolderId,
+                folders: [...project.folders, folder],
             };
             return replaced(projects, project, updated);
         });

@@ -328,15 +328,16 @@ export async function listProjectRegistry(
 }
 
 /**
- * 创建一个尚无目录的项目。
+ * 创建项目，可同时登记用户选择的主目录。
  *
  * @remarks
- * 名称去掉首尾空白后必须为 1 到 72 个字符。项目身份由 sidecar 生成，与目录无关，因此
- * 创建后可以先在项目概览里添加目录，再创建第一个 Goal。创建不会装配项目实例；需要受理
+ * 名称去掉首尾空白后必须为 1 到 72 个字符。项目身份由 sidecar 生成；提供目录则一次登记
+ * 主目录，省略时可稍后从概览添加。创建不会装配项目实例；需要受理
  * Goal 请求时再调用 {@link openRegisteredProject}。
  *
- * @param name - 用户输入的项目名称。
+ * @param name - 用户输入或取自文件夹的项目名称。
  * @param signal - 取消请求的信号。
+ * @param directory - 可选的首个目录；创建失败不会留下空项目。
  * @returns 新建项目及其当前状态。
  * @throws 未注入桌面连接或响应不符合契约时抛出 `DesktopProjectError`；服务端拒绝时错误码
  * 为 `invalid_project_request` 或 `project_registry_invalid`。
@@ -348,8 +349,9 @@ export async function listProjectRegistry(
 export async function createProject(
   name: string,
   signal?: AbortSignal,
+  directory?: string,
 ): Promise<DesktopRegisteredProject> {
-  return await writeRegistry("/api/project-registry", "POST", { name }, signal);
+  return await writeRegistry("/api/project-registry", "POST", { name, directory }, signal);
 }
 
 /**
@@ -357,8 +359,7 @@ export async function createProject(
  *
  * @remarks
  * 目录由 sidecar 规范化成绝对路径并保存在该项目下。同一项目内重复添加同一路径返回已有
- * 条目而不是新建条目；同一仓库的两个不同子目录是两个独立条目。添加目录不会自动把它
- * 设为主目录。
+ * 条目而不是新建条目；同一仓库的两个不同子目录是两个独立条目。第一个目录自动成为主目录；后续添加不会替换主目录。
  *
  * @param projectId - 目标项目身份。
  * @param directory - 用户选择的目录绝对路径。

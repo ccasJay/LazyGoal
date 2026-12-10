@@ -2886,6 +2886,8 @@ export interface BrowserModelOption {
     readonly displayName: string;
     readonly availabilitySource: BrowserModelAvailabilitySource;
     readonly metadataSource: BrowserModelMetadataSource;
+    /** 目录明确声明支持文本生成与工具调用；未知仍可手动选择，但不用于首个草稿预选。 */
+    readonly agentCapabilitiesConfirmed?: boolean;
     readonly selectable: boolean;
     /** @asType integer
      * @maximum 9007199254740991

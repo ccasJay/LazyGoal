@@ -44,6 +44,7 @@ export function ModelPicker({ view, busyId, notice, verification, onVerify, read
   onRetry: (source: ModelSource) => void;
 }) {
   const [selectionError, setSelectionError] = useState<string>();
+  const [showUnavailable, setShowUnavailable] = useState(false);
   const [search, setSearch] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
 
@@ -80,12 +81,13 @@ export function ModelPicker({ view, busyId, notice, verification, onVerify, read
   }
 
   const query = search.trim().toLowerCase();
+  const hasUnavailable = [...view.groups.values()].some(group => directoryValue(group)?.models.some(model => !model.selectable));
   const visibleGroups = groups.map(({ source, key, label }) => {
     const heading = repeatedLabels.has(label) && source.name !== undefined ? `${label} (${source.name})` : label;
     const result = view.groups.get(key);
     const catalog = directoryValue(result);
     const models = catalog?.models.filter(model =>
-      `${heading} ${model.displayName} ${model.id}`.toLowerCase().includes(query)) ?? [];
+      (model.selectable || showUnavailable || query !== "") && `${heading} ${model.displayName} ${model.id}`.toLowerCase().includes(query)) ?? [];
     return { source, key, heading, result, catalog, models };
   }).filter(({ result, models }) => query === "" || models.length > 0 || result?.kind !== "ready");
 
@@ -121,6 +123,8 @@ export function ModelPicker({ view, busyId, notice, verification, onVerify, read
             : view.sources.kind === "loading" || view.sources.kind === "idle"
               ? <p className="model-loading" role="status">{sources === undefined ? "Loading providers…" : "Refreshing providers…"}</p>
               : null}
+          {hasUnavailable && !query && <Button variant="ghost" size="sm" type="button" aria-pressed={showUnavailable}
+            onClick={() => setShowUnavailable(value => !value)}>{showUnavailable ? "Hide unavailable" : "Show unavailable"}</Button>}
           <Button variant="ghost" size="sm" type="button" disabled={view.sources.kind === "loading"}
             onClick={() => { onRefresh(); searchInput.current?.focus(); }}>Refresh models</Button>
         </div>

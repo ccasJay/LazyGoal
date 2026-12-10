@@ -62,6 +62,8 @@ Headless Composition Root 继续使用同一 Runtime 执行链（Launcher、Coor
 `subscribeGoal` 首先发送 `state_sync`，随后合并 Runtime 输出、Worker 实时活动、正式答复和恢复状态变化。结束迭代或显式关闭都会释放订阅资源，Goal 继续执行。Web 适配器将浏览器命令转换为项目调用，并把项目事件编码为 SSE。
 
 ## 桌面 sidecar 与项目作用域路由
+创建登记项可同时验证并设定首个主目录，失败不会留下空项目；选择目录不等于启动 Goal。
+
 
 Linux 桌面启动预览沿用回环监听、READY/CLOSED 和 Bearer 鉴权，但只响应 `GET /api/preview`。其他已认证业务请求返回 `403 linux_preview_execution_disabled`；入口不创建本地项目执行宿主或读取设置。完整桌面路由说明见下文。
 
@@ -76,7 +78,7 @@ Linux 桌面启动预览沿用回环监听、READY/CLOSED 和 Bearer 鉴权，�
 把登记项与本次进程状态合并报告，并为每个目录给出当前 Git 分支与是否缺失：已装配为 `opened`，最近一次打开失败
 保留稳定错误码（不可读 Goal 另带诊断），没有主目录报告 `unavailable` 与 `project_main_folder_required`，
 主目录当前缺失报告 `unavailable` 与 `directory_missing`，其余为 `closed`。失败原因只存在内存中，宿主重启后
-项目回到 `closed`，重新打开即可得到新结论。`POST /api/project-registry` 创建没有目录的项目，`POST
+项目回到 `closed`，重新打开即可得到新结论。`POST /api/project-registry` 接收项目名，可同时传入绝对 `directory` 以一次落盘登记主目录；不提供目录时仍可创建空项目。`POST
 /api/project-registry/:projectId/folders` 规范化并添加目录（同一项目内重复添加同一路径返回已有条目），
 `DELETE /api/project-registry/:projectId/folders/:folderId` 移除目录（移除主目录会让项目回到没有主目录的状态），
 `PUT /api/project-registry/:projectId/main-folder` 设置或清除主目录，`POST /api/project-registry/:projectId/open`

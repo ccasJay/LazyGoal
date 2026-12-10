@@ -276,7 +276,8 @@ test("登记表在宿主重启后仍能读取，重复添加同一目录只保�
 
             const projects = readProjects((await request("/api/project-registry")).body);
             assert.equal(projects.length, 1);
-            assert.equal(projects[0]?.state, "unavailable");
+            assert.equal(projects[0]?.state, "closed");
+            assert.equal(projects[0]?.mainFolderId, folderIdOf(projects[0] ?? {}, realProjectA));
             assert.equal(readFolders(projects[0] ?? {})[0]?.path, realProjectA);
         });
 
@@ -497,4 +498,32 @@ test("移除主目录后项目回到没有主目录的状态", { timeout: 120_00
     } finally {
         await environment.cleanup();
     }
+});
+
+test("从目录创建只写入完整的主目录登记；非法目录不创建空项目", async () => {
+    const environment = await createEnvironment();
+    try {
+        await withServer(environment.env, async request => {
+            const create = (directory: unknown) => request("/api/project-registry", { method: "POST",
+                body: { name: "My work", directory } });
+            for (const invalid of [null, "", "relative", join(environment.root, "missing")]) {
+                const bad = await create(invalid);
+                assert.ok(bad.status >= 400, JSON.stringify(bad.body));
+            }
+            assert.deepEqual(readProjects((await request("/api/project-registry")).body), []);
+            const created = await create(environment.projectA);
+            assert.equal(created.status, 200, JSON.stringify(created.body));
+            const project = readProject(created.body);
+            const main = folderIdOf(project, await realpath(environment.projectA));
+            assert.equal(project.mainFolderId, main);
+            assert.equal(project.state, "closed");
+            const added = await request(`/api/project-registry/${project.projectId}/folders`, {
+                method: "POST", body: { directory: environment.projectB },
+            });
+            assert.equal(readProject(added.body).mainFolderId, main);
+            const named = await createProject(request, "Advanced");
+            const first = await request(`/api/project-registry/${named}/folders`, { method: "POST", body: { directory: environment.projectA } });
+            assert.equal(readProject(first.body).mainFolderId, folderIdOf(readProject(first.body), await realpath(environment.projectA)));
+        });
+    } finally { await environment.cleanup(); }
 });

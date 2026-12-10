@@ -170,3 +170,26 @@ test("a Home without a provider connection reports an empty source list and no c
   assert.deepEqual(directoryValue(directory.view(draft).sources), { sources: [] });
   assert.equal(directory.view(draft).current.kind, "failed");
 });
+
+test("草稿只预选受信端点的精确推荐项或唯一已证实能力的模型", async () => {
+  const { initialDraftModel, modelSourceKey } = await directoryModule();
+  const item = (id: string, confirmed = true) => ({ id, displayName: "Shared label", selectable: true,
+    availabilitySource: "live" as const, metadataSource: "live" as const, contextWindowTokens: 32000,
+    agentCapabilitiesConfirmed: confirmed });
+  const source = { kind: "openai-compatible", name: "work", endpointHost: "api.mistral.ai", label: "Work", active: true };
+  const view = (models: ReturnType<typeof item>[], sources = [source], name = source.name) => ({
+    sources: { kind: "ready" as const, value: { sources } }, current: { kind: "idle" as const },
+    groups: new Map([[modelSourceKey(source.kind, source.name), { kind: "ready" as const,
+      value: { provider: name, name, models, currentModelId: "first-but-not-recommended" } }]]),
+  });
+  const fav = item("mistral-small-latest"), first = item("first-but-not-recommended");
+  assert.deepEqual(initialDraftModel(view([first, fav])), { name: "work", modelId: fav.id });
+  assert.deepEqual(initialDraftModel(view([first])), { name: "work", modelId: first.id });
+  assert.equal(initialDraftModel(view([first, item("other")])), undefined);
+  assert.equal(initialDraftModel(view([first, fav], [{ ...source, endpointHost: "example.invalid" }])), undefined);
+  assert.equal(initialDraftModel(view([first], [source, { ...source, name: "work2" }])), undefined);
+  assert.equal(initialDraftModel(view([first], [source], "another-connection")), undefined);
+  assert.equal(initialDraftModel(view([item("unknown", false)])), undefined);
+  assert.equal(initialDraftModel(view([{ ...fav, selectable: false }])), undefined);
+  assert.equal(initialDraftModel(view([{ ...fav, contextWindowTokens: 0 }])), undefined);
+});

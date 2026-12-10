@@ -14,7 +14,7 @@ var require_BrowserModelCatalog_validator = __commonJS({
     module.exports.default = validate10;
     var schema14 = { "type": "string", "enum": ["provider_changed", "model_unavailable"], "description": "\u9ED8\u8BA4\u6A21\u578B\u63D0\u793A\u544A\u8B66\u5206\u7C7B\u3002" };
     var pattern0 = new RegExp("\\S", "u");
-    var schema15 = { "type": "object", "properties": { "reasoningEfforts": { "type": "array", "items": { "$ref": "#/definitions/BrowserReasoningEffort" }, "description": "\u8BE5\u8FDE\u63A5\u4E0E\u6A21\u578B\u652F\u6301\u7684\u663E\u5F0F\u8BF7\u6C42\u6863\u4F4D\uFF0C\u7701\u7565\u65F6\u6CA1\u6709\u53EF\u9009\u6863\u4F4D\u3002" }, "id": { "type": "string", "pattern": "\\S" }, "displayName": { "type": "string", "pattern": "\\S" }, "availabilitySource": { "$ref": "#/definitions/BrowserModelAvailabilitySource" }, "metadataSource": { "$ref": "#/definitions/BrowserModelMetadataSource" }, "selectable": { "type": "boolean" }, "contextWindowTokens": { "type": "integer", "maximum": 9007199254740991, "minimum": 1 }, "maxOutputTokens": { "type": "integer", "maximum": 9007199254740991, "minimum": 1 }, "reasoning": { "type": "boolean" }, "vision": { "type": "boolean" }, "unavailableReason": { "type": "string" } }, "required": ["id", "displayName", "availabilitySource", "metadataSource", "selectable"], "additionalProperties": false, "description": "\u5019\u9009\u6A21\u578B\u9879\u7684\u5C55\u793A\u5C5E\u6027\u3002" };
+    var schema15 = { "type": "object", "properties": { "reasoningEfforts": { "type": "array", "items": { "$ref": "#/definitions/BrowserReasoningEffort" }, "description": "\u8BE5\u8FDE\u63A5\u4E0E\u6A21\u578B\u652F\u6301\u7684\u663E\u5F0F\u8BF7\u6C42\u6863\u4F4D\uFF0C\u7701\u7565\u65F6\u6CA1\u6709\u53EF\u9009\u6863\u4F4D\u3002" }, "id": { "type": "string", "pattern": "\\S" }, "displayName": { "type": "string", "pattern": "\\S" }, "availabilitySource": { "$ref": "#/definitions/BrowserModelAvailabilitySource" }, "metadataSource": { "$ref": "#/definitions/BrowserModelMetadataSource" }, "agentCapabilitiesConfirmed": { "type": "boolean", "description": "\u76EE\u5F55\u660E\u786E\u58F0\u660E\u652F\u6301\u6587\u672C\u751F\u6210\u4E0E\u5DE5\u5177\u8C03\u7528\uFF1B\u672A\u77E5\u4ECD\u53EF\u624B\u52A8\u9009\u62E9\uFF0C\u4F46\u4E0D\u7528\u4E8E\u9996\u4E2A\u8349\u7A3F\u9884\u9009\u3002" }, "selectable": { "type": "boolean" }, "contextWindowTokens": { "type": "integer", "maximum": 9007199254740991, "minimum": 1 }, "maxOutputTokens": { "type": "integer", "maximum": 9007199254740991, "minimum": 1 }, "reasoning": { "type": "boolean" }, "vision": { "type": "boolean" }, "unavailableReason": { "type": "string" } }, "required": ["id", "displayName", "availabilitySource", "metadataSource", "selectable"], "additionalProperties": false, "description": "\u5019\u9009\u6A21\u578B\u9879\u7684\u5C55\u793A\u5C5E\u6027\u3002" };
     var schema16 = { "type": "string", "enum": ["none", "low", "medium", "high", "xhigh", "max"], "description": "\u5355\u6B21 Run \u7684\u663E\u5F0F\u6A21\u578B\u63A8\u7406\u6863\u4F4D\uFF0C\u7701\u7565\u65F6\u7531\u8FDE\u63A5\u91C7\u7528\u4F9B\u5E94\u5546\u9ED8\u8BA4\u503C\u3002" };
     var schema17 = { "type": "string", "enum": ["live", "catalog", "configured"], "description": "\u6A21\u578B\u53EF\u7528\u6027\u6765\u6E90\u3002" };
     var schema18 = { "type": "string", "enum": ["live", "catalog", "execution", "configured", "mixed"], "description": "\u6A21\u578B\u5143\u6570\u636E\u6765\u6E90\u5206\u7C7B\u3002" };
@@ -200,9 +200,9 @@ var require_BrowserModelCatalog_validator = __commonJS({
             errors++;
           }
         }
-        if (data.selectable !== void 0) {
-          if (typeof data.selectable !== "boolean") {
-            const err17 = { instancePath: instancePath + "/selectable", schemaPath: "#/properties/selectable/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+        if (data.agentCapabilitiesConfirmed !== void 0) {
+          if (typeof data.agentCapabilitiesConfirmed !== "boolean") {
+            const err17 = { instancePath: instancePath + "/agentCapabilitiesConfirmed", schemaPath: "#/properties/agentCapabilitiesConfirmed/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
             if (vErrors === null) {
               vErrors = [err17];
             } else {
@@ -211,10 +211,9 @@ var require_BrowserModelCatalog_validator = __commonJS({
             errors++;
           }
         }
-        if (data.contextWindowTokens !== void 0) {
-          let data7 = data.contextWindowTokens;
-          if (!(typeof data7 == "number" && (!(data7 % 1) && !isNaN(data7)) && isFinite(data7))) {
-            const err18 = { instancePath: instancePath + "/contextWindowTokens", schemaPath: "#/properties/contextWindowTokens/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+        if (data.selectable !== void 0) {
+          if (typeof data.selectable !== "boolean") {
+            const err18 = { instancePath: instancePath + "/selectable", schemaPath: "#/properties/selectable/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
             if (vErrors === null) {
               vErrors = [err18];
             } else {
@@ -222,18 +221,21 @@ var require_BrowserModelCatalog_validator = __commonJS({
             }
             errors++;
           }
-          if (typeof data7 == "number" && isFinite(data7)) {
-            if (data7 > 9007199254740991 || isNaN(data7)) {
-              const err19 = { instancePath: instancePath + "/contextWindowTokens", schemaPath: "#/properties/contextWindowTokens/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
-              if (vErrors === null) {
-                vErrors = [err19];
-              } else {
-                vErrors.push(err19);
-              }
-              errors++;
+        }
+        if (data.contextWindowTokens !== void 0) {
+          let data8 = data.contextWindowTokens;
+          if (!(typeof data8 == "number" && (!(data8 % 1) && !isNaN(data8)) && isFinite(data8))) {
+            const err19 = { instancePath: instancePath + "/contextWindowTokens", schemaPath: "#/properties/contextWindowTokens/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+            if (vErrors === null) {
+              vErrors = [err19];
+            } else {
+              vErrors.push(err19);
             }
-            if (data7 < 1 || isNaN(data7)) {
-              const err20 = { instancePath: instancePath + "/contextWindowTokens", schemaPath: "#/properties/contextWindowTokens/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+            errors++;
+          }
+          if (typeof data8 == "number" && isFinite(data8)) {
+            if (data8 > 9007199254740991 || isNaN(data8)) {
+              const err20 = { instancePath: instancePath + "/contextWindowTokens", schemaPath: "#/properties/contextWindowTokens/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
               if (vErrors === null) {
                 vErrors = [err20];
               } else {
@@ -241,31 +243,31 @@ var require_BrowserModelCatalog_validator = __commonJS({
               }
               errors++;
             }
-          }
-        }
-        if (data.maxOutputTokens !== void 0) {
-          let data8 = data.maxOutputTokens;
-          if (!(typeof data8 == "number" && (!(data8 % 1) && !isNaN(data8)) && isFinite(data8))) {
-            const err21 = { instancePath: instancePath + "/maxOutputTokens", schemaPath: "#/properties/maxOutputTokens/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
-            if (vErrors === null) {
-              vErrors = [err21];
-            } else {
-              vErrors.push(err21);
-            }
-            errors++;
-          }
-          if (typeof data8 == "number" && isFinite(data8)) {
-            if (data8 > 9007199254740991 || isNaN(data8)) {
-              const err22 = { instancePath: instancePath + "/maxOutputTokens", schemaPath: "#/properties/maxOutputTokens/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+            if (data8 < 1 || isNaN(data8)) {
+              const err21 = { instancePath: instancePath + "/contextWindowTokens", schemaPath: "#/properties/contextWindowTokens/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
               if (vErrors === null) {
-                vErrors = [err22];
+                vErrors = [err21];
               } else {
-                vErrors.push(err22);
+                vErrors.push(err21);
               }
               errors++;
             }
-            if (data8 < 1 || isNaN(data8)) {
-              const err23 = { instancePath: instancePath + "/maxOutputTokens", schemaPath: "#/properties/maxOutputTokens/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+          }
+        }
+        if (data.maxOutputTokens !== void 0) {
+          let data9 = data.maxOutputTokens;
+          if (!(typeof data9 == "number" && (!(data9 % 1) && !isNaN(data9)) && isFinite(data9))) {
+            const err22 = { instancePath: instancePath + "/maxOutputTokens", schemaPath: "#/properties/maxOutputTokens/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+            if (vErrors === null) {
+              vErrors = [err22];
+            } else {
+              vErrors.push(err22);
+            }
+            errors++;
+          }
+          if (typeof data9 == "number" && isFinite(data9)) {
+            if (data9 > 9007199254740991 || isNaN(data9)) {
+              const err23 = { instancePath: instancePath + "/maxOutputTokens", schemaPath: "#/properties/maxOutputTokens/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
               if (vErrors === null) {
                 vErrors = [err23];
               } else {
@@ -273,22 +275,20 @@ var require_BrowserModelCatalog_validator = __commonJS({
               }
               errors++;
             }
+            if (data9 < 1 || isNaN(data9)) {
+              const err24 = { instancePath: instancePath + "/maxOutputTokens", schemaPath: "#/properties/maxOutputTokens/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+              if (vErrors === null) {
+                vErrors = [err24];
+              } else {
+                vErrors.push(err24);
+              }
+              errors++;
+            }
           }
         }
         if (data.reasoning !== void 0) {
           if (typeof data.reasoning !== "boolean") {
-            const err24 = { instancePath: instancePath + "/reasoning", schemaPath: "#/properties/reasoning/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-            if (vErrors === null) {
-              vErrors = [err24];
-            } else {
-              vErrors.push(err24);
-            }
-            errors++;
-          }
-        }
-        if (data.vision !== void 0) {
-          if (typeof data.vision !== "boolean") {
-            const err25 = { instancePath: instancePath + "/vision", schemaPath: "#/properties/vision/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            const err25 = { instancePath: instancePath + "/reasoning", schemaPath: "#/properties/reasoning/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
             if (vErrors === null) {
               vErrors = [err25];
             } else {
@@ -297,9 +297,9 @@ var require_BrowserModelCatalog_validator = __commonJS({
             errors++;
           }
         }
-        if (data.unavailableReason !== void 0) {
-          if (typeof data.unavailableReason !== "string") {
-            const err26 = { instancePath: instancePath + "/unavailableReason", schemaPath: "#/properties/unavailableReason/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (data.vision !== void 0) {
+          if (typeof data.vision !== "boolean") {
+            const err26 = { instancePath: instancePath + "/vision", schemaPath: "#/properties/vision/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
             if (vErrors === null) {
               vErrors = [err26];
             } else {
@@ -308,12 +308,23 @@ var require_BrowserModelCatalog_validator = __commonJS({
             errors++;
           }
         }
+        if (data.unavailableReason !== void 0) {
+          if (typeof data.unavailableReason !== "string") {
+            const err27 = { instancePath: instancePath + "/unavailableReason", schemaPath: "#/properties/unavailableReason/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err27];
+            } else {
+              vErrors.push(err27);
+            }
+            errors++;
+          }
+        }
       } else {
-        const err27 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err28 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err27];
+          vErrors = [err28];
         } else {
-          vErrors.push(err27);
+          vErrors.push(err28);
         }
         errors++;
       }

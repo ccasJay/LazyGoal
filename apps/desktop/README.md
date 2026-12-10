@@ -12,9 +12,9 @@ Rust 启动 sidecar、完成 stdin/stdout 握手、记录日志、按退避重�
 
 ## 首次配置
 
-1. 在项目选择页打开 `Settings`，从 AI 分区设置一个 Provider。可从预设开始，也可通过 `Add Provider` 配置自定义连接。填写凭据并浏览或手动添加模型，然后保存。
-2. 在 Models 分区选择 `Default model`，再点击 `Done`。桌面端将配置写入 LazyGoal Home 的 `settings.json`，默认 Home 为 `~/.lazygoal`。
-3. 点击 `Open directory…` 打开项目，再点 `New goal` 发送第一条消息。Goal 使用输入框当前选择的模型；没有可用连接时先到 Settings 配置 Provider。
+1. 从首次启动页选择一个供应商预设；或进入 `Settings → AI` 使用受支持的 ChatGPT 登录或自定义端点。已有可用连接可以直接选文件夹。凭据与模型配置位于本机 LazyGoal Home（默认 `~/.lazygoal`）。
+2. 首次添加预设时，输入凭据，等待目录发现成功，点 `Save and choose folder…`。要先建项目也可直接点 `Open project folder…`。目录名用作项目名，首个目录自动成为主目录；创建空项目和设置多个目录的入口仍在。
+3. 选择文件夹后直接进入草稿，尚未发送。检查输入框旁显示的模型，必要时手选，输入任务并明确发送；遇到执行位置或审批提示时手动确认。
 
 如果设置文件无效，按 Settings 中的诊断修正文件，再重新打开项目。模型配置与端点细节见 [配置模块说明](../../packages/config/notes/overview.md#设置文件)。
 
@@ -34,7 +34,13 @@ node --import tsx scripts/migrate-desktop-projects.ts --apply
 首次运行前在仓库根目录安装依赖。
 
 ```bash
-npm install
+(
+  set -e
+  npm ci
+  for lockfile in apps/*/package-lock.json packages/*/package-lock.json benchmarks/package-lock.json; do
+    npm ci --prefix "${lockfile%/package-lock.json}"
+  done
+)
 ```
 
 在仓库根目录启动桌面端。该命令会先重新构建界面和 sidecar。

@@ -15,6 +15,8 @@ Desktop WebView 前端，呈现已提交会话及临时活动。通用 UI 采用
 Goal Board 只消费 `@lazygoal/web-contracts` 导出的 DTO 与生成绑定，不导入 Contract AST 或 JSON Schema。响应未知字段在 API 边界剥离并通过有界诊断报告；Trajectory payload 等开放字段以只读记录视图展示，任意附加字段不会进入业务状态。
 
 ## 桌面连接
+首次进入桌面可先连模型，或直接在系统目录选择器中选择项目。选目录打开未发送的 Goal 草稿；同名模型不会仅因显示名称相同而合并。常规情况下无需先创建空项目再手动设置主目录。
+
 
 请求路径统一经过 [连接 store](../src/api-connection.ts)。Tauri 宿主通过 `backend_connection` 提供 `{ baseUrl, token, hostEpoch }`，当前项目由页面单独选择并保存在同一份状态快照中。项目管理、`/api/settings` 与 `/api/providers/...` 使用宿主路径。选择项目后，项目请求加上 `/api/projects/{projectId}` 前缀，并发往 sidecar。
 
