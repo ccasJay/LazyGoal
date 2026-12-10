@@ -19,7 +19,7 @@ export function readOnlyDiffExtensions(label: string) {
   return [
     EditorState.readOnly.of(true), EditorView.editable.of(false),
     EditorState.changeFilter.of(tr => !tr.docChanged),
-    EditorView.contentAttributes.of({ tabindex: "0", role: "textbox", "aria-multiline": "true", "aria-readonly": "true", "aria-label": label }),
+    EditorView.contentAttributes.of({ tabindex: "0", role: "textbox", "aria-multiline": "true", "aria-readonly": "true", "aria-label": label, "data-selection-native": "" }),
     lineNumbers(), highlightActiveLineGutter(), drawSelection(), EditorView.lineWrapping,
     search({ top: true }), keymap.of([...searchKeymap, ...defaultKeymap]), syntaxHighlighting(syntaxColors),
   ];

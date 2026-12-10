@@ -35,7 +35,7 @@ export default function FileCode({ text, path, label, firstLine = 1, lastRecorde
     const stateConfig = {
       extensions: [
         mode.of(fileCodeEditMode(props.onEdit !== undefined, () => latest.current.onSave?.())),
-        EditorView.contentAttributes.of({ tabindex: "0", role: "textbox", "aria-multiline": "true", "aria-label": label, spellcheck: "false" }),
+        EditorView.contentAttributes.of({ tabindex: "0", role: "textbox", "aria-multiline": "true", "aria-label": label, "data-selection-native": "", spellcheck: "false" }),
         lineNumbers({ formatNumber: number => sourceLineNumber(number, firstLine, lastRecordedLine) }),
         fileCodeNavigation,
         drawSelection(), history(), search({ top: true }), keymap.of([...searchKeymap, ...defaultKeymap]),

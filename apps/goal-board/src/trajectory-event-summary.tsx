@@ -12,7 +12,7 @@ export function EventSummary({ event }: { event: BrowserTrajectoryDetail["event"
   const payload = event.payload;
   const payloadRecord = payload as Readonly<Record<string, unknown>>;
   if (payload.type === "think_requested" || payload.type === "think_completed") {
-    return <section className="markdown-body" aria-label="Think analysis">
+    return <section className="markdown-body" data-selection-content tabIndex={-1} aria-label="Think analysis">
       <h4>Think goal</h4><p>{String(payloadRecord.goal)}</p>
       {payload.type === "think_completed"
         ? <><h4>Analysis</h4><AssistantMarkdown content={String(payloadRecord.output)} /></>
@@ -23,7 +23,7 @@ export function EventSummary({ event }: { event: BrowserTrajectoryDetail["event"
     const feedbackPayload = payload as unknown as BrowserModelRepairFeedbackRecordedPayload;
     return <section className="tr-feedback-summary" aria-label="Output validation issues">
       <p>{feedbackPayload.stage} attempt {feedbackPayload.attempt} was rejected before execution.</p>
-      <ul className="tr-validation-issues">{feedbackPayload.feedback.issues.map((issue, index) => <li key={index}>
+      <ul className="tr-validation-issues" data-selection-content tabIndex={-1}>{feedbackPayload.feedback.issues.map((issue, index) => <li key={index}>
         <code>{issue.path.join(".") || "Response"}</code><span>{issue.message}</span>
       </li>)}</ul>
       <dl><div><dt>Reason</dt><dd>{feedbackPayload.feedback.code}</dd></div><div><dt>Validation</dt><dd>{feedbackPayload.feedback.origin.replaceAll("_", " ")}</dd></div></dl>
@@ -43,5 +43,5 @@ export function EventSummary({ event }: { event: BrowserTrajectoryDetail["event"
     const errorPayload = payload as unknown as BrowserExecutionErrorPayload;
     return <section className="tr-feedback-summary"><h4>Execution stopped</h4><code>{errorPayload.code}</code><p>{errorPayload.message}</p><p className="tr-summary-note">View Raw for the complete saved event.</p></section>;
   }
-  return <><h4>Recorded payload</h4><pre>{JSON.stringify(payload, null, 2)}</pre></>;
+  return <><h4>Recorded payload</h4><pre className="ui-readonly" tabIndex={0}>{JSON.stringify(payload, null, 2)}</pre></>;
 }

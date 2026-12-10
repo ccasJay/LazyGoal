@@ -34,6 +34,7 @@
 | Architecture 违规提示 | 从文件边违规计数派生连线与菜单标记；应用→包与包→包共用明细原因，规则无效时提示无法检查。 | [Goal Board](../README.md) | [画布](../src/archviewer/ArchitectureCanvas.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx)、[投影](../src/archviewer/architecture-graph.ts) |
 | Goal 列表不可读提示 | 服务端报告存在无法读取的历史 Goal 时，搜索面板显示说明条并保留可读 Goal；列表读取失败在同一面板显示错误与 Retry。 | [Goal Board](../README.md) | [GoalSearch](../src/components/GoalSearch.tsx)、[模块说明](./overview.md) |
 | Settings page | 侧栏底部进入 Provider 管理和外观设置，切换时保留当前会话；桌面模式在项目选择页和工作区均可编辑 Provider，外观设置在工作区中提供。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx)、[模块说明](./overview.md) |
+| 桌面文本选区 | 外壳不参与文本选择；焦点内容区的全选不越界，输入与编辑器保留原生或本身的选择行为。 | [Goal Board](../README.md) | [桌面文本选区](./overview.md#桌面文本选区)、[全选边界](../src/desktop-text-selection.ts) |
 | Activity 宽度 | Standard 按可用空间收窄并限制最大宽度，Wide 填满可用空间；同一偏好作用于活动区和输入区，保存在浏览器 Cookie 中。 | [Goal Board](../README.md) | [WorkspaceShell](../src/components/WorkspaceShell.tsx)、[模块说明](./overview.md#页面交互) |
 | Wire DTO 消费 | 页面消费 web-contracts 的 DTO 与边界读取器；在线模型列表由生成绑定校验并剥离未知字段，其它响应继续使用 guard。 | [Goal Board](../README.md) | [模块说明](./overview.md)、[Web 传输契约](../../../packages/web-contracts/README.md)、[Provider 模型 API](../src/api.ts) |
 | 桌面连接注入 | Tauri 宿主注入后端地址、令牌与启动实例；当前项目由页面在同一份状态快照中单独保存。Web 保持相对路径与 hash 令牌，桌面按目标项目改写业务请求：默认使用当前选择，侧栏读取其他项目时显式传入 `projectId`。 | [Goal Board](../README.md) | [连接 store](../src/api-connection.ts)、[启动门控](../src/main.tsx)、[模块说明](./overview.md#桌面连接) |

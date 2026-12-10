@@ -112,7 +112,7 @@ export function ArchitectureFilePair({ file, readReference }: ArchitectureFilePa
           {state.kind === "ready" && (
             <>
               <p className="architecture-reference-line">Line {state.preview.referenceLine}</p>
-              <pre className="architecture-reference-code">
+              <pre className="architecture-reference-code" data-selection-content tabIndex={-1}>
                 <code>
                   {state.preview.lines.map((line, index) => {
                     const lineNumber = state.preview.startLine + index;

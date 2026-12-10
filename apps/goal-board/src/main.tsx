@@ -10,6 +10,7 @@ import { ProjectPicker } from "./components/ProjectPicker";
 import { Button } from "./components/ui/button";
 import {
   clearConnection,
+  isDesktopRuntime,
   parseBackendConnection,
   readConnectionState,
   setConnection,
@@ -18,6 +19,7 @@ import {
 } from "./api-connection";
 import { watchDesktopBackend } from "./desktop-backend";
 import { openAndSelectProject, readLastProjectId } from "./desktop-selection";
+import { handleDesktopSelectAll } from "./desktop-text-selection";
 import { listProjectRegistry } from "./desktop-projects";
 import { readThemePreference } from "./theme-preferences";
 import "./ui.css";
@@ -173,6 +175,10 @@ async function bootstrap() {
     await import("@wdio/tauri-plugin");
   }
   document.documentElement.dataset.theme = readThemePreference() ?? "day";
+  if (isDesktopRuntime()) {
+    document.documentElement.dataset.runtime = "desktop";
+    document.addEventListener("keydown", event => handleDesktopSelectAll(document, event));
+  }
   createRoot(document.getElementById("root")!).render(<ComposerKeyboardProvider><DesktopShell /></ComposerKeyboardProvider>);
 }
 
