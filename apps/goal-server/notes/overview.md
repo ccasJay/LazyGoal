@@ -138,6 +138,8 @@ flowchart LR
 ## 主流程
 
 1. Web 创建命令校验模型选择并提交以 Trigger ID 标识的工作事件。Supervisor 对显式用户工作走确定性 Fast path；其他来源由 Supervisor 模型决定接受或忽略并选择工作区策略，不得改写 Trigger 中的原始工作文本。
+手动创建以首次请求身份为准。执行服务在构造前不可用时，不登记 Trigger 或 Goal，用户可以用原身份原样重试。成功构造后，Trigger、原始请求指纹、预留 Goal 身份和完整初始快照（含模型和授权）一起落盘；相同输入返回首次收据，修改内容复用身份则冲突。发布中断后只补发同一个冻结快照。已接受但尚未被 Worker 认领的首启若失败，会持久显示为可恢复，显式重试复用原 Run 和选模；确认删除仅限从未派发且没有待处理输入的该 Goal。旧 Trigger 如缺少初始身份和模型，不用当前默认值生成 Goal。没有模型或等待用户决定的队列项不阻塞其它 Goal。这些判断不依赖超时，也不自动重放已认领任务。
+
 2. 对已接受的工作 Trigger，Worker Runtime 使用原始 material 和自己的 Profile、Prompt Bundle、上下文协议及执行策略构造 Goal。Supervisor 加入来源、工作区与工具暴露范围，持久化 Goal Snapshot 后再写入 FIFO Worker 队列、标记原 Trigger 已路由并发布 `response.goal_created`。准入故障保留未路由 Trigger 及失败分类；Goal ID 冲突不会覆盖现有快照。
 3. WorkerScheduler 按派发顺序为 Goal 选择匹配的空闲 Worker，或启动独立进程；不同 Goal 可并行。Supervisor 是 Goal Snapshot 的唯一写入者，Worker Snapshot 经 Supervisor 持久化；Run 的 `running` 进度在对应 Snapshot 保存后发布，`waiting` 与终态响应在 Worker 报告且 Snapshot 核对后发布。所有 Run 响应以 `replyTo` 关联创建该 Goal 的 work Trigger；完成响应的 `answer` 取自已持久化的最终助手答复，失败与取消响应只暴露 `runId`。
 4. 结构化回答、取消、权限请求、blocked 恢复与恢复决定都绑定 Goal、Run、请求身份及必要的 Worker generation。blocked 恢复与 Steer 一样经 Worker 控制通道直接派发到当前执行所有者，其余经 Trigger 往返。取消在接收和路由时核对当前 Run；checkpoint resume 绑定对应的 Worker 退出 Trigger。未知工具副作用只有用户明确确认恢复后才可能重试。

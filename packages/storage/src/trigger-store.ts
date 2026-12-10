@@ -142,6 +142,20 @@ export class TriggerStore {
                 goal_id TEXT NOT NULL UNIQUE,
                 snapshot TEXT
             ) STRICT;
+            CREATE TABLE IF NOT EXISTS manual_goal_submissions (
+                trigger_id TEXT PRIMARY KEY REFERENCES trigger_events(id),
+                request_key TEXT NOT NULL
+            ) STRICT;
+            CREATE TABLE IF NOT EXISTS goal_start_retries (
+                trigger_id TEXT PRIMARY KEY REFERENCES trigger_events(id),
+                commit_revision INTEGER NOT NULL
+            ) STRICT;
+            CREATE TABLE IF NOT EXISTS goal_first_claims (
+                goal_id TEXT PRIMARY KEY
+            ) STRICT;
+            CREATE TABLE IF NOT EXISTS goal_start_holds (
+                goal_id TEXT PRIMARY KEY
+            ) STRICT;
             CREATE TABLE IF NOT EXISTS trigger_goal_queue (
                 sequence INTEGER PRIMARY KEY,
                 trigger_id TEXT NOT NULL UNIQUE REFERENCES trigger_events(id),
@@ -188,10 +202,11 @@ export class TriggerStore {
      *
      * @param input - 已认证来源及目标授权的 Trigger；结构仍在此边界校验。
      * @param goalOrigin - 宿主确认的 Goal 创建来源，只在同一事务内随新建 Goal 的 work Trigger 写入。
+     * @param initial - 已由可信 Worker 构造并绑定的手动首个 Goal 与指纹；与事件原子持久化。
      * @returns 新写入的 Trigger。
      * @throws Trigger 结构或身份无效、创建来源不属于新 Goal 的 work Trigger、ID 已存在或 SQLite 写入失败时抛出；事务不会部分提交。
      */
-    receive(input: unknown, goalOrigin?: TriggerGoalOrigin): Trigger {
+    receive(input: unknown, goalOrigin?: TriggerGoalOrigin, initial?: { readonly goal: Goal; readonly requestKey: string }): Trigger {
         const trigger = normalizeTrigger(input);
         if (goalOrigin !== undefined && (trigger.type !== "work" || "goalId" in trigger)) {
             throw new Error("Goal origin requires a new Goal work Trigger");
@@ -205,12 +220,92 @@ export class TriggerStore {
             if (goalOrigin !== undefined) {
                 this.database.prepare("INSERT INTO trigger_goal_origins (trigger_id, origin) VALUES (?, ?)").run(trigger.id, goalOrigin);
             }
+            if (initial !== undefined) {
+                if (goalOrigin !== "web-manual" || initial.goal.definition.triggerContext?.triggerId !== trigger.id) {
+                    throw new Error("Manual Goal identity does not match its Trigger");
+                }
+                if (this.database.prepare("SELECT 1 FROM trigger_goal_reservations WHERE goal_id = ?").get(initial.goal.id)) {
+                    throw new Error("Goal ID conflicts with an existing Goal");
+                }
+                this.database.prepare("INSERT INTO trigger_goal_reservations (trigger_id, goal_id, snapshot) VALUES (?, ?, ?)")
+                    .run(trigger.id, initial.goal.id, canonicalJson(goalSnapshotCodec.encode(initial.goal)));
+                this.database.prepare("INSERT INTO manual_goal_submissions (trigger_id, request_key) VALUES (?, ?)")
+                    .run(trigger.id, initial.requestKey);
+            }
             this.database.exec("COMMIT");
             return trigger;
         } catch (error) {
             this.database.exec("ROLLBACK");
             throw error;
         }
+    }
+
+    /** 返回手动提交原始参数的指纹；旧条目不推断等价性。 */
+    manualRequestKey(triggerId: string): string | undefined {
+        const row = this.database.prepare("SELECT request_key FROM manual_goal_submissions WHERE trigger_id = ?")
+            .get(triggerId) as { request_key: string } | undefined;
+        return row?.request_key;
+    }
+
+    /** 校验不可更改的首个 Run 和认领史，不能用当前队列已解除绑定推断“从未认领”。 */
+    isUnclaimedFirstRun(goalId: string, originalInputId: string, runId: string): boolean {
+        const initial = this.frozenGoal(originalInputId);
+        return initial?.id === goalId && initial.state.run.id === runId && initial.state.run.status === "created"
+            && this.goalOrigin(originalInputId) === "web-manual"
+            && (this.manualRequestKey(originalInputId) !== undefined || initial.state.modelSelection === undefined)
+            && this.workerRecovery(goalId) === undefined
+            && this.database.prepare("SELECT 1 FROM goal_first_claims WHERE goal_id = ?").get(goalId) === undefined;
+    }
+
+    /** 只冻结从未派发的首个 Run；不隔离续接、已产生过副作用或证据不足的任务。 */
+    holdUnclaimedStart(goalId: string, runId: string): boolean {
+        const queued = this.queueRecord(goalId);
+        if (queued?.status !== "queued" || !this.isUnclaimedFirstRun(goalId, queued.triggerId, runId)) return false;
+        this.database.prepare(`INSERT OR IGNORE INTO goal_start_holds (goal_id)
+            SELECT goal_id FROM trigger_goal_queue WHERE goal_id = ? AND status = 'queued' AND worker_id IS NULL`).run(goalId);
+        return this.startBlocked(goalId);
+    }
+
+    /** 已落盘但明确尚未认领的启动，即使重启也须等用户决定。 */
+    startBlocked(goalId: string): boolean {
+        return this.database.prepare("SELECT 1 FROM goal_start_holds WHERE goal_id = ?").get(goalId) !== undefined;
+    }
+
+    /** 用户已确认删除：先让记录永久退出候选队列，保留屏障直到文件清理成功，中断后只能继续清理。 */
+    beginDiscardUnclaimed(goalId: string): void {
+        if (!this.startBlocked(goalId)) throw new Error("Goal start is not blocked");
+        const queued = this.queueRecord(goalId);
+        if (queued !== undefined && (queued.status !== "queued" || queued.workerId !== undefined)) throw new Error("Goal already has a Worker");
+        this.database.prepare("DELETE FROM trigger_goal_queue WHERE goal_id = ? AND status = 'queued' AND worker_id IS NULL").run(goalId);
+    }
+
+    /** 删除完成后清除启动屏障；保留原请求的已路由身份，防止迟到重试重建 Goal。 */
+    finishDiscardUnclaimed(goalId: string): void {
+        if (this.queueRecord(goalId) !== undefined) throw new Error("Cannot discard an admitted Goal");
+        this.database.prepare("DELETE FROM goal_start_holds WHERE goal_id = ?").run(goalId);
+    }
+
+    /** 在同一事务中释放启动屏障并写入已认证恢复收据；旧收据不能再次释放新一轮失败。 */
+    retryUnclaimedStart(goalId: string, input: Trigger, commitRevision: number): void {
+        const trigger = normalizeTrigger(input);
+        if (trigger.type !== "instruction" || !("goalId" in trigger) || trigger.goalId !== goalId
+            || trigger.payload.action !== "resume") throw new Error("Invalid Goal start retry");
+        this.database.exec("BEGIN IMMEDIATE");
+        try {
+            if (this.read(trigger.id) !== undefined) throw new Error("Trigger identity conflict");
+            if (!this.startBlocked(goalId) || this.queueRecord(goalId)?.status !== "queued") throw new Error("Goal start is not blocked");
+            this.database.prepare("INSERT INTO trigger_events (id, content, routed) VALUES (?, ?, 1)").run(trigger.id, canonicalJson(trigger));
+            this.database.prepare("INSERT INTO goal_start_retries (trigger_id, commit_revision) VALUES (?, ?)").run(trigger.id, commitRevision);
+            this.database.prepare("DELETE FROM goal_start_holds WHERE goal_id = ?").run(goalId);
+            this.database.exec("COMMIT");
+        } catch (error) { this.database.exec("ROLLBACK"); throw error; }
+    }
+
+    /** 正式受理的首启重试修订；不用名称或内容推断来源。 */
+    startRetryRevision(triggerId: string): number | undefined {
+        const row = this.database.prepare("SELECT commit_revision FROM goal_start_retries WHERE trigger_id = ?")
+            .get(triggerId) as { commit_revision: number } | undefined;
+        return row?.commit_revision;
     }
 
     /**
@@ -700,6 +795,13 @@ export class TriggerStore {
         });
     }
 
+    /** 仅列出仍可能派发的 Goal，不扫描历史终态或显式暂停项。 */
+    dispatchCandidates(): readonly string[] {
+        const rows = this.database.prepare(`SELECT goal_id FROM trigger_goal_queue WHERE status = 'queued'
+            AND goal_id NOT IN (SELECT goal_id FROM goal_start_holds) ORDER BY sequence`).all() as { goal_id: string }[];
+        return rows.map(row => row.goal_id);
+    }
+
     /** @returns 当前队首未绑定 Goal；已认领和终态项目不会被再次派发。 */
     nextQueuedGoal(): string | undefined {
         const row = this.database.prepare("SELECT goal_id FROM trigger_goal_queue WHERE status = 'queued' ORDER BY sequence LIMIT 1").get() as { goal_id: string } | undefined;
@@ -735,21 +837,27 @@ export class TriggerStore {
      * @param owner - 当前工作区的 Supervisor 所有权。
      * @param workerId - 空闲逻辑 Worker 身份。
      * @param generation - 已确认的 Worker 进程代次。
-     * @returns 队首 Goal ID；没有未绑定项时返回 undefined。
+     * @param eligibleGoalId - 调度器从 FIFO 候选中验证的可运行 Goal。指定时不会因抢占而误领其它 Goal。
+     * @returns 已领取的 Goal ID；没有可用项时返回 undefined。
      * @throws 身份为空、Worker 已绑定 Goal 或存储失败时抛出。
      */
-    async claimNextGoal(owner: SupervisorOwnership, workerId: string, generation: string): Promise<string | undefined> {
-        return owner.run(async () => this.claimNextGoalOwned(workerId, generation));
+    async claimNextGoal(owner: SupervisorOwnership, workerId: string, generation: string, eligibleGoalId?: string): Promise<string | undefined> {
+        return owner.run(async () => this.claimNextGoalOwned(workerId, generation, eligibleGoalId));
     }
 
-    private claimNextGoalOwned(workerId: string, generation: string): string | undefined {
+    private claimNextGoalOwned(workerId: string, generation: string, eligibleGoalId?: string): string | undefined {
         if (!workerId.trim() || !generation.trim()) throw new Error("Invalid Worker identity");
         this.database.exec("BEGIN IMMEDIATE");
         try {
             const busy = this.database.prepare("SELECT goal_id FROM trigger_goal_queue WHERE worker_id = ? AND status IN ('claimed', 'waiting')").get(workerId);
             if (busy !== undefined) throw new Error("Worker already has a Goal");
-            const row = this.database.prepare("SELECT goal_id FROM trigger_goal_queue WHERE status = 'queued' ORDER BY sequence LIMIT 1").get() as { goal_id: string } | undefined;
-            if (row !== undefined) this.database.prepare("UPDATE trigger_goal_queue SET worker_id = ?, generation = ?, status = 'claimed' WHERE goal_id = ? AND status = 'queued'").run(workerId, generation, row.goal_id);
+            const row = this.database.prepare(`SELECT goal_id FROM trigger_goal_queue WHERE status = 'queued'
+                AND goal_id NOT IN (SELECT goal_id FROM goal_start_holds) AND (? IS NULL OR goal_id = ?)
+                ORDER BY sequence LIMIT 1`).get(eligibleGoalId ?? null, eligibleGoalId ?? null) as { goal_id: string } | undefined;
+            if (row !== undefined) {
+                this.database.prepare("UPDATE trigger_goal_queue SET worker_id = ?, generation = ?, status = 'claimed' WHERE goal_id = ? AND status = 'queued'").run(workerId, generation, row.goal_id);
+                this.database.prepare("INSERT OR IGNORE INTO goal_first_claims (goal_id) VALUES (?)").run(row.goal_id);
+            }
             this.database.exec("COMMIT");
             return row?.goal_id;
         } catch (error) {

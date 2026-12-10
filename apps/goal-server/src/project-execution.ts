@@ -14,7 +14,7 @@ import type { WorkerScheduler } from "./runtime/index";
  * @remarks
  * 只读取恢复记录与持久队列；不启动 Worker，也不推进 Goal。
  */
-export type ProjectTriggerSource = Pick<TriggerStore, "workerRecovery" | "queueRecord">;
+export type ProjectTriggerSource = Pick<TriggerStore, "workerRecovery" | "queueRecord"> & Partial<Pick<TriggerStore, "startBlocked">>;
 
 /**
  * 由项目执行事实派生可展示的执行状态。
@@ -40,7 +40,7 @@ export function projectGoalExecutionState(
     triggers: ProjectTriggerSource,
     scheduler: Pick<WorkerScheduler, "assignments">,
 ): BrowserExecutionState {
-    if (triggers.workerRecovery(goalId)?.status === "pending") return "recoverable";
+    if (triggers.startBlocked?.(goalId) || triggers.workerRecovery(goalId)?.status === "pending") return "recoverable";
     const queued = triggers.queueRecord(goalId);
     const owned = scheduler.assignments().some((assignment) => assignment.goalId === goalId);
     if (owned) return "active";

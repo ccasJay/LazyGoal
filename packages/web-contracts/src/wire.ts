@@ -1383,6 +1383,8 @@ export interface BrowserSessionState {
         readonly recent: readonly BrowserSessionStateMessage[];
     };
     readonly needsRecovery: boolean;
+    /** 首次启动已确认失败并且从未交给 Worker，可显式重试或放弃。 */
+    readonly startBlocked?: boolean;
     readonly interruption?: BrowserSessionStateInterruption;
     readonly executionOwner: boolean;
 }

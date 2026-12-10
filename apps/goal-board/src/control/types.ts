@@ -40,14 +40,14 @@ export interface ControlResources {
  *
  * @remarks
  * `applied` 表示权威状态已出现预期事实，`not_applied` 表示已读取成功但事实尚未出现，
- * `unknown` 表示无法完成读取，`expired` 表示目标 Run 已变化、原意图不再适用。
+ * `unknown` 表示无法完成读取，`expired` 表示目标已变化或删除；`unpublished` 是首条记录已冻结、仍需以原载荷完成发布。
  *
  * @example
  * ```ts
  * const verification: ControlVerification = "applied";
  * ```
  */
-export type ControlVerification = "applied" | "not_applied" | "unknown" | "expired";
+export type ControlVerification = "applied" | "not_applied" | "unknown" | "expired" | "unpublished";
 
 /**
  * 单条控制意图在页面侧的派生生命周期。
@@ -71,7 +71,7 @@ export interface ControlIntentState {
   /** 最近一次受理收据；尚未收到时省略。 */
   readonly receipt?: BrowserControlReceipt;
   /** 结果不明后的统一核验结论；未核验时省略。 */
-  readonly verification?: "applied" | "not_applied" | "unknown";
+  readonly verification?: Exclude<ControlVerification, "expired">;
 }
 
 /**

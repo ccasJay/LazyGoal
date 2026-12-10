@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { resolveOpenAICompatibleReasoningEfforts } from "../../../packages/llm-adapters/src/index";
-import type { JsonValue } from "../../../packages/contracts/src/index";
+import { canonicalJson, type JsonValue } from "../../../packages/contracts/src/index";
 import {
     queryGoalMessages,
     readGoalMessageBody,
@@ -172,7 +173,8 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             },
             session: {
                 ...snapshot.session,
-                needsRecovery: !snapshot.session.executionOwner && triggers.workerRecovery(goalId)?.status === "pending",
+                needsRecovery: !snapshot.session.executionOwner && (triggers.startBlocked(goalId) || triggers.workerRecovery(goalId)?.status === "pending"),
+                ...(triggers.startBlocked(goalId) ? { startBlocked: true } : {}),
             },
         };
     }
@@ -447,7 +449,10 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                 if (committed?.kind === "conflict") return { ok: false, error: "INPUT_CONFLICT" };
                 return { ok: false, error: resumed.ok ? "input_admission_failed" : resumeRejection(resumed.error) };
             }
-            if (triggers.workerRecovery(goalId)?.status !== "pending") {
+            if (!triggers.startBlocked(goalId) && triggers.workerRecovery(goalId)?.status !== "pending") {
+                const replay = existingMessageReceipt(goalId, input);
+                if (replay) return replay;
+                if (triggers.read(input.inputId) !== undefined) return { ok: false, error: "INPUT_CONFLICT" };
                 return {
                     ok: false,
                     error: goal.state.run.status === "waiting" ? "RUN_NOT_RESUMABLE" : "RUN_CONTROL_UNAVAILABLE",
@@ -462,7 +467,10 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                     acknowledgeUnknownEffects: input.acknowledgeUnknownEffects === true,
                 });
             } catch (error) {
-                if (isTriggerIdentityConflict(error)) return { ok: false, error: "INPUT_CONFLICT" };
+                // 同身份并发可能在第一次查收据后由另一个调用完成。必须先复核冻结参数，不能把重复上报成冲突。
+                const replay = existingMessageReceipt(goalId, input);
+                if (replay) return replay;
+                if (isTriggerIdentityConflict(error) || triggers.read(input.inputId) !== undefined) return { ok: false, error: "INPUT_CONFLICT" };
                 return { ok: false, error: isShuttingDown() ? "session_unavailable" : "RUN_CONTROL_UNAVAILABLE" };
             }
             const saved = triggers.read(input.inputId);
@@ -637,6 +645,15 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
     }
 
     function existingMessageReceipt(goalId: string, input: BrowserSessionInputCommand): BrowserSessionInputResult | undefined {
+        if (input.kind === "resume" && input.content === undefined) {
+            const saved = triggers.read(input.inputId);
+            if (saved?.type === "instruction" && saved.payload.action === "resume" && triggers.startRetryRevision(saved.id) === input.commitRevision
+                && "goalId" in saved && saved.goalId === goalId && saved.payload.runId === input.runId
+                && saved.payload.acknowledgeUnknownEffects === (input.acknowledgeUnknownEffects === true)) {
+                return { ok: true, existing: true, receipt: toReceipt(saved, triggers, goalId, "resume", requiredTriggerSequence(triggers, saved.id),
+                    input.commitRevision, input.runId, input.runId) };
+            }
+        }
         if (input.kind !== "message" && input.kind !== "spec") return undefined;
         if (input.kind === "message" && input.delivery === "queue") return undefined;
         const stored = triggers.read(input.inputId);
@@ -679,10 +696,37 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         return candidates.at(-1)?.id;
     }
 
+    // 摘要只包含公开的创建命令。之后移除提供商或更改当前模型，不能改变已受理的收据。
+    function createKey(command: BrowserCreateSessionCommand): string {
+        return createHash("sha256").update(canonicalJson({ goalId: command.goalId, intent: command.intent,
+            modelId: command.modelId ?? null, name: command.name ?? null, reasoningEffort: command.reasoningEffort ?? null,
+            skillSelection: command.skillSelection ?? null })).digest("hex");
+    }
+    async function previousCreate(command: BrowserCreateSessionCommand): Promise<BrowserCreateSessionResult | undefined> {
+        const saved = triggers.read(command.inputId);
+        if (!saved) return undefined;
+        if (triggers.goalOrigin(command.inputId) !== "web-manual" || triggers.manualRequestKey(command.inputId) !== createKey(command)) {
+            return { ok: false, error: "input_conflict" };
+        }
+        const original = triggers.frozenGoal(command.inputId);
+        if (original === undefined || original.id !== command.goalId) return { ok: false, error: "input_conflict" };
+        if (triggers.routeStatus(command.inputId) === "unrouted") {
+            try { await project.finishManualPublication(command.inputId, command.goalId); }
+            catch { return { ok: false, error: "create_failed" }; }
+        }
+        if (triggers.queuedGoalForTrigger(command.inputId) !== command.goalId) {
+            return { ok: false, error: triggers.routeStatus(command.inputId) === "routed" ? "goal_id_conflict" : "create_failed" };
+        }
+        return { ok: true, existing: true, goalId: original.id, runId: original.state.run.id,
+            receipt: toReceipt(saved, triggers, original.id, "message", requiredTriggerSequence(triggers, command.inputId), 0,
+                original.state.run.id, original.state.run.id) };
+    }
+
     return {
         create: async (command: BrowserCreateSessionCommand): Promise<BrowserCreateSessionResult> => {
             if (isShuttingDown()) return { ok: false, error: "service_shutting_down" };
-            if (triggers.read(command.inputId) !== undefined) return { ok: false, error: "input_conflict" };
+            const previous = await previousCreate(command);
+            if (previous) return previous;
             if (command.skillSelection != null && !await availableSkill(command.skillSelection)) return { ok: false, error: "skill_unavailable" };
             if (command.name !== undefined && command.modelId === undefined) {
                 return { ok: false, error: "model_not_selectable" };
@@ -707,6 +751,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             try {
                 const goal = await project.createGoal({
                     goalId: command.goalId,
+                    requestKey: createKey(command),
                     inputId: command.inputId,
                     intent: command.intent,
                     ...(command.skillSelection === undefined ? {} : { skillSelection: command.skillSelection }),
@@ -723,6 +768,8 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                         requiredTriggerSequence(triggers, command.inputId), 0, goal.state.run.id, goal.state.run.id),
                 };
             } catch (error) {
+                const replay = await previousCreate(command);
+                if (replay) return replay;
                 if (isTriggerIdentityConflict(error)) return { ok: false, error: "input_conflict" };
                 if (error instanceof WorkerExecutionUnavailableError) {
                     reportExecutionUnavailable(error);

@@ -7,7 +7,7 @@ import { applyUserSkillSelection, type Goal, type GoalTriggerContext } from "../
 import type { Trigger } from "../../../../packages/runtime/src/trigger";
 import { JsonFileGoalStore } from "../../../../packages/storage/src/goal-store";
 import { SupervisorOwnership } from "../../../../packages/storage/src/supervisor-ownership";
-import { receiveAuthorizedTrigger, type TriggerIngressPrincipal } from "../../../../packages/storage/src/trigger-ingress";
+import { receiveAuthorizedTrigger, validateAuthorizedTrigger, type TriggerIngressPrincipal } from "../../../../packages/storage/src/trigger-ingress";
 import { TriggerStore } from "../../../../packages/storage/src/trigger-store";
 import { publishTriggerGoal } from "../../../../packages/storage/src/trigger-goal-publication";
 
@@ -40,8 +40,9 @@ export type TriggerAdmissionResult =
  * @param input - 新 work Trigger。
  * @param principal - 可信传输来源与目标权限。
  * @param createGoal - 通过 Worker Runtime 构造 Goal；恢复时沿用 Supervisor 预留 ID。
- * @returns 当前准入决定，不是可查询或可重放的持久化结果。
- * @throws 认证、身份冲突、存储或 Worker Goal 构造失败时抛出；已持久化的未路由 Trigger 保留。
+ * @param manualRequestKey - 由浏览器入口计算的原始提交指纹；提供时，Worker 构造成功后才原子登记。
+ * @returns 当前准入决定，既有浏览器收据由项目入口查询。
+ * @throws 认证、身份冲突、存储或 Worker Goal 构造失败时抛出。带指纹的手动请求在构造失败时不留下 Trigger；其它已持久接收的工作保留其路由语义。
  * @example
  * ```ts
  * const result = await admitTrigger(owner, triggers, goals, adapter, trigger, principal, createGoal);
@@ -55,11 +56,22 @@ export async function admitTrigger(
     input: Trigger,
     principal: TriggerIngressPrincipal,
     createGoal: (intent: string, reservedGoalId: string | undefined, workspaceMode: "shared" | "worktree") => Promise<{ readonly goal: Goal; readonly authorization: GoalTriggerContext["authorization"] }>,
+    manualRequestKey?: string,
 ): Promise<TriggerAdmissionResult> {
     const trigger = input;
     return owner.runExclusive(JSON.stringify(["admission", trigger.id]), async () => {
         const goalOrigin = principal.role === "user" && trigger.type === "work" && trigger.target === "supervisor"
             && !("goalId" in trigger) ? "web-manual" : undefined;
+        if (goalOrigin === "web-manual" && manualRequestKey !== undefined) {
+            const validated = validateAuthorizedTrigger(trigger, principal);
+            if (validated.type !== "work" || !validated.payload.material.text.trim()) throw new Error("Invalid manual Goal");
+            if (triggers.read(validated.id) !== undefined) throw new Error("Input ID already exists");
+            // 先由真实 Worker 生成候选。失败时没有任何待恢复的 Trigger；成功时一次提交完整身份、选模与授权。
+            const created = await createGoal(validated.payload.material.text, undefined, "shared");
+            const candidate = bindGoal(validated, created, true, "shared");
+            triggers.receive(validated, goalOrigin, { goal: candidate, requestKey: manualRequestKey });
+            return admitStoredWorkTrigger(owner, triggers, goals, adapter, validated, true, createGoal);
+        }
         const received = receiveAuthorizedTrigger(triggers, trigger, principal, goalOrigin);
         return admitStoredWorkTrigger(owner, triggers, goals, adapter, received, principal.role === "user", createGoal);
     });
@@ -133,6 +145,8 @@ export async function resumeUnroutedWorkTriggers(
     }
     for (const trigger of triggers.unroutedTriggers()) {
         if (trigger.type !== "work" || trigger.target !== "supervisor" || "goalId" in trigger) continue;
+        // 旧版手动启动可能只保存了文本，没有原 Goal 身份或模型；不能用当前默认模型重新生成。
+        if (triggers.goalOrigin(trigger.id) === "web-manual" && !triggers.frozenGoal(trigger.id)) continue;
         await resumeUnroutedWorkTrigger(owner, triggers, goals, adapter, trigger.id, createGoal);
     }
 }
@@ -214,20 +228,7 @@ async function admitStoredWorkTrigger(
 
     if (goal === undefined) {
         const created = await createGoal(intent, triggers.reservedGoal(trigger.id), workspaceMode);
-        if (created.authorization.workspace.mode !== workspaceMode || !created.authorization.workspace.projectRoot.trim()
-            || !created.authorization.workspace.executionRoot.trim()) {
-            throw new Error("Workspace authorization does not match admission decision");
-        }
-        const title = trigger.name.trim();
-        const candidate: Goal = {
-            ...created.goal,
-            state: applyUserSkillSelection(created.goal.state, acceptDirectUserWork ? trigger.payload.skillSelection : undefined),
-            definition: {
-                ...created.goal.definition,
-                ...(title.length === 0 ? {} : { title }),
-                triggerContext: { triggerId: trigger.id, authorization: created.authorization },
-            },
-        };
+        const candidate = bindGoal(trigger, created, acceptDirectUserWork, workspaceMode);
         triggers.reserveGoal(trigger.id, candidate.id);
         triggers.freezeGoal(trigger.id, candidate);
     }
@@ -236,6 +237,25 @@ async function admitStoredWorkTrigger(
     if (published.kind === "rejected") return { kind: "rejected", reason: "goal-id-conflict" };
     publishGoalCreatedResponse(triggers, trigger, published.goalId);
     return { kind: "accepted", goalId: published.goalId };
+}
+
+function bindGoal(trigger: Extract<Trigger, { type: "work" }>, created: { readonly goal: Goal; readonly authorization: GoalTriggerContext["authorization"] },
+    acceptDirectUserWork: boolean, workspaceMode: "shared" | "worktree"): Goal {
+    if (created.authorization.workspace.mode !== workspaceMode || !created.authorization.workspace.projectRoot.trim()
+        || !created.authorization.workspace.executionRoot.trim()) {
+        throw new Error("Workspace authorization does not match admission decision");
+    }
+    const title = trigger.name.trim();
+    const candidate: Goal = {
+        ...created.goal,
+        state: applyUserSkillSelection(created.goal.state, acceptDirectUserWork ? trigger.payload.skillSelection : undefined),
+        definition: {
+            ...created.goal.definition,
+            ...(title.length === 0 ? {} : { title }),
+            triggerContext: { triggerId: trigger.id, authorization: created.authorization },
+        },
+    };
+    return candidate;
 }
 
 function publishGoalCreatedResponse(triggers: TriggerStore, workTrigger: Trigger, goalId: string): void {

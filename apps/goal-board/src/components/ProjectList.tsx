@@ -409,6 +409,8 @@ export function ProjectList({
                         onClick={() => void openGoal(project, goal.goalId)}
                       >
                         <span className="recent-title">{goalDisplayTitle(goal)}</span>
+                        {goal.runStatus === "created" && goal.execution?.state === "recoverable" &&
+                          <small className="shrink-0 text-muted-foreground">Interrupted</small>}
                       </Button>
                     ))}
                   </div>

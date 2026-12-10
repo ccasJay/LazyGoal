@@ -34,6 +34,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
   const [sessionTab, setSessionTab] = useState<SessionTab>("Activity");
   const [draftText, setDraftText] = useState("");
   const [draftSkill, setDraftSkill] = useState<BrowserSkillSelection | null>();
+  const sentDraft = useRef<{ text: string; skill: BrowserSkillSelection | null | undefined } | null>(null);
 
   const control = useControlIntents();
 
@@ -102,6 +103,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
   });
 
   const commandsManager = useRunCommands({
+    draftSessionOpen: sessionManager.draftSessionOpen,
     session: sessionManager.session,
     sessionState: sessionManager.sessionState,
     draftGoalId: sessionManager.draftGoalId,
@@ -109,6 +111,12 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     draftModelConnectionName: modelSelectionManager.draftModelConnectionName,
     onOpenModelPicker: modelSelectionManager.setModelPickerTarget,
     onDraftCreated: (goalId) => {
+      const sent = sentDraft.current;
+      if (sent) {
+        setDraftText(current => current === sent.text ? "" : current);
+        setDraftSkill(current => current === sent.skill ? undefined : current);
+        sentDraft.current = null;
+      }
       sessionManager.setDraftSessionOpen(false);
       sessionManager.setSelectedGoalId(goalId);
     },
@@ -184,14 +192,14 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     && session.interaction?.kind === "question"
     && session.pendingAction === undefined;
   const canSwitchCurrentModel = session !== null
-    && (isDesktopRuntime()
+    && ((sessionState?.startBlocked === true && session.runStatus === "created" && session.currentModelId === undefined) || (isDesktopRuntime()
       ? ((isBlockedWaitingRun || isQuestionWaitingRun) && sessionState?.executionOwner === true)
         || (session.runStatus === "created" && session.currentModelId === undefined)
         || (["completed", "failed", "cancelled"].includes(session.runStatus)
           && session.execution?.state === "inactive"
           && (session.interruption === undefined || session.interruption.status === "finished"))
       : session.pendingAction === undefined
-        && ["waiting", "completed", "failed", "cancelled"].includes(session.runStatus));
+        && ["waiting", "completed", "failed", "cancelled"].includes(session.runStatus)));
 
   const renderPermissionControl = (hasGoal: boolean): ReactNode => (
     <PermissionControl
@@ -284,9 +292,18 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     dismissCompactNotice: commandsManager.dismissCompactNotice,
     commandError: commandsManager.commandError,
     draftGoalBusy: commandsManager.draftGoalBusy,
+    draftStartRecovery: commandsManager.draftStartRecovery && {
+      ...commandsManager.draftStartRecovery,
+      onAction: commandsManager.recoverDraftStart, onEdit: commandsManager.editDraftStart,
+    },
     setCommandError: commandsManager.setCommandError,
     stoppingRunId: commandsManager.stoppingRunId,
-    onSubmitDraftMessage: commandsManager.submitDraftMessage,
+    onSubmitDraftMessage: (content, effort, skill) => {
+      if (!commandsManager.draftStartRecovery || commandsManager.draftStartRecovery.needsOriginalText) {
+        sentDraft.current = { text: draftText, skill: draftSkill };
+      }
+      return commandsManager.submitDraftMessage(content, effort, skill);
+    },
     onInterrupt: commandsManager.interruptCurrentRun,
     onSubmitResume: commandsManager.submitResume,
     onRetryFailedRun: commandsManager.retryFailedRun,

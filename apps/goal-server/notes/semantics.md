@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 手动 Goal 首启 | 构造前失败不登记；已受理后返回原创建收据。仅确认从未认领的首启可显式重试或删除。 | [Goal Server](../README.md) | [Web 受理](../src/browser-session-port.ts)、[项目实例](../src/project-instance.ts) |
 | Web 推理档位受理 | 模型目录和提交校验共享适配器声明。 | [Goal Server](../README.md) | [源码](../src/browser-session-port.ts) |
 | Composition Root | 服务依赖装配边界；可为已解析模型选择构造不发布进程级绑定的 Decide Adapter。 | [Goal Server](../README.md) | [模块说明](./overview.md)、[运行时装配](../src/runtime/composition.ts) |
 | 本地项目宿主 | 按项目标识打开、共享或并发启动项目，主目录规范化后是执行根，数据目录是 `<home>/projects/<projectId>`；没有主目录时拒绝打开。可按 `projectId` 查找可受理实例并列出当前项目。关闭先停止新调用并结算已受理调用；关闭请求的等待期限与资源结算分开，结算期间打开同一项目立即报告仍在关闭，结算完成并释放锁后才允许重开。宿主退出时终止仍持有 Goal 的 Worker，并等待退出证据落盘后再关闭 Runtime 与项目存储、释放锁；项目关闭入口保留 Worker 进程与持久绑定，供下一次打开该项目时接管。结算失败保留关闭状态，防止同一目录提前装配第二个实例。启动派发前核对需要读取的 Goal 快照：不可读时拒绝打开并返回 Goal 标识与失败类别，已结算且无待恢复记录的 Goal 只隔离本次启动的自动派发。 | [Goal Server](../README.md) | [本地宿主](../src/local-host.ts)、[模块说明](./overview.md#本地项目宿主) |

@@ -10,7 +10,7 @@ import { currentProtocols } from "../../../packages/runtime/test/current-fixture
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
-import { admitTrigger, resumeUnroutedWorkTrigger } from "../src/runtime/trigger-admission";
+import { admitTrigger, resumeUnroutedWorkTrigger, resumeUnroutedWorkTriggers } from "../src/runtime/trigger-admission";
 import { receiveAuthorizedTrigger } from "../../../packages/storage/src/trigger-ingress";
 import { cancelTrigger, workTrigger } from "../../../packages/runtime/test/trigger-fixtures";
 
@@ -179,4 +179,24 @@ test("持久化的手动创建来源在重启后决定准入，缺少来源的�
         await owner.close();
         triggers.close();
     } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("升级时未冻结的旧手动 Trigger 保留原记录，不以默认模型或随机身份创建 Goal", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "legacy-manual-launch-"));
+    const path = join(dir, "triggers.db");
+    const owner = new SupervisorOwnership(join(dir, "owner.db"));
+    const first = new TriggerStore(path);
+    receiveAuthorizedTrigger(first, workTrigger("legacy", "recover without guessing"), user, "web-manual");
+    first.close();
+    const reopened = new TriggerStore(path);
+    try {
+        const goals = new JsonFileGoalStore(join(dir, "goals"));
+        let creates = 0;
+        await resumeUnroutedWorkTriggers(owner, reopened, goals, undefined, async (...args) => { creates++; return factory(...args); });
+        assert.equal(creates, 0);
+        assert.equal(reopened.routeStatus("legacy"), "unrouted");
+        assert.equal(reopened.reservedGoal("legacy"), undefined);
+        assert.deepEqual(reopened.goalQueueRecords(), []);
+        assert.deepEqual((await goals.listHistory()).entries, []);
+    } finally { reopened.close(); await owner.close(); await rm(dir, { recursive: true, force: true }); }
 });

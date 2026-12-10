@@ -589,7 +589,7 @@ export interface RuntimeComposition {
     readonly workspaceGoalStore: Pick<GoalStore, "restore"> & GoalCatalog;
     readonly manageGoal: {
         readonly setArchived: (goalId: string, archived: boolean) => Promise<"ok" | "goal_not_found" | "goal_not_terminal" | "goal_has_pending_inputs">;
-        readonly delete: (goalId: string) => Promise<"ok" | "goal_not_found" | "goal_not_terminal" | "goal_has_pending_inputs">;
+        readonly delete: (goalId: string, unclaimedFirstRunId?: string) => Promise<"ok" | "goal_not_found" | "goal_not_terminal" | "goal_has_pending_inputs">;
     };
     readonly notifyingStore: NotifyingGoalStore;
     readonly trajectoryStore: TrajectoryStore;
@@ -1686,16 +1686,17 @@ async function assembleRuntimeComposition(
                     await primaryGoalStore.setArchived(goalId, archived);
                     return "ok";
                 }),
-            delete: (goalId) =>
+            delete: (goalId, unclaimedFirstRunId) =>
                 runTrackedOperation("delete_goal", async () => {
                     const goal = await primaryGoalStore.restore(goalId);
                     if (goal === undefined) return "goal_not_found";
                     const status = goal.state.run.status;
-                    if (status !== "completed" && status !== "failed" && status !== "cancelled") return "goal_not_terminal";
+                    if (status !== "completed" && status !== "failed" && status !== "cancelled"
+                        && !(status === "created" && unclaimedFirstRunId === goal.state.run.id)) return "goal_not_terminal";
                     if (hasUnsettledSessionWork(goal)) return "goal_has_pending_inputs";
                     await sandboxGrantStore.deleteGoalGrants(workspaceHomePaths.workspaceId, goalId);
                     await processSessionStore.deleteGoalSessions(goalId);
-                    await primaryGoalStore.deleteTerminal(goalId);
+                    await primaryGoalStore.deleteTerminal(goalId, unclaimedFirstRunId);
                     return "ok";
                 }),
         },

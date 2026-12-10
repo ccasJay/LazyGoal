@@ -1,5 +1,5 @@
 import { Square } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -130,24 +130,37 @@ export function RunRecoveryRow({
   busy,
   metrics,
   modelLabel,
+  startBlocked = false,
+  chooseModel,
+  deleteAction,
   onResume,
 }: {
   readonly resume: WorkbenchAction;
   readonly busy: boolean;
   readonly metrics?: MetricsState;
   readonly modelLabel: string;
+  readonly startBlocked?: boolean;
+  readonly chooseModel?: () => void;
+  readonly deleteAction?: ReactNode;
   readonly onResume: (acknowledgeUnknownEffects: boolean) => void;
 }) {
   return (
     <div className="composer-recover-row">
       <div className="composer-extra-controls">
         <ContextWindowIndicator state={metrics} />
-        <CurrentModelControl label={modelLabel} enabled={false} />
+        <CurrentModelControl label={modelLabel} enabled={chooseModel !== undefined && resume.available && !busy} onClick={chooseModel} />
       </div>
       <div className="composer-recover-actions">
-        <span className="composer-note">This Goal has not started yet.</span>
-        <ResumeRunButton action={resume} busy={busy} confirmUnknownEffects={false}
-          availableTitle="Resume Run" onResume={onResume} />
+        <span className="composer-note">{startBlocked
+          ? chooseModel ? "This Goal was saved without a model. Choose a model, then retry."
+            : "This Goal was saved but did not start."
+          : "This Goal has not started yet."}</span>
+        {startBlocked ? <Button variant="outline" size="sm" type="button"
+          disabled={busy || !resume.available || chooseModel !== undefined}
+          onClick={() => onResume(false)}>Retry start</Button>
+          : <ResumeRunButton action={resume} busy={busy} confirmUnknownEffects={false}
+            availableTitle="Resume Run" onResume={onResume} />}
+        {deleteAction}
       </div>
     </div>
   );

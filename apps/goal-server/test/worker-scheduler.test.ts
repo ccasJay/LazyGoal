@@ -21,6 +21,7 @@ import { receiveAuthorizedTrigger } from "../../../packages/storage/src/trigger-
 import { admitTrigger } from "../src/runtime/trigger-admission";
 import { createWorkerProcessRegistration, listWorkerProcessRegistrations } from "../src/runtime/worker-process-registry";
 import { WorkerScheduler } from "../src/runtime/worker-scheduler";
+import { SupervisorWorkerProcess, type WorkerProgress } from "../src/runtime/worker-process";
 import { unexpectedModelStageRetry } from "./support/unexpected-model-stage-retry";
 import { TOOL_WORKFLOW_WINDOW_TOKENS } from "./support/tool-workflow-window";
 
@@ -141,6 +142,41 @@ async function disposeSchedulerFixture(scheduler: WorkerScheduler): Promise<void
     }
     await scheduler.detachAll().catch(() => undefined);
 }
+
+test("无模型和已隔离的队首不挡健康 Goal，调度器仅派发可运行项", async t => {
+    const f = await createTerminationFixture();
+    const advanced: string[] = [];
+    // 替换进程边界而非队列或调度器：此用例验证实际 SQLite 认领，不依赖本机 Unix socket。
+    t.mock.method(SupervisorWorkerProcess, "start", async () => ({
+        get assignedGoalId() { return advanced.at(-1); },
+        onExit() {}, probe: async () => 1, terminate: async () => {}, close: async () => {},
+        advance: (id: string) => { advanced.push(id); return new Promise<WorkerProgress>(() => {}); },
+    }));
+    try {
+        for (const intent of ["model-less", "held", "healthy"]) {
+            await admitTrigger(f.owner, f.triggers, f.goals, never, workTrigger("trigger-" + intent, intent), principal, async () => {
+                const candidate = createGoal({ ...currentProtocols, id: "goal-" + intent, intent, runId: "run-" + intent,
+                    promptBundleVersion: 1, ...(intent === "model-less" ? {} : { modelSelection: DEFAULT_GOAL_MODEL_SELECTION }),
+                    profile: { id: "default", systemPrompt: "test", instructions: ["test"], toolIds: [] } });
+                return { goal: candidate, authorization: {
+                    workspace: { mode: "shared", projectRoot: f.workspace, executionRoot: f.workspace }, toolIds: [],
+                } };
+            }, intent);
+        }
+        assert.equal(f.triggers.holdUnclaimedStart("goal-held", "run-held"), true);
+        await f.scheduler.pump();
+        assert.deepEqual(advanced, ["goal-healthy"]);
+        assert.equal(f.triggers.queueRecord("goal-healthy")?.status, "claimed");
+        assert.equal(f.triggers.queueRecord("goal-model-less")?.status, "queued");
+        assert.equal(f.triggers.queueRecord("goal-held")?.workerId, undefined);
+        assert.ok(f.triggers.queueRecord("goal-healthy")?.workerId);
+    } finally {
+        await f.scheduler.terminateAll();
+        f.triggers.close();
+        await f.owner.close();
+        await rm(f.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    }
+});
 
 test("没有活跃 Worker 时拒绝 blocked 换模且不启动新进程", async () => {
     const fixture = await createTerminationFixture();

@@ -27,7 +27,7 @@ export { WorkerScheduler } from "./worker-scheduler";
 export { readWorkerQueueInput, type WorkerQueueInput, type WorkerQueueInputOutcome } from "./worker-queue-input";
 export { DESKTOP_PROJECT_RUNTIME_ENV } from "./spec-writing-service";
 export type { CommittedAnswerPush } from "./worker-scheduler";
-export { admitTrigger, resumeUnroutedWorkTriggers } from "./trigger-admission";
+export { admitTrigger, resumeUnroutedWorkTrigger, resumeUnroutedWorkTriggers } from "./trigger-admission";
 export type { TriggerAdmissionResult } from "./trigger-admission";
 export { decodeWorkerInteractionPayload } from "./worker-interaction";
 export type { WorkerInteractionPayload } from "./worker-interaction";

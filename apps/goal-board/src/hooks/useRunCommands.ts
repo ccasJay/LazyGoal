@@ -13,6 +13,9 @@ import {
   errorMessage,
 } from "../types";
 import { BrowserApiError } from "../api";
+import { readSelectedWorkspaceId } from "../api-connection";
+import { verifyCreateSession } from "../control/verify";
+import { draftTextDigest, readDraftStart, rememberDraftStart, type DraftStartAttempt, type DraftStartCommand } from "../control/draft-start";
 import type { ControlIntents } from "./useControlIntents";
 import { pendingIntentOfKind } from "../control/reducer";
 import { hasBlockingStopIntent } from "../workbench-actions";
@@ -21,13 +24,14 @@ import { hasBlockingStopIntent } from "../workbench-actions";
  * 首次 Goal 提交、Run 控制与结果不明核验的命令入口。
  *
  * @remarks
- * 所有命令都经由统一控制状态提交；本钩子不保存第二份 busy 或 unknown 状态。
+ * 所有命令经统一控制入口提交。创建尚未确认时保留原身份与设置；只有仍在本页的草稿保留正文。
  */
 
 export function useRunCommands({
   session,
   sessionState,
   draftGoalId,
+  draftSessionOpen,
   draftModelId,
   draftModelConnectionName,
   onOpenModelPicker,
@@ -39,6 +43,7 @@ export function useRunCommands({
   session: BrowserGoalSessionState | null;
   sessionState?: BrowserSessionState | null;
   draftGoalId: React.MutableRefObject<string | null>;
+  draftSessionOpen: boolean;
   draftModelId: string | null;
   draftModelConnectionName: string | undefined;
   onOpenModelPicker: (target: ModelPickerTarget) => void;
@@ -50,7 +55,20 @@ export function useRunCommands({
   const [commandError, setCommandErrorState] = useState<string | null>(null);
   const [compactNotice, setCompactNotice] = useState<string | null>(null);
   const [draftGoalBusy, setDraftGoalBusy] = useState(false);
-  const submittedDraft = useRef<{ goalId: string; modelId: string; name: string | undefined }>(undefined);
+  const [journalKey] = useState(() => "lazygoal:pending-start:" + JSON.stringify(readSelectedWorkspaceId()));
+  const [draftStart, setDraftStart] = useState(() => readDraftStart(journalKey));
+  const pendingStart = useRef(draftStart);
+  const reusableIds = useRef<Pick<DraftStartCommand, "goalId" | "inputId"> | null>(null);
+  const startOperation = useRef(false);
+  const draftIsOpen = useRef(draftSessionOpen);
+  draftIsOpen.current = draftSessionOpen;
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const publishStart = useCallback((next: DraftStartAttempt | null) => {
+    pendingStart.current = next;
+    rememberDraftStart(journalKey, next);
+    if (mounted.current) setDraftStart(next);
+  }, [journalKey]);
   const setCommandError = useCallback((error: string | null) => {
     setCommandErrorState(error);
     setDraftGoalBusy(false);
@@ -71,6 +89,96 @@ export function useRunCommands({
   const pendingSessionInput = pendingIntentOfKind(control.state, "session_input");
   const compacting = pendingSessionInput?.input.kind === "compact";
   const stoppingRunId = pendingSessionInput?.input.kind === "interrupt" ? pendingSessionInput.input.runId : null;
+
+  const finishStart = useCallback(async (goalId: string) => {
+    publishStart(null);
+    if (!mounted.current) return;
+    setCommandError(null);
+    if (draftIsOpen.current) onDraftCreated(goalId);
+    await onRefreshGoals();
+  }, [publishStart, setCommandError, onDraftCreated, onRefreshGoals]);
+
+  // 核验是只读动作。首条记录已冻结不等于 Goal 已发布，不能导航到尚不存在的会话。
+  const checkStart = useCallback(async (attempt: DraftStartAttempt): Promise<boolean> => {
+    const state = control.currentState();
+    const verdict = state.intents.some(entry => entry.intent.intentId === attempt.inputId)
+      ? await control.verify(attempt.inputId) : await verifyCreateSession(attempt.goalId, attempt.inputId);
+    if (!mounted.current) return false;
+    if (verdict === "applied") {
+      await finishStart(attempt.goalId);
+      return true;
+    }
+    if (verdict === "expired") {
+      publishStart(null);
+      draftGoalId.current = null;
+      setCommandError("This Goal was deleted. Its original message will not be sent again.");
+    } else if (verdict === "unpublished") {
+      publishStart({ ...attempt, retryable: true, reserved: true });
+      setCommandError(attempt.command ? "This Goal was recorded but is not ready to open. Finish the original start."
+        : "This Goal was recorded but is not ready to open. Re-enter the original message to finish its start.");
+    } else if (verdict === "not_applied") {
+      publishStart({ ...attempt, retryable: true, reserved: false, allowEdit: false });
+      setCommandError(attempt.command
+        ? "No creation receipt was found yet. Retry the original message with the same identity."
+        : "No creation receipt was found yet. Re-enter the original message to retry.");
+    } else {
+      publishStart({ ...attempt, retryable: false });
+      setCommandError("Could not confirm whether this Goal was created. Check its status before sending again.");
+    }
+    return false;
+  }, [control.currentState, control.verify, draftGoalId, finishStart, publishStart, setCommandError]);
+
+  const postStart = useCallback(async (command: DraftStartCommand): Promise<boolean> => {
+    const { goalId, inputId } = command;
+    const { intent: text, ...reference } = command;
+    const attempt: DraftStartAttempt = { ...reference, digest: await draftTextDigest(text), command, retryable: false };
+    if (!mounted.current) return false;
+    publishStart(attempt);
+    setCommandError(null);
+    const receipt = await control.submit(command);
+    if (!mounted.current) return false;
+    if (receipt.intentId !== inputId) return checkStart(attempt);
+    if (receipt.status === "accepted" || receipt.status === "existing") {
+      const result = receipt.result.kind === "create_session" && receipt.result.result;
+      if (!result || !result.ok || result.goalId !== goalId || result.receipt.goalId !== goalId || result.receipt.inputId !== inputId) return checkStart(attempt);
+      await finishStart(goalId);
+      return true;
+    }
+    if (receipt.status !== "rejected" || ["create_failed", "goal_unreadable", "service_shutting_down"].includes(receipt.error)) {
+      return checkStart(attempt);
+    }
+    setCommandError(errorMessage(new BrowserApiError(receipt.error, 0, receipt.refresh === true)));
+    if (receipt.error === "execution_unavailable") {
+      publishStart({ ...attempt, retryable: true, allowEdit: true });
+    } else {
+      publishStart(null);
+      draftGoalId.current = null;
+      if (receipt.error === "goal_busy") { setDraftGoalBusy(true); void onRefreshGoals(); }
+    }
+    return false;
+  }, [control.submit, finishStart, checkStart, publishStart, setCommandError, draftGoalId, onRefreshGoals]);
+
+  const recoverDraftStart = useCallback(async (): Promise<void> => {
+    const attempt = pendingStart.current;
+    if (!attempt || startOperation.current) return;
+    startOperation.current = true;
+    try {
+      if (attempt.retryable && attempt.command) {
+        // 只重置本地已核实的旧阶段；重新登记相同的命令身份与载荷。
+        control.discard(attempt.inputId);
+        await postStart(attempt.command);
+      } else await checkStart(attempt);
+    } finally { startOperation.current = false; }
+  }, [postStart, checkStart, control.discard]);
+
+  const editDraftStart = useCallback(() => {
+    if (!pendingStart.current?.allowEdit || !pendingStart.current.retryable || pendingStart.current.reserved || startOperation.current) return;
+    reusableIds.current = pendingStart.current;
+    control.discard(pendingStart.current.inputId);
+    publishStart(null);
+    draftGoalId.current = null;
+    setCommandError(null);
+  }, [publishStart, draftGoalId, setCommandError, control.discard]);
 
   const submitDraftMessage = useCallback(
     async (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null): Promise<boolean> => {
@@ -100,63 +208,41 @@ export function useRunCommands({
       }
       const intent = dispatched.content.trim();
       if (!intent || commandBusy) return false;
-      const frozen = submittedDraft.current?.goalId === draftGoalId.current ? submittedDraft.current : undefined;
-      const { modelId, name } = frozen ?? { modelId: draftModelId, name: draftModelConnectionName };
-      if (modelId === null) {
+      if (startOperation.current) return false;
+      const restored = pendingStart.current;
+      if (restored) {
+        if (!restored.retryable || restored.command !== undefined) return false;
+        startOperation.current = true;
+        try {
+          if (await draftTextDigest(intent) !== restored.digest) {
+            setCommandError("This message differs from the original. Re-enter the original message to retry.");
+            return false;
+          }
+          const { command: _memoryOnly, digest: _digest, retryable: _phase, reserved: _reserved, allowEdit: _edit, ...reference } = restored;
+          return await postStart({ ...reference, intent });
+        } finally { startOperation.current = false; }
+      }
+      if (draftModelId === null) {
         setCommandError("Choose an available model before creating this Goal.");
         return false;
       }
-      setCommandError(null);
-      const goalId = draftGoalId.current ?? crypto.randomUUID();
+      const goalId = reusableIds.current?.goalId ?? draftGoalId.current ?? crypto.randomUUID();
+      const inputId = reusableIds.current?.inputId ?? crypto.randomUUID();
+      reusableIds.current = null;
       draftGoalId.current = goalId;
-      submittedDraft.current = { goalId, modelId, name };
-      const inputId = crypto.randomUUID();
-      const receipt = await control.submit({
-        kind: "create_session",
-        intentId: inputId,
-        goalId,
-        inputId,
-        intent,
-        modelId,
-        ...(name === undefined ? {} : { name }),
-        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-        ...(skillSelection === undefined ? {} : { skillSelection }),
-      });
-      if (receipt.status === "accepted" || receipt.status === "existing") {
-        onDraftCreated(goalId);
-        await onRefreshGoals();
-        return true;
-      }
-      if (receipt.status === "rejected") {
-        setCommandError(errorMessage(new BrowserApiError(receipt.error, 0, receipt.refresh === true)));
-        if (receipt.error === "goal_busy") {
-          setDraftGoalBusy(true);
-          void onRefreshGoals();
-        }
-        if (["model_not_selectable", "model_catalog_unavailable", "goal_busy"].includes(receipt.error)) {
-          draftGoalId.current = null;
-        }
-        return false;
-      }
-      const verification = await control.verify(receipt.intentId);
-      if (verification === "applied") {
-        onDraftCreated(goalId);
-        await onRefreshGoals();
-        return true;
-      }
-      setCommandError("The Goal creation result is unknown. Verify it before creating it again.");
-      return false;
+      startOperation.current = true;
+      try {
+        return await postStart({
+          kind: "create_session", intentId: inputId, goalId, inputId, intent, modelId: draftModelId,
+          ...(draftModelConnectionName === undefined ? {} : { name: draftModelConnectionName }),
+          ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+          ...(skillSelection === undefined ? {} : { skillSelection }),
+        });
+      } finally { startOperation.current = false; }
     },
     [
-      commandBusy,
-      draftModelId,
-      draftModelConnectionName,
-      draftGoalId,
-      control.submit,
-      control.verify,
+      commandBusy, draftModelId, draftModelConnectionName, draftGoalId, postStart,
       onOpenModelPicker,
-      onDraftCreated,
-      onRefreshGoals,
       setCommandError,
     ]
   );
@@ -255,6 +341,9 @@ export function useRunCommands({
 
   const submitResume = useCallback(async (acknowledgeUnknownEffects = false) => {
     if (!session || commandBusy) return;
+    if (sessionState?.startBlocked && control.currentState().intents.some(({ phase, intent }) =>
+      (phase === "pending" || phase === "unknown") && intent.kind === "session_input"
+      && intent.goalId === session.goalId && intent.input.kind === "resume" && intent.input.runId === session.currentRunId)) return;
     setCommandError(null);
     const receipt = await submitInput(session.goalId, {
       kind: "resume",
@@ -264,7 +353,7 @@ export function useRunCommands({
       acknowledgeUnknownEffects,
     });
     if (receipt.status === "rejected") {
-      setCommandError(receipt.error);
+      setCommandError(errorMessage(new BrowserApiError(receipt.error, 0, receipt.refresh === true)));
       if (receipt.refresh === true) await onRefreshSession();
       return;
     }
@@ -273,7 +362,7 @@ export function useRunCommands({
       return;
     }
     await onRefreshSession();
-  }, [session, sessionState?.commitRevision, commandBusy, submitInput, onRefreshSession, setCommandError]);
+  }, [session, sessionState?.commitRevision, sessionState?.startBlocked, control.currentState, commandBusy, submitInput, onRefreshSession, setCommandError]);
 
   /**
    * 手动重试失败 Run 中未完成的模型阶段。
@@ -471,6 +560,10 @@ export function useRunCommands({
     dismissCompactNotice,
     commandError,
     draftGoalBusy,
+    draftStartRecovery: draftStart && {
+      retryable: draftStart.retryable, allowEdit: draftStart.allowEdit === true, reserved: draftStart.reserved === true, modelId: draftStart.modelId, needsOriginalText: draftStart.retryable && !draftStart.command,
+    },
+    recoverDraftStart, editDraftStart,
     setCommandError,
     stoppingRunId,
     submitDraftMessage,

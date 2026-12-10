@@ -182,6 +182,8 @@ export interface GoalSessionState {
      * 消息都不会自动恢复，必须提交显式 `resume`。
      */
     readonly needsRecovery: boolean;
+    /** 宿主确认首个 Run 从未分派，等待明确重试或删除。 */
+    readonly startBlocked?: boolean;
     /**
      * 当前 Run 的用户中断状态；未受理用户中断时省略。
      *

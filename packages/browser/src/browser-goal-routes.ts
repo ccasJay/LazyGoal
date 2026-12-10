@@ -1242,7 +1242,7 @@ function controlErrorStatus(error: string): ControlHttpStatus {
     if (error === "invalid_control_command" || error === "intent_id_mismatch" || error === "invalid_tool_input") return 400;
     if (error === "stale_run" || error === "stale_revision" || error === "goal_busy" || error === "conflict"
         || error === "model_switch_not_allowed" || error === "model_not_selectable"
-        || error === "goal_id_conflict" || error === "skill_unavailable" || error === "goal_not_terminal"
+        || error === "input_conflict" || error === "goal_id_conflict" || error === "skill_unavailable" || error === "goal_not_terminal"
         || error === "goal_has_pending_inputs" || error === "action_not_waiting"
         || error === "action_id_mismatch" || error === "scope_unavailable"
         || error === "sandbox_scope_unavailable" || error === "tool_not_found") return 409;
