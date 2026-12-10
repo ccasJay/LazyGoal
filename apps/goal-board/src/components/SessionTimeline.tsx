@@ -52,7 +52,7 @@ const SessionMessage = memo(function SessionMessage({
           <strong>{role === "user" ? "You" : assistantLabel}</strong>
           {role === "assistant" && entry.purpose === "process" && <small>Process update</small>}
         </div>
-        <div className={`message-body ${role === "assistant" ? "markdown-body" : ""}`}>
+        <div className={`message-body ${role === "assistant" ? "markdown-body" : ""}`} data-selection-content tabIndex={-1}>
           {role === "assistant" ? <AssistantMarkdown content={entry.content} /> : entry.content}
         </div>
         {entry.truncated === true && (
@@ -1237,7 +1237,7 @@ function renderLiveReasoningBlock(
         <span className={cn("timeline-activity-status", status)}>{statusLabel}</span>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent id={detailId}>
-        <div className="message-body markdown-body timeline-activity-member-think">
+        <div className="message-body markdown-body timeline-activity-member-think" data-selection-content tabIndex={-1}>
           <AssistantMarkdown content={item.content} />
           {item.active && <span className="cursor" />}
         </div>
@@ -1396,7 +1396,7 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
           {!completedReveal && <small>{item.active ? "Streaming" : "Draft"}</small>}
           {!completedReveal && item.active && <span className="cursor" aria-hidden="true" />}
         </div>
-        <div className="message-body markdown-body">
+        <div className="message-body markdown-body" data-selection-content tabIndex={-1}>
           <AssistantMarkdown content={item.content} />
         </div>
       </div>
@@ -1489,7 +1489,7 @@ export function ActivityGroupRow({
               active={progressActive && memberProgress.at(-1)?.id === progress?.at(-1)?.id}
               streamConnected={streamConnected} onOpenTrajectory={onOpenTrajectory} />
           )}
-          {!thinking && <div className="timeline-activity-member-copy">
+          {!thinking && <div className="timeline-activity-member-copy" data-selection-content tabIndex={-1}>
             {member.inputSummary !== undefined && (member.toolId === "bash" || member.inputSummary !== member.label) && (
               <code className="timeline-activity-member-command">{member.inputSummary}</code>
             )}
@@ -1498,7 +1498,7 @@ export function ActivityGroupRow({
           </div>}
           {member.toolId === "read_file" ? <RecordedReadCard member={member} renderLifecycle={renderLifecycle} /> : renderLifecycle(false)}
           {member.think !== undefined && (
-            <div className="message-body markdown-body timeline-activity-member-think">
+            <div className="message-body markdown-body timeline-activity-member-think" data-selection-content tabIndex={-1}>
               {member.think.output === undefined
                 ? <p>{member.think.goal}</p>
                 : <AssistantMarkdown content={member.think.output} />}

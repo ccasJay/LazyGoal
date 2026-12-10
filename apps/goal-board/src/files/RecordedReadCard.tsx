@@ -46,7 +46,7 @@ export function RecordedReadCard({ member, renderLifecycle }: { member: Activity
       {lines.length > 0 && <span>Preview: {record.startLine}–{record.startLine + lines.length - 1}</span>}
       {record.eof && <span>EOF</span>}{record.truncated && <span>Truncated</span>}
     </div>
-    {lines.length > 0 ? <pre className="file-read-lines">{lines.map((line, i) =>
+    {lines.length > 0 ? <pre className="file-read-lines" data-selection-content tabIndex={-1}>{lines.map((line, i) =>
       <span key={i}><span aria-hidden="true" className="file-line-number">{record.startLine + i}</span>{line}{"\n"}</span>)}</pre> : <p>No text returned.</p>}
     <div className="file-read-actions"><Button variant="outline" size="sm" onClick={event => files.open({ kind: "record", record }, event.currentTarget)}>Open recorded code</Button>
       {relative && <Button variant="ghost" size="sm" onClick={event => files.open({ kind: "current", path: relative, line: record.startLine, record }, event.currentTarget)}>Open current file</Button>}</div>

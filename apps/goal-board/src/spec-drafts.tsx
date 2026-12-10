@@ -108,7 +108,7 @@ function SpecDraftViewer({
       </header>
       {state.kind === "loading" ? <p className="panel-empty" role="status">Loading draft…</p>
         : state.kind === "error" ? <p className="exemption-error" role="alert">{state.message}</p>
-          : <pre className="spec-draft-content" aria-label={`Spec draft for ${draft.feature}`}>{state.content}</pre>}
+          : <pre className="spec-draft-content" data-selection-content tabIndex={-1} aria-label={`Spec draft for ${draft.feature}`}>{state.content}</pre>}
     </Modal>
   );
 }

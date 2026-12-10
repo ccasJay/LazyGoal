@@ -193,6 +193,18 @@
 @layer base {
   * { @apply border-border; }
   body { @apply bg-background text-foreground; }
+  html[data-runtime="desktop"],
+  html[data-runtime="desktop"] body {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  html[data-runtime="desktop"] :where(
+    [data-selection-content], [data-selection-native], .ui-readonly, input, textarea,
+    [contenteditable=""], [contenteditable="true" i], [contenteditable="plaintext-only" i]
+  ) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
 }
 
 [data-slot="native-select"] {
