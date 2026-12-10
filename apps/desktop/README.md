@@ -53,6 +53,45 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## UI 验收（WebdriverIO）
 
+要让 Agent 按当前画面选择下一步，用[交互会话](#wdio-session)；要把同一组断言重复跑一遍，用[固定回归](#固定回归)。以下命令从仓库根目录运行。
+
+### WDIO Session
+
+WDIO Session 让多条命令作用于同一测试窗口。外部 Agent 根据上一步的画面决定接下来做什么，不必为探索一个菜单先写测试脚本。
+
+原生交互需要带图形桌面的 macOS arm64、Rust 和 Xcode Command Line Tools；先用 `npm run check:install` 检查各安装目录，按诊断补齐依赖。`open` 默认重建测试应用；只有产物版本戳与当前 HEAD 一致、构建和当前工作树都干净时，才可用 `open --no-build`。正式应用和 Linux 启动预览不接入此会话。
+
+```bash
+npm --prefix apps/desktop run ui:session -- open
+npm --prefix apps/desktop run ui:session -- observe
+```
+
+打开单帧截图，结合这一屏列出的控件决定下一步。比如要打开设置，只有当**当前**结果把设置入口标为 `e3` 时才用下面的编号；否则换成这一屏的实际引用。
+
+```bash
+npm --prefix apps/desktop run ui:session -- click e3
+```
+
+每次单独点击、输入或按键后，结果都有一张新 PNG 和更新的控件树；先看结果再选下一步。异步状态还在变化时用 `observe` 重新看；只需找最新控件引用可用 `snapshot`，不产生截图。完整操作和参数见 `npm --prefix apps/desktop run ui:session -- --help`。
+
+核对静态布局，一张当前截图即可。要看过渡，让采样覆盖一次动作。例如，若当前要验证的按钮引用是 `e8`，用下面这条命令代替单独点击；不要先点击，再重复点击录制：
+
+```bash
+npm --prefix apps/desktop run ui:session -- capture --frames 5 --interval-ms 250 -- click e8
+```
+
+命令返回本次截图与 `manifest.json` 的路径。清单记录实际采集时刻及动作时间；带动作时首帧在触发前、末帧在动作命令完成后，中间各帧不保证捕获每次重绘。默认 5 帧、间隔 250 ms；可选 2–20 帧、100–2000 ms，请求跨度不超过 10 秒，实际耗时可能更长。
+
+如需体验一次 Goal 回复，可通过 **Settings → AI** 添加 OpenAI compatible 连接：端点 `http://127.0.0.1:9/v1`、测试占位密钥 `harness-key`、模型 `harness-model`。打开临时项目，在输入框选择该模型并发送 `Harness project B goal`。这是预置的离线回复；未匹配的普通提示不会转给真实模型，不要使用个人凭据。
+
+完成或失败都要关闭会话，再跑固定回归。关闭后临时 Home 与项目被清除，截图、`snapshot.txt` 和清单保留在 `apps/desktop/ui-harness/.artifacts/sessions/<id>/`。
+
+```bash
+npm --prefix apps/desktop run ui:session -- close
+```
+
+### 固定回归
+
 `npm --prefix apps/desktop run test:ui-harness` 在真实 macOS 测试 `.app` 中验收窗口流程。入口依次构建 Goal Board 的 `ui-harness` 前端、sidecar、打包输入与测试应用，然后串行运行两条 WebdriverIO 用例：
 
 1. 项目选择页出现后触发应用退出，确认 `.app`、sidecar 与 WebDriver 端口全部释放。

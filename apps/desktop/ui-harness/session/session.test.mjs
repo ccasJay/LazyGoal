@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+import { test } from "node:test";
+import { promisify } from "node:util";
+import { PNG } from "pngjs";
+import { parse } from "./commands.mjs";
+import { collect } from "./evidence.mjs";
+import { claim } from "./lease.mjs";
+
+const exec=promisify(execFile);
+const harness=fileURLToPath(new URL("../",import.meta.url));
+const tmp=async t=>{
+  const path=await mkdtemp(join(tmpdir(),"lg-session-test-"));
+  t.after(()=>rm(path,{recursive:true,force:true}));
+  return path;
+};
+
+test("commands accept latest refs and bounded samples, never a selector, executable or URL",()=>{
+  assert.deepEqual(parse(["open","--no-build"]),{name:"open",reuse:true});
+  assert.equal(parse(["click","e15"]).action.args.target,"e15");
+  assert.equal(parse(["fill","e2","--help"]).action.args.text,"--help");
+  assert.equal(parse(["press","Shift+Tab"]).action.args.keys,"Shift+Tab");
+  assert.equal(parse(["capture","--frames","20","--interval-ms","100","--","drag","e1","e5"]).frames,20);
+  for (const invalid of [
+    ["click","not-a-ref"],["open","https://example.invalid"],["open","--renderer"],["exec","x"],
+    ["snapshot","x"],["press","not-a-key"],["capture","--frames","1"],["capture","--frames","21"],
+    ["capture","--frames","8","--interval-ms","2000"],["capture","--interval-ms","99"],
+    ["capture","--interval-ms","50000"],["capture","--frames","2","--frames","3"],
+    ["capture","--","close"],["capture","--","click","e1","click","e2"],
+  ]) assert.throws(()=>parse(invalid),invalid.join(" "));
+});
+
+test("duplicate leases don't clobber another session; release only removes our own record",async t=>{
+  const file=join(await tmp(t),"lock");
+  const release=await claim(file,{pid:1});
+  await assert.rejects(claim(file,{pid:2}),/Already reserved/);
+  await writeFile(file,'{"pid":3}');
+  await release();
+  assert.equal(await readFile(file,"utf8"),'{"pid":3}');
+});
+
+test("captured-output callers receive readiness while host is still alive",async t=>{
+  const dir=await tmp(t), child=join(dir,"host.mjs"), client=join(dir,"client.mjs"), stop=join(dir,"done");
+  await writeFile(child,`process.send({ready:true}); await new Promise(r=>setTimeout(r,400)); (await import("node:fs")).writeFileSync(process.argv[2],"done");`);
+  const launcher=new URL("./launcher.mjs",import.meta.url).href;
+  await writeFile(client,`import {openSync,closeSync} from 'node:fs'; import {once} from 'node:events'; import {launchHost} from ${JSON.stringify(launcher)};
+    const fd=openSync(process.argv[4],"w"); const p=launchHost(process.argv[2],[process.argv[3]],fd); closeSync(fd);
+    await once(p,"message"); console.log("ready"); p.disconnect(); p.unref();`);
+  const r=await exec(process.execPath,[client,child,stop,join(dir,"host.log")],{timeout:4000});
+  assert.equal(r.stdout.trim(),"ready");
+  assert.equal(await stat(stop).then(()=>true,()=>false),false,"open must not wait for detached host stdout");
+  for(let i=0;i<80 && !(await stat(stop).then(()=>true,()=>false));i++) await delay(25);
+  assert.equal(await readFile(stop,"utf8"),"done");
+});
+
+const png = shade => {
+  const p=new PNG({width:4,height:3}); p.data.fill(shade);
+  return PNG.sync.write(p);
+};
+
+test("observe persists one validated PNG + fresh snapshot; never reports fake success",async t=>{
+  const dir=await tmp(t), meta={id:"test",head:"a",dirty:false,target:"unit-fixture",artifacts:dir};
+  const calls=[];
+  const result=await collect(parse(["click","e1"]),meta,{},{
+    sendAction:async(name,args)=>{
+      calls.push(name);
+      if(name==="screenshot") await writeFile(args.path,png(120));
+      return {text:"button [ref=e4]"};
+    },
+  });
+  assert.deepEqual(calls,["click","screenshot","snapshot"]);
+  const m=JSON.parse(await readFile(result.manifest));
+  assert.deepEqual([m.status,m.frames.length,m.frames[0].width,m.frames[0].height],["complete",1,4,3]);
+  assert.match(await readFile(join(result.manifest,"../snapshot.txt"),"utf8"),/ref=e4/);
+  const noop=async(name,args)=>{if(name==="click")throw Error("stale ref");if(name==="screenshot")await writeFile(args.path,png(23));return {text:"refreshed"};};
+  await assert.rejects(collect(parse(["click","e1"]),meta,{}, {sendAction:noop}),/stale ref.*\nPartial evidence/);
+  const files=await readdir(dir);
+  const failed=(await Promise.all(files.map(f=>readFile(join(dir,f,"manifest.json"),"utf8").then(JSON.parse)))).find(x=>x.status==="incomplete");
+  assert.equal(failed.action.status,"failed");
+});
+
+test("burst on one driver session links baseline, action, intermediate frames and final result",async t=>{
+  const dir=await tmp(t);
+  let state=10;
+  const server=createServer((req,res)=>{
+    assert.equal(req.url,"/session/test-id/screenshot");
+    res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({value:png(state).toString("base64")}));
+  });
+  server.listen(0,"127.0.0.1"); await once(server,"listening");
+  t.after(()=>new Promise(r=>server.close(r)));
+  const result=await collect(parse(["capture","--frames","4","--interval-ms","100","--","click","e2"]),{
+    id:"unit",head:"x",dirty:false,target:"fixture",artifacts:dir,
+  },{port:server.address().port,sessionId:"test-id"},{
+    sendAction:async name=>{
+      if(name==="click"){await delay(40);state=80;await delay(120);state=160;}
+      return {text:"button [ref=e3]"};
+    },
+  });
+  const m=JSON.parse(await readFile(result.manifest));
+  assert.equal(m.status,"complete"); assert.equal(m.frames.length,4);
+  assert.deepEqual(m.frames.map(f=>f.phase),["before","sample","sample","after"]);
+  assert.notEqual(m.frames[0].sha256,m.frames.at(-1).sha256);
+  assert.ok(m.frames.at(-1).startMs>=m.action.settledMs);
+  assert.ok(m.frames.every((f,i)=>f.endMs>=f.startMs && (!i || f.startMs>=m.frames[i-1].endMs)));
+});
+
+test("packaged CLI fails closed on unsupported host or ambiguous target",async()=>{
+  await assert.rejects(exec(process.execPath,[join(harness,"session.mjs"),"open","--app","x"]),/invalid action/);
+  if(process.platform!=="darwin" || process.arch!=="arm64"){
+    await assert.rejects(exec(process.execPath,[join(harness,"session.mjs"),"open"]),/requires macOS arm64/);
+  }
+});
+
+test("interactive fixture is separate from developer Home and node_modules; picker and model data are synthetic",async t=>{
+  const {createWorkspace}=await import("../support/workspace.mjs");
+  const artifacts=await tmp(t), w=await createWorkspace(artifacts,{linkDependencies:false});
+  t.after(()=>rm(w.root,{recursive:true,force:true}));
+  assert.equal(w.home,join(w.root,"home"));
+  assert.notEqual(w.home,process.env.HOME);
+  assert.ok(w.projectB.startsWith(w.root+"/"));
+  assert.ok((await readFile(join(w.projectB,"packages/runtime/src/value.ts"),"utf8")).includes("export function value"));
+  const scenario=JSON.parse(await readFile(w.scenarioPath,"utf8"));
+  assert.ok(scenario.goals.find(g=>g.intent==="Harness project B goal"));
+  await assert.rejects(stat(join(w.projectB,"node_modules")),{code:"ENOENT"});
+});
+
+test("interactive model preload blocks external HTTP instead of falling through to a provider",async()=>{
+  const path=join(harness,"support/session-offline.cjs");
+  const test='globalThis.fetch=(u)=>Promise.resolve(String(u));require(process.argv[1]);'
+    +'Promise.all([fetch("https://example.invalid/test").then(()=>process.exit(2),e=>console.log(e.message)),'
+    +'fetch("http://127.0.0.1:9/v1/models").then(console.log)]);';
+  const {stdout}=await exec(process.execPath,["-e",test,path]);
+  assert.match(stdout,/external network request blocked/);
+  assert.match(stdout,/127\.0\.0\.1:9/);
+});

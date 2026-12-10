@@ -1,0 +1,38 @@
+const ref = /^e[1-9]\d{0,8}$/;
+const keys = /^(?:(?:Control|Meta|Shift|Alt|Cmd|Ctrl)\+){0,3}(?:Enter|Tab|Escape|Space|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Up|Right|Down|Left)|[a-z0-9])$/i;
+
+export const usage = `ui:session -- open [--no-build] | snapshot | observe | close
+  click eN | hover eN | fill eN "text" | press Enter | drag eN eM | scroll up|down|top|bottom|eN
+  capture [--frames 5] [--interval-ms 250] [-- <one action>]`;
+
+export function actionFor(args) {
+  const [name, a, b] = args;
+  if (["click", "hover"].includes(name) && args.length === 2 && ref.test(a)) return { name, args: { target: a } };
+  if (name === "fill" && args.length === 3 && ref.test(a) && b.length <= 4000) return { name, args: { target: a, text: b } };
+  if (name === "press" && args.length === 2 && keys.test(a)) return { name, args: { keys: a } };
+  if (name === "drag" && args.length === 3 && ref.test(a) && ref.test(b)) return { name, args: { from: a, to: b } };
+  if (name === "scroll" && args.length === 2 && (ref.test(a) || ["up","down","top","bottom"].includes(a))) return { name, args: { target: a } };
+  throw Error("Unknown or invalid action; use a ref from the latest snapshot.\n" + usage);
+}
+
+export function parse(args) {
+  const [name, ...rest] = args;
+  if (name === "open" && (!rest.length || (rest.length === 1 && rest[0] === "--no-build"))) return { name, reuse: !!rest.length };
+  if (!rest.length && ["snapshot","observe","close","--help","help"].includes(name)) return { name };
+  if (name !== "capture") return { name: "act", action: actionFor(args) };
+  const split = rest.indexOf("--");
+  const flags = split < 0 ? rest : rest.slice(0, split);
+  const action = split < 0 ? undefined : actionFor(rest.slice(split + 1));
+  const options = { "--frames": 5, "--interval-ms": 250 };
+  const seen = new Set();
+  for (let i = 0; i < flags.length; i += 2) {
+    const k = flags[i], v = flags[i + 1];
+    if (!Object.hasOwn(options,k) || seen.has(k) || !/^\d+$/.test(v)) throw Error("Invalid capture option.\n" + usage);
+    options[k] = Number(v); seen.add(k);
+  }
+  const frames = options["--frames"], interval = options["--interval-ms"];
+  if (frames < 2 || frames > 20 || interval < 100 || interval > 2000 || (frames-1)*interval > 10_000) {
+    throw Error("Capture requires 2–20 frames, 100–2000 ms apart, spanning at most 10 s.");
+  }
+  return { name, frames, interval, action };
+}
