@@ -7,6 +7,22 @@ import { createFileEditorDrafts, fileDraftText, isDirtyFileDraft } from "../src/
 
 const source = (text: string, version = "v1") => ({ text, version, hasPrevious: false });
 
+test("only the first real edit creates a draft against the already verified live revision", () => {
+  const store = createFileEditorDrafts();
+  const base = source("line\r\n");
+  store.change("scope", "a", "line\n", base);
+  assert.equal(store.read("scope", "a"), undefined);
+  store.change("scope", "a", "direct input\n", base);
+  const first = store.read("scope", "a")!;
+  assert.equal(first.base, base.text);
+  assert.equal(first.version, "v1");
+  assert.equal(fileDraftText(first), "direct input\r\n");
+  store.change("scope", "a", "line\n", source("other", "v2"));
+  assert.equal(store.read("scope", "a")?.version, "v1");
+  assert.equal(store.hasUnsavedChanges(), false);
+  assert.equal(store.beginSave("scope", "a"), undefined);
+});
+
 test("source drafts preserve CRLF, scope, and edits typed during a save", () => {
   const store = createFileEditorDrafts();
   store.start("hostA/projectA/goalA/root", "index.ts", source("file\r\n"));

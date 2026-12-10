@@ -818,7 +818,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                       revealMain();
                     }
                   }}>
-                    <MainTabStrip state={tabs} onClose={closeTab} onPin={id => {
+                    <MainTabStrip state={tabs} editorDrafts={fileEditorDrafts} filesScopeKey={filesScopeKey} onClose={closeTab} onPin={id => {
                       changeMain(state => pinMainTab(state, id)); focusMainTab(id);
                     }} />
                     <div className="main-tab-content">
@@ -853,7 +853,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                             {(active && previewVisible || visited) && <Suspense fallback={<p role="status">Opening File Preview…</p>}>
                               <FilesPane key={filesScopeKey!} scope={filesScope} scopeKey={filesScopeKey!}
                                 target={tab.kind === "files" ? { kind: "browse" } : tab.target} editorDrafts={fileEditorDrafts}
-                                onStartEdit={() => changeMain(previous => pinMainTab(previous, tab.id))}
+                                onPinDraft={() => changeMain(previous => pinMainTab(previous, tab.id))}
                                 focusControl={focusControl("preview", "File Preview")}
                                 focusBack={active && mobile && sourceIntent?.scope === filesScopeKey && sourceIntent?.tabId === tab.id}
                                 onBackToArchitecture={tab.kind === "document" && tab.target.kind === "function" ? () => backToArchitecture(tab.id) : undefined}

@@ -19,6 +19,7 @@ import { SupervisorWorkerProcess } from "../src/runtime/worker-process";
 import type { WorkerOfflineProgress } from "../src/runtime/worker-process-registry";
 import { WorkerScheduler } from "../src/runtime/worker-scheduler";
 import { unexpectedModelStageRetry } from "./support/unexpected-model-stage-retry";
+import { TOOL_WORKFLOW_WINDOW_TOKENS } from "./support/tool-workflow-window";
 
 const unusedContinuation = async () => ({ ok: false as const, code: "RUN_NOT_FOUND", message: "continuation is not wired in this test" });
 const readPermissionProfile = async () => ({
@@ -135,7 +136,7 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
         LLM_MODEL: defaultModel,
         LLM_API_KEY: "test-key",
         LLM_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
-        LLM_CONTEXT_WINDOW_TOKENS: "16000",
+        LLM_CONTEXT_WINDOW_TOKENS: String(TOOL_WORKFLOW_WINDOW_TOKENS),
         LLM_MAX_OUTPUT_TOKENS: "4096",
         LLM_TOKENIZER_ENCODING: "cl100k_base",
     } as NodeJS.ProcessEnv;
@@ -190,7 +191,7 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
                 goalId: reservedGoalId ?? randomUUID(),
                 intent,
                 modelSelection: { provider: "openai-compatible", modelId: intent === firstIntent
-                    ? selectedModel : defaultModel, contextWindowTokens: 16000,
+                    ? selectedModel : defaultModel, contextWindowTokens: TOOL_WORKFLOW_WINDOW_TOKENS,
                     maxOutputTokens: 4096, inputEstimator: { kind: "character-v1" } },
             }, authorizedWorkspace);
             return {
@@ -384,15 +385,23 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
         server.closeAllConnections();
         await new Promise<void>((resolve) => server.close(() => resolve()));
         const activeWorkers = await scheduler.processIds().catch(() => []);
-        for (const pid of new Set([...workerPids, ...activeWorkers.map((worker) => worker.pid)])) {
-            try { process.kill(pid, "SIGKILL"); } catch { /* Worker already exited. */ }
+        const fallbackPids = new Set([...workerPids, ...activeWorkers.map((worker) => worker.pid)]);
+        try {
+            // A terminal report can start a background pump that is not in operations.
+            // Stop dispatch and drain that pump before releasing either SQLite store.
+            await scheduler.terminateAll();
+            for (const { pid } of activeWorkers) fallbackPids.delete(pid);
+        } finally {
+            // Covers a failed termination or a Worker left detached by a failed reattachment.
+            for (const pid of fallbackPids) {
+                try { process.kill(pid, "SIGKILL"); } catch { /* Worker already exited. */ }
+            }
+            await Promise.allSettled(operations);
+            if (storesOpen) {
+                triggers.close();
+                await owner.close();
+            }
+            await rm(root, { recursive: true, force: true });
         }
-        await Promise.allSettled(operations);
-        await scheduler.closeIdle().catch(() => undefined);
-        if (storesOpen) {
-            triggers.close();
-            await owner.close();
-        }
-        await rm(root, { recursive: true, force: true });
     }
 }

@@ -12,3 +12,8 @@
 | ContextSelector | 权威优先、按 Warm/旧 Conversation/Hot 顺序回退的统一选择器。 | [上下文预算](../README.md) | [选择器](../src/context-selector.ts) |
 | stableJson | 键序稳定、数组保序的确定性 JSON 序列化。 | [上下文预算](../README.md) | [序列化](../src/stable-json.ts) |
 | 思考链截断 | 超长思考链的确定性尾部截断与包装。 | [上下文预算](../README.md) | [截断契约](../src/thought-budget.ts) |
+
+
+明确 `cl100k_base` 或 `o200k_base` 时，选型快照保留编码，使用本地对应词表计量最终渲染输入，
+上限为 `floor(0.95 × contextWindowTokens) - maxOutputTokens`。这是发送前的本地计量，不代替供应商实际用量。
+没有编码时不声明 Token 能力，字符策略对 UTF-16 长度设独立上限；不会把字符预算当作 Token 额度。

@@ -136,7 +136,6 @@ export class LLMStepExecutor implements StepExecutor {
     private readonly modelInputStore: ModelInputStore | undefined;
     private readonly metricsRecorder: ModelCallMetricsRecorder | undefined;
     private readonly trajectoryContextAssembler: TrajectoryModelContextAssembler | undefined;
-    private readonly modelCapabilities: ModelCapabilities | undefined;
     private readonly assertEpochCapacity: ((goal: Goal) => void) | undefined;
     /** @param dependencies - 阶段绑定或单 Adapter Decide 入口、共享 Renderer 与共享裁剪策略。 */
     constructor(dependencies: LLMStepExecutorDependencies) {
@@ -148,7 +147,6 @@ export class LLMStepExecutor implements StepExecutor {
         this.metricsRecorder = dependencies.metricsRecorder;
         this.assertEpochCapacity = dependencies.assertEpochCapacity;
         this.trajectoryContextAssembler = dependencies.trajectoryContextAssembler;
-        this.modelCapabilities = dependencies.modelCapabilities;
         if (dependencies.bindingProvider !== undefined) {
             this.bindingProvider = dependencies.bindingProvider;
         } else if (dependencies.adapter !== undefined) {
@@ -493,7 +491,7 @@ export class LLMStepExecutor implements StepExecutor {
             ...(this.metricsRecorder === undefined ? {} : { metricsRecorder: this.metricsRecorder }),
             ...(input.executionStream === undefined ? {} : { executionStream: input.executionStream }),
             estimateInputTokens: (request) => {
-                const estimator = this.modelCapabilities?.tokenEstimator;
+                const estimator = modelCapabilities?.tokenEstimator;
                 if (estimator?.unit === "token") return estimator.estimate(request);
                 // 没有 tokenizer 时按 ASCII 约 4 字符/token 的保守换算；仅用于缺失用量样本的估算标记。
                 const characters = new CharacterModelInputEstimator().estimate(request);
@@ -513,7 +511,7 @@ export class LLMStepExecutor implements StepExecutor {
             },
             request: reasoningEffort === undefined ? request : { ...request, reasoningEffort },
             stage,
-            ...(modelCapabilities === undefined ? {} : { maxOutputTokens: modelCapabilities.maxOutputTokens }),
+            ...(selection.maxOutputTokens === undefined ? {} : { maxOutputTokens: selection.maxOutputTokens }),
             ...(control === undefined ? {} : { control }),
             ...(input.persistStreamedText === undefined ? {} : { persistPublicTextDelta: input.persistStreamedText }),
         });

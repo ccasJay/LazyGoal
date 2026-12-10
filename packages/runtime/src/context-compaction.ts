@@ -26,6 +26,8 @@ export interface ContextCompactionInput {
     readonly objective?: string | undefined;
     /** 将被移出工作窗口的历史正文。 */
     readonly evictedTranscript: string;
+    /** 当前 Epoch 开启时已提交的累计摘要；是历史来源，不是本轮新消息。 */
+    readonly previousSummary?: string;
     /** 保留在工作窗口中的近期完整交互。 */
     readonly recentTranscript: string;
     /** 被移出历史的字符数，用于判断提炼是否确实缩减。 */

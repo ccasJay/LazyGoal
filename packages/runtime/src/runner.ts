@@ -2153,6 +2153,7 @@ class RunExecutor {
 
         const epoch = goal.state.run.contextEpoch;
         const candidates = await this.resolveCompactionCandidates(goal, control);
+        if (candidates === null) return { kind: "skipped", reason: "source_unavailable" };
         if (candidates === undefined) return { kind: "skipped", reason: "no_window" };
         if (candidates.evictedTranscript.length === 0) return { kind: "skipped", reason: "empty" };
 
@@ -2160,6 +2161,7 @@ class RunExecutor {
         try {
             body = await scheduler.compact({
                 intent: goal.definition.intent,
+                ...(candidates.previousSummary === undefined ? {} : { previousSummary: candidates.previousSummary }),
                 evictedTranscript: candidates.evictedTranscript,
                 recentTranscript: candidates.recentTranscript,
                 evictedCharacters: candidates.evictedCharacters,
@@ -2299,9 +2301,21 @@ class RunExecutor {
         readonly recentTranscript: string;
         readonly retainedStartIndex: number;
         readonly evictedCharacters: number;
-    } | undefined> {
+        readonly previousSummary?: string;
+    } | undefined | null> {
         const epoch = goal.state.run.contextEpoch;
         const epochEvents = await this.readCurrentEpochCommittedEvents(goal, control);
+        // 只读当前快照引用的已提交边界，不把被移出的原始记录重放成新交互。
+        const opening = epoch.compactionSourceRunId === undefined ? undefined : epochEvents.find((event) =>
+            event.runId === epoch.compactionSourceRunId
+            && event.sequence === (epoch.originOpenedAtSequence ?? epoch.openedAtSequence)
+            && event.payload.type === "context_epoch_advanced"
+            && event.payload.openedEpoch.number === epoch.number);
+        const previousSummary = opening?.payload.type === "context_epoch_advanced"
+            ? opening.payload.compaction?.body : undefined;
+        if (epoch.compactionSourceRunId !== undefined && previousSummary === undefined) return null;
+        const carry = previousSummary === undefined ? {} : { previousSummary };
+        const carriedCharacters = previousSummary?.length ?? 0;
         const toolTranscript = renderToolObservationCompactionTranscript(epochEvents);
         const observationChars = measureToolObservationCompactionCharacters(epochEvents);
 
@@ -2312,10 +2326,11 @@ class RunExecutor {
                 ? conversationTranscript
                 : `${conversationTranscript}\n${toolTranscript}`;
             return {
+                ...carry,
                 evictedTranscript,
                 recentTranscript: renderCompactionTranscript(window.retained),
                 retainedStartIndex: window.retainedStartIndex,
-                evictedCharacters: Math.max(evictedTranscript.length, conversationTranscript.length + observationChars),
+                evictedCharacters: carriedCharacters + Math.max(evictedTranscript.length, conversationTranscript.length + observationChars),
             };
         }
         const fallback = selectToolTrajectoryCompactionWindow(
@@ -2326,7 +2341,8 @@ class RunExecutor {
         if (fallback === undefined) return undefined;
         return {
             ...fallback,
-            evictedCharacters: Math.max(fallback.evictedTranscript.length, observationChars),
+            ...carry,
+            evictedCharacters: carriedCharacters + Math.max(fallback.evictedTranscript.length, observationChars),
         };
     }
 

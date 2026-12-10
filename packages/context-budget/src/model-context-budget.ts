@@ -1,3 +1,7 @@
+import { Tiktoken } from "js-tiktoken/lite";
+import cl100k from "js-tiktoken/ranks/cl100k_base";
+import o200k from "js-tiktoken/ranks/o200k_base";
+import { canonicalJson } from "../../contracts/src/index";
 import { stableJson } from "./stable-json";
 
 /** 模型输入预算使用的计量单位。 */
@@ -47,6 +51,8 @@ export interface ModelInputEstimate {
 export interface ModelInputEstimator {
     /** 当前适配器输出的计量单位。 */
     readonly unit: ModelInputMeasurementUnit;
+    /** 可在选型快照中持久化并重新构造的 tokenizer；字符计量器没有编码。 */
+    readonly encoding?: "cl100k_base" | "o200k_base";
     /**
      * @param input - 已完成渲染、即将计入模型预算的只读结构。
      * @returns 非负安全整数计量值。
@@ -395,20 +401,23 @@ export function createModelCapabilities(
     });
 }
 
-/** 仅用于没有供应商 tokenizer 包时的明确 encoding resolver。 */
-export function resolveTokenEstimatorEncoding(
-    encoding: string,
-): ModelInputEstimator {
-    const normalized = encoding.trim().toLowerCase();
-    if (normalized !== "cl100k_base" && normalized !== "o200k_base") {
+const encoders: Partial<Record<"cl100k_base" | "o200k_base", Tiktoken>> = {};
+
+/** 绑定指定的离线 tokenizer；缓存仅保存词表，不保存模型输入。 */
+export function resolveTokenEstimatorEncoding(encoding: string): ModelInputEstimator {
+    const name = encoding.trim().toLowerCase();
+    if (name !== "cl100k_base" && name !== "o200k_base") {
         throw new ModelCapabilitiesError(`unsupported tokenizer encoding: ${encoding}`);
     }
-    return createTokenModelInputEstimator((input) => {
-        const text = typeof input === "string" ? input : stableJson(input);
-        // 保守的确定性估算：ASCII 约 4 字符/token，非 ASCII 按 code point 计量。
-        let count = 0;
-        for (const ch of text) count += ch.charCodeAt(0) <= 0x7f ? 0.25 : 1;
-        return Math.max(1, Math.ceil(count));
+    return Object.freeze({
+        unit: "token" as const,
+        encoding: name,
+        estimate(input: unknown): number {
+            const encoder = encoders[name] ??= new Tiktoken(name === "cl100k_base" ? cl100k : o200k);
+            // 正文保留原样；结构按紧凑 JSON 计数，不能把展示缩进当作模型输入。
+            // 用户正文中的保留标记是普通文本，不是 tokenizer 的控制符。
+            return encoder.encode(typeof input === "string" ? input : canonicalJson(input), [], []).length;
+        },
     });
 }
 

@@ -268,3 +268,16 @@ test("Skill 正文进入最终预算，无法容纳时不静默移除", async ()
         error => error instanceof ModelContextHardOverflowError && "contextSource" in error && error.contextSource === "skill");
     }
 });
+
+test("已加载 Skill 时同时遵守模型硬窗口和更紧的绑定预算", async () => {
+    const marker = "active-budget-marker";
+    const read = async () => ({ catalog: [], active: { id: "global:guide", version: "f".repeat(64), body: marker } });
+    const estimator = createTokenModelInputEstimator(value => JSON.stringify(value).includes(marker) ? 1_500 : 500);
+    const capabilities = createModelCapabilities({ contextWindowTokens: 20_000, maxOutputTokens: 1_000, tokenEstimator: estimator });
+    const policy = createModelContextBudgetPolicy({ modelInputBudget: 2_000, responseReserve: 1_000 }, estimator);
+    const render = (readSkills?: typeof read) => buildStepRequest(goal(), [], renderer(), new DropOldestContextCompactor(), undefined,
+        createEmptyWorkingMemory(), assembler(), undefined, capabilities, "decide", undefined, undefined, [], readSkills, policy);
+    await render();
+    await assert.rejects(render(read),
+        error => error instanceof ModelContextHardOverflowError && "contextSource" in error && error.contextSource === "skill");
+});

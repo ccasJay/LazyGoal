@@ -33,6 +33,8 @@ export interface ContextCompactionPromptInput {
     readonly objective?: string | undefined;
     /** 即将移出工作窗口的历史正文。 */
     readonly evictedTranscript: string;
+    /** 当前 Epoch 开启时已提交的累计摘要；是历史来源，不是本轮新消息。 */
+    readonly previousSummary?: string;
     /** 保留在工作窗口中的近期完整交互。 */
     readonly recentTranscript: string;
 }
@@ -80,6 +82,7 @@ async function compileRenderer(): Promise<CompactionRenderer> {
     return (input) => environment.render(CONTEXT_COMPACTION_TEMPLATE_ID, {
         intent: input.intent,
         ...(input.objective === undefined ? {} : { objective: input.objective }),
+        ...(input.previousSummary === undefined ? {} : { previousSummary: input.previousSummary }),
         evictedTranscript: input.evictedTranscript,
         recentTranscript: input.recentTranscript,
     }).replace(/\n+$/u, "");

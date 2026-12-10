@@ -202,3 +202,54 @@ test("常规多轮对话下跨 Run 存在大工具观测时，命令压缩按总
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+test("连续两次整理跨磁盘重建传递累计摘要，下一次真实推理不重放已归档原文", async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "lazygoal-rolling-epoch-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const seed = goalWithHistory();
+    const messages = [...seed.state.messages];
+    messages[0] = testUserMessage("Use blue for selection; the store is read-only. RAW-FIRST-ONLY.", { goal: seed, position: { afterSequence: 0, order: 0 } });
+    messages[4] = testUserMessage("Keep the narrow layout. RAW-THIRD-ONLY.", { goal: seed, position: { afterSequence: 0, order: 4 } });
+    const inputs: ContextCompactionInput[] = [];
+    const restoreRuntime = () => {
+        const store = new JsonFileGoalStore(directory), trajectoryStore = new JsonFileTrajectoryStore(directory);
+        const runner = new Runner({ store, trajectoryStore, executor: createStepExecutor(async () => ({ kind: "wait", reason: "idle" })),
+            contextCompaction: { readOccupancy: async () => null, compact: async input => {
+                inputs.push(input);
+                const remembered = input.previousSummary ?? "";
+                const blue = /blue for selection; the store is read-only/.test(input.evictedTranscript) ? "blue / read-only." : remembered;
+                return /narrow layout/.test(input.evictedTranscript) ? blue + " narrow." : blue;
+            } },
+        });
+        return { store, trajectoryStore, runner };
+    };
+    const first = restoreRuntime();
+    await first.store.save({ ...seed, state: { ...seed.state, messages } });
+    await first.runner.run({ goalId: GOAL_ID, runId: RUN_ID });
+    assert.equal((await first.runner.compactContextNow({ goalId: GOAL_ID, runId: RUN_ID })).kind, "compacted");
+    assert.equal(inputs[0]?.previousSummary, undefined);
+    const recent = (await first.store.restore(GOAL_ID))!;
+    const extra = ["fifth follow-up", "sixth follow-up"].map((body, order) =>
+        testUserMessage(body, { goal: recent, position: { afterSequence: recent.state.run.committedThroughSequence, order } }));
+    await first.store.save({ ...recent, state: { ...recent.state, messages: [...recent.state.messages, ...extra] } });
+    const second = restoreRuntime();
+    assert.equal((await second.runner.compactContextNow({ goalId: GOAL_ID, runId: RUN_ID })).kind, "compacted");
+    assert.equal(inputs[1]?.previousSummary, "blue / read-only.");
+    assert.doesNotMatch(inputs[1]!.evictedTranscript, /RAW-FIRST-ONLY|blue \/ read-only/u);
+    assert.match(inputs[1]!.evictedTranscript, /RAW-THIRD-ONLY/u);
+    const third = restoreRuntime();
+    const restored = (await third.store.restore(GOAL_ID))!;
+    assert.equal(restored.state.run.contextEpoch.number, 2);
+    assert.match(JSON.stringify(restored.state.messages), /RAW-FIRST-ONLY/);
+    const { createDefaultPromptBundleRenderer } = await import("../../prompt-bundle/src/index");
+    const { createModelContextBudgetPolicy, DropOldestContextCompactor } = await import("../../context-budget/src/index");
+    const { TrajectoryModelContextAssembler } = await import("../../model-context/src/index");
+    const { buildStepRequest } = await import("../../model-request/src/index");
+    const goal: Goal = { ...restored, state: { ...restored.state, run: { ...restored.state.run, status: "running" }, workflow: { phase: "executing" } } };
+    const { createEmptyWorkingMemory } = await import("../../working-memory/src/index");
+    const plan = await buildStepRequest(goal, [], await createDefaultPromptBundleRenderer(), new DropOldestContextCompactor(), undefined, createEmptyWorkingMemory(),
+        new TrajectoryModelContextAssembler({ trajectoryStore: third.trajectoryStore, policy: createModelContextBudgetPolicy({ modelInputBudget: 200_000 }) }));
+    const wire = JSON.stringify(plan.request);
+    assert.equal(wire.match(/blue \/ read-only\. narrow\./g)?.length, 1);
+    assert.doesNotMatch(wire, /RAW-FIRST-ONLY|RAW-THIRD-ONLY/u);
+});
