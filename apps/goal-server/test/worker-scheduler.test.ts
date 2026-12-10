@@ -800,7 +800,7 @@ test("Stop preserves the saved failure when the Worker operation is still settli
     }
 });
 
-test("新 Supervisor 恢复未路由 work 与 cancel Trigger，并接管 Worker", { timeout: 20000 }, async () => {
+test("新 Supervisor 恢复未路由 work 与 cancel Trigger，并接管 Worker", { timeout: 20000 }, async (t) => {
     const root = await mkdtemp(join(tmpdir(), "lg-worker-supervisor-reconnect-"));
     const workspace = join(root, "workspace");
     const home = join(root, "home");
@@ -861,16 +861,51 @@ test("新 Supervisor 恢复未路由 work 与 cancel Trigger，并接管 Worker"
             retryFailedModelStage: unexpectedModelStageRetry,
             commitContinuation: unusedContinuation,
         });
+        const delivery = Promise.withResolvers<Parameters<SupervisorWorkerProcess["cancel"]>>();
+        const allowDelivery = Promise.withResolvers<void>();
+        const released = Promise.withResolvers<void>();
+        const cancel = SupervisorWorkerProcess.prototype.cancel;
+        const confirmTerminal = SupervisorWorkerProcess.prototype.confirmTerminal;
         try {
-            await scheduler.pump();
+            assert.ok(cancelAfterRestart?.type === "instruction" && cancelAfterRestart.payload.action === "cancel");
+            const deliveries = t.mock.method(SupervisorWorkerProcess.prototype, "cancel",
+                async function (this: SupervisorWorkerProcess, ...args: Parameters<SupervisorWorkerProcess["cancel"]>) {
+                    delivery.resolve(args);
+                    await allowDelivery.promise;
+                    return cancel.apply(this, args);
+                });
+            t.mock.method(SupervisorWorkerProcess.prototype, "confirmTerminal", function (this: SupervisorWorkerProcess, id: string) {
+                confirmTerminal.call(this, id);
+                if (id === goalId && this.assignedGoalId === undefined) released.resolve();
+            });
+
+            // 接管后可以完成 pump，Stop 的真正投递和终态结算仍由原 Worker 异步完成。
+            await withTimeout(scheduler.pump(), 5000, "Supervisor pump did not return before cancellation delivery");
+            const [targetGoalId, targetRunId, inputId] = await withTimeout(delivery.promise, 5000, "Stored cancellation was not replayed");
+            assert.deepEqual({ targetGoalId, targetRunId, inputId }, {
+                targetGoalId: goalId,
+                targetRunId: cancelAfterRestart.payload.runId,
+                inputId: cancelAfterRestart.id,
+            });
+            assert.equal(triggers.routeStatus(inputId), "unrouted");
+            assert.equal(triggers.queueRecord(goalId)?.status, "waiting");
+            assert.deepEqual(scheduler.assignments(), [{ workerId: originalWorkerId, goalId }]);
+
+            allowDelivery.resolve();
+            await withTimeout(released.promise, 5000, "Supervisor did not settle and release the reconnected Worker");
+            assert.equal(deliveries.mock.callCount(), 1);
             assert.deepEqual(scheduler.assignments(), [{ workerId: originalWorkerId }]);
             assert.deepEqual(await scheduler.processIds(), [{ workerId: originalWorkerId, pid: originalWorkerPid }]);
-            assert.ok(cancelAfterRestart !== undefined);
-            assert.equal(triggers.routeStatus(cancelAfterRestart.id), "routed");
+            assert.equal(triggers.routeStatus(inputId), "routed");
             assert.equal(triggers.queueRecord(goalId)?.status, "terminal");
-            assert.equal((await goals.restore(goalId))?.state.run.status, "cancelled");
+            const stoppedGoal = await goals.restore(goalId);
+            assert.equal(stoppedGoal?.state.run.status, "cancelled");
+            const stopReceipt = stoppedGoal?.state.inputLedger?.find(record => record.inputId === inputId);
+            assert.equal(stopReceipt?.kind, "interrupt");
+            assert.equal(stopReceipt?.status, "applied");
         } finally {
-            await scheduler.closeIdle().catch(() => undefined);
+            allowDelivery.resolve();
+            await scheduler.terminateAll().catch(() => undefined);
             triggers.close();
             await owner.close();
         }
