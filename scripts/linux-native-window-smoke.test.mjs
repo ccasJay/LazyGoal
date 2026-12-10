@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,39 +11,65 @@ const smoke = fileURLToPath(new URL("../apps/desktop/scripts/verify-linux-native
 async function runSmoke(t, scenario) {
     const root = await mkdtemp(join(tmpdir(), "lazygoal-native-smoke-test-"));
     t.after(() => rm(root, { recursive: true, force: true }));
+    // The smoke still exhausts its real retries and parses real wmctrl/sed/awk output.
+    // Bash functions avoid starting a new environment + interpreter + sleep for every poll.
+    const fixtureEnv = join(root, "mock-commands.bash");
+    await writeFile(fixtureEnv, `sleep() {
+    if [[ $1 != 0.25 ]]; then /bin/sleep "$@"; return; fi
+    # Only a successfully signalled desktop still needs CPU time to finish exiting.
+    if [[ -f close.received ]]; then /bin/sleep 0.01; fi
+}
+wmctrl() {
+    case "$1" in
+        -m)
+            local count=0
+            [[ ! -f wm.poll ]] || read -r count <wm.poll
+            printf '%s\\n' "$((count + 1))" >wm.poll
+            if [[ $SCENARIO == no-wm ]] || (( count < 2 )); then return 1; fi
+            : >wm.ready
+            printf 'Name: Openbox\\n'
+            ;;
+        -lp|-lpGx)
+            # Synchronize the first normal query with startup. Diagnostics must never wait.
+            if [[ $1 == -lp && ! -f desktop.ready ]]; then
+                IFS= read -r _ <ready.fifo || return 1
+                : >desktop.ready
+            fi
+            local owner=0
+            if [[ -f app.pid ]]; then read -r owner <app.pid; fi
+            printf '0x00000002 0 %s fixture LazyGoal\\n' "$((owner + 1))"
+            if [[ $SCENARIO != no-window ]] && (( owner > 0 )); then
+                printf '0x00000011 0 %s fixture LazyGoal\\n' "$owner"
+            fi
+            ;;
+        -ic)
+            [[ "$2" == 0x00000011 && -f unauthenticated.checked ]] || return 1
+            printf '%s\\n' "$2" >close.request
+            if [[ $SCENARIO != no-exit ]]; then
+                : >close.received
+                printf 'close\\n' >close.fifo
+            fi
+            ;;
+        *) return 1 ;;
+    esac
+}
+curl() {
+    if [[ -f close.received ]]; then [[ $SCENARIO == leak-port ]] && return 0; return 7; fi
+    : >unauthenticated.checked
+    if [[ $SCENARIO == bad-auth ]]; then printf '200'; else printf '401'; fi
+}
+`);
+    const pipes = spawnSync("mkfifo", [join(root, "ready.fifo"), join(root, "close.fifo")], { encoding: "utf8" });
+    assert.ifError(pipes.error);
+    assert.equal(pipes.status, 0, pipes.stderr);
     const scripts = {
         openbox: "exec /bin/sleep 45",
-        sleep: "exec /bin/sleep 0.01", // Speed up polling in the mock, not in the native smoke.
-        wmctrl: `case "$1" in
-    -m)
-        count=0
-        [[ ! -f wm.poll ]] || read -r count <wm.poll
-        printf '%s\\n' "$((count + 1))" >wm.poll
-        if [[ $SCENARIO == no-wm ]] || (( count < 2 )); then exit 1; fi
-        touch wm.ready
-        echo 'Name: Openbox'
-        ;;
-    -lp|-lpGx)
-        echo '0x00000002 0 999999 fixture LazyGoal'
-        if [[ $SCENARIO != no-window && -f app.pid ]]; then
-            printf '0x00000011 0 %s fixture LazyGoal\\n' "$(cat app.pid)"
-        fi
-        ;;
-    -ic)
-        [[ "$2" == 0x00000011 && -f unauthenticated.checked ]] || exit 1
-        echo "$2" >close.request
-        if [[ $SCENARIO != no-exit ]]; then touch close.received; fi
-        ;;
-    *) exit 1 ;;
-esac`,
-        curl: `if [[ -f close.received ]]; then [[ $SCENARIO == leak-port ]] && exit 0; exit 7; fi
-touch unauthenticated.checked
-if [[ $SCENARIO == bad-auth ]]; then printf '200'; else printf '401'; fi`,
         desktop: `[[ -f wm.ready && $GDK_BACKEND == x11 ]] || exit 73
-echo "$$" >app.pid
-echo 'sidecar ready on port 45678' >"$SIDECAR_LOG"
-while [[ ! -f close.received ]]; do /bin/sleep 0.01; done
-if [[ $SCENARIO != bad-sidecar-exit ]]; then echo 'sidecar exited (exit status: 0)' >>"$SIDECAR_LOG"; fi`,
+printf '%s\\n' "$$" >app.pid
+printf 'sidecar ready on port 45678\\n' >"$SIDECAR_LOG"
+printf 'ready\\n' >ready.fifo
+IFS= read -r _ <close.fifo
+if [[ $SCENARIO != bad-sidecar-exit ]]; then printf 'sidecar exited (exit status: 0)\\n' >>"$SIDECAR_LOG"; fi`,
     };
     for (const [name, content] of Object.entries(scripts)) {
         await writeFile(join(root, name), "#!/usr/bin/env bash\nset -euo pipefail\n" + content + "\n", { mode: 0o700 });
@@ -51,7 +77,7 @@ if [[ $SCENARIO != bad-sidecar-exit ]]; then echo 'sidecar exited (exit status: 
     const log = join(root, "sidecar.log");
     const result = spawnSync("bash", [smoke, join(root, "desktop"), log], {
         cwd: root,
-        env: { ...process.env, PATH: root + delimiter + process.env.PATH, GDK_BACKEND: "wayland", SCENARIO: scenario, SIDECAR_LOG: log },
+        env: { ...process.env, PATH: root + delimiter + process.env.PATH, BASH_ENV: fixtureEnv, GDK_BACKEND: "wayland", SCENARIO: scenario, SIDECAR_LOG: log },
         encoding: "utf8",
         timeout: 15_000,
     });
@@ -65,6 +91,7 @@ test("native preview waits for Openbox, closes its own window, and verifies auth
     assert.match(result.stdout, /Openbox ready[\s\S]+owns window 0x00000011[\s\S]+HTTP 401[\s\S]+native close requested[\s\S]+desktop exited with status 0/);
     assert.match(result.stdout, /Native Linux window and bundled sidecar started and closed/);
     assert.equal((await readFile(join(result.root, "close.request"), "utf8")).trim(), "0x00000011");
+    assert.ok(Number((await readFile(join(result.root, "wm.poll"), "utf8")).trim()) >= 3);
 });
 
 for (const [scenario, phase, error] of [
@@ -82,5 +109,13 @@ for (const [scenario, phase, error] of [
         assert.ok(result.stderr.includes(error), result.stderr);
         assert.match(result.stderr, /Managed windows \(PID, geometry, class\)/);
         assert.doesNotMatch(result.stdout, /started and closed/);
+        if (scenario === "no-window") {
+            const owner = Number((await readFile(join(result.root, "app.pid"), "utf8")).trim());
+            assert.ok(Number.isSafeInteger(owner) && owner > 0);
+            assert.ok(result.stderr.includes(`0x00000002 0 ${owner + 1} fixture LazyGoal`), result.stderr);
+            assert.match(result.stderr, /port=45678/);
+            await assert.rejects(access(join(result.root, "unauthenticated.checked")), { code: "ENOENT" });
+            await assert.rejects(access(join(result.root, "close.request")), { code: "ENOENT" });
+        }
     });
 }
