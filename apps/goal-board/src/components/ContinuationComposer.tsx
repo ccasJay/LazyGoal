@@ -87,7 +87,7 @@ export function ContinuationComposer({
       onComposerModeChange={onComposerModeChange}
       textareaRef={textareaRef}
       skills={skills}
-      submitLabels={{ idle: "Send message", busy: "Sending message", empty: "Type a message to send" }}
+      submitLabels={{ idle: "Send message", busy: "Sending message" }}
       footerControls={permissionControls}
       sendControls={
         <>

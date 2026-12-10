@@ -1,6 +1,6 @@
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "./ui/collapsible";
 import { Button } from "./ui/button";
-import React, { memo, useCallback, useEffect, useState } from "react";
+import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, ChevronRight, Circle, CircleAlert, Clock3, FileText, Globe, Lightbulb, LoaderCircle, Pencil, RotateCw, Save, Search, ShieldAlert, Terminal, User, X } from "lucide-react";
 import type {
   BrowserRunStatus,
@@ -19,6 +19,42 @@ import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollaps
 
 import { runStatusChip } from "../run-status-chip";
 import type { ExecutionProgressEntry } from "../execution-progress";
+
+/** Only newly arrived public text is announced, at most once per second. Saved history remains ordinary readable content. */
+function StreamAnnouncement({ block, answer }: {
+  readonly block: Extract<SessionTimelineEntry, { kind: "live-preview" }> | undefined;
+  readonly answer: Extract<SessionTimelineEntry, { kind: "message" }> | undefined;
+}) {
+  const region = useRef<HTMLSpanElement>(null);
+  const previous = useRef({ key: "", content: "" });
+  const pending = useRef("");
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const last = previous.current;
+    // The saved answer can replace the last visual frame before the stream finishes revealing it.
+    // Never announce a historical answer if no matching live source was observed.
+    const next = block ?? (answer?.sourceKey === last.key ? answer : undefined);
+    if (!next?.sourceKey) return;
+    const same = last.key === next.sourceKey && next.content.startsWith(last.content);
+    const delta = same ? next.content.slice(last.content.length) : next.content;
+    if (!delta) return;
+    previous.current = { key: next.sourceKey, content: next.content };
+    pending.current += !same && pending.current ? `\n${delta}` : delta;
+    if (timer.current !== undefined) return;
+    timer.current = window.setTimeout(() => {
+      if (region.current !== null) region.current.replaceChildren(document.createTextNode(pending.current));
+      pending.current = "";
+      timer.current = undefined;
+    }, 1_000);
+  }, [block, answer]);
+  useEffect(() => () => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    previous.current = { key: "", content: "" };
+    pending.current = "";
+  }, []);
+  return <span ref={region} className="sr-only" aria-live="polite" aria-atomic="true" />;
+}
 
 const SessionMessage = memo(function SessionMessage({
   entry,
@@ -59,7 +95,12 @@ const SessionMessage = memo(function SessionMessage({
           <small className="candidate-settlement-note">Message truncated for display.</small>
         )}
         {laterAnswerId !== undefined && <Button variant="ghost" size="sm" type="button" className="message-later-answer"
-          onClick={() => document.getElementById(`timeline-message-${encodeURIComponent(laterAnswerId)}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+          aria-label={`View later answer after Run ${entry.position.runOrder + 1}`}
+          onClick={() => {
+            const target = document.getElementById(`timeline-message-${encodeURIComponent(laterAnswerId)}`);
+            target?.querySelector<HTMLElement>(".message-body")?.focus({ preventScroll: true });
+            target?.scrollIntoView({ block: "start" });
+          }}>
           View later answer <ArrowUpRight data-icon="inline-end" aria-hidden="true" />
         </Button>}
       </div>
@@ -449,6 +490,10 @@ export function SessionTimeline({
 
   return (
     <div className="session-timeline-feed" data-testid="session-timeline">
+      <StreamAnnouncement key={currentRunId}
+        block={[...liveEntries].reverse().find((entry): entry is Extract<SessionTimelineEntry, { kind: "live-preview" }> =>
+          entry.kind === "live-preview" && entry.channel !== "reasoning")}
+        answer={answers.filter(entry => entry.runId === currentRunId).at(-1)} />
       {olderAvailable && (
         <div className="history-note">
           <span role="status">
@@ -471,7 +516,7 @@ export function SessionTimeline({
       </div>}
       {unreadCount > 0 && (
         <div className="history-note history-unread" role="status">
-          {unreadCount} new items
+          {unreadCount} new {unreadCount === 1 ? "message" : "messages"}
         </div>
       )}
       {runs.map(run => {

@@ -248,7 +248,7 @@ export function MessageComposer({
   onDraftChange: React.Dispatch<React.SetStateAction<string>>;
   /** 由持有草稿的调用方按提交时的记录版本清除已成功发送的文字。 */
   onDraftSent?: (includedSkill: boolean) => void;
-  submitLabels?: { readonly idle: string; readonly busy: string; readonly empty?: string };
+  submitLabels?: { readonly idle: string; readonly busy: string };
   /** 当前上下文允许展示的斜杠命令名列表；省略时展示全部注册命令。 */
   allowedCommands?: readonly string[];
   /** 输入框模式；为 `"spec"` 时展示可关闭的 Spec 徽标并隐藏斜杠菜单。 */
@@ -306,7 +306,7 @@ export function MessageComposer({
     ? (busy ? "Starting Spec Run" : "Start Spec Run")
     : busy
       ? (submitLabels?.busy ?? "Submitting Goal")
-      : hasDraft ? (submitLabels?.idle ?? "Start Goal") : (submitLabels?.empty ?? submitLabels?.idle ?? "Start Goal");
+      : (submitLabels?.idle ?? "Start Goal");
 
   async function submit(content = draftValue) {
     if (busy || !content.trim()) return;

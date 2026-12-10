@@ -997,7 +997,7 @@ export function GoalSession({
                     draftValue={steerText}
                     onDraftChange={setSteerText}
                     allowedCommands={[]}
-                    submitLabels={{ idle: "Send steer", busy: "Sending steer", empty: "Type a steer message" }}
+                    submitLabels={{ idle: "Send steer", busy: "Sending steer" }}
                     footerControls={renderPermissionControl(true)}
                     sendControls={
                       <>
@@ -1173,22 +1173,22 @@ const desktopDelivery = {
   continue: {
     label: "Send message", shortLabel: "Send",
     placeholder: "Continue this Goal with another message…", textarea: "Continue this Goal",
-    submit: { idle: "Send message", busy: "Sending message", empty: "Type a message to send" },
+    submit: { idle: "Send message", busy: "Sending message" },
   },
   steer: {
     label: "Steer this Run", shortLabel: "Steer",
     placeholder: "Send a steer message while this Run is active…", textarea: "Steer this Run",
-    submit: { idle: "Send steer", busy: "Sending steer", empty: "Type a steer message" },
+    submit: { idle: "Send steer", busy: "Sending steer" },
   },
   resume: {
     label: "Continue this Run", shortLabel: "Continue",
     placeholder: "Reply to continue this Run…", textarea: "Continue this Run",
-    submit: { idle: "Continue Run", busy: "Continuing Run", empty: "Type a message to continue" },
+    submit: { idle: "Continue Run", busy: "Continuing Run" },
   },
   queue: {
     label: "Queue for next Run", shortLabel: "Queue",
     placeholder: "Write a message for the next Run…", textarea: "Message for the next Run",
-    submit: { idle: "Queue message", busy: "Queueing message", empty: "Type a message to queue" },
+    submit: { idle: "Queue message", busy: "Queueing message" },
   },
 };
 
@@ -1203,7 +1203,7 @@ function BlockedRunComposer(props: Pick<ComponentProps<typeof MessageComposer>, 
       draftValue={draft}
       onDraftChange={setDraft}
       allowedCommands={[]}
-      submitLabels={{ idle: "Continue Run", busy: "Continuing Run", empty: "Type a message to continue" }}
+      submitLabels={{ idle: "Continue Run", busy: "Continuing Run" }}
     />
   );
 }

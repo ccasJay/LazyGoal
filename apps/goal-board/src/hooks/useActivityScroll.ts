@@ -14,7 +14,7 @@ const LOAD_EARLIER_THRESHOLD_PX = 80;
  * 时间线滚动事件的接线。
  *
  * @remarks
- * 三个事件共用同一次锚点采集；各自保留原有触发条件：小幅上滚立即暂停跟随，展开前
+ * 三个事件共用同一次锚点采集；各自保留原有触发条件：主动滚出底部阈值后暂停跟随，展开前
  * 先记住阅读位置，暂停跟随后靠近顶部才请求更早记录。
  *
  * @example
@@ -45,7 +45,7 @@ export interface ActivityScroll {
   readonly ref: (element: HTMLDivElement | null) => void;
   /** 接到时间线容器上的滚动事件处理。 */
   readonly handlers: ActivityScrollHandlers;
-  /** 平滑滚动到当前时间线底部。 */
+  /** 直接滚动到当前时间线底部。 */
   readonly scrollToBottom: () => void;
 }
 
@@ -159,7 +159,10 @@ export function useActivityScroll({
   }, [setFollowing]);
 
   const scrollToBottom = useCallback(() => {
-    element?.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+    if (element !== null) {
+      element.scrollTop = element.scrollHeight;
+      programmaticTop.current = element.scrollTop;
+    }
   }, [element]);
 
   return {
@@ -185,7 +188,7 @@ interface ScrollRefs {
  * 根据滚轮方向与当前滚动位置推导跟随状态变更。
  *
  * @remarks
- * 向上滚动立即暂停跟随；当滚动条已停在底部阈值内且用户继续向下滚轮时（浏览器不再
+ * 预计离开底部阈值的上滚暂停跟随；当滚动条已停在底部阈值内且用户继续向下滚轮时（浏览器不再
  * 触发 `scroll` 事件），显式恢复跟随以避免 `Jump to latest` 滞留。
  *
  * @param deltaY - 滚轮垂直位移；负值向上，正值向下。
@@ -197,14 +200,16 @@ interface ScrollRefs {
  * ```
  */
 export function resolveWheelFollow(deltaY: number, metrics: ScrollMetrics): boolean | undefined {
-  if (deltaY < 0) return false;
+  if (deltaY < 0 && !resolveFollowing({ ...metrics, scrollTop: Math.max(0, metrics.scrollTop + deltaY) })) return false;
   if (deltaY > 0 && resolveFollowing(metrics)) return true;
   return undefined;
 }
 
-/** 上滚立即暂停跟随并记住锚点；已贴底继续下滚时恢复跟随。 */
+/** 上滚离开底部阈值时记住锚点，已贴底继续下滚时恢复跟随。 */
 function handleWheel(event: WheelEvent<HTMLDivElement>, anchor: AnchorRef, setFollowing: (following: boolean) => void): void {
-  const next = resolveWheelFollow(event.deltaY, readScrollMetrics(event.currentTarget));
+  const element = event.currentTarget;
+  const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
+  const next = resolveWheelFollow(event.deltaY * scale, readScrollMetrics(element));
   if (next === undefined) return;
   if (!next) anchor.current = rememberAnchor(event.currentTarget);
   setFollowing(next);
@@ -242,7 +247,7 @@ function handleScroll(
   if (outcome.loadEarlier) loadEarlier();
 }
 
-/** 展开、折叠或载入更早记录前先记住阅读位置，并把滚动状态切到浏览历史。 */
+/** 展开详情前保留已有阅读锚点；只有显式读取更早记录才离开自动跟随。 */
 function handleReadingPositionClick(
   event: MouseEvent<HTMLDivElement>,
   anchor: AnchorRef,
@@ -251,7 +256,7 @@ function handleReadingPositionClick(
   if (!isReadingPositionClick(event.target)) return;
   const target = event.currentTarget;
   anchor.current = rememberAnchor(target);
-  if (target.scrollHeight > target.clientHeight) setFollowing(false);
+  if (event.target instanceof Element && event.target.closest("[data-load-earlier]")) setFollowing(false);
 }
 
 /**
@@ -259,7 +264,7 @@ function handleReadingPositionClick(
  *
  * @remarks
  * 程序滚动按实际落点跳过判断；自动跟随期间由内容折叠或容器高度变化引起的被动滚动同样跳过，
- * 避免完成瞬间收起阶段或恢复输入区高度时误判为用户上滚。其余情况下小幅上滚立即暂停跟随，
+ * 避免完成瞬间收起阶段或恢复输入区高度时误判为用户上滚。其余情况下主动滚出底部阈值后暂停跟随，
  * 暂停后先记住阅读位置，接近顶部且仍有更早记录时请求续读。
  *
  * @param metrics - 当前滚动容器的几何度量。
@@ -289,7 +294,8 @@ export function resolveScrollOutcome(
   if (programmaticTop !== undefined && Math.abs(metrics.scrollTop - programmaticTop) < 1) return undefined;
   if (viewportResized(metrics, previous) || (currentlyFollowing && isPassiveLayoutShift(metrics, previous))) return undefined;
   const movedUp = metrics.scrollTop < previous.scrollTop - 1;
-  const following = !movedUp && resolveFollowing(metrics);
+  // 新内容增长或浏览器调整锚点不等于用户上滚。只有主动离开底部范围才暂停。
+  const following = resolveFollowing(metrics) || (currentlyFollowing && !movedUp);
   return {
     following,
     remember: !following,

@@ -348,8 +348,10 @@ test("saved answers offer navigation to a later loaded answer without claiming i
     role: "assistant", purpose: "answer", content: `Answer ${runOrder}`,
     position: { ...position(1), runId, runOrder },
   });
-  const html = render([answer("run-1", 0), answer("run-2", 1)]);
-  assert.equal((html.match(/View later answer/g) ?? []).length, 1);
+  const html = render([answer("run-1", 0), { ...answer("run-2", 1), content: "Long case ".repeat(200).trimEnd() } as SessionTimelineEntry, answer("run-3", 2)]);
+  const labels = [...html.matchAll(/aria-label="(View later answer[^"]*)"/g)].map(match => match[1]);
+  assert.deepEqual(labels, ["View later answer after Run 1", "View later answer after Run 2"]);
+  assert.ok(html.includes("Long case ".repeat(200).trimEnd()), "the original message remains readable");
   assert.doesNotMatch(html, /corrected answer/i);
   assert.doesNotMatch(render([answer("run-1", 0)]), /View later answer/);
 });
