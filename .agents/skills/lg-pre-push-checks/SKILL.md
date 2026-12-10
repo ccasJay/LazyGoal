@@ -25,7 +25,7 @@ description: 在 LazyGoal 分支推送前选择与实际外发改动对应的本
 | 类型、包导入、公开入口或依赖边界 | 按影响运行 `npx tsc --noEmit`、`npx tsc --noEmit -p apps/goal-server/tsconfig.json`、`npm --prefix benchmarks run typecheck`、`npm run check:dependencies` 等现有入口。|
 | 文档、Skill、架构说明 | 核对内容与权威源码、链接及适用规则；运行 `npm run check:docs` 和 `git diff --check`。|
 | Prompt、模型决策或用户可见输出 | 找到该输出的生成者与消费者，运行对应的确定性回放、测试或评测入口；当前仓库没有通用 `test:snapshot` 命令。|
-| Desktop 前端、窗口或项目流程 | 按影响运行前端类型检查与相关组件测试。涉及用户交互、原生窗口、项目切换或 sidecar 对接时，按 [Desktop UI 验收](../../../apps/desktop/README.md#ui-验收webdriverio) 运行 `npm --prefix apps/desktop run test:ui-harness`。复用适用于当前候选的同一次窗口验收；缺少运行环境时记录未验收范围。 |
+| Desktop 前端、窗口或项目流程 | 按影响运行前端类型检查与相关组件测试。涉及用户交互、原生窗口、项目切换或 sidecar 对接时，按 [Desktop 固定回归](../../../apps/desktop/README.md#固定回归) 运行 `npm --prefix apps/desktop run test:ui-harness`。要验证新界面的实际表现，另用 [WDIO Session](../../../apps/desktop/README.md#wdio-session) 操作并查看窗口。复用须对应当前候选；缺少窗口环境时记录未验收范围。 |
 | Desktop 宿主、sidecar 或打包 | 运行受影响的 Rust 测试和 Desktop HTTP 集成测试。修改打包输入、签名或随包运行时，按 [Desktop 打包说明](../../../apps/desktop/README.md#打包) 验证正式 `.app`。 |
 | GEPA、Benchmark Worker 或真实 Provider | 运行相应确定性测试、Python 测试或无外部费用的 smoke。真实模型、付费评测和需要外部环境的入口只在本次任务明确要求且条件具备时运行。|
 

@@ -13,7 +13,7 @@
  * 测试文件按目录约定递归发现,新增确定性测试文件零配置纳入:
  *   - packages/<pkg>/test/ 下的全部 *.test.ts / *.test.tsx
  *   - benchmarks/<name>/test/ 与 benchmarks/test/ 下的全部 *.test.ts
- *   - scripts/ 下的全部 *.test.mjs
+ *   - scripts/ 与 apps/desktop/ui-harness/session/ 下的全部 *.test.mjs
  */
 
 import { spawnSync } from "node:child_process";
@@ -75,7 +75,10 @@ function discoverTestFiles() {
         if (!statSync(testDir, { throwIfNoEntry: false })?.isDirectory()) continue;
         tsFiles.push(...collectFiles(testDir, isTsTestFile));
     }
-    const mjsFiles = collectFiles(join(repoRoot, "scripts"), isMjsTestFile);
+    const mjsFiles = [
+        ...collectFiles(join(repoRoot, "scripts"), isMjsTestFile),
+        ...collectFiles(join(repoRoot, "apps", "desktop", "ui-harness", "session"), isMjsTestFile),
+    ];
     return { tsFiles, mjsFiles };
 }
 

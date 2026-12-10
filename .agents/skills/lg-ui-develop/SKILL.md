@@ -1,6 +1,6 @@
 ---
 name: lg-ui-develop
-description: 在 LazyGoal Desktop 中开发界面或用 WebdriverIO 模拟用户操作与观察窗口时使用。涵盖需求确认、轻量检查、macOS 测试应用验收，以及布局、焦点、流式正文等实际表现的取证。
+description: 开发或审查 LazyGoal Desktop 界面、让外部 Agent 像用户一样操作并观察窗口时使用。以 WDIO Session 逐步探索、单帧或多帧取证；固定流程用 wdio run 回归。
 ---
 
 # LazyGoal Desktop 界面开发
@@ -24,29 +24,23 @@ apps/goal-board/node_modules/.bin/tsc -p apps/goal-board/tsconfig.json --noEmit
 
 ## Desktop 窗口验收
 
-从仓库根目录执行 [Desktop WebdriverIO 入口](../../../apps/desktop/README.md#ui-验收webdriverio)。入口有两个，按本轮是否改动被测行为选择：
+### 用 WDIO Session 交互验收
 
-```bash
-# 改动触及被测行为：重建前端、sidecar、打包输入与测试 .app 后运行
-npm --prefix apps/desktop run test:ui-harness
+从仓库根目录用 [`ui:session -- open`](../../../apps/desktop/README.md#wdio-session) 启动隔离会话，在同一窗口完成一轮体验。先定义用户目标，不预写整条点击路线。只使用测试项目和合成数据，不打开日常 Home、真实凭据或工作文件。
 
-# 只做观察或取证：跳过构建，直接启动已有测试应用
-npm --prefix apps/desktop run test:ui-harness:reuse
-```
+1. 先用 `observe` 观察当前窗口。阅读可操作控件及其名称，打开 PNG 看实际像素；控件存在不代表可见、没被遮挡或有足够点击空间。
+2. 根据此刻画面选**一个**动作，例如点击、输入或按键。单次动作会返回一帧和新的控件树；查看反馈（焦点、弹窗、文本或状态变化）再决定下一步，必要时再 `observe`。位置、页面或控件变了就重新定位；不要沿用上一屏的目标，或用应用内部 API 代替用户操作。
+3. **静态问题用单帧。** 例如核对窄窗口底栏：停在目标状态，保存一帧，实际查看文字、遮挡和留白；记录窗口尺寸与截图。控件树可以佐证名称、状态，不能代替截图。
+4. **动态问题用有界多帧。** 例如核对流式回复是否把用户滚动位置推走：用 `capture` 围绕一次触发按固定上限采样，对照关键帧、实际时间与参考位置。适用于过渡、拖动、加载或抖动；只在采到的时段下结论。相同的首尾两帧不能证明过程平稳；错过触发应记录未验证，不把采样当连续录像。
+5. 若画面无变化、目标消失或出现意外弹窗，先留帧并重读窗口，而不是盲点下一步。结束或失败都用 `close` 关闭会话，截图与日志留在本轮忽略目录；要共享时选只含合成数据的关键帧。说明实际运行的是原生 WebView、浏览器还是替身；浏览器像素不能证明 macOS 窗口、系统选择器或原生输入法正常。
 
-- 两个入口都使用独立 Home、项目和脚本化模型；构建入口额外重建 `ui-harness` 前端、sidecar、打包输入与测试 `.app`，再串行运行 `ui-harness/test/flow.spec.mjs` 与 `ui-harness/test/picker.spec.mjs`。本轮要验的点一次列全再运行，不要按断言逐条重跑。安装要求与测试应用边界见入口说明。
-- 改动落在 `apps/goal-board/src`、`apps/goal-server`、`packages/**`、`apps/desktop/src-tauri` 或打包输入上时只能用构建入口：复用入口不重建，报告的是旧产物。
-- 复用是否可接受依据 `apps/desktop/src-tauri/target/ui-harness/.harness-build.json`：只有 `headSha` 等于当前 HEAD，且该时间点晚于全部改动，才可用复用入口。戳缺失、提交不同或构建后又改过源码时改用构建入口。
-- 复用入口只告警不阻塞。选择复用时在结论里写明 `report.json` 的 `buildMode`、`bundle.builtAt` 与 `bundle.headSha`，说明这次结论基于哪份产物；只看截图容易把旧版本当成新结果。
-- 入口只接受 `--no-build`，其余参数以退出码 2 拒绝。截图与日志按运行时间生成在 `apps/desktop/ui-harness/.artifacts/<timestamp>/`。需要单条用例或固定目录时在该目录另写 `run.sh`，并满足 `wdio.conf.mjs` 的 `UI_HARNESS_*` 变量清单，其中 `UI_HARNESS_SPEC` 指定用例、`UI_HARNESS_ARTIFACTS` 指定目录；清单以该文件为准，官方目录不覆盖。
-- 为改动涉及的用户路径复用或补充定向断言。`flow.spec.mjs` 是共享的主流程用例，追加断言前先确认它不改变既有路径的行为；窄场景与独立初态放 `picker.spec.mjs` 或另建目录。
-- 打开该轮的 `report.json`，用 `headSha`、`workingTreeDirty`、`exitCode` 和 `specs` 说明这次验收属于哪个提交。工作区存在未提交改动时，结论要写明基于哪些改动。
-- 从真实窗口点击、输入、按键和滚动。优先按可访问角色、名称或稳定标识定位，并等待控件、焦点或文本的可观察变化。
-- 验证裁切、遮挡、空白和浮层时，保存 WebView 可视区截图，必要时测量元素边界并记录窗口尺寸。
-- 验证流式正文、加载态、位移或闪烁时，在触发操作前采集初态，再用有时间或帧数上限的布局采样、截图或录像记录过程。使用关键帧或相对时间说明捕获到的变化，未捕获的阶段列为未验证。
-- 失败时先取走证据：入口返回非零并保留临时工作区，再按首个偏离步骤、截图和 sidecar／WDIO 日志定位原因。根据证据修复行为或测试，保留原有验收要求。测试环境不可用时记录未覆盖的窗口行为。
+### 固定回归用 wdio run
+
+需要可重复的断言时，使用[固定回归](../../../apps/desktop/README.md#固定回归)或为已复现的问题补充定向用例。通过这些用例不等于已体验新界面，探索会话也不能顶替门禁。
+
+- 改动触及前端、sidecar、Rust 宿主或打包输入时，运行 `npm --prefix apps/desktop run test:ui-harness` 重建后验收。只有确认当前产物覆盖本轮源代码与改动时才用 `test:ui-harness:reuse`；版本戳缺失、提交不符或工作树在构建后改过时重建。
+- 读取本轮 `report.json` 的提交、脏标记、构建模式、产物版本及用例结果；失败时保留首个偏离步骤与截图、日志。不要把旧产物或未运行的路径报成已通过。
 
 ## 交付
 
-- 报告改动位置、实际操作、断言结果和关键证据。区分功能结果、视觉结果及采集限制。
-- 需要手动复核时按 [Desktop 开发说明](../../../apps/desktop/README.md#开发) 启动当前版本。涉及正式打包时使用 [打包验证](../../../apps/desktop/README.md#打包)。草稿、截图和日志留在忽略目录。
+报告使用的提交和构建（含未提交改动）、实际操作、预期与观察差异、截图或帧序列所在位置，以及哪些行为仍未覆盖。需要手动复核时按 [Desktop 开发说明](../../../apps/desktop/README.md#开发) 启动；涉及正式打包时使用[打包验证](../../../apps/desktop/README.md#打包)。
