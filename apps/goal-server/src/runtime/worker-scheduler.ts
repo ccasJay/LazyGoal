@@ -1758,8 +1758,10 @@ export class WorkerScheduler {
             };
         }
 
+        const workTriggerId = this.sourceWorkTriggerId(slot.workerId, slot.generation, goal);
         const advice = await decideWorkerActionPermission({
             goal,
+            manualGoal: this.options.triggers.goalOrigin(workTriggerId) === "web-manual",
             workspaceRoot: goal.definition.triggerContext?.authorization.workspace.executionRoot ?? this.options.cwd,
             readProfile: this.options.readPermissionProfile,
         });

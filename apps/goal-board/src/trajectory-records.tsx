@@ -204,7 +204,7 @@ function eventLabel(entry: BrowserTrajectoryEntry): string {
   if (entry.eventType === "think_requested") return "Think requested";
   if (entry.eventType === "think_completed") return "Think completed";
   if (entry.eventType === "tool_started") return entry.title.replace(/^tool_started: /, "");
-  if (entry.eventType === "run_completed") return "Run completed";
+  if (entry.eventType === "run_completed") return "Run finished";
   const label = entry.title || entry.eventType;
   if (!label.includes("_")) return label;
   return label.replaceAll("_", " ").replace(/^./, character => character.toUpperCase());

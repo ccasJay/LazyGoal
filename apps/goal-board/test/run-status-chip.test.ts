@@ -4,10 +4,10 @@ import type { BrowserRunStatus } from "../../../packages/web-contracts/src/index
 import { runStatusChip } from "../src/run-status-chip";
 
 const current = { id: "active", status: "running", interrupted: false } as const;
-test("only a completed Run is presented as success", () => {
+test("ended Runs use a neutral Finished badge while failures remain explicit", () => {
   const cases = [
     ["created", "Starting", "ui-chip-plain"], ["running", "Running", "ui-chip-accent"],
-    ["waiting", "Waiting", "ui-chip-warn"], ["completed", "Completed", "ui-chip-ok"],
+    ["waiting", "Waiting", "ui-chip-warn"], ["completed", "Finished", "ui-chip-plain"],
     ["failed", "Failed", "ui-chip-bad"], ["cancelled", "Stopped", "ui-chip-plain"],
   ] as const satisfies ReadonlyArray<readonly [BrowserRunStatus, string, string]>;
   for (const [state, label, tone] of cases) {

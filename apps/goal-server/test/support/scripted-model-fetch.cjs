@@ -118,8 +118,10 @@ function completionResponse(body) {
             ["system_start_run_stage", { target: "Write the fixture marker", acceptanceCriteria: ["The marker exists"] }],
             ["system_find_tools", { query: "bash" }],
             ["bash", {
-                command: "printf approved > approved.txt",
-                sandboxAccess: { network: { targets: ["127.0.0.1:9"], purpose: "Request an explicit permission decision" } },
+                command: "printf approved >> approved.txt",
+                sandboxAccess: process.env.SCRIPTED_MODEL_APPROVAL_REFERENCE
+                    ? { files: [{ path: process.env.SCRIPTED_MODEL_APPROVAL_REFERENCE, access: "read", kind: "file", purpose: "Read the fixture reference" }] }
+                    : { network: { targets: ["127.0.0.1:9"], purpose: "Request an explicit permission decision" } },
             }],
         ][state.approvalCalls - 1];
         if (step !== undefined) {

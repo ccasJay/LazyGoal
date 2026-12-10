@@ -48,6 +48,7 @@
 | 交互区域 | 按已提交等待种类分派的统一决定区：结构化问答导航与审阅、工具能力与期限审批、未知结果恢复。 | [Goal Board](../README.md) | [InteractionRegion](../src/interaction-panel.tsx) |
 | 交互提交状态 | 从控制意图派生的展示阶段（编辑、提交中、待核验、已受理、失效）；冻结身份只用于核验与原身份重试，不再维护第二份状态机。 | [Goal Board](../README.md) | [interaction-state.ts](../src/interaction-state.ts)、[控制 reducer](../src/control/reducer.ts) |
 | 控制 reducer | 页面唯一的 `ControlState`：权威快照、意图生命周期、工具活动、独立资源与失效作用域。 | [Goal Board](../README.md) | [reducer.ts](../src/control/reducer.ts)、[模块说明](./overview.md#控制-reducer) |
+| Run 结束状态 | **Finished** 仅表示该 Run 结束；不以答复文本、有无文件改动或工具成功推断 Goal 验收。工具结果与已提交产物独立显示。 | [Goal Board](../README.md) | [Run 徽章](../src/run-status-chip.ts)、[活动](../src/components/SessionTimeline.tsx) |
 | 控制意图生命周期 | `pending → accepted → applied` 或 `rejected`／`unknown`；同一 `intentId` 保留冻结载荷，重复登记不改写。 | [Goal Board](../README.md) | [reducer.ts](../src/control/reducer.ts)、[控制命令 DTO](../../../packages/web-contracts/src/control.ts) |
 | 统一核验 | 结果不明时按 `inputId` 收据、权限档位三轴与 revision、边界豁免 `id`、Goal 状态、目标 Goal/Run 已保存的连接与模型与 `pendingAction` 重新核对；等待点换模还比较 `commitRevision`，只有 `not_applied` 允许原身份重试。 | [Goal Board](../README.md) | [verify.ts](../src/control/verify.ts) |
 | 权限档位入口 | 工作区级三轴档位选择：按钮显示当前档位，展开后展示 Sandbox／Approvals／Reviewer 真实取值；提交携带 `expectedRevision`，冲突展示服务端当前档位与 revision 并保留重试。 | [Goal Board](../README.md) | [PermissionControl](../src/components/PermissionControl.tsx)、[档位映射](../src/permission-profile.ts) |

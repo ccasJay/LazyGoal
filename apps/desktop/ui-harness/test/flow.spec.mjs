@@ -507,7 +507,7 @@ describe("desktop project flow", () => {
     await ui.saveViewportScreenshot(join(artifacts, "04c-desktop-question-model-and-queue.png"));
     await ui.click('//button[normalize-space(.)="Send answers"]');
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalQuestion.queuedResponse);
-    await ui.waitForText(ui.SESSION_STATUS, "Completed");
+    await ui.waitForText(ui.SESSION_STATUS, "Finished");
     assert.equal(await (await browser.$(questionPopup)).isExisting(), false);
     await ui.waitForText('//button[contains(@class,"timeline-run-summary")][strong[normalize-space(.)="Run 2"]]', "Started from queue");
     await ui.waitForText(ui.TIMELINE, questionText);
@@ -572,7 +572,7 @@ describe("desktop project flow", () => {
     await resumedComposer.setValue(goalC.blockedResumeText);
     await ui.click('.composer-actions .send');
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalC.partial + goalC.rest);
-    await ui.waitForText(ui.SESSION_STATUS, "Completed");
+    await ui.waitForText(ui.SESSION_STATUS, "Finished");
 
     await ui.openGoalInSidebar("project-b", goalD.intent);
     await ui.waitForText(ui.SESSION_STATUS, "Waiting");
@@ -676,7 +676,7 @@ describe("desktop project flow", () => {
     });
     await ui.waitForText(ui.USER_MESSAGE, goalSteer.steerText);
     await ui.waitForText(ui.TIMELINE, goalSteer.steerResponse);
-    await ui.waitForText(ui.SESSION_STATUS, "Completed");
+    await ui.waitForText(ui.SESSION_STATUS, "Finished");
     await ui.saveViewportScreenshot(join(artifacts, "06-project-b-steer-complete.png"));
 
     await openProject("project-a", projectA);
@@ -732,7 +732,7 @@ describe("desktop project flow", () => {
     await modelComposer.setValue(goalModelA.blockedResumeText);
     await ui.click('.composer-actions .send');
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalModelA.partial + goalModelA.rest);
-    await ui.waitForText(ui.SESSION_STATUS, "Completed");
+    await ui.waitForText(ui.SESSION_STATUS, "Finished");
     await waitFor(async () => (await modelCalls(goalModelA.modelCallsFile)).some(call => call.model === "harness-model-next"), {
       timeoutMs: 30_000,
       message: "the resumed Goal did not use its selected model",
@@ -777,7 +777,7 @@ describe("desktop project flow", () => {
     await openProject("project-a", projectA);
     await ui.openGoalInSidebar("project-a", goalA.intent);
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalA.partial + goalA.rest);
-    await ui.waitForText(ui.SESSION_STATUS, "Completed");
+    await ui.waitForText(ui.SESSION_STATUS, "Finished");
     await ui.saveViewportScreenshot(join(artifacts, "05-project-a-complete.png"));
 
     // 明确拒绝的订阅停止自动重试并显示原因；目标更换后按新身份重新订阅。

@@ -1623,11 +1623,14 @@ test("closing a project event stream keeps its Goal running and resubscribing re
     }
 });
 
-test("a project reviews and decides its own action approvals without touching another project", {
+test("manual project approvals survive a fresh subscription and only execute after the user approves", {
     timeout: 240_000,
     skip: !isSeatbeltSupported(),
 }, async () => {
     const environment = await createEnvironment();
+    const reference = join(environment.root, "fixture-reference.txt");
+    await writeFile(reference, "Fixture reference.");
+    environment.env.SCRIPTED_MODEL_APPROVAL_REFERENCE = reference;
     environment.env.LLM_CONTEXT_WINDOW_TOKENS = String(TOOL_WORKFLOW_WINDOW_TOKENS);
     const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
     const goalId = "approval-goal";
@@ -1718,6 +1721,7 @@ test("a project reviews and decides its own action approvals without touching an
             assert.equal(syncA.type, "state_sync");
             assert.equal(readEventState(syncA).runId, runA);
             assert.equal(readEventState(syncA).interaction?.actionId, actionA);
+            await assert.rejects(readFile(join(environment.projectA, "approved.txt")), /ENOENT/);
 
             const approved = await request(`${goalsA}/${goalId}/inputs`, {
                 method: "POST",
@@ -1792,7 +1796,7 @@ test("a project reviews and decides its own action approvals without touching an
                     inputId: "approval-b-answer",
                     runId: runB,
                     requestId: actionB,
-                    response: { kind: "reject_action", actionId: actionB, reason: "Do not touch the network." },
+                    response: { kind: "reject_action", actionId: actionB, reason: "Do not read the reference." },
                 },
             });
             assert.equal(rejected.status, 202, JSON.stringify(rejected.body));

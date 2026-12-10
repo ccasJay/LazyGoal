@@ -70,7 +70,7 @@ const TOKEN_COLOR_ROWS = [
   ]), "正文、次级文字、弱化文字与实底反白；day 深墨、night 暖白，均达 AA", "color: var(--muted)", "正文、标题、辅助说明、实底按钮文字", "h1 / .timeline-fact / .stream-state"],
   ["success 语义色", swatches([
     swatch("var(--success)", "success"), swatch("var(--success-soft)", "success-soft"), swatch("var(--success-border)", "success-border"),
-  ]), "成功/完成态：图标与文字用实色，徽章横幅用 soft 底 + border 描边", "background: var(--success-soft); color: var(--success)", "completed 状态点、通过横幅、diff 新增行", ".status-dot.completed / .ui-chip-ok"],
+  ]), "成功结果：图标与文字用实色，徽章横幅用 soft 底 + border 描边", "background: var(--success-soft); color: var(--success)", "通过横幅、diff 新增行；Run Finished 不使用此色", ".ui-chip-ok"],
   ["warning 语义色", swatches([
     swatch("var(--warning)", "warning"), swatch("var(--warning-soft)", "warning-soft"), swatch("var(--warning-border)", "warning-border"),
   ]), "等待/需输入态：amber 系；night 下为亮金，soft 底加深保证 AA", "background: var(--warning-soft); color: var(--warning)", "needs-input 状态点、审批横幅、等待行", ".list-notice / .floating-approval-guide"],
@@ -112,11 +112,11 @@ const FAMILY_ROWS = {
   ],
   "chip": [
     [".ui-chip", chip("", "默认"), "徽章基类：soft 底 + 语义色文字 + 6px 圆点 .d；radius small", `<span class="ui-chip"><span class="d"></span>标签</span>`, "状态徽章、属性标签", ".tag（项目文件夹标签）"],
-    [".ui-chip-ok", chip("ui-chip-ok", "通过"), "成功徽章：--success-soft 底 + --success 文字与圆点", `<span class="ui-chip ui-chip-ok"><span class="d"></span>通过</span>`, "completed 状态", ".status-dot.completed"],
+    [".ui-chip-ok", chip("ui-chip-ok", "通过"), "成功徽章：--success-soft 底 + --success 文字与圆点", `<span class="ui-chip ui-chip-ok"><span class="d"></span>通过</span>`, "具体结果已通过，不表示 Run 结束", ".ui-chip-ok"],
     [".ui-chip-warn", chip("ui-chip-warn", "等待"), "等待徽章：--warning-soft 底 + --warning", `<span class="ui-chip ui-chip-warn"><span class="d"></span>等待</span>`, "needs-input 状态", ".status-dot.needs-input"],
     [".ui-chip-bad", chip("ui-chip-bad", "失败"), "失败徽章：--danger-soft 底 + --danger", `<span class="ui-chip ui-chip-bad"><span class="d"></span>失败</span>`, "failed 状态", ".status-dot.failed"],
     [".ui-chip-accent", chip("ui-chip-accent", "运行中"), "accent 徽章：--accent-soft 底 + --accent-ink", `<span class="ui-chip ui-chip-accent"><span class="d"></span>运行中</span>`, "running 状态、模型事件", ".timeline-run-status.running"],
-    [".ui-chip-plain", chip("ui-chip-plain", "中性"), "中性徽章：--surface-wash 底 + --muted", `<span class="ui-chip ui-chip-plain"><span class="d"></span>中性</span>`, "无状态标签", ".status-dot.ready"],
+    [".ui-chip-plain", chip("ui-chip-plain", "中性"), "中性徽章：--surface-wash 底 + --muted", `<span class="ui-chip ui-chip-plain"><span class="d"></span>中性</span>`, "无状态标签、Run Finished", ".timeline-run-status.ui-chip-plain"],
   ],
   "card": [
     [".ui-card", `<div class="ui-card" style="max-width:280px"><div class="ui-caption">卡片标题</div><p class="inv-demo-text">1px --line 描边、radius overlay、--surface-raised 底的容器卡。</p></div>`, "卡片容器：1px line 边、radius overlay、surface-raised 底，自带 16px 内边距", `<div class="ui-card">…</div>`, "面板、设置分组、审批卡", ".action-approval / .sandbox-review"],

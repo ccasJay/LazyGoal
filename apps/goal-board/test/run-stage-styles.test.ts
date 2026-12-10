@@ -27,10 +27,11 @@ test("timeline stages keep their committed terminal styles", async () => {
   }
 });
 
-test("stage and run terminal statuses distinguish their states", async () => {
+test("ordinary Run end uses neutral styling; failure stays conspicuous", async () => {
   const style = await readStyleCss();
-  assert.match(style, /\.timeline-terminal\.completed/);
-  assert.match(style, /\.timeline-terminal\.failed/);
+  assert.match(style, /\.timeline-terminal\s*\{[^}]*color:\s*var\(--muted\)/);
+  assert.doesNotMatch(style, /\.timeline-terminal\.completed|\.task-state\.completed|\.status-dot\.completed/);
+  assert.match(style, /\.timeline-terminal\.failed\s*\{[^}]*color:\s*var\(--danger\)/);
   assert.match(style, /\.timeline-terminal\.cancelled/);
 });
 

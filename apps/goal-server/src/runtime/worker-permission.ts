@@ -1,7 +1,6 @@
 import {
     evaluatePermissionBoundary,
     isDestructiveCommand,
-    type PermissionProfile,
     type ProjectPermissionProfile,
 } from "../../../../packages/permission/src/index";
 import type { SupervisorPermissionDecision } from "../../../../packages/model-contracts/src/trigger-permission-decision";
@@ -14,7 +13,7 @@ import { BASH_TOOL_ID } from "../../../../packages/tools/src/index";
  *
  * @remarks
  * `decided` 表示当前 Action 的一次性结论：`approve` 只放行这一个 Action，`reject`
- * 附带交回 Worker 的原因。`pending` 表示命中人工裁决规则，保留 Trigger 请求等待外部答复，
+ * 附带交回 Worker 的原因。`pending` 表示保留 Trigger 请求等待人工答复，
  * 不代表拒绝该 Action，也不清除等待记录。
  *
  * @example
@@ -30,19 +29,20 @@ export type WorkerPermissionAdvice =
  * 依据当前工作区权限档位裁决一条待审 Action。
  *
  * @remarks
- * 无人工审阅者的宿主（Worker／Benchmark）不发起等待：`reviewer` 一律按 `auto_review`
- * 语义处理，即越界命中规则表时保持 `pending` 交人工，其余越界自动放行。判定输入是暂存
- * 时的真实沙箱范围，不改写 Action 输入、路径或网络范围。
+ * 手动创建的 Goal 遵守工作区选定的审阅者；明确要求工具审批的等待不能由沙箱规则代答。
+ * 后台 Trigger 创建的 Goal 沿用无人值守的确定性规则。裁决只针对已暂存的真实范围，
+ * 不改写 Action 输入、路径或网络范围。
  *
  * 档位读取失败按失败关闭处理：直接拒绝该 Action，不退回任何默认档，也不据旧缓存放行。
  *
- * @param input - 最新已提交 Goal 快照、执行工作区根目录与档位读取端口。
+ * @param input - 最新已提交 Goal 快照、经宿主认证的创建来源、执行工作区根目录与档位读取端口。
  * @returns 一次性批准／拒绝决定，或需保留并转人工处理的 `pending`。
  * @throws Worker 报告的等待与已提交快照不一致时抛出；调用方不得据此自动放行。
  * @example
  * ```ts
  * const advice = await decideWorkerActionPermission({
  *     goal,
+ *     manualGoal: true,
  *     workspaceRoot,
  *     readProfile: () => permissionProfileStore.get(workspaceId),
  * });
@@ -50,6 +50,7 @@ export type WorkerPermissionAdvice =
  */
 export async function decideWorkerActionPermission(input: {
     readonly goal: Goal;
+    readonly manualGoal: boolean;
     readonly workspaceRoot: string;
     readonly readProfile: () => Promise<ProjectPermissionProfile>;
 }): Promise<WorkerPermissionAdvice> {
@@ -77,7 +78,7 @@ export async function decideWorkerActionPermission(input: {
 
     const destructiveCommand = isDestructiveCommandInput(pendingAction.action.toolId, pendingAction.action.input);
     const decision = evaluatePermissionBoundary({
-        profile: autoReviewProfile(profile.profile),
+        profile: input.manualGoal ? profile.profile : { ...profile.profile, reviewer: "auto_review" },
         request: {
             toolId: pendingAction.action.toolId,
             effectiveScope: pendingAction.effectiveSandboxScope ?? { extraFiles: [], network: "none" },
@@ -88,17 +89,15 @@ export async function decideWorkerActionPermission(input: {
 
     switch (decision.kind) {
         case "allow":
+            if (input.manualGoal && (profile.profile.reviewer === "user" || pendingAction.approvalKind !== "sandbox")) {
+                return { kind: "pending" };
+            }
             return { kind: "decided", decision: { kind: "approve" } };
         case "approval":
             return { kind: "pending" };
         case "deny":
             return { kind: "decided", decision: { kind: "reject", reason: decision.reason } };
     }
-}
-
-/** 无人审阅宿主固定按确定性规则表裁决，`user` 档位退化为 `auto_review`。 */
-function autoReviewProfile(profile: PermissionProfile): PermissionProfile {
-    return { ...profile, reviewer: "auto_review" };
 }
 
 /**

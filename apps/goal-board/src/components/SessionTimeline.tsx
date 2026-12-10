@@ -1371,7 +1371,7 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
       <div className={`timeline-terminal ${item.status}`} key={item.itemId} data-item-id={item.itemId} data-run-id={item.runId}>
         <RunStatusIcon status={item.status} />
         <div className="timeline-terminal-copy">
-          <span>{item.status === "completed" ? "Run completed" : item.status === "failed" ? "Run failed" : "Run stopped"}</span>
+          <span>{item.status === "completed" ? "Run finished" : item.status === "failed" ? "Run failed" : "Run stopped"}</span>
           {item.detail !== undefined && <p className="timeline-terminal-detail">
             {item.detail.code !== undefined && <code>{item.detail.code}: </code>}
             {item.detail.message}
@@ -1465,7 +1465,14 @@ export function ActivityGroupRow({
   const thinking = group.category === "think";
   const statusLabel = thinking
     ? group.status === "completed" ? "Summary ready" : streamConnected === false ? "Reconnecting" : "In progress"
-    : activityStatusLabel(group.status);
+    : group.status === "partial-failure" && group.counts.failed === 0
+      ? "Partially rejected" : activityStatusLabel(group.status);
+  const settledCounts = [
+    group.counts.completed > 0 && `${group.counts.completed} succeeded`,
+    group.counts.failed > 0 && `${group.counts.failed} failed`,
+    group.counts.rejected > 0 && `${group.counts.rejected} rejected`,
+  ].filter(Boolean);
+  const callCount = `${group.members.length} ${group.members.length === 1 ? "call" : "calls"}`;
   const incompleteNotice = incomplete && stageMembers === undefined
     && <div className="timeline-activity-outcome"><span>Earlier steps not loaded</span></div>;
   const members = (
@@ -1572,12 +1579,13 @@ export function ActivityGroupRow({
     <TraceCollapsible open={expanded} onOpenChange={onToggle} className={cn("timeline-activity", thinking && "timeline-thinking", group.status)}
       data-category={group.category} data-item-id={itemId} data-run-id={runId} data-group-id={group.id}>
       <TraceCollapsibleTrigger className="timeline-activity-heading" aria-expanded={expanded} aria-controls={detailId}>
-        <TraceLine status={isActiveStatus(group.status) ? "running" : group.status === "failed" || group.status === "partial-failure" ? "error" : undefined}>
+        <TraceLine className={!thinking && settledCounts.length > 1 ? "timeline-activity-mixed-line" : undefined}
+          status={isActiveStatus(group.status) ? "running" : group.status === "failed" || group.status === "partial-failure" ? "error" : undefined}>
           <TraceIcon className="timeline-activity-marker">
             {activityIcon}
           </TraceIcon>
           <TraceTitle title={group.summary}>{thinking ? "Thinking" : group.summary}</TraceTitle>
-          {!thinking && <TraceDescription className="timeline-activity-counts">{group.status === "partial-failure" ? `${group.counts.completed} succeeded / ${group.counts.failed} failed` : `${group.members.length} ${group.members.length === 1 ? "call" : "calls"}`}</TraceDescription>}
+          {!thinking && <TraceDescription className="timeline-activity-counts">{settledCounts.length > 0 ? settledCounts.join(" / ") : callCount}</TraceDescription>}
         </TraceLine>
         <span className={cn("timeline-activity-status", group.status)}>{statusLabel}</span>
         {group.live === true && <span className="sr-only">Live</span>}

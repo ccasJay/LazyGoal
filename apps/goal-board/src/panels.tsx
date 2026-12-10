@@ -259,7 +259,7 @@ export function runStatusLabel(status: BrowserGoalSession["runStatus"]): string 
     case "created": return "Ready";
     case "running": return "Running";
     case "waiting": return "Needs input";
-    case "completed": return "Completed";
+    case "completed": return "Finished";
     case "failed": return "Failed";
     case "cancelled": return "Cancelled";
   }

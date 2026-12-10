@@ -24,8 +24,8 @@ test("cardStatusPresentation 精确区分 Failed 与 Stopped 状态", async () =
       className: "stopped",
     });
     assert.deepEqual(cardStatusPresentation("completed"), {
-      label: "Completed",
-      className: "completed",
+      label: "Finished",
+      className: "finished",
     });
     assert.deepEqual(cardStatusPresentation("running"), {
       label: "Running",
@@ -69,6 +69,9 @@ test("sessionStatus 与 sessionStatusTone 保持一致性", async () => {
 
     assert.equal(sessionStatus(baseSession), "Failed");
     assert.equal(sessionStatusTone(baseSession), "failed");
+    const finishedSession = { ...baseSession, runStatus: "completed" as const };
+    assert.equal(sessionStatus(finishedSession), "Finished");
+    assert.equal(sessionStatusTone(finishedSession), "finished");
 
     const stoppedSession: BrowserGoalSession = {
       ...baseSession,
@@ -124,13 +127,13 @@ test("search and toolbar label a recoverable nonterminal Run Interrupted and ret
   assert.equal(cardStatusPresentation(active.runStatus, active.execution.state).label, "Running");
   assert.equal(cardStatusPresentation("running").label, "Running"); // Older wire with no execution projection.
   assert.equal(cardStatusPresentation("waiting", "active").label, "Needs input");
-  for (const [runStatus, label] of [["completed", "Completed"], ["failed", "Failed"], ["cancelled", "Stopped"]] as const) {
+  for (const [runStatus, label] of [["completed", "Finished"], ["failed", "Failed"], ["cancelled", "Stopped"]] as const) {
     assert.equal(cardStatusPresentation(runStatus, "recoverable").label, label); // Terminal state wins during cleanup.
     assert.equal(sessionStatus({ ...session, runStatus }), label);
   }
 });
 
-test("statusFromRun 正确将 failed 与 cancelled 归为 Stopped 列", async () => {
+test("statusFromRun 区分 Failed、Stopped 与中性的 Finished", async () => {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", {
     configurable: true,
@@ -140,9 +143,9 @@ test("statusFromRun 正确将 failed 与 cancelled 归为 Stopped 列", async ()
   try {
     const { statusFromRun } = await import("../src/types");
 
-    assert.equal(statusFromRun("failed"), "Stopped");
+    assert.equal(statusFromRun("failed"), "Failed");
     assert.equal(statusFromRun("cancelled"), "Stopped");
-    assert.equal(statusFromRun("completed"), "Completed");
+    assert.equal(statusFromRun("completed"), "Finished");
     assert.equal(statusFromRun("running"), "Running");
     assert.equal(statusFromRun("waiting"), "Needs input");
     assert.equal(statusFromRun("created"), "Ready");

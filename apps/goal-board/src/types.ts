@@ -22,7 +22,7 @@ import {
 import { BrowserApiError } from "./api";
 import { isDesktopRuntime } from "./api-connection";
 
-export type GoalStatus = "Ready" | "Running" | "Needs input" | "Interrupted" | "Completed" | "Stopped";
+export type GoalStatus = "Ready" | "Running" | "Needs input" | "Interrupted" | "Finished" | "Failed" | "Stopped";
 export type SessionTab = "Activity" | "Plan" | "Trajectory";
 /**
  * Goal 会话指标的页面状态。
@@ -223,8 +223,8 @@ export function statusFromRun(status: RunStatus, execution?: BrowserExecutionSta
     case "created": return "Ready";
     case "running": return "Running";
     case "waiting": return "Needs input";
-    case "completed": return "Completed";
-    case "failed":
+    case "completed": return "Finished";
+    case "failed": return "Failed";
     case "cancelled": return "Stopped";
   }
 }
@@ -242,24 +242,11 @@ export interface StatusPresentation {
  * 计算 Goal 列表与详情入口的状态标签与样式类名。
  *
  * @remarks
- * 统一列表与详情状态：异常失败明确标记为 Failed（配合红色样式）；正常或用户终止标记为 Stopped。
+ * Finished 表示 Run 已结束，不确认 Goal 达成。Failed 与 Stopped 分别保留异常失败和停止。
  */
 export function cardStatusPresentation(status: RunStatus, execution?: BrowserExecutionState): StatusPresentation {
-  if (isInterruptedRun(status, execution)) return { label: "Interrupted", className: "interrupted" };
-  switch (status) {
-    case "created":
-      return { label: "Ready", className: "ready" };
-    case "running":
-      return { label: "Running", className: "running" };
-    case "waiting":
-      return { label: "Needs input", className: "needs-input" };
-    case "completed":
-      return { label: "Completed", className: "completed" };
-    case "failed":
-      return { label: "Failed", className: "failed" };
-    case "cancelled":
-      return { label: "Stopped", className: "stopped" };
-  }
+  const label = statusFromRun(status, execution);
+  return { label, className: statusClass(label) };
 }
 
 /**
@@ -280,7 +267,7 @@ export function sessionStatusTone(session: BrowserGoalSessionState): string {
     case "cancelled":
       return "stopped";
     case "completed":
-      return "completed";
+      return "finished";
     case "running":
       return "running";
     case "waiting":
@@ -298,7 +285,7 @@ export function sessionStatus(session: BrowserGoalSessionState): string {
   if (session.pendingAction?.status === "awaiting_approval") return "Awaiting approval";
   if (session.pendingAction?.status === "approved") return "Action accepted";
   if (session.interaction !== undefined) return "Awaiting your response";
-  if (session.runStatus === "cancelled") return "Stopped";
+  if (session.runStatus === "cancelled" || session.runStatus === "completed") return statusFromRun(session.runStatus);
   return session.runStatus.charAt(0).toUpperCase() + session.runStatus.slice(1);
 }
 

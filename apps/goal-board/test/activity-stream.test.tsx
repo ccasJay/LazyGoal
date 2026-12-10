@@ -354,10 +354,18 @@ test("saved answers offer navigation to a later loaded answer without claiming i
   assert.doesNotMatch(render([answer("run-1", 0)]), /View later answer/);
 });
 
-test("completed runs show concise status without redundant accuracy disclaimer", () => {
-  const html = render([{ kind: "run", itemId: "run:run-1", runId: "run-1", status: "completed", position: position(0) }]);
+test("a plain-text reply remains readable while the Run end is neutral", () => {
+  const html = render([
+    { kind: "run", itemId: "run:run-1", runId: "run-1", status: "completed", position: position(0) },
+    { kind: "message", itemId: "answer", presentationKey: "answer", runId: "run-1", role: "assistant",
+      purpose: "answer", content: "Paris is the capital of France.", position: position(1) },
+    { kind: "terminal", itemId: "terminal:run-1", runId: "run-1", status: "completed", position: position(2) },
+  ]);
   assert.match(html, /Run 1/);
-  assert.match(html, /Completed/);
+  assert.match(html, /timeline-run-status ui-chip ui-chip-plain[^>]*>.*?Finished/);
+  assert.match(html, /Run finished/);
+  assert.match(html, /Paris is the capital of France/);
+  assert.doesNotMatch(html, /ui-chip-ok|lucide-check|Verified/);
   assert.doesNotMatch(html, /answer accuracy is not indicated/);
   assert.doesNotMatch(html, /Execution history/);
 
@@ -392,6 +400,7 @@ test("a manually collapsed failure keeps its diagnostic summary visible", () => 
   const html = renderToStaticMarkup(<ActivityGroupRow itemId={entry.itemId} runId={entry.runId}
     group={entry.group} expanded={false} onToggle={() => {}} onOpenTrajectory={undefined} />);
   assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /timeline-activity-counts[^>]*>1 failed</);
   assert.match(html, /timeline-activity-alert[^>]*>3 tests failed/);
   assert.doesNotMatch(html, /timeline-activity-members/);
 });
@@ -409,6 +418,31 @@ test("a settled mixed result exposes its failure without a working animation", (
   assert.match(html, /1 failed/);
   assert.match(html, /3 tests failed/);
   assert.doesNotMatch(html, /activity-spinner/);
+});
+
+test("distinct shell groups report their own successes, failures and rejections", () => {
+  const entry = activity("failed");
+  const runId = "run-1";
+  const member = entry.group.members[0]!;
+  const toolGroup = (id: string, results: readonly ("completed" | "failed" | "rejected")[]) => {
+    const items = results.map((status, index) => ({
+      type: "fact" as const, itemId: `fact:${id}-${index}`, eventId: `${id}-${index}`, runId, actionId: `${id}-${index}`,
+      position: position(index + 1), eventType: "tool_started" as const, title: "Tool started",
+      tool: { toolId: "bash", status, inputSummary: "npm test", summary: member.summary ?? "Test command" },
+    }));
+    return projectActivityGroups({ goalId: "goal-1", runId, liveEvents: [], current: true, runStatus: "completed", items })[0]!;
+  };
+  const mixed = toolGroup("mixed", ["completed", "failed", "failed"]);
+  const failed = toolGroup("failed", ["failed", "failed", "failed"]);
+  const rejected = toolGroup("rejected", ["completed", "rejected"]);
+  const row = (group: typeof mixed) => renderToStaticMarkup(<ActivityGroupRow itemId={group.id} runId={runId}
+    group={group} expanded={false} onToggle={() => {}} onOpenTrajectory={undefined} />);
+  assert.match(row(mixed), /1 succeeded \/ 2 failed/);
+  assert.match(row(failed), /timeline-activity-counts[^>]*>3 failed</);
+  assert.match(row(rejected), /1 succeeded \/ 1 rejected/);
+  assert.match(row(rejected), /Partially rejected/);
+  assert.notEqual(mixed.id, failed.id);
+  assert.doesNotMatch(row(failed), /Partially failed|succeeded/);
 });
 
 test("historical runs expand by default while their execution stays readable", () => {
@@ -465,7 +499,7 @@ test("Bash titles stay short while expanded details retain the supplied command 
     group={group} expanded={expanded} onToggle={() => {}} onOpenTrajectory={undefined} />);
   const collapsed = row(false);
   assert.match(collapsed, /Run shell commands/);
-  assert.match(collapsed, /1 call/);
+  assert.match(collapsed, /1 succeeded/);
   assert.doesNotMatch(collapsed, /git status|timeline-activity-member-command|Workspace checked/);
   const expanded = row(true);
   assert.match(expanded, /timeline-activity-member-command[^>]*>git status --short; echo &quot;branch&quot;; git diff --stat; git status --porcelain/);
