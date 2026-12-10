@@ -9,6 +9,7 @@ import type {
 import type { ControlConnection, ControlIntentState, ControlResources, ControlState, ControlVerification } from "./types";
 import type { StreamRejectionReason } from "../session-stream-recovery";
 import { applyToolActivityEvent } from "./tool-activity";
+import { isStopIntent } from "./stop-intent";
 
 const MAX_CONTROL_INTENTS = 64;
 const DISCONNECTED: ControlConnection = {
@@ -191,6 +192,7 @@ export function settleControlIntent(state: ControlState, receipt: BrowserControl
   const entry = state.intents[index]!;
   // 已结算的成功或拒绝不被迟到的重复收据改写。
   if (entry.phase === "applied" || entry.phase === "rejected") return state;
+  if (isStopIntent(entry.intent) && entry.phase === "accepted" && receipt.status === "unknown") return state;
   return replaceIntent(state, index, {
     ...entry,
     phase: phaseAfterReceipt(entry.intent, receipt),
@@ -225,13 +227,11 @@ export function verifyControlIntent(
   if (index < 0) return state;
   if (verification === "expired") return discardControlIntent(state, intentId);
   const entry = state.intents[index]!;
-  // 迟到的旧核验结果不能把已结算的成功降级为待核验。
-  if (entry.phase === "applied" || entry.phase === "rejected") return state;
-  return replaceIntent(state, index, {
-    ...entry,
-    phase: verification === "applied" ? "applied" : "unknown",
-    verification,
-  });
+  // 查询超时或暂时没看到收据，不能撤销已确认受理的中断。
+  if (entry.phase === "applied" || entry.phase === "rejected" || entry.verification === verification) return state;
+  const phase = verification === "applied" ? "applied" : verification === "rejected" ? "rejected"
+    : verification === "admitted" || (isStopIntent(entry.intent) && entry.phase === "accepted") ? "accepted" : "unknown";
+  return replaceIntent(state, index, { ...entry, phase, verification });
 }
 
 /**
@@ -368,6 +368,8 @@ function phaseAfterReceipt(
 ): ControlIntentState["phase"] {
   if (receipt.status === "unknown") return "unknown";
   if (receipt.status === "rejected") return "rejected";
+  if (isStopIntent(intent) && receipt.result.kind === "session_input"
+    && receipt.result.result.ok && receipt.result.result.receipt.status === "rejected") return "rejected";
   return intent.kind === "create_session" || intent.kind === "session_input" || intent.kind === "action_review"
     ? "accepted"
     : "applied";
@@ -411,7 +413,18 @@ function reconcileIntents(
   intents: readonly ControlIntentState[],
   snapshot: BrowserControlSnapshot,
 ): readonly ControlIntentState[] {
-  return intents.map((entry) => {
+  return intents.flatMap((entry): ControlIntentState | readonly ControlIntentState[] => {
+    if (isStopIntent(entry.intent) && entry.intent.goalId === snapshot.goal.goalId
+      && entry.phase !== "rejected" && entry.phase !== "applied") {
+      if (entry.intent.input.runId !== snapshot.session.runId) return [];
+      const ownInterruption = snapshot.session.interruption?.requestId === entry.intent.intentId
+        ? snapshot.session.interruption : undefined;
+      if (snapshot.session.runStatus !== "running" && snapshot.session.runStatus !== "waiting") {
+        return ownInterruption?.status === "finished" && snapshot.session.runStatus === "cancelled"
+          ? { ...entry, phase: "applied" } : [];
+      }
+      if (ownInterruption !== undefined && entry.phase !== "accepted") return { ...entry, phase: "accepted" };
+    }
     if (entry.phase !== "accepted") return entry;
     if (entry.intent.kind === "create_session" && entry.intent.goalId === snapshot.goal.goalId) {
       return { ...entry, phase: "applied" };
@@ -438,9 +451,8 @@ function applyInputOutcome(state: ControlState, outcome: BrowserSessionInputOutc
   if (index < 0) return state;
   const entry = state.intents[index]!;
   if (entry.phase === "applied" || entry.phase === "rejected") return state;
-  const phase: ControlIntentState["phase"] = outcome.ok
-    ? outcome.receipt?.status === "applied" ? "applied" : "accepted"
-    : "rejected";
+  const phase: ControlIntentState["phase"] = !outcome.ok || outcome.receipt?.status === "rejected" ? "rejected"
+    : outcome.receipt?.status === "applied" && !isStopIntent(entry.intent) ? "applied" : "accepted";
   return replaceIntent(state, index, { ...entry, phase });
 }
 

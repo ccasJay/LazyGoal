@@ -59,7 +59,7 @@ export type BrowserSessionInputKind =
     | "compact";
 
 /** 输入账本中的受理状态。 */
-export type BrowserSessionInputStatus = "pending" | "applied" | "cleared";
+export type BrowserSessionInputStatus = "pending" | "applied" | "cleared" | "rejected";
 
 /** 当前交互视图的种类。 */
 export type BrowserInteractionKind =
@@ -116,7 +116,18 @@ export interface BrowserSandboxReview {
     readonly networkNotice?: string;
 }
 
-/** 一条已持久化输入的受理收据投影。 */
+/**
+ * 一条已持久化输入的收据投影。
+ *
+ * @remarks 中断为 `pending` 表示宿主已受理；`applied` 表示 Runtime 保存了中断，
+ * 不表示进程或 Run 终止。明确拒绝使用 `rejected`，带稳定原因且不再派发。
+ *
+ * @example
+ * ```ts
+ * const receipt: BrowserSessionInputReceipt = { goalId: "goal-1", inputId: "stop-1",
+ *   kind: "interrupt", sequence: 1, status: "pending", admittedAtRevision: 0, targetRunId: "run-1" };
+ * ```
+ */
 export interface BrowserSessionInputReceipt {
     /** @pattern \S */
     readonly goalId: string;
@@ -128,6 +139,8 @@ export interface BrowserSessionInputReceipt {
      * @minimum 1 */
     readonly sequence: number;
     readonly status: BrowserSessionInputStatus;
+    /** 仅表示已受理中断的明确拒绝，不用于超时或读取失败。 */
+    readonly rejection?: "RUN_NOT_FOUND" | "RUN_NOT_RUNNING" | "INTERRUPT_CONFLICT";
     /** @asType integer
      * @maximum 9007199254740991
      * @minimum 0 */

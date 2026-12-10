@@ -125,6 +125,8 @@ Activity 保持 Run、真实 Stage、Activity Group 三层：Run 承载整体状
 
 命令钩子不再分别维护 busy／unknown 状态：按钮忙碌态从待处理意图派生，结果不明时展示可由 [`verify.ts`](../src/control/verify.ts) 按既有资源身份核验的原身份记录；只有 `not_applied` 允许以同一身份重试，`applied` 结算为成功，读取失败保持 `unknown`，目标 Run 已变化时原意图按过期移除；已结算的成功或拒绝不被迟到的重复收据与旧核验结果降级。模型选择与默认偏好是一次 `model_selection` 命令，receipt 分别报告 `selection` 与 `defaultPreference`，部分成功保留同一意图身份重试。选模回执丢失时，核验读取该 Goal 的当前 Run 和已保存的连接名与模型 ID；提交修订仍匹配且模型未变时确认未提交，结果仍不明时模型选择器保持待核验状态，不重复发送恢复文本。
 
+当前 Run 的停止命令与其他 Goal 的提交互不阻塞。浏览器只在当前标签页保存项目、Goal、Run 与原请求身份，刷新后只查询、不自动重发。提交或查询超时不撤回原请求，也不证明请求未受理。**Check stop status** 同时查询原收据和窄会话；**Retry stop request** 只重试原身份。已受理、未完成与明确拒绝分别显示；Run 徽标以权威快照为准。在途和待核验期间可以继续编辑草稿，但不能发送、换模或提交当前 Run 的等待决定。
+
 `ApprovalSession` 与 `ToolActivity` 是纯 selector：审批阶段由 `pendingAction`、最近 `action_review` 意图与关联 `respond` 提交派生；工具活动以 `actionId` + `executionUnitId` 聚合尝试，工具返回停在 `result_pending`，只有 Observation 提交事实进入 `observed_committed`。窄 HTTP 和 SSE 只在当前 Goal 内比较 `commitRevision`，后继 Run 继续沿用同一修订序列。等待与终态增量触发窄状态确认，`state_committed.changed` 与 `stream_fault.resync` 触发对应投影定向读取。重连保留最后确认的内容和草稿。组合快照或恢复窄读取达到当前连接声明与已知提交修订后才恢复同步。审批预检按发起视图、Run 和等待身份使用。
 
 实时进度按真实 `executionUnitId`／`actionId` 归入事件或工具步骤的折叠内容，不设独立进度面板。尚无已保存节点的真实执行单元先显示为当前 Run 内的临时步骤；没有执行身份的事件不按相邻位置猜测归属。连续执行节点使用 shadcn Trace，消息和待用户处理的交互断开步骤组；Run 使用独立的浅色标题条。实时正文在首次产生时确定位置，工具调用或新的模型阶段会关闭当前块，恢复输出创建新块；进度、正文与工具节点按同一首次出现顺序追加，已显示节点不因后续事件重排，只有当前活跃块显示流式光标，Run 到达终态后由已提交历史接管。单成员工具组的详情不重复组标题与成员状态。事件标题保持可见，诊断与进度在折叠内容内查看。Bash 标题由活动投影按简单命令前缀确定：Git 工作区、提交历史、代码变更和常见测试命令各有固定标题；复杂 Shell 表达式及未知命令使用 `Run shell commands`。连续 Bash 调用组合至多两种不同操作并提示其余操作数量，调用次数仍由辅助计数显示。服务端提供的有界命令摘要与执行结果只在成员详情中换行显示，超出服务端上限的原始命令通过 Trajectory 查看；计数、异常状态与展开按钮保持对齐。等待或终态后不再显示临时进度；已提交的完整历史由 Trajectory 提供，缓存事件不决定 Run 状态。

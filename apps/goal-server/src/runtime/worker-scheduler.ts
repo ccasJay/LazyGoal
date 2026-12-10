@@ -17,7 +17,7 @@ import {
     decodeTriggerActionPermissionReply,
     decodeTriggerActionPermissionRequest,
 } from "../../../../packages/storage/src/trigger-permission-codec";
-import type { TriggerActionPermissionFailureReason, TriggerGoalQueueRecord, TriggerWorkerRecoveryRecord } from "../../../../packages/storage/src/trigger-store";
+import type { TriggerActionPermissionFailureReason, TriggerCancellationRejection, TriggerGoalQueueRecord, TriggerWorkerRecoveryRecord } from "../../../../packages/storage/src/trigger-store";
 import type { TriggerActionPermissionReply, TriggerActionPermissionRequest } from "../../../../packages/storage/src/trigger-permission";
 import { decodeWorkerInteractionPayload } from "./worker-interaction";
 import { decideWorkerActionPermission } from "./worker-permission";
@@ -101,6 +101,15 @@ export type WorkerContinuationResult =
     | { readonly kind: "accepted"; readonly goalId: string; readonly runId: string }
     | { readonly kind: "settled"; readonly goalId: string; readonly runId: string }
     | { readonly kind: "rejected"; readonly goalId: string; readonly code: string; readonly message: string };
+
+/**
+ * Supervisor 对取消意图的持久受理结果；是否停止由另一个 Run 快照给出。
+ *
+ * @example const admission: WorkerCancellationAdmission = { ok: true, existing: false };
+ */
+export type WorkerCancellationAdmission =
+    | { readonly ok: true; readonly existing: boolean }
+    | { readonly ok: false; readonly error: "GOAL_NOT_FOUND" | "INPUT_CONFLICT" | TriggerCancellationRejection };
 
 interface WorkerSlot {
     readonly workerId: string;
@@ -220,6 +229,7 @@ export class WorkerScheduler {
     /** 每个 Goal 最近推送过的最终答复身份；只用于重复保存时的去重。 */
     private readonly notifiedAnswers = new Map<string, string>();
     private readonly progressTasks = new Set<Promise<void>>();
+    private readonly cancellationTasks = new Map<string, Promise<WorkerProgress>>();
     /** 本次启动被隔离的 Goal；其快照不可读，不参与自动派发。 */
     private readonly isolatedGoals = new Set<string>();
     private activePump: Promise<void> | undefined;
@@ -366,7 +376,8 @@ export class WorkerScheduler {
     /**
      * 派发当前所有可处理的队列项，不等待 Worker 完成。
      *
-     * @remarks 先恢复存活 Worker，再从持久化记录尝试路由取消、交互、权限决定和 checkpoint resume Trigger；不重新接收这些事件。目标当前不可用或身份/状态不匹配时保留未路由记录，后续 `pump()` 可继续尝试。未定义的协作消息不在此处理。
+     * @remarks 先恢复存活 Worker，再按持久化记录路由交互、权限决定和 checkpoint resume；
+     * 取消独立派发而不等待 Worker。未能确认交接的取消可按原身份重新派发，不阻塞其他 Goal。
      * @returns 所有当前可派发 Goal 均已认领；执行继续在各 Worker 进程内进行。
      * @throws 队首快照损坏、缺少授权 workspace 或 Worker 启动失败时拒绝。
      * @example
@@ -454,38 +465,102 @@ export class WorkerScheduler {
     }
 
     /**
-     * 将已认证的取消 Trigger 转发给 Goal 当前绑定的 Worker。
+     * 按稳定身份受理当前 Run 的取消；不等待调度或 Worker。
      *
-     * @remarks
-     * 先验证来源授权与当前 Run 身份，再持久保存 Trigger；路由时再次核对当前 Run，Worker 也按该 Run 身份执行中断。
-     * 已确认当前 Worker 绑定时直接派发取消，允许与交互回复结算并发；绑定缺失时先尝试队列恢复。
-     * Worker 只有在 Runtime 中断结果及 Supervisor 对应 Goal 进度已持久化后才标记该 Trigger 已路由。
-     * 队列的等待或终态状态仍由独立的 Goal 队列记录。
-     * 断连、过期代次或未确认停止会保留原队列绑定，不终止进程，也不重新派发副作用未知的工作。未路由 Trigger 留在 Store 供 `pump()` 使用原事件恢复；调用方不得重交相同 ID。
+     * @remarks 相同的授权来源、Goal、Run 和输入身份返回既有收据。已结束或其他 Run
+     * 不受理新输入。写入之后，按当前 Worker 代次独立派发；断连或未知结果保留未路由记录。
+     * @param trigger - Goal 范围的取消 Trigger。
+     * @param principal - 宿主认证的来源与 Goal 授权。
+     * @returns 已持久受理、既有请求或明确拒绝。
+     * @throws 授权无效、快照或存储不可读时抛出；不得把存储故障当作明确拒绝。
+     * @example await scheduler.admitCancellation(trigger, authenticatedExternalActor);
+     */
+    async admitCancellation(trigger: Trigger, principal: TriggerIngressPrincipal): Promise<WorkerCancellationAdmission> {
+        const result = await this.persistCancellation(trigger, principal, false);
+        if (!result.ok || this.detached) return result;
+        this.scheduleCancellation(trigger);
+        if ("goalId" in trigger && this.cancellationWorker(this.options.triggers.queueRecord(trigger.goalId)) === undefined) {
+            void this.pump().catch(() => undefined);
+        }
+        return result;
+    }
+
+    /**
+     * 受理已认证取消并等待 Runtime 结算；浏览器控制端点使用不等待的 `admitCancellation`。
      *
-     * @param trigger - 关联既有 Goal 的取消 Trigger。
-     * @param principal - 由宿主认证的来源与 Goal 授权。
-     * @returns Worker 已报告的终态、等待状态或拒绝原因。
-     * @throws 载荷、授权、当前 Run 身份或持久存储不符时抛出；未路由的 Trigger 可由所属处理器重试。
-     * @example
-     * ```ts
-     * const progress = await scheduler.handleCancelTrigger(trigger, authenticatedExternalActor);
-     * ```
+     * @param trigger - Goal 范围的取消 Trigger。
+     * @param principal - 宿主认证的来源与 Goal 授权。
+     * @returns Worker 已验证进度或当前 Run 终态。
+     * @throws 准入失败、Worker 断连或存储故障时抛出；未知结果不结束绑定。
+     * @example await scheduler.handleCancelTrigger(trigger, authenticatedExternalActor);
      */
     async handleCancelTrigger(trigger: Trigger, principal: TriggerIngressPrincipal): Promise<WorkerProgress> {
+        const admission = await this.persistCancellation(trigger, principal, true);
+        if (!admission.ok) {
+            if (admission.error === "GOAL_NOT_FOUND" || admission.error === "RUN_NOT_FOUND") {
+                throw new Error("Cancellation Trigger targets a stale or missing Run");
+            }
+            throw new Error(admission.error);
+        }
+        if (!("goalId" in trigger)) throw new Error("Cancellation requires a Goal");
+        const queue = this.options.triggers.queueRecord(trigger.goalId);
+        if (queue?.status !== "terminal" && this.cancellationWorker(queue) === undefined) await this.pump();
+        return this.dispatchCancellation(trigger);
+    }
+
+    private async persistCancellation(
+        trigger: Trigger, principal: TriggerIngressPrincipal, allowEnded: boolean,
+    ): Promise<WorkerCancellationAdmission> {
         if (trigger.type !== "instruction" || trigger.payload.action !== "cancel"
             || trigger.target !== "worker" || !("goalId" in trigger)) {
             throw new Error("Cancellation requires a Goal-bound cancel Trigger");
         }
-        const goalId = trigger.goalId;
-        const authorizedTrigger = validateAuthorizedTrigger(trigger, principal);
-        if (this.options.triggers.routeStatus(trigger.id) !== undefined) throw new Error("Trigger identity conflict");
-        await this.assertCurrentCancellationRun(goalId, trigger.payload.runId);
-        this.options.triggers.receive(authorizedTrigger);
+        if (this.detached) throw new Error("Cancellation admission is shutting down");
+        const { goalId, id } = trigger;
+        const runId = trigger.payload.runId;
+        const authorized = validateAuthorizedTrigger(trigger, principal);
+        const existingResult = (previous: Trigger): WorkerCancellationAdmission =>
+            canonicalJson(previous) === canonicalJson({ ...authorized, sentAt: previous.sentAt })
+                ? { ok: true, existing: true }
+                : { ok: false, error: "INPUT_CONFLICT" };
 
-        const queue = this.options.triggers.queueRecord(goalId);
-        if (queue?.status !== "terminal" && this.cancellationWorker(queue) === undefined) await this.pump();
-        return this.routeCancelTrigger(authorizedTrigger);
+        const stored = this.options.triggers.read(id);
+        if (stored !== undefined) return existingResult(stored);
+        const goal = await this.options.goals.restore(goalId);
+        if (this.detached) throw new Error("Cancellation admission is shutting down");
+        // 从同进程最后一次查询到 SQLite 提交不跨 await；并发窗口不能占用同一个 Run 两次。
+        const concurrent = this.options.triggers.read(id);
+        if (concurrent !== undefined) return existingResult(concurrent);
+        if (goal === undefined) return { ok: false, error: "GOAL_NOT_FOUND" };
+        const run = goal.state.run;
+        if (run.id !== runId) return { ok: false, error: "RUN_NOT_FOUND" };
+        const ended = isRunEnded(run.status);
+        if ((ended && !allowEnded) || (!ended && run.status !== "running" && run.status !== "waiting")
+            || this.options.triggers.queueRecord(goalId) === undefined) {
+            return { ok: false, error: "RUN_NOT_RUNNING" };
+        }
+        if (findSessionInputRecord(goal, id) !== undefined) return { ok: false, error: "INPUT_CONFLICT" };
+        if (!ended && (run.interruption !== undefined || this.options.triggers.pendingCancellation(goalId, runId) !== undefined)) {
+            return { ok: false, error: "INTERRUPT_CONFLICT" };
+        }
+        this.options.triggers.receive(authorized);
+        return { ok: true, existing: false };
+    }
+
+    private scheduleCancellation(trigger: Trigger): void {
+        if (this.detached || !("goalId" in trigger) || this.options.triggers.routeStatus(trigger.id) !== "unrouted") return;
+        const queue = this.options.triggers.queueRecord(trigger.goalId);
+        if (queue === undefined || queue.status === "terminal" || this.cancellationWorker(queue) !== undefined) {
+            void this.dispatchCancellation(trigger).catch(() => undefined);
+        }
+    }
+
+    private dispatchCancellation(trigger: Trigger): Promise<WorkerProgress> {
+        const active = this.cancellationTasks.get(trigger.id);
+        if (active !== undefined) return active;
+        const task = this.routeCancelTrigger(trigger).finally(() => this.cancellationTasks.delete(trigger.id));
+        this.cancellationTasks.set(trigger.id, task);
+        return task;
     }
 
     private cancellationWorker(queue: TriggerGoalQueueRecord | undefined): WorkerSlot | undefined {
@@ -678,35 +753,63 @@ export class WorkerScheduler {
             || trigger.target !== "worker" || !("goalId" in trigger)) {
             throw new Error("Cancellation requires a Goal-bound cancel Trigger");
         }
-        const goalId = trigger.goalId;
-        await this.assertCurrentCancellationRun(goalId, trigger.payload.runId);
-        const routeStatus = this.options.triggers.routeStatus(trigger.id);
+        const { goalId, id } = trigger;
+        const runId = trigger.payload.runId;
+        const goal = await this.options.goals.restore(goalId);
+        if (this.detached) throw new Error("Cancellation routing is shutting down");
+        const routeStatus = this.options.triggers.routeStatus(id);
+        if (routeStatus === undefined) throw new Error("Cancellation Trigger is not stored");
+        if (goal === undefined || goal.state.run.id !== runId) {
+            if (goal !== undefined && hasAppliedCancellation(goal, runId, id)) this.options.triggers.markRouted(id);
+            else this.options.triggers.rejectCancellation(id, "RUN_NOT_FOUND");
+            return { kind: "rejected", code: "RUN_NOT_FOUND", message: "Cancellation target Run changed" };
+        }
         if (routeStatus === "routed") return this.currentProgress(goalId);
-        if (routeStatus !== "unrouted") throw new Error("Cancellation Trigger is not stored");
 
         const queue = this.options.triggers.queueRecord(goalId);
         if (queue === undefined) throw new Error("Cancellation target is not in the Goal queue");
         if (queue.status === "terminal") {
             const progress = await this.currentTerminalProgress(goalId);
-            this.options.triggers.markRouted(trigger.id);
+            if (!this.detached) this.settleCancellationReceipt(goal, id);
             return progress;
         }
         const slot = this.cancellationWorker(queue);
         if (slot === undefined) {
             throw new Error("Cancellation target has no confirmed active Worker");
         }
-        const progress = await slot.process.cancel(goalId, trigger.payload.runId, trigger.id);
-        if (progress.kind === "rejected") return progress;
-        await this.reportProgress(slot, goalId, progress);
-        this.options.triggers.markRouted(trigger.id);
+        const progress = await slot.process.cancel(goalId, runId, id);
+        if (this.detached) return progress;
+        const current = await this.options.goals.restore(goalId);
+        if (this.detached) return progress;
+        if (current === undefined || current.state.run.id !== runId) {
+            if (current !== undefined && hasAppliedCancellation(current, runId, id)) this.options.triggers.markRouted(id);
+            else this.options.triggers.rejectCancellation(id, "RUN_NOT_FOUND");
+            return progress;
+        }
+        const binding = this.options.triggers.queueRecord(goalId);
+        if (binding?.workerId !== slot.workerId || binding.generation !== slot.generation) return progress;
+        if (progress.kind === "rejected") {
+            const code = progress.code;
+            // 通道失败、Worker 归属不明和未结算均不能证明请求未应用。
+            if (binding.status === "terminal" && isRunEnded(current.state.run.status)) {
+                this.settleCancellationReceipt(current, id);
+            } else if (!hasAppliedCancellation(current, runId, id)
+                && (code === "RUN_NOT_FOUND" || code === "RUN_NOT_RUNNING" || code === "INTERRUPT_CONFLICT")) {
+                this.options.triggers.rejectCancellation(id, code);
+            }
+            slot.process.acknowledgeProgress(goalId, progress);
+            return progress;
+        }
+        if (progress.kind === "terminal" && current.state.run.status === progress.status) {
+            this.settleCancellationReceipt(current, id);
+        }
+        await this.reportProgress(slot, goalId, progress, runId);
         return progress;
     }
 
-    private async assertCurrentCancellationRun(goalId: string, runId: string): Promise<void> {
-        const goal = await this.options.goals.restore(goalId);
-        if (goal === undefined || goal.state.run.id !== runId) {
-            throw new Error("Cancellation Trigger targets a stale or missing Run");
-        }
+    private settleCancellationReceipt(goal: Goal, inputId: string): void {
+        if (hasAppliedCancellation(goal, goal.state.run.id, inputId)) this.options.triggers.markRouted(inputId);
+        else this.options.triggers.rejectCancellation(inputId, "RUN_NOT_RUNNING");
     }
 
     /**
@@ -1258,7 +1361,9 @@ export class WorkerScheduler {
         if (readPolicy === undefined) return;
         const goal = await this.options.goals.restore(goalId);
         if (goal === undefined || goal.definition.supervisor === undefined) return;
-        if (!canAutoResumeSupervisor(goal, readPolicy)) return;
+        if (!canAutoResumeSupervisor(goal, readPolicy)
+            || this.options.triggers.pendingCancellation(goalId, goal.state.run.id) !== undefined
+            || goal.state.run.interruption?.status === "requested") return;
         const triggerId = `worker-auto-recovery-${createHash("sha256").update(`${goalId}\n${lifecycleTriggerId}`).digest("hex")}`;
         if (this.options.triggers.read(triggerId) !== undefined) return;
         const trigger: Trigger = {
@@ -1510,10 +1615,7 @@ export class WorkerScheduler {
             const principal = principalForStoredTrigger(trigger);
             try {
                 if (trigger.type === "instruction" && trigger.payload.action === "cancel") {
-                    const queue = "goalId" in trigger ? this.options.triggers.queueRecord(trigger.goalId) : undefined;
-                    if (queue?.status === "terminal" || this.cancellationWorker(queue) !== undefined) {
-                        await this.routeCancelTrigger(trigger);
-                    }
+                    this.scheduleCancellation(trigger);
                     continue;
                 }
                 if (trigger.type === "instruction" && trigger.payload.action === "resume") {
@@ -1577,9 +1679,9 @@ export class WorkerScheduler {
         }
     }
 
-    private reportProgress(slot: WorkerSlot, goalId: string, progress: WorkerProgress): Promise<void> {
+    private reportProgress(slot: WorkerSlot, goalId: string, progress: WorkerProgress, runId?: string): Promise<void> {
         let task!: Promise<void>;
-        task = this.recordProgress(slot, goalId, progress).finally(() => this.progressTasks.delete(task));
+        task = this.recordProgress(slot, goalId, progress, undefined, runId).finally(() => this.progressTasks.delete(task));
         this.progressTasks.add(task);
         return task;
     }
@@ -1589,11 +1691,12 @@ export class WorkerScheduler {
         goalId: string,
         initialProgress: WorkerProgress,
         consumedExchange?: { readonly requestTriggerId: string; readonly replyTriggerId: string },
+        runId?: string,
     ): Promise<void> {
         let progress = initialProgress;
         let exchange = consumedExchange;
         for (;;) {
-            await this.persistProgress(slot, goalId, progress);
+            await this.persistProgress(slot, goalId, progress, runId);
             if (exchange !== undefined) {
                 this.options.triggers.markActionPermissionReplyRouted(exchange.requestTriggerId, exchange.replyTriggerId);
                 exchange = undefined;
@@ -1607,13 +1710,14 @@ export class WorkerScheduler {
         }
     }
 
-    private async persistProgress(slot: WorkerSlot, goalId: string, progress: WorkerProgress): Promise<void> {
+    private async persistProgress(slot: WorkerSlot, goalId: string, progress: WorkerProgress, runId?: string): Promise<void> {
         const queue = this.options.triggers.queueRecord(goalId);
         if (queue === undefined || queue.workerId !== slot.workerId || queue.generation !== slot.generation) {
             throw new Error("Worker progress does not match its durable Goal binding");
         }
         const goal = await this.options.goals.restore(goalId);
         if (goal === undefined) throw new Error("Worker reported progress for a missing Goal");
+        if (runId !== undefined && runId !== goal.state.run.id) throw new Error("Worker cancellation progress belongs to an earlier Run");
         if (progress.kind === "waiting" && goal.state.run.status !== "waiting") throw new Error("Worker waiting report does not match the Goal snapshot");
         if (progress.kind === "terminal" && goal.state.run.status !== progress.status) throw new Error("Worker terminal report does not match the Goal snapshot");
 
@@ -1636,6 +1740,8 @@ export class WorkerScheduler {
                 payload = { action: progress.status, runId: goal.state.run.id };
             }
             const triggerId = this.persistRunResponse(slot.workerId, slot.generation, goal, payload);
+            const stopId = this.options.triggers.pendingCancellation(goalId, goal.state.run.id);
+            if (stopId !== undefined) this.settleCancellationReceipt(goal, stopId);
             await this.options.triggers.markWorkerGoalStatus(this.options.owner, slot.workerId, slot.generation, goalId, "terminal");
             this.options.triggers.markRouted(triggerId);
             this.safeClearModelCallMetrics(goalId);
@@ -1972,6 +2078,12 @@ function interactionLocalId(goal: Goal): string | undefined {
 
 function triggerSentAt(triggers: TriggerStore, triggerId: string): string {
     return triggers.read(triggerId)?.sentAt ?? new Date().toISOString();
+}
+
+function hasAppliedCancellation(goal: Goal, runId: string, inputId: string): boolean {
+    const record = findSessionInputRecord(goal, inputId);
+    return (record?.kind === "interrupt" && record.appliedRunId === runId)
+        || (goal.state.run.id === runId && goal.state.run.interruption?.requestId === inputId);
 }
 
 function principalForStoredTrigger(trigger: Trigger): TriggerIngressPrincipal {

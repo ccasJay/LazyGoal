@@ -118,7 +118,7 @@ test("停止已受理时不再提供重复停止", () => {
 test("当前 Run 的暂停结果不明时阻止新暂停并显示明确原因", () => {
   const actions = selectWorkbenchActions(context({ connected: false, stopOutcomeUnknown: true }));
   assert.equal(actions.stop.available === false ? actions.stop.reason : undefined, "stop-outcome-unknown");
-  assert.match(workbenchReasonText("stop-outcome-unknown"), /Verify or discard/);
+  assert.match(workbenchReasonText("stop-outcome-unknown"), /Check or retry the existing stop request/);
 });
 
 test("未结算暂停命令按 Goal 和 Run 精确阻止重复提交", () => {

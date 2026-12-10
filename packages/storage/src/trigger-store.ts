@@ -68,6 +68,9 @@ export type TriggerActionPermissionFailureReason =
     | "worker-unavailable"
     | "reply-rejected";
 
+/** 已受理取消经当前 Run 或 Worker 明确拒绝的稳定原因。 */
+export type TriggerCancellationRejection = "RUN_NOT_FOUND" | "RUN_NOT_RUNNING" | "INTERRUPT_CONFLICT";
+
 /** work Trigger 路由期间可重试的准入故障分类。 */
 export type TriggerAdmissionFailureReason = "model-failed" | "invalid-model-result" | "invalid-work";
 
@@ -181,6 +184,10 @@ export class TriggerStore {
             CREATE TABLE IF NOT EXISTS trigger_admission_failures (
                 trigger_id TEXT PRIMARY KEY REFERENCES trigger_events(id),
                 reason TEXT NOT NULL CHECK (reason IN ('model-failed', 'invalid-model-result', 'invalid-work'))
+            ) STRICT;
+            CREATE TABLE IF NOT EXISTS trigger_cancel_rejections (
+                trigger_id TEXT PRIMARY KEY REFERENCES trigger_events(id),
+                reason TEXT NOT NULL CHECK (reason IN ('RUN_NOT_FOUND', 'RUN_NOT_RUNNING', 'INTERRUPT_CONFLICT'))
             ) STRICT;
             CREATE TABLE IF NOT EXISTS trigger_goal_origins (
                 trigger_id TEXT PRIMARY KEY REFERENCES trigger_events(id),
@@ -522,6 +529,52 @@ export class TriggerStore {
             this.database.exec("ROLLBACK");
             throw error;
         }
+    }
+
+    /**
+     * 读取这一 Run 首条仍需派发或结算的取消，恢复时复用原输入。
+     *
+     * @example store.pendingCancellation("goal-1", "run-1");
+     */
+    pendingCancellation(goalId: string, runId: string): string | undefined {
+        const row = this.database.prepare(`SELECT id FROM trigger_events
+            WHERE routed = 0 AND json_extract(content, '$.goalId') = ?
+                AND json_extract(content, '$.type') = 'instruction'
+                AND json_extract(content, '$.payload.action') = 'cancel'
+                AND json_extract(content, '$.payload.runId') = ?
+            ORDER BY rowid LIMIT 1`).get(goalId, runId) as { id: string } | undefined;
+        return row?.id;
+    }
+
+    /**
+     * 原子保存确定的取消拒绝并结束路由；传输失败不得调用。首个已结算结果不可改写。
+     *
+     * @example store.rejectCancellation("stop-1", "RUN_NOT_FOUND");
+     */
+    rejectCancellation(triggerId: string, reason: TriggerCancellationRejection): void {
+        const trigger = this.read(triggerId);
+        if (trigger?.type !== "instruction" || trigger.payload.action !== "cancel") {
+            throw new Error("Cancellation rejection requires a stored cancel Trigger");
+        }
+        this.database.exec("BEGIN IMMEDIATE");
+        try {
+            if (this.routeStatus(triggerId) === "unrouted") {
+                this.database.prepare("INSERT INTO trigger_cancel_rejections (trigger_id, reason) VALUES (?, ?)")
+                    .run(triggerId, reason);
+                this.database.prepare("UPDATE trigger_events SET routed = 1 WHERE id = ?").run(triggerId);
+            }
+            this.database.exec("COMMIT");
+        } catch (error) {
+            this.database.exec("ROLLBACK");
+            throw error;
+        }
+    }
+
+    /** @returns 已结算取消的明确拒绝；未拒绝或未结算时不返回值。 */
+    cancellationRejection(triggerId: string): TriggerCancellationRejection | undefined {
+        const row = this.database.prepare("SELECT reason FROM trigger_cancel_rejections WHERE trigger_id = ?")
+            .get(triggerId) as { reason: TriggerCancellationRejection } | undefined;
+        return row?.reason;
     }
 
     /**

@@ -30,6 +30,7 @@ import type { AcceptedDecisionSummary } from "../interaction-panel";
 import brandMark from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import { Trajectory } from "../trajectory";
 import {
+  selectCurrentStopIntent,
   selectStopFacts,
   selectUnverifiedWorkbenchActions,
   selectWorkbenchActions,
@@ -316,6 +317,8 @@ export function GoalSession({
     session,
     localPauseRunId: stoppingRunId,
   });
+  const stopAttempt = selectCurrentStopIntent(control.state.intents, session);
+  const stopPreventsDecisions = stopFacts.stopping || stopFacts.runtimeStopping || stopFacts.outcomeUnknown;
   const desktop = isDesktopRuntime();
   const waitingArea = selectWaitingArea(session);
   const questionPopover = desktop && waitingArea.interaction && session?.interaction?.kind === "question";
@@ -340,7 +343,7 @@ export function GoalSession({
   });
   const unverifiedActions = session === null
     ? []
-    : selectUnverifiedWorkbenchActions(control.state.intents, session.goalId);
+    : selectUnverifiedWorkbenchActions(control.state.intents, session.goalId).filter(action => action.actionId !== "stop");
   const connection = selectConnectionPresentation({
     connected: streamConnected,
     synced: streamSynced,
@@ -349,7 +352,7 @@ export function GoalSession({
   });
   const queue = useQueue({ session, control, onRefreshSession: refreshSelectedSession, onCommandError: setCommandError });
   const queueDisabled = commandBusy || !connection.allowsNewDecisions || sessionError !== null || recoveryRequired;
-  const canEnqueue = session?.execution?.state === "active" && !stopFacts.stopping && !stopFacts.runtimeStopping
+  const canEnqueue = session?.execution?.state === "active" && !stopPreventsDecisions
     && (session.runStatus === "running" || waitingArea.processing || questionPopover);
   const pendingSteers = session?.pendingSteers ?? [];
   const currentRun = activityPage?.runs.find((run) => run.current);
@@ -361,7 +364,7 @@ export function GoalSession({
     <div className="dock-waiting-target" data-dock-waiting tabIndex={-1}>
     <WaitingInteraction
       session={session}
-      busy={commandBusy || !connection.allowsNewDecisions || sessionError !== null}
+      busy={commandBusy || stopPreventsDecisions || !connection.allowsNewDecisions || sessionError !== null}
       stopping={stopFacts.stopping || stopFacts.runtimeStopping}
       stopOutcomeUnknown={stopFacts.outcomeUnknown}
       questionPopover={questionPopover}
@@ -420,7 +423,7 @@ export function GoalSession({
       : delivery === "resume" ? onSubmitBlockedMessage : submitSessionMessage;
   const desktopSubmitBlocked = delivery === "queue" ? !canEnqueue || queueDisabled
     : delivery === "steer" ? !workbench.steer.available
-      : delivery === "resume" ? queueDisabled || stopFacts.stopping || stopFacts.runtimeStopping
+      : delivery === "resume" ? queueDisabled || stopPreventsDecisions
         : !workbench.send_message.available;
 
   const projectionGoalKey = session?.goalId ?? null;
@@ -863,6 +866,26 @@ export function GoalSession({
                   ))}
                 </div>
               )}
+              {(stopAttempt !== undefined || stopFacts.runtimeStopping) && (
+                <div className="unverified-submission stop-request-status" aria-label="Stop request">
+                  <span role="status">
+                    {stopAttempt?.phase === "pending" ? "Sending stop request…"
+                      : stopFacts.runtimeStopping ? "Stop confirmed. Waiting for the Run to finish."
+                        : stopAttempt?.phase === "accepted" ? "Stop received. Waiting for the Run to respond."
+                          : "Could not confirm the stop request."}
+                  </span>
+                  {stopAttempt !== undefined && stopAttempt.phase !== "pending" && (
+                    <>
+                      <Button variant="ghost" size="sm" type="button"
+                        onClick={() => void onVerifyIntent(stopAttempt.intent.intentId)}>Check stop status</Button>
+                      {!stopFacts.runtimeStopping && (
+                        <Button variant="ghost" size="sm" type="button"
+                          onClick={() => void onRetryIntent(stopAttempt.intent.intentId)}>Retry stop request</Button>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
               {unverifiedActions.length > 0 && (
                 <div className="unverified-submissions" aria-label="Unconfirmed submissions">
                   {unverifiedActions.length > 1 ? (
@@ -918,7 +941,7 @@ export function GoalSession({
                   <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
                   <CurrentModelControl
                     label={currentModelName}
-                    enabled={canSwitchCurrentModel && !commandBusy && sessionError === null}
+                    enabled={canSwitchCurrentModel && !stopPreventsDecisions && !commandBusy && sessionError === null}
                     onClick={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })}
                   />
                 </div>
@@ -939,7 +962,7 @@ export function GoalSession({
                       {thinkingEffortControl}
                       <CurrentModelControl
                         label={currentModelName}
-                        enabled={canSwitchCurrentModel && !commandBusy && sessionError === null}
+                        enabled={canSwitchCurrentModel && !stopPreventsDecisions && !commandBusy && sessionError === null}
                         onClick={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })}
                       />
                     </>
@@ -967,7 +990,7 @@ export function GoalSession({
                           resume={workbench.resume}
                           stop={workbench.stop}
                           busy={commandBusy}
-                          stopping={stopFacts.localRequested}
+                          stopping={stopFacts.stopping || stopFacts.runtimeStopping}
                           onInterrupt={() => void onInterrupt()}
                           onResume={onSubmitResume}
                         />
@@ -1012,7 +1035,7 @@ export function GoalSession({
                           resume={workbench.resume}
                           stop={workbench.stop}
                           busy={commandBusy}
-                          stopping={stopFacts.localRequested}
+                          stopping={stopFacts.stopping || stopFacts.runtimeStopping}
                           onInterrupt={() => void onInterrupt()}
                           onResume={onSubmitResume}
                         />
@@ -1144,7 +1167,7 @@ export function GoalSession({
                       <div className="desktop-context-slot"><ContextWindowIndicator state={metricsByGoal[session.goalId]} /></div>
                       <div className="desktop-model-slot">
                         <CurrentModelControl label={retainedModelLabel}
-                          enabled={canSwitchCurrentModel && !commandBusy && connection.allowsNewDecisions && sessionError === null}
+                          enabled={canSwitchCurrentModel && !stopPreventsDecisions && !commandBusy && connection.allowsNewDecisions && sessionError === null}
                           onClick={() => setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId })} />
                       </div>
                       <div className="desktop-stop-slot">

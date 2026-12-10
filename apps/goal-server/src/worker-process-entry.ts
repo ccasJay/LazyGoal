@@ -695,7 +695,11 @@ async function cancelAssignedGoal(message: Extract<ParentMessage, { readonly kin
             await advance;
             return { kind: "terminal", status: goal.state.run.status };
         }
-        const interrupted = await currentRuntime.commands.interrupt({ goalId: message.goalId, runId: message.runId }, message.interruptId);
+        const interrupted = await currentRuntime.commands.interrupt(
+            { goalId: message.goalId, runId: message.runId },
+            message.interruptId,
+            { digest: computeSessionInputDigest({ kind: "interrupt", inputId: message.interruptId, runId: message.runId }) },
+        );
         if (!interrupted.ok) {
             goal = await currentRuntime.store.restore(message.goalId);
             if (goal?.state.run.id === message.runId && (goal.state.run.status === "completed" || goal.state.run.status === "failed" || goal.state.run.status === "cancelled")) {

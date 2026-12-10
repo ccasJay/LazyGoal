@@ -2,6 +2,7 @@ import type { BrowserControlIntentCommand } from "../../../../packages/web-contr
 import { permissionProfilesEqual } from "../permission-profile";
 import { BrowserApiError, browserApi } from "../api";
 import type { ControlVerification } from "./types";
+import { isStopIntent, matchesStopReceipt, STOP_CHECK_TIMEOUT_MS, type StopIntent } from "./stop-intent";
 
 /** 核验结论；只有 `not_applied` 允许以原身份重试，`expired` 表示目标 Run 已变化。 */
 export type { ControlVerification };
@@ -27,7 +28,7 @@ export async function verifyControlIntent(intent: BrowserControlIntentCommand): 
     case "create_session":
       return verifyCreateSession(intent.goalId, intent.inputId);
     case "session_input":
-      return verifySessionInput(intent.goalId, intent.input.inputId);
+      return isStopIntent(intent) ? verifyStopReceipt(intent) : verifySessionInput(intent.goalId, intent.input.inputId);
     case "model_selection":
       return verifyModelSelection(intent);
     case "permission_profile":
@@ -61,6 +62,19 @@ export async function verifyCreateSession(goalId: string, inputId: string): Prom
   } catch (error) {
     return error instanceof BrowserApiError && error.status === 404 && error.code.toLowerCase() === "goal_not_found"
       ? "not_applied" : "unknown";
+  }
+}
+
+async function verifyStopReceipt(intent: StopIntent): Promise<ControlVerification> {
+  try {
+    const result = await browserApi.readInputReceipt(intent.goalId, intent.intentId, AbortSignal.timeout(STOP_CHECK_TIMEOUT_MS));
+    if (!result.ok) return "unknown";
+    if (!result.found) return "not_applied";
+    if (!matchesStopReceipt(intent, result.receipt)) return "unknown";
+    if (result.receipt.status === "rejected") return "rejected";
+    return result.receipt.status === "pending" || result.receipt.status === "applied" ? "admitted" : "unknown";
+  } catch {
+    return "unknown";
   }
 }
 
