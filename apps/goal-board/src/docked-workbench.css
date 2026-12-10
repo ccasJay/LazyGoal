@@ -93,6 +93,7 @@
 }
 .main-tab-trigger > svg { width: 14px; height: 14px; }
 .main-tab-trigger > span { overflow: hidden; text-overflow: ellipsis; }
+.main-tab-trigger > .main-tab-dirty { flex: none; inline-size: 5px; block-size: 5px; border-radius: 50%; background: var(--accent-ink); }
 .main-tab[data-preview] .main-tab-trigger > span { font-style: italic; }
 .docked-app .main-tab-trigger:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: -2px; box-shadow: none; }
 .docked-app .main-tab .main-tab-action { inline-size: 26px; block-size: 26px; }
