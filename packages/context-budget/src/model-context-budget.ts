@@ -1,6 +1,7 @@
 import { Tiktoken } from "js-tiktoken/lite";
 import cl100k from "js-tiktoken/ranks/cl100k_base";
 import o200k from "js-tiktoken/ranks/o200k_base";
+import { canonicalJson } from "../../contracts/src/index";
 import { stableJson } from "./stable-json";
 
 /** 模型输入预算使用的计量单位。 */
@@ -413,8 +414,9 @@ export function resolveTokenEstimatorEncoding(encoding: string): ModelInputEstim
         encoding: name,
         estimate(input: unknown): number {
             const encoder = encoders[name] ??= new Tiktoken(name === "cl100k_base" ? cl100k : o200k);
+            // 正文保留原样；结构按紧凑 JSON 计数，不能把展示缩进当作模型输入。
             // 用户正文中的保留标记是普通文本，不是 tokenizer 的控制符。
-            return encoder.encode(typeof input === "string" ? input : stableJson(input), [], []).length;
+            return encoder.encode(typeof input === "string" ? input : canonicalJson(input), [], []).length;
         },
     });
 }

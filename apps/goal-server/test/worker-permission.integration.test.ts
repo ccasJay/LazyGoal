@@ -16,6 +16,7 @@ import { receiveAuthorizedTrigger } from "../../../packages/storage/src/trigger-
 import { admitTrigger } from "../src/runtime/trigger-admission";
 import { WorkerScheduler } from "../src/runtime/worker-scheduler";
 import { unexpectedModelStageRetry } from "./support/unexpected-model-stage-retry";
+import { TOOL_WORKFLOW_WINDOW_TOKENS } from "./support/tool-workflow-window";
 
 const unusedContinuation = async () => ({ ok: false as const, code: "RUN_NOT_FOUND", message: "continuation is not wired in this test" });
 
@@ -112,7 +113,7 @@ test("Worker 的越界 Action 按权限档位自动裁决，命中规则表时�
         LLM_MODEL: "test-model",
         LLM_API_KEY: "test-key",
         LLM_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
-        LLM_CONTEXT_WINDOW_TOKENS: "16000",
+        LLM_CONTEXT_WINDOW_TOKENS: String(TOOL_WORKFLOW_WINDOW_TOKENS),
         LLM_MAX_OUTPUT_TOKENS: "4096",
         LLM_TOKENIZER_ENCODING: "cl100k_base",
     } as NodeJS.ProcessEnv;
@@ -137,7 +138,7 @@ test("Worker 的越界 Action 按权限档位自动裁决，命中规则表时�
             const admitted = await admitTrigger(owner, triggers, goals, admissionAdapter, trigger, principal, async (goalIntent, reservedGoalId) => ({
                 goal: createGoal({ ...currentProtocols, id: reservedGoalId ?? `permission-goal-${suffix}`, runId: `permission-run-${suffix}`, intent: goalIntent,
                     promptBundleVersion: 1,
-                    modelSelection: { provider: "openai-compatible", modelId: "test-model", contextWindowTokens: 16000,
+                    modelSelection: { provider: "openai-compatible", modelId: "test-model", contextWindowTokens: TOOL_WORKFLOW_WINDOW_TOKENS,
                         maxOutputTokens: 4096, inputEstimator: { kind: "character-v1" } },
                     profile: { id: "default", systemPrompt: "Test", instructions: ["Run the requested command."], toolIds: ["bash"] } }),
                 authorization: { workspace: { mode: "shared" as const, projectRoot: workspace, executionRoot: workspace },

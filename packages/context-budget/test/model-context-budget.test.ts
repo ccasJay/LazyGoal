@@ -176,3 +176,29 @@ test("两种明确编码分别按本地词表计数，用户的保留标记仍�
     }
     assert.notEqual(totals[0], totals[1], "该夹具能探测误用了另一个编码");
 });
+
+test("原生工具参数按紧凑结构计量，消息正文的空白和工具 Schema 不能丢弃", async () => {
+    const { resolveTokenEstimatorEncoding, TokenBudgetPlanner } = await import("../src/index");
+    const { canonicalJson } = await import("../../contracts/src/index");
+    const { getEncoding } = await import("js-tiktoken");
+    const parameters = { type: "object", properties: Object.fromEntries(Array.from({ length: 32 },
+        (_, i) => [`argument_${i}`, { type: "string", description: "保留字段说明。" }])) };
+    const request = {
+        messages: [{ role: "user", content: "  第一行\n    second line  " }],
+        tools: [{ name: "fixture", parameters }],
+    };
+    for (const name of ["cl100k_base", "o200k_base"] as const) {
+        const encoder = getEncoding(name);
+        const count = (text: string) => encoder.encode(text, [], []).length;
+        const compact = count(canonicalJson(request));
+        const display = count(canonicalJson(request, { indent: 2 }));
+        const capabilities = { contextWindowTokens: 8_000, maxOutputTokens: 7_600 - compact,
+            tokenEstimator: resolveTokenEstimatorEncoding(name) };
+        const planner = new TokenBudgetPlanner(capabilities);
+        assert.ok(display > compact);
+        assert.equal(planner.measure(request).inputTokens, compact);
+        assert.equal(planner.measure(request).hardOverflow, false, "恰好达到可用输入上限仍允许");
+        assert.equal(planner.measure({ ...request, messages: [{ role: "user", content: "new content ".repeat(400) }] }).hardOverflow, true);
+        assert.ok(planner.measure({ ...request, tools: [] }).inputTokens < compact);
+    }
+});

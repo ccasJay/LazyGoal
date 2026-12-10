@@ -25,6 +25,7 @@ import {
     type ProjectInstance,
 } from "../src/project-instance";
 import { DESKTOP_PROJECT_RUNTIME_ENV } from "../src/runtime";
+import { TOOL_WORKFLOW_WINDOW_TOKENS } from "./support/tool-workflow-window";
 
 const require = createRequire(import.meta.url);
 require("./support/scripted-model-fetch.cjs");
@@ -338,6 +339,7 @@ test("host settings writes validate versions with every project closed", { timeo
 
 test("the project interface reviews and resumes an approval after reopening", { timeout: 120_000, skip: !isSeatbeltSupported() }, async () => {
     const environment = await createEnvironment();
+    environment.env.LLM_CONTEXT_WINDOW_TOKENS = String(TOOL_WORKFLOW_WINDOW_TOKENS);
     const host = new LocalHost({ env: environment.env, externalId: "local-host-test" });
     const goalId = "interface-approval";
     try {

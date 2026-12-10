@@ -254,6 +254,7 @@ test("LLMStepExecutor 只调用一次 Adapter 并返回解析后的 AgentDecisio
     );
     assert.deepEqual(adapter.requests[0], {
         ...expectedPlan.request,
+        maxOutputTokens: 8192,
         sessionId: currentGoal.id,
         promptCacheAffinity: currentGoal.id,
         reasoningEffort: "high",
