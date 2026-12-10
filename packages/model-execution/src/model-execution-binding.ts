@@ -169,6 +169,7 @@ export function createModelExecutionBinding(
 
     if (input.selection.inputEstimator.kind === "token-encoding") {
         const tokenEstimator = input.customEstimator?.unit === "token"
+            && (input.customEstimator.encoding === undefined || input.customEstimator.encoding === input.selection.inputEstimator.encoding)
             ? input.customEstimator
             : resolveTokenEstimatorEncoding(input.selection.inputEstimator.encoding);
 
@@ -192,7 +193,8 @@ export function createModelExecutionBinding(
                 responseReserve: modelCapabilities.maxOutputTokens,
             }, tokenEstimator);
     } else {
-        const estimator = input.customEstimator ?? new CharacterModelInputEstimator();
+        const estimator = input.customEstimator?.unit === "character"
+            ? input.customEstimator : new CharacterModelInputEstimator();
         modelCapabilities = undefined;
         modelContextPolicy = resolveCharacterBudgetPolicy(
             input.selection,

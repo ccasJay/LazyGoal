@@ -43521,7 +43521,8 @@
           }
         ],
         "sessionId": "baseline-goal",
-        "promptCacheAffinity": "baseline-goal"
+        "promptCacheAffinity": "baseline-goal",
+        "maxOutputTokens": 8192
       }
     }
   },

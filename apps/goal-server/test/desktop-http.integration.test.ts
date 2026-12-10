@@ -16,6 +16,7 @@ import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { resolveLazyGoalHomePaths, resolveProjectHomePaths } from "../../../packages/config/src/index";
 import { createDesktopHttpServer } from "../src/desktop-http";
 import { createRuntimeComposition } from "../src/runtime";
+import { TOOL_WORKFLOW_WINDOW_TOKENS } from "./support/tool-workflow-window";
 
 const require = createRequire(import.meta.url);
 require("./support/scripted-model-fetch.cjs");
@@ -782,6 +783,7 @@ test("a blocked desktop Goal resumes in the same Run with explicit text and reje
     timeout: 180_000,
 }, async () => {
     const environment = await createEnvironment();
+    environment.env.LLM_CONTEXT_WINDOW_TOKENS = String(TOOL_WORKFLOW_WINDOW_TOKENS);
     const modelRelease = join(environment.root, "release-blocked-model");
     environment.env.SCRIPTED_MODEL_RESUME_RELEASE = modelRelease;
     const server = createDesktopHttpServer({ token: TOKEN, env: environment.env, externalId: "desktop-blocked-resume-test" });
@@ -1626,6 +1628,7 @@ test("a project reviews and decides its own action approvals without touching an
     skip: !isSeatbeltSupported(),
 }, async () => {
     const environment = await createEnvironment();
+    environment.env.LLM_CONTEXT_WINDOW_TOKENS = String(TOOL_WORKFLOW_WINDOW_TOKENS);
     const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
     const goalId = "approval-goal";
     try {

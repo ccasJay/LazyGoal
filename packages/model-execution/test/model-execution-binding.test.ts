@@ -264,3 +264,18 @@ test("MutableModelBinding: 候选创建、generation 隔离与同步发布", () 
     }, (error: unknown) => error instanceof RangeError);
     assert.equal(bindingManager.current().generation, 2);
 });
+
+test("模型切换不会把旧 Token 计量器用于另一个词表或字符窗口", async () => {
+    const { resolveTokenEstimatorEncoding } = await import("../../context-budget/src/index");
+    const old = resolveTokenEstimatorEncoding("cl100k_base");
+    const base = { generation: 2, ...stageAdapters(new FakeAdapter()), trajectoryStore: createInMemoryTrajectoryStore(), customEstimator: old };
+    const selection = { provider: "openai", modelId: "synthetic", contextWindowTokens: 24_000, maxOutputTokens: 2_000 };
+    const token = createModelExecutionBinding({ ...base, selection: { ...selection, inputEstimator: { kind: "token-encoding", encoding: "o200k_base" } } });
+    assert.equal(token.modelContextPolicy.estimator.encoding, "o200k_base");
+    assert.notEqual(token.modelContextPolicy.estimator, old);
+    const char = createModelExecutionBinding({ ...base, selection: { ...selection, inputEstimator: { kind: "character-v1" } } });
+    assert.equal(char.modelCapabilities, undefined);
+    assert.equal(char.modelContextPolicy.estimator.unit, "character");
+    assert.equal(char.modelContextPolicy.estimator.estimate("abcd"), 4);
+    assert.equal(char.modelContextPolicy.modelInputBudget - char.modelContextPolicy.responseReserve, 62_400);
+});

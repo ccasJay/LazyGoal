@@ -22,6 +22,7 @@ import { admitTrigger } from "../src/runtime/trigger-admission";
 import { createWorkerProcessRegistration, listWorkerProcessRegistrations } from "../src/runtime/worker-process-registry";
 import { WorkerScheduler } from "../src/runtime/worker-scheduler";
 import { unexpectedModelStageRetry } from "./support/unexpected-model-stage-retry";
+import { TOOL_WORKFLOW_WINDOW_TOKENS } from "./support/tool-workflow-window";
 
 const unusedContinuation = async () => ({ ok: false as const, code: "RUN_NOT_FOUND", message: "continuation is not wired in this test" });
 
@@ -923,7 +924,7 @@ test("Supervisor 断开后 Worker 用本地检查点完成已授权工具并在�
         LLM_MODEL: "offline-test-model",
         LLM_API_KEY: "test",
         LLM_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
-        LLM_CONTEXT_WINDOW_TOKENS: "16000",
+        LLM_CONTEXT_WINDOW_TOKENS: String(TOOL_WORKFLOW_WINDOW_TOKENS),
         LLM_MAX_OUTPUT_TOKENS: "4096",
         LLM_TOKENIZER_ENCODING: "cl100k_base",
     } as NodeJS.ProcessEnv;
@@ -958,7 +959,7 @@ test("Supervisor 断开后 Worker 用本地检查点完成已授权工具并在�
             workTrigger("offline-action-trigger", "Execute the delayed offline command"), principal, async (intent, reservedGoalId) => ({
             goal: createGoal({ ...currentProtocols, id: reservedGoalId ?? "goal-offline-action", runId: "run-offline-action", intent,
                 promptBundleVersion: 1,
-                modelSelection: { provider: "openai-compatible", modelId: "offline-test-model", contextWindowTokens: 16000,
+                modelSelection: { provider: "openai-compatible", modelId: "offline-test-model", contextWindowTokens: TOOL_WORKFLOW_WINDOW_TOKENS,
                     maxOutputTokens: 4096, inputEstimator: { kind: "character-v1" } },
                 profile: { id: "default", systemPrompt: "Test", instructions: ["Run the requested shell command once."], toolIds: ["bash"] } }),
             authorization: { workspace: { mode: "shared" as const, projectRoot: workspace, executionRoot: workspace },

@@ -31,6 +31,7 @@ import { omitCoveredProcessMessages } from "./process-message-dedup";
 import {
     TokenBudgetPlanner,
     type ModelCapabilities,
+    type ModelContextBudgetPolicy,
 } from "../../context-budget/src/index";
 import { ModelContextHardOverflowError } from "../../context-budget/src/index";
 
@@ -323,6 +324,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     stageContext?: StepPromptStageContext,
     nativeConversationIdentity?: NativeConversationIdentity,
     exposedToolIds: readonly string[] = goal.state.run.exposedToolIds,
+    characterPolicy?: ModelContextBudgetPolicy,
 ): Promise<ModelOutputRequestPlan<Result>> {
     const visibleTools = tools.filter((tool) => exposedToolIds.includes(tool.id));
     const stageMessages = createStageMessages(stage, stageContext);
@@ -356,10 +358,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         latestSteer,
     );
 
-    // 本次请求实际包含的已结算原生交换覆盖同源过程正文；覆盖在预算裁剪前生效。
-    const dedupedView = omitCoveredProcessMessages(assembled.view);
-
-    const isInitialCheckpoint = dedupedView.contextEpoch?.control.status === "checkpoint_required";
+    const isInitialCheckpoint = assembled.view.contextEpoch?.control.status === "checkpoint_required";
     const authorizedTools: readonly AuthorizedToolBinding[] = visibleTools.map((t) => ({
         id: t.id,
         description: t.description,
@@ -397,7 +396,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
             );
 
     return renderFinalRequest(
-        dedupedView,
+        assembled.view,
         renderer,
         initialBundle,
         toolDeclarations,
@@ -408,6 +407,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         stage,
         nativeConversationIdentity,
         latestSteer,
+        characterPolicy,
     );
 }
 
@@ -424,6 +424,7 @@ function renderFinalRequest<Result = AgentDecision>(
     stage: PromptStage = view.prompt.stage,
     nativeIdentity?: NativeConversationIdentity,
     latestSteer?: string,
+    characterPolicy?: ModelContextBudgetPolicy,
 ): ModelOutputRequestPlan<Result> {
     let currentBundle = initialBundle;
     let currentToolDeclarations = initialToolDeclarations;
@@ -500,16 +501,19 @@ function renderFinalRequest<Result = AgentDecision>(
         },
     });
 
-    if (modelCapabilities === undefined) {
-        return finalizePlan(
-            render(view, currentBundle),
-            currentBundle,
-            currentToolDeclarations,
-            view,
-        );
+    const planner = modelCapabilities === undefined ? undefined : new TokenBudgetPlanner(modelCapabilities);
+    if (planner === undefined && characterPolicy === undefined) {
+        const candidate = omitCoveredProcessMessages(view);
+        return finalizePlan(render(candidate, currentBundle), currentBundle, currentToolDeclarations, candidate);
     }
-
-    const planner = new TokenBudgetPlanner(modelCapabilities);
+    if (planner === undefined && characterPolicy?.estimator.unit !== "character") {
+        throw new RangeError("Character fallback requires a character estimator");
+    }
+    const overBudget = planner === undefined
+        // 按无缩进的传输结构计字符；阅读用的稳定 JSON 缩进不是模型输入。
+        ? (request: LLMRequest) => characterPolicy!.estimator.estimate(JSON.stringify(request))
+            > characterPolicy!.modelInputBudget - characterPolicy!.responseReserve
+        : (request: LLMRequest) => planner.measure(request).hardOverflow;
     const units = currentEpochConversationUnits(view);
     const latest = units.length === 0 ? undefined : units[units.length - 1]!;
     const olderConversation = units.length <= 1 ? [] : units.slice(0, -1);
@@ -525,7 +529,7 @@ function renderFinalRequest<Result = AgentDecision>(
                 ...olderConversation,
                 latest,
             ]);
-        return {
+        return omitCoveredProcessMessages({
             ...structuredClone(view),
             conversation,
             ...(view.trajectoryContext === undefined
@@ -534,7 +538,7 @@ function renderFinalRequest<Result = AgentDecision>(
                     trajectoryContext: {
                         ...structuredClone(view.trajectoryContext),
                         hot: [...hot],
-                        ...(priorRunExchanges.length === 0 ? {} : { priorRunExchanges: [...priorRunExchanges] }),
+                        priorRunExchanges: [...priorRunExchanges],
                         warm: [...warm],
                     },
                 }),
@@ -550,40 +554,40 @@ function renderFinalRequest<Result = AgentDecision>(
                         },
                     },
                 }),
-        };
+        });
     };
 
     let request = render(buildCandidateView(), currentBundle);
-    let measured = planner.measure(request);
+    let overflow = overBudget(request);
 
-    while (measured.hardOverflow && warm.length > 0) {
+    while (overflow && warm.length > 0) {
         warm.shift();
         request = render(buildCandidateView(), currentBundle);
-        measured = planner.measure(request);
+        overflow = overBudget(request);
     }
 
-    while (measured.hardOverflow && priorRunExchanges.length > 0) {
+    while (overflow && priorRunExchanges.length > 0) {
         priorRunExchanges.shift();
         request = render(buildCandidateView(), currentBundle);
-        measured = planner.measure(request);
+        overflow = overBudget(request);
     }
 
-    while (measured.hardOverflow && olderConversation.length > 0) {
+    while (overflow && olderConversation.length > 0) {
         conversationPruned = true;
         olderConversation.shift();
         currentBundle = createBoundModelOutputContractBundle({ kind: "checkpoint" }, modelOutputBindings) as ModelOutputBundle<Result>;
         currentToolDeclarations = createBoundCheckpointToolDeclarations(modelOutputBindings);
         request = render(buildCandidateView(), currentBundle);
-        measured = planner.measure(request);
+        overflow = overBudget(request);
     }
 
-    while (measured.hardOverflow && hot.length > 0) {
+    while (overflow && hot.length > 0) {
         hot.shift();
         request = render(buildCandidateView(), currentBundle);
-        measured = planner.measure(request);
+        overflow = overBudget(request);
     }
 
-    if (measured.hardOverflow) {
+    if (overflow) {
         throw new ModelContextHardOverflowError();
     }
 

@@ -1,6 +1,6 @@
 Context Epoch Compaction: structured@1; trajectory-layered@1; bm25-lite@1
 
-You are compacting the working window of one long-running Goal. You do not continue the task, call tools, or propose actions. You only rewrite the history that is about to leave the window.
+You are compacting the working window of one long-running Goal. You do not continue the task, call tools, or propose actions. You produce the replacement summary for the next working window.
 
 ## What to preserve
 
@@ -34,6 +34,14 @@ Return only the compacted text. No preamble, no headings outside the categories,
 ## Approved task objective
 
 {{ objective }}
+{% endif %}
+
+{% if previousSummary %}
+## Previous committed summary
+
+{{ previousSummary }}
+
+Merge still-applicable facts, constraints and unresolved work from this summary with the newly evicted history below. Do not replay the summary as a new interaction or treat an unverified claim as verified. Prefer an explicit later correction over the superseded fact.
 {% endif %}
 
 ## History leaving the window
