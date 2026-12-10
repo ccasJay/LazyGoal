@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_DOCK, DOCK_COLUMNS, DOCK_MAIN_MIN, decodeDockPreference, dockAppearance, resizeDockColumn, setDockPanel,
+import { DEFAULT_DOCK, DOCK_COLUMNS, DOCK_MAIN_MIN, decodeDockPreference, dockAppearance, dockSplitPose, resizeDockColumn, setDockPanel,
   type DockColumn, type DockPanel } from "../src/dock-layout";
 import { decodeWorkspacePreferences, encodeWorkspacePreferences } from "../src/workspace-preferences";
 
@@ -22,8 +22,8 @@ test("专注只改变可见区域，常规布局可原样恢复", () => {
   const original = plan(1440);
   assert.deepEqual([...plan(1440, { focusRegion: "chat" }).open], ["chat"]);
   assert.equal(plan(1440, { focusRegion: "chat" }).hasStage, false);
-  assert.deepEqual([...plan(1440, { focusRegion: "architecture", mainRegion: "architecture" }).open], ["architecture"]);
-  assert.deepEqual([...plan(390, { focusRegion: "preview" }).open], ["preview"]);
+  assert.deepEqual([...plan(1440, { focusRegion: "main", mainRegion: "architecture" }).open], ["architecture"]);
+  assert.deepEqual([...plan(390, { focusRegion: "main" }).open], ["preview"]);
   assert.deepEqual(plan(1440), original);
 });
 
@@ -94,7 +94,62 @@ test("只持久化有效的宽度数值，不因隐藏栏丢失偏好", () => {
   const hidden = setDockPanel({ ...preference, widths }, "tree", false);
   const prefs = { sidebarCollapsed: false, activityWidth: "standard" as const, selectedGoalId: null, view: "Activity" as const, dock: hidden };
   assert.deepEqual(decodeWorkspacePreferences(encodeWorkspacePreferences(prefs)), { kind: "valid", value: prefs });
-  for (const width of [null, [], { workspace: 40 }, { chat: 99999 }, { tree: 200.1 }, { workspace: "252" }]) {
+  for (const width of [null, [], { workspace: 40 }, { chat: Number.MAX_SAFE_INTEGER + 1 }, { tree: 200.1 }, { workspace: "252" }]) {
     assert.equal(decodeDockPreference({ ...preference, widths: width }), undefined);
   }
+});
+
+
+const widths = (pose: ReturnType<typeof dockSplitPose>) => pose.columns.split(" ").map(track => Number.parseFloat(track));
+
+test("共享接缝在普通态按实际空余计算两栏界限，不挤动两侧停靠栏", () => {
+  const split = plan(1920, { gap: 0.5 }).split!;
+  assert.equal(split.chat.max, 1106.5, "普通态上限由窗口和 Main 最小宽度决定");
+  const left = dockSplitPose(split, split.origin + split.chat.min, null);
+  const right = dockSplitPose(split, split.origin + split.chat.max, null);
+  assert.deepEqual(widths(left), [208, 280, 1226.5, 204]);
+  assert.deepEqual(widths(right), [208, 1106.5, 400, 204]);
+  assert.equal(left.focus, null);
+  assert.equal(right.focus, null);
+  assert.equal(decodeDockPreference({ ...preference, widths: { chat: 1106.5 } })?.widths?.chat, 1106.5);
+  const saved = decodeDockPreference({ ...preference, widths: { chat: 1040 } })!;
+  assert.equal(plan(1920, { preference: saved }).split?.chat.width, 1040);
+  assert.equal(plan(1120, { preference: setDockPanel(saved, "chat", true) }).split?.chat.width, 510);
+  assert.equal(plan(1920, { preference: saved }).split?.chat.width, 1040);
+});
+
+test("只有继续拉过普通边界才收纳；正反拖经过同样的布局且两侧都能专注到整宽", () => {
+  const split = plan(1440, { gap: 0.5 }).split!;
+  const low = split.origin + split.chat.min, high = split.origin + split.chat.max;
+  assert.equal(dockSplitPose(split, low - 31, null).focus, null);
+  assert.equal(dockSplitPose(split, high + 31, null).focus, null);
+  for (const [edge, points, column] of [
+    ["main", [low - 32, low - 66, 60, 8], 2],
+    ["chat", [high + 32, high + 66, 1380, 1432], 1],
+  ] as const) {
+    const poses = points.map(x => dockSplitPose(split, x, null));
+    assert.equal(poses[0]!.focus, null);
+    assert.equal(poses[1]!.focus, edge);
+    for (let i = 0; i < poses.length; i++) {
+      assert.ok(Math.abs(widths(poses[i]!).reduce((a, b) => a + b) + poses[i]!.gap * 3 - 1440) < 0.01);
+      if (i > 0) assert.ok(widths(poses[i]!)[column]! > widths(poses[i - 1]!)[column]!);
+    }
+    assert.deepEqual([...points].reverse().map(x => dockSplitPose(split, x, null)), [...poses].reverse());
+    assert.equal(poses.at(-1)?.full, true);
+    assert.equal(widths(poses.at(-1)!)[column], 1440);
+  }
+});
+
+test("从专注边缘反拖只复原已有分栏；窄窗、无 Chat 或无 Main 时没有该接缝", () => {
+  const initial = plan(1440, { preference: { ...preference, widths: { chat: 504, tree: 224 } }, gap: 0.5 });
+  const split = initial.split!;
+  const expected = widths(dockSplitPose(split, split.origin + split.chat.width, null));
+  assert.equal(dockSplitPose(split, 1440, "chat").full, true);
+  assert.equal(dockSplitPose(split, 0, "main").full, true);
+  assert.deepEqual(widths(dockSplitPose(split, 1296, "chat")), expected);
+  assert.deepEqual(widths(dockSplitPose(split, 144, "main")), expected);
+  for (const layout of [plan(390), plan(1440, { draft: true }), plan(1440, { preference: setDockPanel(preference, "chat", false) })]) {
+    assert.equal(layout.split, undefined);
+  }
+  assert.deepEqual([...plan(1440, { focusRegion: "main", mainRegion: "inspection" }).open], ["inspection"]);
 });

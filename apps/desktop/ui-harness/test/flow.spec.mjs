@@ -311,7 +311,10 @@ describe("desktop project flow", () => {
     await ui.click(ui.ARCHITECTURE_VIEW_BUTTON);
     assert.equal((await browser.$$(architectureTab)).length, 1, "relaunching Architecture must reuse its Main tab");
     await ui.click('button[aria-label="Focus Architecture"]');
-    await ui.waitForAttribute(".docked-app", "data-focus-region", "architecture");
+    await ui.waitForAttribute(".docked-app", "data-focus-region", "main");
+    await ui.click('button[data-dock-toggle="preview"]');
+    await ui.waitForAttribute(".docked-app", "data-focus-region", "main");
+    await ui.click(architectureTab);
     await ui.click('button[aria-label="Restore Architecture layout"]');
     await ui.waitForAttribute(architectureTab, "aria-selected", "true");
     assert.equal(await (await browser.$(ui.ARCHITECTURE_VIEW_BUTTON)).getText(), "", "dock buttons are icon-only");

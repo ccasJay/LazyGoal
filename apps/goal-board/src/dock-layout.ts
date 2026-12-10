@@ -2,14 +2,15 @@ import { GOAL_INFORMATION_MAX_WIDTH, GOAL_INFORMATION_MIN_WIDTH } from "./goal-i
 
 /** 底边的区域开关与 Main 入口，按下状态来自实际所见。 */
 export type DockPanel = "workspace" | "chat" | "architecture" | "preview" | "tree" | "details" | "inspection";
-export type FocusRegion = "chat" | "architecture" | "preview";
+/** 专注作用于停靠区，不随 Main 中的活动标签改变。 */
+export type FocusRegion = "chat" | "main";
 type Side = "chat" | "tree" | "details";
 type MainRegion = "architecture" | "preview" | "inspection";
 type Room = "wide" | "medium" | "narrow";
 
 export const DOCK_COLUMNS = {
   workspace: { min: 176, initial: 208, max: 360 },
-  chat: { min: 280, initial: 318, max: 720 },
+  chat: { min: 280, initial: 318 },
   tree: { min: 172, initial: 204, max: 360 },
 } as const;
 export const DOCK_MAIN_MIN = 400;
@@ -56,8 +57,9 @@ export function decodeDockPreference(value: unknown): DockPreference | undefined
   for (const column of columnNames) {
     const width = (widths as Record<string, unknown>)[column];
     if (width === undefined) continue;
-    const { min, max } = DOCK_COLUMNS[column];
-    if (typeof width !== "number" || !Number.isInteger(width) || width < min || width > max) return undefined;
+    const bounds = DOCK_COLUMNS[column];
+    if (typeof width !== "number" || !Number.isFinite(width) || width < bounds.min || width > Number.MAX_SAFE_INTEGER
+      || ("max" in bounds && (!Number.isInteger(width) || width > bounds.max))) return undefined;
     accepted[column] = width;
   }
   return { ...preference, widths: accepted };
@@ -97,15 +99,18 @@ export function dockAppearance(input: {
   project: boolean;
   draft: boolean;
   detailsWidth: number;
+  gap?: number;
 }) {
   const { width, enabled, preference, project, draft, focusRegion, mainRegion, narrowPanel } = input;
   const room = dockRoom(width);
+  const gap = input.gap ?? 1;
   const wants = (panel: Side) => enabled.has(panel) && preference.open.includes(panel);
   const open = new Set<DockPanel>();
   const slots: DockSlot[] = [];
   let sizes = "minmax(0,1fr)";
   let detailsLimit = GOAL_INFORMATION_MIN_WIDTH, detailsSize = GOAL_INFORMATION_MIN_WIDTH;
   const boundaries: Partial<Record<DockColumn, DockColumnBoundary>> = {};
+  let split: DockSplit | undefined;
   const add = (slot: DockSlot) => {
     slots.push(slot);
     if (slot !== "stage") open.add(slot);
@@ -132,9 +137,11 @@ export function dockAppearance(input: {
     const fluidMin = fluid === "stage" ? DOCK_MAIN_MIN : DOCK_COLUMNS.chat.min;
     const limits = (slot: DockColumn | "details") => slot === "details"
       ? { min: GOAL_INFORMATION_MIN_WIDTH, max: GOAL_INFORMATION_MAX_WIDTH, target: input.detailsWidth }
-      : { ...DOCK_COLUMNS[slot], target: preference.widths?.[slot] ?? DOCK_COLUMNS[slot].initial };
-    // 为每条半像素接缝向上留 1px。先保住所有栏的下限，再分配从左到右的偏好，Main 取剩余。
-    let roomAboveMinimum = Math.max(0, width - (slots.length - 1) - fluidMin
+      : { min: DOCK_COLUMNS[slot].min, max: slot === "chat" ? width : DOCK_COLUMNS[slot].max,
+        target: preference.widths?.[slot] ?? DOCK_COLUMNS[slot].initial };
+    // 先保住所有可交互栏的下限，按从左往右的顺序分配偏好，Main 取剩余。
+    const usable = width - (slots.length - 1) * gap;
+    let roomAboveMinimum = Math.max(0, usable - fluidMin
       - fixed.reduce((total, slot) => total + limits(slot).min, 0));
     const occupied: Partial<Record<DockColumn | "details", number>> = {};
     for (const slot of fixed) {
@@ -143,26 +150,106 @@ export function dockAppearance(input: {
       occupied[slot] = size;
       roomAboveMinimum -= size - min;
     }
-    sizes = slots.map(slot => slot === fluid ? `minmax(${fluidMin}px,1fr)`
-      : slot === "stage" ? "minmax(0,1fr)" : `${occupied[slot]}px`).join(" ");
+    sizes = slots.map(slot => slot === fluid || slot === "stage" ? `minmax(${fluidMin}px,1fr)` : `${occupied[slot]}px`).join(" ");
     for (const slot of fixed) {
       const size = occupied[slot] ?? limits(slot).min;
       const { min, max } = limits(slot);
       if (slot === "details") {
         detailsSize = size;
-        detailsLimit = Math.min(max, size + roomAboveMinimum);
+        detailsLimit = Math.max(size, Math.floor(Math.min(max, size + roomAboveMinimum)));
       } else {
         const adjacentChat = slot === "workspace" ? occupied.chat : undefined;
         boundaries[slot] = adjacentChat === undefined
-          ? { width: size, min, max: Math.min(max, size + roomAboveMinimum) }
+          ? { width: size, min, max: slot === "chat" ? Math.min(max, size + roomAboveMinimum)
+            : Math.max(size, Math.floor(Math.min(max, size + roomAboveMinimum))) }
           : {
               width: size,
-              min: Math.max(min, size + adjacentChat - DOCK_COLUMNS.chat.max),
-              max: Math.min(max, size + adjacentChat - DOCK_COLUMNS.chat.min),
+              min,
+              max: Math.max(size, Math.floor(Math.min(max, size + adjacentChat - DOCK_COLUMNS.chat.min))),
               adjacentChat,
             };
       }
     }
+    if (boundaries.chat !== undefined) {
+      const remaining = usable - Object.values(occupied).reduce((total, size) => total + size, 0);
+      const tracks = slots.map(slot => ({ slot, width: slot === "stage" ? remaining : occupied[slot]! }));
+      const left = occupied.workspace === undefined ? 0 : occupied.workspace + gap;
+      split = { width, gap, tracks, origin: left + gap / 2, chat: boundaries.chat };
+    }
   }
-  return { room, open, detailsSize, detailsLimit, boundaries, areas: `"${slots.join(" ")}"`, columns: sizes, hasStage: slots.includes("stage") };
+  return { room, open, detailsSize, detailsLimit, boundaries, split, areas: `"${slots.join(" ")}"`, columns: sizes, hasStage: slots.includes("stage") };
+}
+
+/** 当前窗口中 Chat / Main 共用边界的原始几何；起拖后冻结直到提交或取消。 */
+type DockSplit = {
+  readonly width: number;
+  readonly gap: number;
+  readonly tracks: readonly { readonly slot: DockSlot; readonly width: number }[];
+  /** Chat 左边缘加右侧接缝半宽；用于计算分隔线中心。 */
+  readonly origin: number;
+  readonly chat: DockColumnBoundary;
+};
+
+/** 共享边界的实时布局；预览不更改任何偏好或停靠开关。 */
+export type DockSplitPose = {
+  readonly columns: string;
+  readonly gap: number;
+  readonly x: number;
+  readonly chatWidth: number;
+  /** 非空时另一侧进入不可交互的收纳预览。 */
+  readonly focus: FocusRegion | null;
+  readonly full: boolean;
+};
+
+const SPLIT_OVERSHOOT = 32;
+const SPLIT_EDGE_ZONE = 8;
+const SPLIT_RESTORE_DISTANCE = 144;
+
+const between = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+
+/**
+ * 由分隔线位置计算普通互让或专注预览。同一位置始终得到同一布局，反拖没有门槛循环。
+ *
+ * @remarks
+ * 普通态只在 Chat 与 Main 之间分配宽度。继续越过普通墙 32px 才收纳其他栏，至窗口边缘达
+ * 专注态；从已专注边缘向内则反向打开原分栏，不产生新宽度偏好。
+ * @example
+ * ```ts
+ * if (plan.split) const pose = dockSplitPose(plan.split, x, null);
+ * ```
+ */
+export function dockSplitPose(split: DockSplit, x: number, from: FocusRegion | null): DockSplitPose {
+  const low = split.origin + split.chat.min;
+  const high = split.origin + split.chat.max;
+  let focus: FocusRegion | null = from;
+  let amount = 0;
+  // 以原始分栏为恢复目标，不用窄窗或专注时的宽度覆盖它。
+  const chatWidth = from === null ? between(x - split.origin, split.chat.min, split.chat.max) : split.chat.width;
+  if (from !== null) {
+    const distance = from === "chat" ? split.width - x : x;
+    amount = 1 - between(distance / SPLIT_RESTORE_DISTANCE, 0, 1);
+  } else if (x > high + SPLIT_OVERSHOOT) {
+    focus = "chat";
+    amount = between((x - high - SPLIT_OVERSHOOT) / Math.max(1, split.width - SPLIT_EDGE_ZONE - high - SPLIT_OVERSHOOT), 0, 1);
+  } else if (x < low - SPLIT_OVERSHOOT) {
+    focus = "main";
+    amount = between((low - SPLIT_OVERSHOOT - x) / Math.max(1, low - SPLIT_OVERSHOOT - SPLIT_EDGE_ZONE), 0, 1);
+  }
+  // 固定原网格槽位以保持分隔线和面板实例，并把空出的宽度全部交给专注目标。
+  const gap = split.gap * (1 - amount);
+  const target = focus === "chat" ? "chat" : "stage";
+  const gain = chatWidth - split.chat.width;
+  let position = 0;
+  const sizes = split.tracks.map(({ slot, width }) => {
+    const ordinary = slot === "chat" ? chatWidth : slot === "stage" ? width - gain : width;
+    const adjusted = (1 - amount) * ordinary + (slot === target ? amount * split.width : 0);
+    return adjusted;
+  });
+  for (let i = 0; i < split.tracks.length; i++) {
+    position += sizes[i]!;
+    if (split.tracks[i]!.slot === "chat") { position += gap / 2; break; }
+    position += gap;
+  }
+  return { columns: sizes.map(size => `${size}px`).join(" "), gap, x: position, chatWidth,
+    focus: amount > 0 ? focus : null, full: amount === 1 };
 }
