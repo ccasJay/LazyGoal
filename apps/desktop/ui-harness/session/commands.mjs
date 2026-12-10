@@ -5,10 +5,14 @@ export const usage = `ui:session -- open [--no-build] | snapshot | observe | clo
   click eN | hover eN | fill eN "text" | press Enter | drag eN eM | scroll up|down|top|bottom|eN
   capture [--frames 5] [--interval-ms 250] [-- <one action>]`;
 
+export function isFillArgs(target, text) {
+  return typeof target === "string" && ref.test(target) && typeof text === "string" && text.length <= 4000;
+}
+
 export function actionFor(args) {
   const [name, a, b] = args;
   if (["click", "hover"].includes(name) && args.length === 2 && ref.test(a)) return { name, args: { target: a } };
-  if (name === "fill" && args.length === 3 && ref.test(a) && b.length <= 4000) return { name, args: { target: a, text: b } };
+  if (name === "fill" && args.length === 3 && isFillArgs(a, b)) return { name, args: { target: a, text: b } };
   if (name === "press" && args.length === 2 && keys.test(a)) return { name, args: { keys: a } };
   if (name === "drag" && args.length === 3 && ref.test(a) && ref.test(b)) return { name, args: { from: a, to: b } };
   if (name === "scroll" && args.length === 2 && (ref.test(a) || ["up","down","top","bottom"].includes(a))) return { name, args: { target: a } };

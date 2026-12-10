@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { cp, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { createAgentSession } from "@wdio/session/agent";
+
+import { dispatchSessionAction } from "../session/actions.mjs";
+import { actionFor } from "../session/commands.mjs";
 
 import { required } from "../support/env.mjs";
 import { portClosed, waitFor, waitForProcessesGone } from "../support/processes.mjs";
@@ -81,6 +85,69 @@ async function checkDirectFileEditor(project) {
   await ui.waitForText(".files-draft-status", "Saved to disk.");
   assert.equal(await readFile(source, "utf8"), "alpha Z charlie\n");
   await ui.saveViewportScreenshot(join(artifacts, "12-direct-code-editor-saved.png"));
+}
+
+async function checkComposerFill(projectName) {
+  const output = join(artifacts, "composer-fill");
+  await mkdir(output);
+  const actor = await createAgentSession(browser, { artifactsDir: output, captureNetwork: false });
+  const act = (...args) => dispatchSessionAction(actor.runAction.bind(actor), actionFor(args));
+  const snapshotDirectory = join(await projectDataDirectory(projectName), "goals");
+
+  await browser.execute(() => {
+    const fetch = window.fetch;
+    const sent = [];
+    window.__harnessComposerFill = { sent, restore: () => { window.fetch = fetch; } };
+    window.fetch = (input, init) => {
+      if (new URL(String(input), window.location.href).pathname.endsWith("/api/control") && typeof init?.body === "string") {
+        const body = JSON.parse(init.body);
+        if (body.kind === "create_session") sent.push({ goalId: body.goalId, intent: body.intent });
+      }
+      return fetch.call(window, input, init);
+    };
+  });
+  const sends = () => browser.execute(() => window.__harnessComposerFill.sent);
+  try {
+    const testCase = async (fixture, keyboard) => {
+      await ui.click(ui.NEW_GOAL_BUTTON);
+      const composer = await ui.waitForDisplayed(ui.COMPOSER_TEXTAREA);
+      await ui.click(".desktop-model-slot .current-model-control");
+      await ui.chooseModel("harness-model");
+      const { text } = await actor.snapshot({ interactive: true });
+      const match = /^\s*-?\s*textbox "Goal intent".*?\[ref=(e\d+)\]/mu.exec(text);
+      assert.ok(match, "the current snapshot must identify the Goal intent textbox");
+      const count = (await sends()).length;
+      await act("fill", match[1], keyboard ? "AAA" : fixture.intent);
+      if (keyboard) {
+        await act("press", "Shift+Enter");
+        for (const key of "bbb") await act("press", key);
+      }
+      await browser.waitUntil(async () => await composer.getValue() === fixture.intent);
+      assert.equal((await sends()).length, count, "filling must not create a Goal");
+      assert.deepEqual(await modelCalls(fixture.modelInputs), []);
+      await ui.click(ui.SEND_BUTTON);
+      await ui.waitForText(ui.COMMITTED_ASSISTANT, fixture.reply);
+      const submitted = (await sends()).slice(count);
+      assert.equal(submitted.length, 1, "one explicit send must create exactly one Goal");
+      assert.equal(submitted[0].intent, fixture.intent);
+      const goalDirectory = Buffer.from(submitted[0].goalId, "utf8").toString("base64url");
+      const saved = JSON.parse(await readFile(join(snapshotDirectory, goalDirectory, "snapshot.json"), "utf8"));
+      assert.deepEqual(saved.state.messages.filter(message => message.role === "user").map(message => message.content), [fixture.intent]);
+      assert.deepEqual(await modelCalls(fixture.modelInputs), [fixture.intent]);
+    };
+    const { literal, keyboard } = scenario.composer;
+    assert.equal(literal.intent.length, 1184);
+    assert.equal(literal.intent.match(/\n/g)?.length, 10);
+    assert.equal(literal.intent.match(/\t/g)?.length, 1);
+    await testCase(literal, false);
+    await testCase(keyboard, true);
+  } finally {
+    await actor.dispose();
+    await browser.execute(() => {
+      window.__harnessComposerFill.restore();
+      delete window.__harnessComposerFill;
+    });
+  }
 }
 
 async function withUnavailableGoalModelCatalog(check) {
@@ -831,6 +898,7 @@ describe("desktop project flow", () => {
     await ui.saveViewportScreenshot(join(artifacts, "11-stream-reconnected.png"));
 
     await checkDirectFileEditor(projectA);
+    await checkComposerFill("project-a");
     await ui.quitApp();
     await waitForProcessesGone(appBinary);
     await waitForProcessesGone(sidecarDirectory);

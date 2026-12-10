@@ -155,7 +155,16 @@ function handle(body) {
             && "name" in tool.function && typeof tool.function.name === "string"
             ? [tool.function.name]
             : []);
-    const messages = JSON.stringify(body.messages ?? []);
+    const conversation = Array.isArray(body.messages) ? body.messages : [];
+    const messages = JSON.stringify(conversation);
+    const composer = Object.values(scenario.composer ?? {}).find((candidate) =>
+        conversation.some((message) => message.role === "user" && message.content === candidate.intent));
+    if (composer !== undefined) {
+        if (toolNames.length === 0) return summaryResponse(composer.reply);
+        const input = conversation.find((message) => message.role === "user" && message.content === composer.intent);
+        fs.appendFileSync(composer.modelInputs, `${JSON.stringify(input.content)}\n`, { mode: 0o600 });
+        return new Response(answerFrames(composer.reply), { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
     if (toolNames.includes("system_submit_spec")) {
         const corrected = messages.includes("SPEC_STATUS_INVALID");
         const content = corrected ? scenario.specDraft : scenario.specDraft.replace("status: proposed", "status: delivered");

@@ -9,9 +9,11 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { promisify } from "node:util";
+import { runInNewContext } from "node:vm";
 import { PNG } from "pngjs";
 import { parse } from "./commands.mjs";
 import { collect } from "./evidence.mjs";
+import { dispatchSessionAction } from "./actions.mjs";
 import { claim } from "./lease.mjs";
 
 const exec=promisify(execFile);
@@ -26,15 +28,126 @@ test("commands accept latest refs and bounded samples, never a selector, executa
   assert.deepEqual(parse(["open","--no-build"]),{name:"open",reuse:true});
   assert.equal(parse(["click","e15"]).action.args.target,"e15");
   assert.equal(parse(["fill","e2","--help"]).action.args.text,"--help");
+  assert.equal(parse(["fill","e2","x".repeat(4000)]).action.args.text.length,4000);
   assert.equal(parse(["press","Shift+Tab"]).action.args.keys,"Shift+Tab");
   assert.equal(parse(["capture","--frames","20","--interval-ms","100","--","drag","e1","e5"]).frames,20);
   for (const invalid of [
     ["click","not-a-ref"],["open","https://example.invalid"],["open","--renderer"],["exec","x"],
-    ["snapshot","x"],["press","not-a-key"],["capture","--frames","1"],["capture","--frames","21"],
+    ["snapshot","x"],["fill","e2","x".repeat(4001)],["press","not-a-key"],["capture","--frames","1"],["capture","--frames","21"],
     ["capture","--frames","8","--interval-ms","2000"],["capture","--interval-ms","99"],
     ["capture","--interval-ms","50000"],["capture","--frames","2","--frames","3"],
     ["capture","--","close"],["capture","--","click","e1","click","e2"],
   ]) assert.throws(()=>parse(invalid),invalid.join(" "));
+});
+
+
+// Execute the fixed payload as WDIO does, with no real browser or native key events.
+function fillFixture({ targetIsTextarea = true, stale = false } = {}) {
+  let nativeSets = 0;
+  const calls = [], events = [];
+  class Textarea {
+    actual = "previous draft";
+    isConnected = true;
+    readOnly = false;
+    disabled = false;
+    maxLength = -1;
+    focused = false;
+    visibility = "visible";
+    opacity = "1";
+    get value() { return this.actual; }
+    set value(text) { this.actual = text; nativeSets++; }
+    matches(selector) { return selector === ":focus" ? this.focused : this.disabled; }
+    closest() { return null; }
+    getBoundingClientRect() { return { width: 100, height: 20 }; }
+    focus() { this.focused = true; }
+    setSelectionRange(start, end) { this.selection = [start, end]; }
+    dispatchEvent(event) { events.push(event); }
+  }
+  const control = targetIsTextarea ? new Textarea() : {};
+  if (targetIsTextarea) {
+    Object.defineProperty(control, "value", {
+      get() { return this.actual; },
+      set() { assert.fail("The own setter would mask the change from React"); },
+    });
+  }
+  return {
+    control, calls, events, nativeSets: () => nativeSets,
+    call: async (name, args) => {
+      calls.push({ name, args });
+      if (name === "fill") return { text: "Filled the ordinary field." };
+      assert.equal(name, "exec");
+      assert.equal(args.history, false);
+      const value = await runInNewContext(`(async () => { ${args.code} })()`, {
+        HTMLTextAreaElement: Textarea,
+        getComputedStyle: node => node,
+        InputEvent: class {
+          constructor(type, options) { this.type = type; Object.assign(this, options); }
+        },
+        ref: id => {
+          assert.equal(id, "e2");
+          if (stale) throw Object.assign(Error("The original node is gone"), { code: "REF_STALE" });
+          return control;
+        },
+        browser: { execute: (fn, ...args) => fn(...args) },
+      });
+      return { data: { value } };
+    },
+  };
+}
+
+test("textarea fill replaces literal LF and Tab once without interpreting JavaScript or sending keys", async () => {
+  const f = fillFixture(), text = 'Before\n\t"); throw Error("not code");\nAfter';
+  await dispatchSessionAction(f.call, parse(["fill", "e2", text]).action);
+  assert.equal(f.control.value,text);
+  assert.equal(f.nativeSets(),1);
+  assert.deepEqual(f.control.selection,[text.length,text.length]);
+  assert.deepEqual(f.calls.map(item => item.name),["exec"]);
+  assert.equal(f.events.length,1);
+  assert.deepEqual({ ...f.events[0] },{
+    type:"input", bubbles:true, composed:true, inputType:"insertReplacementText",
+  });
+  await dispatchSessionAction(f.call, parse(["fill", "e2", ""]).action);
+  assert.equal(f.control.value,"");
+  assert.equal(f.nativeSets(),2);
+});
+
+test("a stale, disabled, read-only or invisible textarea is not changed", async () => {
+  const stale = fillFixture({ stale:true });
+  await assert.rejects(dispatchSessionAction(stale.call, parse(["fill","e2","new\nlines"]).action),/fresh snapshot/);
+  assert.equal(stale.nativeSets(),0);
+  for (const changes of [{disabled:true}, {readOnly:true}, {visibility:"hidden"}, {opacity:"0"}, {isConnected:false},
+    {focus() { this.disabled = true; }}]) {
+    const f = fillFixture();
+    Object.assign(f.control,changes);
+    await assert.rejects(dispatchSessionAction(f.call,parse(["fill","e2","new\nlines"]).action),/not a visible, editable textarea/);
+    assert.equal(f.control.value,"previous draft");
+    assert.equal(f.nativeSets(),0);
+    assert.deepEqual(f.events,[]);
+  }
+});
+
+test("multiline fill refuses other targets; single-line input and keyboard actions retain their WDIO path", async () => {
+  const f=fillFixture({ targetIsTextarea:false });
+  await assert.rejects(dispatchSessionAction(f.call,parse(["fill","e2","new\tlines"]).action),/require the current textarea ref/);
+  assert.deepEqual(f.calls.map(item=>item.name),["exec"]);
+  await dispatchSessionAction(f.call,parse(["fill","e2","Ada Lovelace"]).action);
+  await dispatchSessionAction(async (name,args) => f.calls.push({name,args}),parse(["press","Shift+Enter"]).action);
+  assert.deepEqual(f.calls.slice(-2),[
+    {name:"fill",args:{target:"e2",text:"Ada Lovelace"}},
+    {name:"press",args:{keys:"Shift+Enter"}},
+  ]);
+  const limited = fillFixture();
+  limited.control.maxLength = 3;
+  await assert.rejects(dispatchSessionAction(limited.call,parse(["fill","e2","AB\nCD"]).action),/maximum length/);
+  assert.equal(limited.nativeSets(),0);
+});
+
+test("indeterminate textarea fill is not repeated and diagnostics do not echo the payload", async () => {
+  const text = "synthetic draft contents\nDo not repeat";
+  let calls = 0;
+  await assert.rejects(dispatchSessionAction(async () => { calls++; throw Error(text); },
+    parse(["fill","e2",text]).action), {message:"The textarea fill could not be confirmed; observe before retrying."});
+  assert.equal(calls,1);
 });
 
 test("duplicate leases don't clobber another session; release only removes our own record",async t=>{

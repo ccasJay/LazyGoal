@@ -6,6 +6,7 @@ import { send } from "@wdio/session";
 import { PNG } from "pngjs";
 import { appRoot } from "../support/workspace.mjs";
 import { sessionName } from "./paths.mjs";
+import { dispatchSessionAction } from "./actions.mjs";
 
 function frameInfo(bytes) {
   const { width, height } = PNG.sync.read(bytes);
@@ -52,7 +53,7 @@ export async function collect(command, meta, control, {
   let actionPromise, actionError;
   const act = () => {
     manifest.action.dispatchedMs = elapsed();
-    actionPromise = call(command.action.name,command.action.args).then(()=>{
+    actionPromise = dispatchSessionAction(call,command.action).then(()=>{
       manifest.action.status = "ok";
     },error=>{
       actionError = error; manifest.action.status = "failed";
