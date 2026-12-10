@@ -30,7 +30,7 @@ const snapshot = {
   tokensPerSecond: 25,
   contextCapacity: { capacityTokens: 200, source: "model" },
   contextUsage: { usedPercent: 0.4, capacityTokens: 200, source: "model", estimated: false },
-  runs: [],
+  runs: [{ runId: "run-1", stepCount: 2 }],
 } as const;
 
 async function renderBar(state: unknown): Promise<string> {
@@ -71,4 +71,10 @@ test("上下文用量在暂时失败时保留上次读数并标记时效", async
   const failed = await renderContext({ kind: "error", reason: "unavailable" });
   assert.match(failed, /Usage unavailable/);
   assert.doesNotMatch(failed, /40% full/);
+});
+
+test("首步提交前按已记录的 Run 计数，而非按完成首步的轮数计数", async () => {
+  const html = await renderBar({ kind: "ready", value: { ...snapshot, roundCount: 0, stepCount: 0, runs: [{ runId: "current", stepCount: 0 }] } });
+  assert.match(html, /1 run, 0 steps/);
+  assert.doesNotMatch(html, /0 runs, 0 steps/);
 });

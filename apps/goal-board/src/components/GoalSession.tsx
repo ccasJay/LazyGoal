@@ -40,6 +40,7 @@ import { useGoalSessionContext } from "../context/GoalSessionContext";
 import { useRunControlContext } from "../context/RunControlContext";
 import { useSessionModel } from "../hooks/useSessionModel";
 import { MessageComposer, CurrentModelControl, SupervisorIndicator, ThinkingEffortControl, type ComposerMode } from "./MessageComposer";
+import { PendingGoalFeedback, RunFeedback } from "./RunFeedback";
 import { SessionMetricsBar } from "./SessionMetricsBar";
 import { GoalMessageQueue } from "./GoalMessageQueue";
 import { useQueue } from "../hooks/useQueue";
@@ -230,6 +231,7 @@ export function GoalSession({
     onDiscardIntent,
   } = useRunControlContext();
 
+  const pendingGoal = pendingIntentOfKind(control.state, "create_session");
   const pendingRunInput = pendingIntentOfKind(control.state, "session_input");
   const retryingRunId = pendingRunInput?.input.kind === "retry" ? pendingRunInput.input.runId : null;
 
@@ -565,9 +567,9 @@ export function GoalSession({
             <Button variant="ghost" size="sm" className="secondary" onClick={() => void refreshSelectedSession()}>Reload session</Button>
           </div>}
           <div className="timeline draft-timeline">
-            <div className="timeline-date">
-              <span />No saved messages<span />
-            </div>
+            {pendingGoal ? (
+              <PendingGoalFeedback key={pendingGoal.intentId} text={pendingGoal.intent} />
+            ) : <div className="timeline-date"><span />No saved messages<span /></div>}
           </div>
           {commandError && (
             <div className="ui-feedback command-error" role="alert">
@@ -828,6 +830,9 @@ export function GoalSession({
 
           <div className={desktop ? "composer-area desktop-composer-area" : "composer-area"}>
               {scopeNotice}
+              {session.runStatus === "running" && session.execution?.state === "active" && !stopFacts.stopping && !stopFacts.runtimeStopping && (
+                <RunFeedback key={`${session.goalId}:${session.currentRunId}`} connection={connection} progress={progressEntries.filter(entry => entry.runId === session.currentRunId).at(-1)} />
+              )}
               {compacting && (
                 <div className="command-notice compact-status" role="status">
                   <span className="loading-mark small" aria-hidden="true" />

@@ -27,6 +27,7 @@ import { Tabs, TabsContent } from "./ui/tabs";
 import { TooltipProvider } from "./ui/tooltip";
 import { DEFAULT_DOCK, DOCK_COLUMNS, dockAppearance, dockSplitPose, resizeDockColumn, setDockPanel,
   type DockColumn, type DockPanel, type DockPreference, type DockSplitPose, type FocusRegion } from "../dock-layout";
+import { pendingIntentOfKind } from "../control/reducer";
 import { selectWaitingArea } from "../session-waiting";
 import { selectConnectionPresentation } from "../connection-presentation";
 import "../docked-workbench.css";
@@ -852,6 +853,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                   registryError={registry.error}
                   onRefreshRegistry={registry.refresh}
                   currentView={opening ? "conversation" : activeView}
+                  pendingGoalId={pendingIntentOfKind(app.runControlContextValue.control.state, "create_session")?.goalId}
                   selectedGoals={app.goalsLoaded ? app.goals : undefined}
                   selectedGoalId={app.selectedGoalId}
                 />

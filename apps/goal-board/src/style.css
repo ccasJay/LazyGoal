@@ -733,6 +733,12 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .draft-timeline { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: var(--muted); text-align: center; }
 .draft-timeline p { max-width: 360px; font-size: var(--font-size-xs); line-height: 1.7; }
 .draft-timeline code { color: var(--accent-ink); }
+.draft-submit-preview { display: grid; gap: var(--space-2); justify-items: center; max-width: 100%; }
+.draft-timeline .draft-submit-text { color: var(--text); font-size: var(--font-size-base); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 5lh; overflow: auto; }
+.run-feedback, .run-feedback > [role="status"] { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; }
+.run-feedback { color: var(--muted); font-size: var(--font-size-xs); }
+.run-feedback.text-warning { color: var(--warning); }
+.run-observation-time { font-variant-numeric: tabular-nums; }
 
 @keyframes pulse { 50% { opacity: .35; } }
 @keyframes spin { to { transform: rotate(360deg); } }

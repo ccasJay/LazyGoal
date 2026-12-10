@@ -483,3 +483,18 @@ test("ordinary text streaming suppresses Processing response and deduplicates tr
   />);
   assert.doesNotMatch(streamingHtml, /Processing response…/);
 });
+
+test("运行已确认但无模型事件时只显示 Run 活动；失联不继续声称模型正在回复", async () => {
+  const { RunFeedback } = await import("../src/components/RunFeedback");
+  const { selectConnectionPresentation } = await import("../src/connection-presentation");
+  const connected = selectConnectionPresentation({ connected: true, synced: true, stale: false });
+  const disconnected = selectConnectionPresentation({ connected: false, synced: false, stale: true });
+  const entry = progress([], event({ kind: "model_started", stage: "think" }), 100).at(-1);
+  const html = (connection: typeof connected, item = undefined as typeof entry) =>
+    renderToStaticMarkup(<RunFeedback connection={connection} progress={item} />);
+  assert.match(html(connected), /Run active/);
+  assert.doesNotMatch(html(connected), /model output/);
+  assert.match(html(connected, entry), /Waiting for model output/);
+  assert.match(html(disconnected, entry), /Reconnecting. Run status is not live/);
+  assert.doesNotMatch(html(disconnected, entry), /Observed for|Waiting for model output|activity-spinner/);
+});

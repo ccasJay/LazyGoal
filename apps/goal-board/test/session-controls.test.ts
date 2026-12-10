@@ -49,9 +49,9 @@ test("the queue identifies a recorded pause and does not infer a cause from run 
   const queue = { busy: false, enqueue: noCommand, clearQueue: noCommand, continueQueue: noCommand, removeQueuedInput: noCommand };
   const fixture = controlSnapshot().goal;
   for (const [reason, copy] of [
-    ["run_failed", "Queue paused because the run failed."],
-    ["user_interrupt", "Queue paused because the run was stopped."],
-    [undefined, "Queue paused."],
+    ["run_failed", "Next-run queue paused after a Run failed."],
+    ["user_interrupt", "Next-run queue paused by a stop request."],
+    [undefined, "Next-run queue paused; no reason was reported."],
   ] as const) {
     const html = renderToStaticMarkup(React.createElement(GoalMessageQueue, {
       session: { ...fixture, runStatus: "failed", pendingMessages: [{ inputId: "next", content: "Next task" }],
@@ -59,7 +59,24 @@ test("the queue identifies a recorded pause and does not infer a cause from run 
       archived: false, disabled: false, queue,
     }));
     assert.ok(html.includes(copy));
-    assert.match(html, />Paused</);
-    if (reason === undefined) assert.doesNotMatch(html, /run failed|run was stopped/);
+    assert.match(html, /1 queued, next-run queue paused/);
+    if (reason === undefined) assert.doesNotMatch(html, /a Run failed|by a stop request/);
+  }
+});
+
+test("队列入口合计当前 Run 的 Steer 和后续消息，应用后不保留计数", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { GoalMessageQueue } = await import("../src/components/GoalMessageQueue");
+  const { controlSnapshot } = await import("./control-fixtures");
+  const noCommand = async () => false;
+  const queue = { busy: false, enqueue: noCommand, clearQueue: noCommand, continueQueue: noCommand, removeQueuedInput: noCommand };
+  const steer = { messageId: "steer-1", content: "Change direction" }, message = { inputId: "next", content: "Next task" };
+  for (const [steers, messages] of [[[steer], []], [[steer], [message]], [[], [message]], [[], []]] as const) {
+    const html = renderToStaticMarkup(React.createElement(GoalMessageQueue, {
+      session: { ...controlSnapshot().goal, pendingSteers: steers, pendingMessages: messages },
+      archived: false, disabled: false, queue,
+    }));
+    assert.ok(html.includes(`Message queue, ${steers.length + messages.length} queued`));
+    assert.ok(html.includes(`${steers.length} for this Run, ${messages.length} for later Runs`));
   }
 });
