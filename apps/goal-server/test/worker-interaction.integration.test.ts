@@ -385,15 +385,23 @@ async function runInteractionScenario(context: TestContext, route: "direct" | "r
         server.closeAllConnections();
         await new Promise<void>((resolve) => server.close(() => resolve()));
         const activeWorkers = await scheduler.processIds().catch(() => []);
-        for (const pid of new Set([...workerPids, ...activeWorkers.map((worker) => worker.pid)])) {
-            try { process.kill(pid, "SIGKILL"); } catch { /* Worker already exited. */ }
+        const fallbackPids = new Set([...workerPids, ...activeWorkers.map((worker) => worker.pid)]);
+        try {
+            // A terminal report can start a background pump that is not in operations.
+            // Stop dispatch and drain that pump before releasing either SQLite store.
+            await scheduler.terminateAll();
+            for (const { pid } of activeWorkers) fallbackPids.delete(pid);
+        } finally {
+            // Covers a failed termination or a Worker left detached by a failed reattachment.
+            for (const pid of fallbackPids) {
+                try { process.kill(pid, "SIGKILL"); } catch { /* Worker already exited. */ }
+            }
+            await Promise.allSettled(operations);
+            if (storesOpen) {
+                triggers.close();
+                await owner.close();
+            }
+            await rm(root, { recursive: true, force: true });
         }
-        await Promise.allSettled(operations);
-        await scheduler.closeIdle().catch(() => undefined);
-        if (storesOpen) {
-            triggers.close();
-            await owner.close();
-        }
-        await rm(root, { recursive: true, force: true });
     }
 }
