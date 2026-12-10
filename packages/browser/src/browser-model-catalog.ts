@@ -52,6 +52,7 @@ export function projectBrowserModelCatalog(
             ...(model.vision === undefined ? {} : { vision: model.vision }),
             availabilitySource: model.availabilitySource,
             metadataSource: model.metadataSource,
+            ...(model.agentCapabilitiesConfirmed === true ? { agentCapabilitiesConfirmed: true } : {}),
             selectable: model.selectable,
             ...(model.unavailableReason === undefined ? {} : { unavailableReason: model.unavailableReason }),
         })),

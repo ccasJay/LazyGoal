@@ -3,11 +3,13 @@ import { test } from "node:test";
 
 import {
   discardProjectIntent,
+  startProjectFromFolder,
   requestProjectIntent,
   requestSidebarFocus,
   takeProjectIntent,
   takeSidebarFocus,
 } from "../src/desktop-selection";
+import { clearConnection, readConnectionState, setConnection } from "../src/api-connection";
 import { describeProjectState, pathDisplayName } from "../src/desktop-project-presentation";
 import type { DesktopRegisteredProject } from "../src/desktop-projects";
 
@@ -79,4 +81,24 @@ test("新的焦点请求替换尚未消费的目标行", () => {
   requestSidebarFocus("project-1/project");
   requestSidebarFocus("project-2/new");
   assert.equal(takeSidebarFocus(), "project-2/new");
+});
+
+test("目录选择取消或宿主切换不登记、相同已打开项目不重复创建或发送", async () => {
+  const connection = { baseUrl: "http://127.0.0.1:1", token: "unit-fixture", hostEpoch: "one" };
+  const previous = globalThis.fetch;
+  const writes: string[] = [];
+  globalThis.fetch = async url => { writes.push(String(url)); throw new Error("Unexpected write"); };
+  const project: DesktopRegisteredProject = { projectId: "existing", name: "Work", mainFolderId: "f",
+    state: "opened", folders: [{ folderId: "f", path: "/work", branch: null, missing: false }] };
+  try {
+    setConnection(connection);
+    await startProjectFromFolder([], async () => null);
+    await startProjectFromFolder([], async () => { setConnection({ ...connection, hostEpoch: "two" }); return "/work"; });
+    assert.equal(readConnectionState().selectedWorkspaceId, null);
+    await assert.rejects(startProjectFromFolder([project, { ...project, projectId: "other" }], async () => "/work"), /project_folder_ambiguous/);
+    await startProjectFromFolder([project], async () => "/work");
+    assert.equal(readConnectionState().selectedWorkspaceId, "existing");
+    assert.deepEqual(takeProjectIntent("existing"), { kind: "draft" });
+    assert.deepEqual(writes, []);
+  } finally { clearConnection(); globalThis.fetch = previous; }
 });

@@ -7,7 +7,7 @@ import type {
 } from "../../../../packages/web-contracts/src/index";
 import { BrowserApiError, browserApi } from "../api";
 import { isDesktopRuntime } from "../api-connection";
-import { createModelDirectory, directoryValue, modelDirectoryKey, modelSourceKey, type ModelConnection, type ModelDirectoryTarget, type ModelDirectoryView, type ModelSource } from "../model-directory";
+import { createModelDirectory, directoryValue, initialDraftModel, modelDirectoryKey, modelSourceKey, type ModelConnection, type ModelDirectoryTarget, type ModelDirectoryView, type ModelSource } from "../model-directory";
 import { modelSelectionOutcomeOf } from "../control/model-selection";
 import type { ControlIntents } from "./useControlIntents";
 import { type ModelPickerTarget, errorMessage } from "../types";
@@ -21,6 +21,7 @@ type ModelSelectionIntent = Extract<BrowserControlIntentCommand, { readonly kind
 
 interface DesktopDraftModel {
   readonly generation: number;
+  readonly fromDirectory?: true;
   readonly name: string | undefined;
   readonly modelId: string;
 }
@@ -98,6 +99,13 @@ export function useModelSelection({
   const currentModelError = draftSessionOpen ? null : directoryError(view);
   const draftChoice = draftSessionOpen && desktopDraftModel?.generation === draftGeneration
     ? desktopDraftModel : undefined;
+  const desktopDraft = draftSessionOpen && isDesktopRuntime();
+  const suggested = desktopDraft ? initialDraftModel(view) : undefined;
+  // 一个草稿只绑定一次；后续目录变更不得静默替换手动选型或待重试的模型。
+  useLayoutEffect(() => {
+    if (!desktopDraft || draftGoalId.current !== null || !suggested || draftChoice) return;
+    setDesktopDraftModel({ generation: draftGeneration, fromDirectory: true, ...suggested });
+  }, [desktopDraft, draftGeneration, draftGoalId, draftChoice, suggested?.name, suggested?.modelId]);
   const draftSource = draftChoice === undefined ? undefined
     : directoryValue(view.sources)?.sources.find(source => source.name === draftChoice.name);
   const draftSourceKey = draftSource === undefined ? undefined : modelSourceKey(draftSource.kind, draftSource.name);
@@ -106,11 +114,11 @@ export function useModelSelection({
   const draftModelCatalog = draftChoice === undefined ? (draftSessionOpen ? activeCatalog : null)
     : chosenCatalog === undefined ? null
       : { ...chosenCatalog, currentModelId: draftChoice.modelId, defaultModelNotice: undefined };
-  // Desktop drafts start without a model: the user picks one before the first send, so the
-  // creation command carries the connection and model that the new Goal records.
-  const desktopDraft = draftSessionOpen && isDesktopRuntime();
+  // 预选只在原候选仍被目录确认时可发送；刷新或能力失效不得沿用旧缓存。
+  const suggestionCurrent = !draftChoice?.fromDirectory ||
+    (suggested?.name === draftChoice.name && suggested?.modelId === draftChoice.modelId);
   const draftModelId = desktopDraft
-    ? chosenCatalog?.models.find(model => model.id === draftChoice?.modelId && model.selectable)?.id ?? null
+    ? !suggestionCurrent ? null : chosenCatalog?.models.find(model => model.id === draftChoice?.modelId && model.selectable)?.id ?? null
     : draftModelCatalog?.models.find(model =>
         model.id === draftModelCatalog.currentModelId && model.selectable)?.id ?? null;
   let draftModelError = draftSessionOpen && draftChoice === undefined

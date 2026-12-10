@@ -184,8 +184,8 @@ export type BrowserProjectRegistryOpenResult =
 export interface BrowserProjectRegistryPort {
     /** 读取已登记项目及其当前状态。 */
     list(): Promise<BrowserProjectRegistryListResult>;
-    /** 创建一个没有目录的项目；项目名会去掉首尾空白。 */
-    create(name: string): Promise<BrowserProjectRegistryMutationResult>;
+    /** 创建具名项目；提供目录时原子登记其首个主目录，省略时保留空项目。 */
+    create(name: string, directory?: string): Promise<BrowserProjectRegistryMutationResult>;
     /** 规范化并把一个本地目录添加到项目。 */
     addFolder(projectId: string, directory: string): Promise<BrowserProjectRegistryMutationResult>;
     /** 从项目移除一个目录；移除主目录会让项目回到没有主目录的状态。 */
@@ -230,10 +230,11 @@ export function createBrowserProjectRegistryRoutes(port: BrowserProjectRegistryP
     routes.post("/api/project-registry", async (context) => {
         const body = await readJsonObject(context.req.raw);
         const name = body === undefined ? undefined : body.name;
-        if (typeof name !== "string") {
+        const directory = body?.directory;
+        if (typeof name !== "string" || (directory !== undefined && (typeof directory !== "string" || !directory.trim()))) {
             return context.json({ error: "invalid_project_request" }, 400);
         }
-        return mutationResponse(context, await port.create(name));
+        return mutationResponse(context, await port.create(name, directory));
     });
 
     routes.post("/api/project-registry/:projectId/folders", async (context) => {

@@ -138,7 +138,7 @@ test("缺失的主目录不可开始草稿，已关闭且目录可用的项目�
       project: entry, goals: [], goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onViewArchivedGoals: () => {},
     }));
   const closed = { ...project, state: "closed" as const };
-  assert.match(render(closed), /This project is not open/);
+  assert.match(render(closed), /Choose New goal to start a task/);
   assert.match(render(closed), />New goal</);
   const missing = { ...closed, folders: closed.folders.map(folder => ({ ...folder, missing: true })) };
   assert.doesNotMatch(render(missing), />New goal<|>Set as main<|This project is not open/);

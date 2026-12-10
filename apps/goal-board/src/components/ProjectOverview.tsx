@@ -180,7 +180,7 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
           {setup === null && <Button variant="outline" size="sm" type="button" onClick={onNewGoal}>New goal</Button>}
         </div>
         {project.state === "closed" && setup === null && (
-          <p className="project-section-hint">This project is not open. Choose New goal to open it.</p>
+          <p className="project-section-hint">Choose New goal to start a task in this project.</p>
         )}
         {goalsError !== null && <p className="project-overview-error" role="alert">{goalsError}
           {onRetryGoals && <Button variant="ghost" size="sm" onClick={onRetryGoals}>Reload goals</Button>}

@@ -515,7 +515,7 @@ export function ProviderEditor(props: {
         {props.presetName !== undefined && <SettingsRow title="Provider"><span className="settings-value">{props.presetName}</span></SettingsRow>}
         {props.creating
           ? <SettingsRow title="Connection name" htmlFor={nameId}
-            description="Choose a unique name for this connection.">
+            description="This label identifies the connection in the model picker. Keep the suggested name or choose another unique name.">
             <Input id={nameId} className="settings-input" value={props.draft.name} placeholder="e.g. personal" required
               onChange={event => update({ name: event.target.value })} />
           </SettingsRow> : null}
@@ -688,6 +688,7 @@ export function ProviderEditorActions(props: {
   readonly deleteReferences?: readonly string[] | undefined;
   readonly onTestConnection?: (() => void) | undefined;
   readonly onSave: () => void;
+  readonly saveLabel?: string | undefined;
   readonly onCancel: () => void;
   readonly onDelete?: (() => void) | undefined;
 }) {
@@ -728,7 +729,7 @@ export function ProviderEditorActions(props: {
     <Button variant="ghost" size="sm" type="button" className="secondary" disabled={props.busy}
       onClick={props.onCancel}>Cancel</Button>
     <Button variant="ghost" size="sm" type="button" className="primary" data-testid="settings-save"
-      disabled={!canSave} onClick={props.onSave}>{props.busy ? "Saving…" : "Save changes"}</Button>
+      disabled={!canSave} onClick={props.onSave}>{props.busy ? "Saving…" : props.saveLabel ?? "Save changes"}</Button>
   </>;
 }
 
@@ -830,13 +831,17 @@ export function SettingsPage(props: {
   readonly activityWidth?: ActivityWidth;
   readonly onActivityWidthChange?: (width: ActivityWidth) => void;
   readonly widthSaveError?: string | undefined;
-  /** 宿主是否提供默认模型的写入能力。 */
+  /** 首次使用界面选定的预设；普通设置页无此参数。 */
+  readonly initialPresetId?: string | undefined;
+  /** 仅在用户明确从首屏保存预设后继续选择目录。 */
+  readonly onFirstConnectionSaved?: (() => void) | undefined;
   /** 关闭承载设置的外层弹窗。 */
   readonly onClose?: () => void;
   /** 写入已确认的连接坐标；在设置回读前触发。 */
   readonly onProvidersCommitted?: (connections: readonly ModelConnection[]) => void;
 }) {
   const keyboard = useComposerKeyboard();
+  const openedPreset = useRef(false);
   const [settings, setSettings] = useState<BrowserSettings | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -1005,7 +1010,7 @@ export function SettingsPage(props: {
           : <p className="settings-empty-note">Enter an API key to load models.</p>;
   const presetModelContent = preset === undefined ? undefined : <>
     {presetModelFeedback}
-    {(models.length > 0 || unavailableModels.length > 0) && <ul className="settings-model-list" aria-label="Provider models">
+    {models.length > 0 && <ul className="settings-model-list" aria-label="Provider models">
       {models.map((model, index) => <li key={model.id} className="settings-preset-model">
         <span className="settings-model-browse-main">
           <span>{model.source?.displayName ?? model.id}</span>
@@ -1013,14 +1018,16 @@ export function SettingsPage(props: {
         </span>
         <span className="settings-model-added">{index < (draft?.models.length ?? 0) ? "Configured" : "Available after saving"}</span>
       </li>)}
-      {unavailableModels.map(({ model, reason }) => <li key={model.id} className="settings-preset-model">
+    </ul>}
+    {unavailableModels.length > 0 && <details><summary>Unavailable models ({unavailableModels.length})</summary>
+      <ul className="settings-model-list">{unavailableModels.map(({ model, reason }) => <li key={model.id} className="settings-preset-model">
         <span className="settings-model-browse-main">
           <span>{model.name}</span>
           {model.name !== model.id && <small>{model.id}</small>}
         </span>
         <span className="settings-model-added">{reason}</span>
       </li>)}
-    </ul>}
+    </ul></details>}
   </>;
   const plan = editor.kind === "list" || missing ? undefined
     : duplicate !== undefined ? { kind: "invalid" as const, message: "This connection name is already in use." }
@@ -1045,6 +1052,7 @@ export function SettingsPage(props: {
     }
     if (await submit(plan.edits, "Settings saved.")) {
       closeEditor();
+      if (editor.kind === "create" && editor.target.kind === "preset" && editor.target.preset.id === props.initialPresetId) props.onFirstConnectionSaved?.();
     }
   };
 
@@ -1119,6 +1127,17 @@ export function SettingsPage(props: {
     setConflictChoice(undefined);
     setEditor({ kind: "create", draft, target });
   };
+
+  useEffect(() => {
+    if (openedPreset.current || settings === undefined || !props.initialPresetId) return;
+    openedPreset.current = true;
+    const selected = PROVIDER_PRESETS.find(item => item.id === props.initialPresetId);
+    if (selected !== undefined) {
+      const existing = settings.providers.find(item => matchesProviderPreset(item, selected));
+      if (existing !== undefined) startEdit(existing);
+      else startCreate({ kind: "preset", preset: selected });
+    }
+  }, [props.initialPresetId, settings]);
 
   const selectSection = (value: string) => {
     setSection(value);
@@ -1265,6 +1284,8 @@ export function SettingsPage(props: {
           canTestConnection={canTestConnection} testConnectionNote={testConnectionNote}
           testingConnection={testingProvider} testConnectionResult={providerTestResult}
           onTestConnection={() => void testProviderConnection()}
+          saveLabel={editor.kind === "create" && editor.target.kind === "preset" && props.onFirstConnectionSaved
+            && editor.target.preset.id === props.initialPresetId ? "Save and choose folder…" : undefined}
           missing={missing} onSave={() => void saveEditor()} onCancel={closeEditor}
           deleteReferences={original === undefined ? [] : connectionReferences(settings, original)}
           onDelete={editor.kind === "edit" ? () => void deleteConnection() : undefined} />,

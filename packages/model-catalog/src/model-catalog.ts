@@ -247,6 +247,7 @@ function buildDescriptor(facts: DescriptorFacts, target: DescriptorTarget): LlmM
             : { supportsRequiredToolChoice: facts.supportsRequiredToolChoice }),
         availabilitySource: target.availabilitySource,
         metadataSource: target.metadataSource,
+        ...(facts.isTextGeneration === true && facts.supportsTools === true ? { agentCapabilitiesConfirmed: true } : {}),
         selectable,
         ...(unavailableReason === undefined ? {} : { unavailableReason }),
     };

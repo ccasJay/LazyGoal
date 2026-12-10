@@ -53,6 +53,30 @@ export function directoryValue<T>(read: Read<T> | undefined): T | undefined {
   return read === undefined || read.kind === "idle" ? undefined : read.value;
 }
 
+/**
+ * 在新桌面草稿中查找可以解释的预选项，不使用目录排序或相似显示名称。
+ *
+ * @param view - 当前草稿的来源和分组读取状态。读取失败或歧义时返回空。
+ * @example
+ * ```ts
+ * const candidate = initialDraftModel(view);
+ * ```
+ */
+export function initialDraftModel(view: ModelDirectoryView): { name: string; modelId: string } | undefined {
+  if (view.sources.kind !== "ready" || view.sources.value.sources.length !== 1) return;
+  const [source] = view.sources.value.sources;
+  if (!source?.name) return;
+  const group = view.groups.get(modelSourceKey(source.kind, source.name));
+  if (group?.kind !== "ready" || group.value.name !== source.name) return;
+  const selectable = group.value.models.filter(model => model.selectable);
+  const confirmed = selectable.filter(model => model.availabilitySource === "live" && model.agentCapabilitiesConfirmed === true
+    && Number.isSafeInteger(model.contextWindowTokens) && (model.contextWindowTokens ?? 0) > 0);
+  const recommended = source.endpointHost === "api.mistral.ai" && ["openai", "openai-compatible"].includes(source.kind)
+    ? confirmed.find(model => model.id === "mistral-small-latest") : undefined;
+  const chosen = recommended ?? (selectable.length === 1 ? confirmed[0] : undefined);
+  return chosen === undefined ? undefined : { name: source.name, modelId: chosen.id };
+}
+
 export function createModelDirectory(client: Pick<typeof browserApi, "listModels" | "listModelSources"> = browserApi) {
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();

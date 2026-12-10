@@ -118,8 +118,8 @@ export function createDesktopProjectRegistryPort(options: {
             return { ok: true, projects: await Promise.all(listed.projects.map(describe)) };
         },
 
-        async create(name: string): Promise<BrowserProjectRegistryMutationResult> {
-            return describeMutation(await options.registry.create(name), describe);
+        async create(name: string, directory?: string): Promise<BrowserProjectRegistryMutationResult> {
+            return describeMutation(await options.registry.create(name, directory), describe);
         },
 
         async addFolder(projectId: string, directory: string): Promise<BrowserProjectRegistryMutationResult> {

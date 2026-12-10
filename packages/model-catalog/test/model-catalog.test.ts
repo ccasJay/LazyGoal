@@ -667,3 +667,18 @@ test("在线空列表视为成功，不回退静态目录", async () => {
     });
     assert.deepEqual(await catalog.list(OPENAI_CONFIG), []);
 });
+
+test("首轮自动推荐要求文本与工具两项都明确支持", async () => {
+    const catalog = createLlmModelCatalog({
+        sources: [source({ discover: async () => [
+            { id: "chat", isTextGeneration: true, supportsTools: true },
+            { id: "unknown", supportsTools: true },
+            { id: "audio", isTextGeneration: false, supportsTools: true },
+        ] })], isProtocolImplemented: () => true,
+    });
+    const options = new Map((await catalog.list(OPENAI_CONFIG)).map(model => [model.id, model]));
+    assert.equal(options.get("chat")?.agentCapabilitiesConfirmed, true);
+    assert.equal(options.get("unknown")?.agentCapabilitiesConfirmed, undefined);
+    assert.equal(options.get("audio")?.agentCapabilitiesConfirmed, undefined);
+    assert.equal(options.get("audio")?.selectable, false);
+});

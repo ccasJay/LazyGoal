@@ -46,7 +46,7 @@ Goal 列表包含持久化的归档标记。Goal information 面板仅允许对�
 `createBrowserProjectRoutes` 只提供 `GET /api/projects` 与 `DELETE /api/projects/:projectId`：前者把已打开项目与登记名称委派给宿主端口，登记表损坏时返回 `500 project_registry_invalid`；后者关闭成功返回 `204`，上一实例仍在结算返回 `409 project_closing`，结算未完整完成返回 `500 project_close_failed`，未知项目视为已关闭。项目只能通过登记表路由创建与打开，按目录打开不再提供。
 
 `createBrowserProjectRegistryRoutes` 提供项目登记表的六条路由：`GET /api/project-registry` 返回 `{ projects }`；
-`POST /api/project-registry` 接收 `{ name }` 创建没有目录的项目；`POST /api/project-registry/:projectId/folders` 接收
+`POST /api/project-registry` 接收 `{ name, directory? }`，可在创建时一起登记主目录，不提供目录则创建空项目；`POST /api/project-registry/:projectId/folders` 接收
 `{ directory }` 添加目录；`DELETE /api/project-registry/:projectId/folders/:folderId` 移除目录；
 `PUT /api/project-registry/:projectId/main-folder` 接收 `{ folderId }`（或 `null` 清除）设置主目录；`POST
 /api/project-registry/:projectId/open` 打开实例。写操作都返回 `{ project }`。登记项携带登记表中的 `projectId`、`name`、
@@ -147,3 +147,5 @@ Goal 级架构图只为同一文件中可区分的函数或带所属类的成员
 Desktop 对已有常规文本额外提供显式编辑。编辑读取签发绑定项目实例、Goal、根、父目录、相对路径、文件节点及内容的版本。保存串行核对同一父目录内的 LazyGoal 写入，比较内容和节点后，由[单叶提交进程](../src/goal-file-commit.mjs)在已经确认的父目录内原子替换并复核。它保留常规权限位与所有权；检测到无法可靠复制的额外访问控制或系统标记时拒绝。不创建、移动或删除源文件。只编辑当前用户拥有且可写的单链接 UTF-8 文件，不支持混用的行结束符、敏感名或特殊权限位。外部进程不共享这个锁；可检测的变化拒绝保存，结果不明时不报告成功。项目私有区在替换前留下恢复副本，每个文件至多保留最近确认版本和一次未确认尝试。Desktop 规范化宿主配置的 Home，不接受 Home 下的项目数据或恢复目录重定向；恢复目录和记录均不通过 Files 暴露。
 
 认证后的项目 `/api/skills` 与 `/api/goals/:id/skills` 只提供该项目/Goal 的 Skill 目录及活动引用，不返回文件路径或正文，也不能传入宿主路径。未绑定或不再挂载的 Goal 根不返回项目级条目；宿主安装的全局条目独立发现。
+
+首个 Goal 的模型预选区分「可手选」与「已确认可用于 Agent」：只有目录明确支持文本生成及工具调用才给出 `agentCapabilitiesConfirmed`，未知能力不会投影为已确认。

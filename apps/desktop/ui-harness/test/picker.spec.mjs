@@ -17,10 +17,10 @@ const projectName = "picker-project";
 describe("desktop project picker", () => {
   it("creates a project from the picker, registers its main folder, and exits through the application quit path", async () => {
     await ui.waitForDisplayed(ui.PICKER_TITLE);
-    await ui.waitForText(ui.PICKER_TITLE, "Open a project");
+    await ui.waitForText(ui.PICKER_TITLE, "Give your agent a goal");
     await ui.saveViewportScreenshot(join(artifacts, "01-project-picker.png"));
 
-    // 新建项目直接进入项目概览：添加目录后由用户显式设为主目录。
+    // 新建项目直接进入项目概览：第一个目录自动成为主目录。
     await ui.createProject(projectName);
     assert.equal(await (await browser.$(ui.NEW_GOAL_BUTTON)).isExisting(), false);
     await ui.click('button[aria-label="Set up project folders"]');
@@ -29,10 +29,8 @@ describe("desktop project picker", () => {
     await ui.addProjectFolder(projectA);
     const folderPath = await realpath(projectA);
     await ui.waitForText(ui.FOLDER_PATH, folderPath);
-    assert.equal(await ui.hasText(ui.FOLDER_MAIN_TAG, "Main"), false, "新添加的目录还不是主目录");
-    await ui.click(`button[aria-label="Choose main folder in ${projectName}"]`);
-    await browser.waitUntil(async () => (await browser.$(ui.SET_MAIN_FOLDER_BUTTON)).isFocused());
-    await ui.setMainFolder();
+    await ui.waitForText(ui.FOLDER_MAIN_TAG, "Main");
+    assert.equal(await (await browser.$(ui.SET_MAIN_FOLDER_BUTTON)).isExisting(), false);
     await ui.saveViewportScreenshot(join(artifacts, "02-project-overview-main-folder.png"));
 
     await ui.click(ui.NEW_GOAL_BUTTON);

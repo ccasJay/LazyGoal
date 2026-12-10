@@ -1,5 +1,34 @@
 # LazyGoal
 
+LazyGoal 是开发者在本地仓库使用的 AI 工作台。把一件具体的事交给一个 **Goal**，在对话里看进度、检查文件和改动，之后可以回到同一个 Goal 接着做。不必先学习命令行或理解 Agent 的内部结构。
+
+**先试一个只读任务：** 在自己的示例仓库里问「找出这个项目运行测试的命令，告诉我依据，不要修改任何文件」。发送前可以在输入框旁核对模型；打开文件夹本身不会开始任务。对能写文件的任务，另行确认执行位置和权限。
+
+![LazyGoal 首次启动：选择模型连接和项目目录](docs/images/desktop-first-goal.png)
+
+## 启动和体验
+
+当前适合从源码在 **Apple Silicon Mac** 上体验完整桌面端；Linux amd64 构建是启动预览，不是等价的 Agent 运行环境。没有发布下载包也可以按下列步骤运行。准备 Node.js、Git、Rust 与 Xcode Command Line Tools；在刚克隆的仓库根目录执行：
+
+```bash
+git switch dev
+(
+  set -e
+  npm ci
+  for lockfile in apps/*/package-lock.json packages/*/package-lock.json benchmarks/package-lock.json; do
+    npm ci --prefix "${lockfile%/package-lock.json}"
+  done
+) && npm run desktop
+```
+
+- 有可用连接时直接点 **Open project folder…**，选择目录，进入尚未发送的 Goal 草稿。还没有连接时，可从首页选择预设，或进 **Settings → AI** 使用受支持的 ChatGPT 登录或自定义连接；创建项目并不要求 API Key。
+- 以支持能力发现的 Mistral 预设为例：**选择预设 → 输入凭据 → Save and choose folder… → 选择目录 → 填写任务 → Start Goal**。只有在没有歧义且目录证实支持文本、工具与上下文容量时才预选模型；其它情况先手选。网页授权、工作区位置或审批提示可能额外需要确认。
+- 返回时从侧栏进入原项目和 Goal，继续查看历史与文件。退出桌面程序会停止本机 sidecar，不意味着任务会在后台一直执行。
+
+个人 macOS 打包、升级和 Linux 启动预览见[桌面开发与打包文档](apps/desktop/README.md)。
+
+## 工程与模块
+
 LazyGoal 是 Goal 驱动、可恢复的 Agent Runtime。交互 Goal 在 LazyGoal Desktop 中使用；`node bin/lazygoal.cjs` 列出当前 CLI 命令，`metrics refresh --scope packages/runtime`（或 `apps/goal-server`、`apps/goal-board`）采集 ArchViewer CRAP 快照，评测命令从 `eval` 进入。依赖与常用脚本见 [package.json](./package.json)。
 
 确定性回归由 `npm test` 按 `packages/<pkg>/test/`、`apps/*/test/`、`benchmarks/**/test/` 与 `scripts/*.test.mjs` 发现测试；各单元以源码相对路径互相消费，不依赖项目构建产物，产物目录（`dist`/`lib`/`build`）不参与模块解析与依赖检查。
