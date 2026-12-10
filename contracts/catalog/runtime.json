@@ -42,7 +42,8 @@
           "TriggerActor",
           "TriggerTarget",
           "GoalUserAction",
-          "GoalActionJsonValue"
+          "GoalActionJsonValue",
+          "SkillSelection"
         ],
         "outputDirectory": "packages/storage/src/generated",
         "artifacts": {

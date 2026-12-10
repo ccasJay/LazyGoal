@@ -1554,6 +1554,68 @@
         "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
       },
       "role": "boundary-root"
+    },
+    {
+      "key": "tools/src/load-skill-input.ts#LoadSkillInput",
+      "declaration": "LoadSkillInput",
+      "source": {
+        "path": "packages/tools/src/load-skill-input.ts",
+        "line": 2
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/load-skill.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.load_skill.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "LoadSkillInput",
+        "declaredTypes": [
+          "LoadSkillInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/load-skill",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "LoadSkillInput",
+          "dataTypeModule": "../../load-skill-input",
+          "exportName": "loadSkillInputBinding",
+          "names": {
+            "schema": "loadSkillInputSchema",
+            "metadata": "loadSkillInputMetadata",
+            "validator": "validateLoadSkillInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
     }
   ]
 }

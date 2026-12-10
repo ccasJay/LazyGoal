@@ -118,6 +118,8 @@ export type {
     GoalModelSelection,
     CompletedRunRecord,
     GoalState,
+    SkillSelection,
+    ActiveSkill,
     GoalWorkflowState,
     HypothesisCreate,
     HypothesisUpdate,

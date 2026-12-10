@@ -1,4 +1,18 @@
 /**
+ * 显式选择的 Skill 身份；仅保存调用名和不可变版本，不携带正文、路径或任何工具权限。
+ * @example
+ * ```ts
+ * const selected: SkillSelection = { id: "project:review", version: "a".repeat(64) };
+ * ```
+ */
+export interface SkillSelection {
+    /** @pattern ^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$ */
+    readonly id: string;
+    /** @pattern ^[a-f0-9]{64}$ */
+    readonly version: string;
+}
+
+/**
  * GoalUserAction 中可提交的递归 JSON 值。
  *
  * @remarks
@@ -130,7 +144,7 @@ export type Trigger =
         readonly type: "work";
         readonly source: TriggerActor;
         readonly target: TriggerTarget;
-        readonly payload: { readonly action: "submitted"; readonly material: { readonly kind: "text"; readonly text: string } };
+        readonly payload: { readonly action: "submitted"; readonly material: { readonly kind: "text"; readonly text: string }; readonly skillSelection?: SkillSelection | null };
         readonly sentAt: string;
     }
     | {
@@ -267,6 +281,7 @@ export type Trigger =
         readonly target: TriggerTarget;
         readonly payload: {
             readonly action: "continue";
+            readonly skillSelection?: SkillSelection | null;
             readonly runId: string;
             readonly content: string;
             readonly reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";

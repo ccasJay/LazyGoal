@@ -1,3 +1,4 @@
+import { renderSkillInput, type RequestSkills } from "./skill-input";
 import type { NativeConversationIdentity } from "../../model-contracts/src/index";
 import { readModelMessageText, type LLMMessage, type LLMRequest } from "../../llm-core/src/index";
 import type { Goal } from "../../runtime/src/domain";
@@ -157,6 +158,8 @@ export function createStageMessages(
  * ```
  */
 export interface ModelOutputRequestPlan<Result = AgentDecision> {
+    /** 实际发送的临时 Skill 消息位置；仅诊断副本替换为元数据。 */
+    readonly diagnosticSkill?: { readonly index: number; readonly recorded: string };
     /** 渲染完成且计入预算的单轮 LLM 请求。 */
     readonly request: LLMRequest;
     /** 专门用于解析该响应的契约包。 */
@@ -307,6 +310,8 @@ async function compactConversation(
  * @param stageContext - Think 目标、已提交 Think 历史或 Decide 的 Think 控制开关。
  * @param nativeConversationIdentity - 原生 Adapter 的回放身份；仅 Decide 使用，工具参数替代顶层输出 Schema。
  * @param exposedToolIds - Runtime 持久化的本 Run 可见工具集合；省略时读取 Goal Run 状态。
+ * @param readSkills - 仅正常 Decide / Think 时调用，按已提交的 Goal 引用核验本轮资料。
+ * @param modelContextPolicy - 当前绑定实际使用的计量单位、输入预算与输出预留，用于最终请求检查。
  * @returns 完成上下文裁剪与渲染后的单轮 LLM 请求。
  * @throws Goal 不处于 running executing 阶段时抛出；渲染失败同样在调用前抛出。
  */
@@ -324,7 +329,8 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     stageContext?: StepPromptStageContext,
     nativeConversationIdentity?: NativeConversationIdentity,
     exposedToolIds: readonly string[] = goal.state.run.exposedToolIds,
-    characterPolicy?: ModelContextBudgetPolicy,
+    readSkills?: () => Promise<RequestSkills | undefined>,
+    modelContextPolicy?: ModelContextBudgetPolicy,
 ): Promise<ModelOutputRequestPlan<Result>> {
     const visibleTools = tools.filter((tool) => exposedToolIds.includes(tool.id));
     const stageMessages = createStageMessages(stage, stageContext);
@@ -395,6 +401,10 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
                 },
             );
 
+    // Runner 在每次普通调用前也会登记一次尝试；只有已提交失败反馈才表示纠错重试。
+    const correction = goal.state.run.pendingModelRepair?.latestFeedbackEventId !== undefined;
+    const skills = !isInitialCheckpoint && goal.state.run.purpose !== "spec" && !correction
+        ? await readSkills?.() : undefined;
     return renderFinalRequest(
         assembled.view,
         renderer,
@@ -407,7 +417,8 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         stage,
         nativeConversationIdentity,
         latestSteer,
-        characterPolicy,
+        skills,
+        modelContextPolicy,
     );
 }
 
@@ -424,8 +435,14 @@ function renderFinalRequest<Result = AgentDecision>(
     stage: PromptStage = view.prompt.stage,
     nativeIdentity?: NativeConversationIdentity,
     latestSteer?: string,
-    characterPolicy?: ModelContextBudgetPolicy,
+    skills?: RequestSkills,
+    modelContextPolicy?: ModelContextBudgetPolicy,
 ): ModelOutputRequestPlan<Result> {
+    const skillInput = skills ? renderSkillInput(skills) : undefined;
+    const hardOverflow = (request: LLMRequest): ModelContextHardOverflowError =>
+        skillInput && request.messages.includes(skillInput.message)
+            ? Object.assign(new ModelContextHardOverflowError("The request with its Skill context exceeds the input budget."), { contextSource: "skill" })
+            : new ModelContextHardOverflowError();
     let currentBundle = initialBundle;
     let currentToolDeclarations = initialToolDeclarations;
     let sectionPlan: DynamicSectionUpdatePlan;
@@ -454,6 +471,7 @@ function renderFinalRequest<Result = AgentDecision>(
             sectionPlan.requestMessages,
             stageMessages,
             latestSteer,
+            targetView.contextEpoch?.control.status === "checkpoint_required" ? undefined : skillInput?.message,
         );
         return {
             ...request,
@@ -492,6 +510,9 @@ function renderFinalRequest<Result = AgentDecision>(
             : req,
         bundle,
         toolDeclarations,
+        ...(skillInput && req.messages.includes(skillInput.message) ? {
+            diagnosticSkill: { index: req.messages.indexOf(skillInput.message), recorded: skillInput.recorded },
+        } : {}),
         modelContextFrame: {
             stage: targetView.prompt.stage,
             epochNumber: targetView.contextEpoch.epochNumber,
@@ -502,18 +523,30 @@ function renderFinalRequest<Result = AgentDecision>(
     });
 
     const planner = modelCapabilities === undefined ? undefined : new TokenBudgetPlanner(modelCapabilities);
-    if (planner === undefined && characterPolicy === undefined) {
+    if (planner === undefined && modelContextPolicy === undefined) {
         const candidate = omitCoveredProcessMessages(view);
-        return finalizePlan(render(candidate, currentBundle), currentBundle, currentToolDeclarations, candidate);
+        const request = render(candidate, currentBundle);
+        if (skillInput && request.messages.includes(skillInput.message)) throw hardOverflow(request);
+        return finalizePlan(request, currentBundle, currentToolDeclarations, candidate);
     }
-    if (planner === undefined && characterPolicy?.estimator.unit !== "character") {
+    if (planner === undefined && modelContextPolicy?.estimator.unit !== "character") {
         throw new RangeError("Character fallback requires a character estimator");
     }
-    const overBudget = planner === undefined
-        // 按无缩进的传输结构计字符；阅读用的稳定 JSON 缩进不是模型输入。
-        ? (request: LLMRequest) => characterPolicy!.estimator.estimate(JSON.stringify(request))
-            > characterPolicy!.modelInputBudget - characterPolicy!.responseReserve
-        : (request: LLMRequest) => planner.measure(request).hardOverflow;
+    const overBudget = (request: LLMRequest): boolean => {
+        if (planner === undefined) {
+            // 按无缩进的传输结构计字符；阅读用的稳定 JSON 缩进不是模型输入。
+            const policy = modelContextPolicy!;
+            return policy.estimator.estimate(JSON.stringify(request)) > policy.modelInputBudget - policy.responseReserve;
+        }
+        const measured = planner.measure(request);
+        if (measured.hardOverflow) return true;
+        if (!modelContextPolicy || !skillInput || !request.messages.includes(skillInput.message)) return false;
+        const estimator = modelContextPolicy.estimator;
+        const input = estimator === planner.capabilities.tokenEstimator
+            ? measured.inputTokens
+            : estimator.estimate(estimator.unit === "character" ? JSON.stringify(request) : request);
+        return input > modelContextPolicy.modelInputBudget - modelContextPolicy.responseReserve;
+    };
     const units = currentEpochConversationUnits(view);
     const latest = units.length === 0 ? undefined : units[units.length - 1]!;
     const olderConversation = units.length <= 1 ? [] : units.slice(0, -1);
@@ -588,7 +621,7 @@ function renderFinalRequest<Result = AgentDecision>(
     }
 
     if (overflow) {
-        throw new ModelContextHardOverflowError();
+        throw hardOverflow(request);
     }
 
     return finalizePlan(request, currentBundle, currentToolDeclarations, buildCandidateView());

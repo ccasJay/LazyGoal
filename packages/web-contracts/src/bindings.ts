@@ -5,6 +5,7 @@
  * 绑定由 Catalog 生成，身份、版本、Schema 与校验器随制品固定；调用方在 JSON 边界使用 `read(value, "strip")`。
  */
 
+export { browserSkillCatalogBinding } from "./generated/skill-catalog-binding";
 export { browserGoalListBinding } from "./generated/goal-list-binding";
 export { browserGoalListItemBinding } from "./generated/goal-list-item-binding";
 export { browserGoalSessionBinding } from "./generated/goal-session-binding";

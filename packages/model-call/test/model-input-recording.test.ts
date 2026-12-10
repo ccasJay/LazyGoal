@@ -56,3 +56,36 @@ test("configured model input storage failure prevents sending an unrecorded requ
     await assert.rejects(executor.execute({ goal, authorizedTools: [], workingMemory: currentWorkingMemory }), /storage unavailable/);
     assert.equal(calls, 0);
 });
+
+test("Skill 正文只在真实主模型请求中出现，不写入原始输入诊断、轨迹或可重放 frame", async () => {
+    const renderer = await createDefaultPromptBundleRenderer();
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, id: "skill-goal", runId: "skill-run", intent: "Review local work.",
+        promptBundleVersion: 1, ...currentProtocols, profile: { id: "p", systemPrompt: "Test.", instructions: [], toolIds: [] },
+    });
+    const goal = { ...created, state: { ...created.state, run: { ...created.state.run, status: "running" as const } } };
+    const saved: ModelInputRecord[] = [];
+    const traces: TraceRecord[] = [];
+    const marker = "UNIQUE_SKILL_BODY_4811";
+    let calls = 0;
+    for (const withInputStore of [true, false]) {
+        const executor = new LLMStepExecutor({ renderer, contextCompactor: new DropOldestContextCompactor(),
+            trajectoryContextAssembler: createCurrentContextAssembler(),
+            readSkills: async () => ({ catalog: [], active: { id: "project:example", version: "a".repeat(64), body: marker } }),
+            traceSink: { append: async record => { traces.push(record); } },
+            ...(withInputStore ? { modelInputStore: { append: async (record: ModelInputRecord) => { saved.push(record); }, read: async () => saved } } : {}),
+            adapter: { generate: async request => {
+                const matches = request.messages.filter(message => JSON.stringify(message).includes(marker));
+                assert.equal(matches.length, 1); assert.equal(matches[0]!.role, "user");
+                calls++;
+                return textResponse("Ready.");
+            } },
+        });
+        const result = await executor.think({ goal, authorizedTools: [], workingMemory: currentWorkingMemory, thinkGoal: "Review.",
+            executionUnitId: "skill-unit", thinkHistory: [] });
+        assert.doesNotMatch(JSON.stringify(result.modelContextFrame), new RegExp(marker));
+    }
+    assert.equal(calls, 2);
+    assert.match(JSON.stringify(saved), /Skill content not recorded/);
+    assert.doesNotMatch(JSON.stringify([saved, traces, goal]), new RegExp(marker));
+});

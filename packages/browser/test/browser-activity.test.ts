@@ -882,3 +882,16 @@ test("Activity 中的模型正文携带 Runtime 来源键，其它来源不带",
     assert.equal(byId.get("msg-stage"), "stage_output:unit-1:2");
     assert.equal(byId.get("msg-user"), undefined, "用户输入不携带正文来源键");
 });
+
+test("Activity 展示 Skill 换版的恢复动作而不泄露路径、错误详情或误报模型格式错误", async () => {
+    const initial = createTestGoal();
+    const goal = { ...initial, state: { ...initial.state, run: { ...initial.state.run, status: "failed" as const,
+        committedThroughSequence: 1 } } };
+    const event = allocateImmutableEvent({ goalId: goal.id, runId: goal.state.run.id, phase: "executing", eventType: "run_failed",
+        payload: { type: "run_failed", code: "CONTEXT_ASSEMBLY_FAILED", message: "SKILL_UNAVAILABLE: DO_NOT_FORWARD_PRIVATE_PATH" } }, 1);
+    const result = await readBrowserGoalActivity(goal.id, {}, { restore: async () => goal }, async () =>
+        ({ committed: [event], uncommittedTail: [] }));
+    assert.ok(result.ok);
+    assert.match(result.page.runs[0]!.terminalDetail!.message, /Remove or reselect/);
+    assert.doesNotMatch(JSON.stringify(result.page), /DO_NOT_FORWARD|format/);
+});

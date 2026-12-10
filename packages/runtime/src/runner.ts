@@ -38,7 +38,7 @@ import type {
     AssistantMessagePurpose,
     GoalMessageSource,
 } from "./domain";
-import { resolveWaitingFor } from "./domain";
+import { isSkillSelection, resolveWaitingFor } from "./domain";
 import {
     appendGoalMessage,
     appendGoalMessageTextDelta,
@@ -658,7 +658,8 @@ function isProtocolError(error: unknown): boolean {
  * 重新请求同一阶段不会改变结果。
  */
 function isModelContextSourceError(error: unknown): boolean {
-    return isRecord(error) && error.code === "MODEL_CONTEXT_SOURCE_ERROR";
+    return isRecord(error) && (error.code === "MODEL_CONTEXT_SOURCE_ERROR" || error.code === "SKILL_UNAVAILABLE"
+        || error.code === "MODEL_CONTEXT_HARD_OVERFLOW" && error.contextSource === "skill");
 }
 
 function toStableExecutionError(error: unknown): RunnerExecutionError | undefined {
@@ -1646,6 +1647,8 @@ class RunExecutor {
                     ? "STEER_CONFLICT"
                     : "QUEUED_MESSAGE_NOT_FOUND" };
             }
+            // Skill 绑定属于完整的下一次用户输入；把该消息变成当前 Run 的普通 Steer 会丢失或提前应用绑定。
+            if (queuedMessage?.skillSelection !== undefined) return { ok: false, error: "STEER_CONFLICT" };
             const steerInputs: readonly RunSteerInput[] = [
                 ...(run.steerInputs ?? []),
                 { messageId, status: "pending", content },
@@ -4779,9 +4782,10 @@ class RunExecutor {
                 this.toolRegistry,
             );
             throwIfAborted(control);
-            return goal.state.run.purpose === "spec"
-                ? definitions.filter((definition) => definition.isReadOnly)
-                : definitions;
+            const spec = goal.state.run.purpose === "spec";
+            const skillAllowed = !spec && (goal.definition.triggerContext?.authorization.toolIds.includes("load_skill") ?? true);
+            return definitions.filter(definition => (!spec || definition.isReadOnly)
+                && (definition.id !== "load_skill" || skillAllowed));
         } catch (error) {
             if (isExecutionAbortedError(error)) {
                 throw error;
@@ -5091,7 +5095,19 @@ class RunExecutor {
                             },
                         };
                     })();
-                return this.withRun(latest, observedRun);
+                const observed = this.withRun(latest, observedRun);
+                if (prepared.action.toolId === "load_skill" && observation.kind === "success") {
+                    const ref = observation.output;
+                    const input = prepared.action.input;
+                    if (!isSkillSelection(input) || !isRecord(ref) || ref.source !== "agent"
+                        || ref.id !== input.id || ref.version !== input.version) {
+                        throw new RunnerExecutionError("TOOL_EXECUTION_ERROR", "Invalid Skill receipt.");
+                    }
+                    if (observed.state.activeSkill?.source === "user") return observed;
+                    return { ...observed, state: { ...observed.state,
+                        activeSkill: { id: input.id, version: input.version, source: "agent" } } };
+                }
+                return observed;
             },
             ...(control === undefined ? {} : { control }),
         });

@@ -5,6 +5,7 @@ import type {
   BrowserGoalSessionState,
   BrowserSessionState,
   BrowserSessionInputCommand,
+  BrowserSkillSelection,
 } from "../../../../packages/web-contracts/src/index";
 import {
   type ModelPickerTarget,
@@ -72,8 +73,10 @@ export function useRunCommands({
   const stoppingRunId = pendingSessionInput?.input.kind === "interrupt" ? pendingSessionInput.input.runId : null;
 
   const submitDraftMessage = useCallback(
-    async (content: string, reasoningEffort?: BrowserReasoningEffort): Promise<boolean> => {
-      const dispatched = await dispatchBrowserInput(content);
+    async (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null): Promise<boolean> => {
+      const dispatched = skillSelection === undefined || content.trimStart().startsWith("//")
+        ? await dispatchBrowserInput(content)
+        : { kind: "text" as const, content };
       if (dispatched.kind === "error") {
         setCommandError(dispatched.message);
         return false;
@@ -117,6 +120,7 @@ export function useRunCommands({
         modelId,
         ...(name === undefined ? {} : { name }),
         ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+        ...(skillSelection === undefined ? {} : { skillSelection }),
       });
       if (receipt.status === "accepted" || receipt.status === "existing") {
         onDraftCreated(goalId);
@@ -333,7 +337,7 @@ export function useRunCommands({
    * @remarks 提交绑定当前终态 Run 身份；结果不明时保留原身份供按 `inputId` 核验，
    * 不生成第二个 Run。非手动来源或未结算 Goal 由后端拒绝。
    */
-  const submitContinuation = useCallback(async (content: string, reasoningEffort?: BrowserReasoningEffort): Promise<boolean> => {
+  const submitContinuation = useCallback(async (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null): Promise<boolean> => {
     if (!session || commandBusy) return false;
     if (!session.continuation?.available) return false;
     const text = content.trim();
@@ -345,6 +349,7 @@ export function useRunCommands({
       runId: session.currentRunId,
       content: text,
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+      ...(skillSelection === undefined ? {} : { skillSelection }),
     });
     if (receipt.status === "rejected") {
       setCommandError(errorMessage(new BrowserApiError(receipt.error, 0, receipt.refresh === true)));

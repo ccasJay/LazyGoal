@@ -768,6 +768,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                     <Popover open={app.modelPickerTarget !== null} onOpenChange={open => { if (!open) app.setModelPickerTarget(null); }}>
                       <GoalSession activeGoal={app.activeGoal} goals={app.goals} workspaceRoot={workspaceRoot}
                         draftText={app.draftText} onDraftTextChange={app.setDraftText}
+                        draftSkill={app.draftSkill} onDraftSkillChange={app.setDraftSkill}
                         onSelectGoal={selectGoal} onViewArchitecture={() => openTool("architecture")} onChangeArchive={app.onChangeArchive}
                         renderPermissionControl={app.renderPermissionControl} onRevokeExemption={app.revokeExemption}
                         onDeleteGoal={app.onDeleteGoal} manageBusyId={app.manageBusyId} visibleTab={visibleSessionTab}

@@ -8,6 +8,7 @@ import type { ModelInputSelection } from "./model-input-inspector";
 import type { TrajectoryEventDetailState } from "./hooks/useTrajectoryEventDetail";
 import { EventSummary } from "./trajectory-event-summary";
 import { resolveActiveDetailTab } from "./trajectory-tab-memory";
+import { skillIdentity } from "./composer-skills";
 import { trajectoryStepLabel } from "./trajectory-display-step";
 
 /**
@@ -308,6 +309,7 @@ function SummaryTabContent({ detail, selectedEntry, selectedModelCallId, onInspe
     <>
       {summaryVisible(detail.event.eventType) && <p>{detail.event.eventType.replaceAll("_", " ")}</p>}
       <ModelPromptControl callId={selectedModelCallId} eventType={detail.event.eventType} onInspectInput={onInspectInput} />
+      <RecordedSkillCall detail={detail} />
       <EventSummary event={detail.event} />
       <ObservationStatus detail={detail} />
       <ParentActionRelationship entry={selectedEntry} />
@@ -318,6 +320,21 @@ function SummaryTabContent({ detail, selectedEntry, selectedModelCallId, onInspe
       </dl>
     </>
   );
+}
+
+function RecordedSkillCall({ detail }: { readonly detail: BrowserTrajectoryDetail }) {
+  const payload = detail.event.payload as Readonly<Record<string, unknown>>;
+  const toolId = payload.toolId ?? detail.toolFinished?.payload.toolId;
+  if (toolId !== "load_skill") return null;
+  const input = detail.input ?? payload.input;
+  const id = typeof input === "object" && input !== null && "id" in input ? input.id : undefined;
+  const skill = typeof id === "string" ? skillIdentity(id) : undefined;
+  if (skill === undefined) return null;
+  return <dl className="ui-fields">
+    <div><dt>Skill</dt><dd>{skill.name}</dd></div>
+    <div><dt>Location</dt><dd>{skill.location}</dd></div>
+    <div><dt>Invocation</dt><dd>Agent tool call</dd></div>
+  </dl>;
 }
 
 function ModelPromptControl({ callId, eventType, onInspectInput }: {

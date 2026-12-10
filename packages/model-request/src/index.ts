@@ -37,3 +37,5 @@ export type {
 } from "./dynamic-section-diff";
 
 export { requestRequiresContextCheckpoint } from "./request-inspection";
+
+export type { RequestSkills } from "./skill-input";

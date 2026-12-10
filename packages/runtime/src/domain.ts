@@ -1,3 +1,32 @@
+import type { SkillSelection } from "./trigger";
+export type { SkillSelection } from "./trigger";
+
+/**
+ * Goal 已提交的 Skill 绑定；来源不改变权限，正文不进入快照。
+ * @example
+ * ```ts
+ * const active: ActiveSkill = { id: "global:review", version: "a".repeat(64), source: "user" };
+ * ```
+ */
+export interface ActiveSkill extends SkillSelection {
+    readonly source: "user" | "agent";
+}
+
+/** 在真实用户输入提交时替换或移除绑定；未携带选择的普通消息保留原状态。 */
+export function applyUserSkillSelection(state: GoalState, selection: SkillSelection | null | undefined): GoalState {
+    if (selection === undefined) return state;
+    const { activeSkill: _prior, ...rest } = state;
+    return selection === null ? rest : { ...rest, activeSkill: { id: selection.id, version: selection.version, source: "user" } };
+}
+
+/** 校验不可信输入边界的最小 Skill 引用，不接受正文、任意路径或额外权限字段。 */
+export function isSkillSelection(value: unknown): value is SkillSelection {
+    if (typeof value !== "object" || value === null || !("id" in value) || !("version" in value)) return false;
+    return Object.keys(value).length === 2 && typeof value.id === "string" && typeof value.version === "string"
+        && /^(?:global|project):[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value.id)
+        && value.id.split(":")[1]!.length <= 64 && /^[a-f0-9]{64}$/.test(value.version);
+}
+
 import type { AgentProfile } from "./agent-profile";
 import type { JsonValue } from "../../contracts/src/index";
 import { randomUUID } from "node:crypto";
@@ -1185,6 +1214,8 @@ export const DEFAULT_GOAL_MODEL_SELECTION: GoalModelSelection = Object.freeze({
  * ```
  */
 export interface GoalState {
+    /** 当前 Goal 的绑定。未设置表示没有启用 Skill。 */
+    readonly activeSkill?: ActiveSkill;
     /**
      * Goal 级单调提交修订。
      *

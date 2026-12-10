@@ -1,5 +1,5 @@
 import { constants, type BigIntStats } from "node:fs";
-import { lstat, open, readdir, realpath, type FileHandle } from "node:fs/promises";
+import { lstat, open, opendir, readdir, realpath, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join, posix } from "node:path";
 import { createHash } from "node:crypto";
 import type { BrowserGoalDirectoryPage } from "../../web-contracts/src/index";
@@ -145,8 +145,8 @@ export function checkEditableLineEndings(text: string): void {
     if (new Set(text.match(/\r\n|\r|\n/gu) ?? []).size > 1) throw new GoalFileError("file_mixed_line_endings", 415);
 }
 
-async function verifiedText(path: string, { handle, stats }: Opened) {
-    if (stats.size > GOAL_TEXT_MAX_BYTES) throw new GoalFileError("file_too_large", 413);
+async function verifiedText(path: string, { handle, stats }: Opened, limit = GOAL_TEXT_MAX_BYTES) {
+    if (stats.size > limit) throw new GoalFileError("file_too_large", 413);
     const bytes = Buffer.alloc(Number(stats.size) + 1);
     let size = 0;
     while (size < bytes.length) {
@@ -162,9 +162,24 @@ async function verifiedText(path: string, { handle, stats }: Opened) {
     return text;
 }
 
-export async function readGoalText(root: BoundGoalFileRoot, path: string): Promise<string> {
+export async function readGoalText(root: BoundGoalFileRoot, path: string, limit = GOAL_TEXT_MAX_BYTES): Promise<string> {
     checkRelativePath(path, false);
-    return withEntry(root, path, false, entry => verifiedText(path, entry));
+    return withEntry(root, path, false, entry => verifiedText(path, entry, Math.min(limit, GOAL_TEXT_MAX_BYTES)));
+}
+
+/** 在受限根中枚举有限个直接子目录；超限整体拒绝，避免截断后的结果随目录顺序变化。 */
+export async function listBoundedDirectories(root: BoundGoalFileRoot, path: string, limit: number): Promise<string[]> {
+    checkRelativePath(path, false);
+    return withEntry(root, path, true, async ({ handle, path: full }) => {
+        const iterator = await opendir(process.platform === "linux" ? `/proc/self/fd/${handle.fd}` : full);
+        const names: string[] = [];
+        let scanned = 0;
+        for await (const entry of iterator) {
+            if (++scanned > limit) throw new GoalFileError("directory_limit_exceeded", 413);
+            if (entry.isDirectory()) names.push(entry.name);
+        }
+        return names.sort();
+    });
 }
 
 /** 只打开已有、当前用户所有的普通文本；返回提交进程重验所需的实际节点与版本。 */

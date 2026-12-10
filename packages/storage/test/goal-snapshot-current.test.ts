@@ -51,6 +51,17 @@ function snapshotPath(directory: string, goalId: string): string {
     return goalSnapshotPath(directory, goalId);
 }
 
+test("snapshot roundtrips valid Skill identity without local paths and rejects invalid bindings", () => {
+    const current = createCurrentGoal();
+    const valid = { id: "global:review", version: "b".repeat(64), source: "agent" as const };
+    const encoded = goalSnapshotCodec.encode({ ...current, state: { ...current.state, activeSkill: valid } });
+    assert.deepEqual(goalSnapshotCodec.decode(encoded).state.activeSkill, valid);
+    for (const invalid of [{ ...valid, id: "project:../review" }, { ...valid, version: "latest" },
+        { ...valid, source: "host" }, { ...valid, body: "not stored" }]) {
+        assert.throws(() => goalSnapshotCodec.decode({ ...encoded, state: { ...encoded.state, activeSkill: invalid } }));
+    }
+});
+
 test("historical Goal Snapshot versions are rejected without mutation", () => {
     const encoded = goalSnapshotCodec.encode(createCurrentGoal());
 

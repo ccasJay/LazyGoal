@@ -5,6 +5,7 @@ import type {
   BrowserGoalListItem,
   BrowserModelCatalog,
   BrowserModelOption,
+  BrowserSkillSelection,
 } from "../../../../packages/web-contracts/src/index";
 import { readAccessToken, subscribeAccessToken } from "../api";
 import { isDesktopRuntime } from "../api-connection";
@@ -32,6 +33,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
   const [trajectoryTarget, setTrajectoryTarget] = useState<{ runId: string; executionUnitId: string; nonce: number } | null>(null);
   const [sessionTab, setSessionTab] = useState<SessionTab>("Activity");
   const [draftText, setDraftText] = useState("");
+  const [draftSkill, setDraftSkill] = useState<BrowserSkillSelection | null>();
 
   const control = useControlIntents();
 
@@ -303,6 +305,8 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     goalsLoaded: control.state.resources.goals !== undefined,
     draftText,
     setDraftText,
+    draftSkill,
+    setDraftSkill,
     workspaceContext,
     selectGoal: (id: string) => {
       modelSelectionManager.setModelPickerTarget(null);

@@ -407,6 +407,20 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .composer-mode-exit { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-small); background: transparent; color: var(--muted); cursor: pointer; }
 .composer-mode-exit:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
 .composer textarea { display: block; flex: 1 1 auto; width: 100%; min-width: 0; height: auto; min-height: 34px; max-height: min(240px, 30dvh); field-sizing: content; resize: none; padding: 2px 0; border: 0; border-radius: var(--radius-control); outline: none; background: none; color: var(--text); font-family: inherit; font-size: var(--font-size-base); line-height: 22px; }
+.composer-skill-heading { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); justify-content: space-between; padding: var(--space-1) var(--space-2); color: var(--text); font-size: var(--font-size-xs); font-weight: 600; }
+.composer-skill-heading span, .composer-skill-origin { color: var(--muted); font-size: var(--font-size-xs); font-weight: 500; }
+.composer-skill-options { max-height: min(240px, 33dvh); overflow-y: auto; }
+.command-candidate.composer-skill-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-2); padding: var(--space-2); cursor: pointer; }
+.composer-skill-option .command-candidate-name { min-width: 0; overflow-wrap: anywhere; }
+.composer-skill-option .command-candidate-description { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.composer-skill-unavailable { display: flex; align-items: center; gap: var(--space-2); justify-content: space-between; }
+.composer-skill-chips { flex-wrap: wrap; }
+.composer-skill-chips .composer-mode-chip { flex-wrap: wrap; height: auto; min-height: 24px; max-width: 100%; padding-block: 2px; }
+.composer-skill-chips svg, .composer-skill-trigger { flex-shrink: 0; }
+.composer-skill-chips strong { max-width: 100%; overflow-wrap: anywhere; }
+.composer-skill-chips .composer-mode-chip span { color: var(--text-secondary); font-weight: 400; }
+.composer .composer-skill-trigger { min-height: 30px; width: 26px; padding: 0; color: var(--text-secondary); }
+.composer .composer-skill-trigger[aria-expanded="true"] { color: var(--accent-ink); background: var(--accent-soft); }
 .composer-textarea-wrap { width: 100%; min-width: 0; }
 @supports not (field-sizing: content) {
   .composer-textarea-wrap { display: grid; grid-template-columns: minmax(0, 1fr); }

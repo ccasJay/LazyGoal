@@ -1,3 +1,4 @@
+import { isSkillSelection } from "../../../../packages/runtime/src/domain";
 import { isRecord } from "../../../../packages/contracts/src/index";
 import type { SessionInput, SessionInputRejectionCode } from "../../../../packages/runtime/src/session-input";
 
@@ -35,7 +36,10 @@ export function isWorkerQueueInputOutcome(value: unknown): value is WorkerQueueI
 export function readWorkerQueueInput(value: unknown): WorkerQueueInput | undefined {
     if (!isRecord(value) || typeof value.inputId !== "string") return undefined;
     if (value.kind === "message" && typeof value.content === "string" && typeof value.enqueueForRunId === "string") {
-        return { kind: "message", inputId: value.inputId, content: value.content, enqueueForRunId: value.enqueueForRunId };
+        const selection = value.skillSelection;
+        if (selection != null && !isSkillSelection(selection)) return undefined;
+        return { kind: "message", inputId: value.inputId, content: value.content, enqueueForRunId: value.enqueueForRunId,
+            ...(selection === undefined ? {} : { skillSelection: selection }) };
     }
     if (value.kind !== "queue_control" || typeof value.queueRevision !== "number"
         || (value.action !== "continue" && value.action !== "clear" && value.action !== "remove")

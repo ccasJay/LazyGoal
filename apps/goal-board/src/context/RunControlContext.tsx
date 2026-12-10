@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import type { ReactNode } from "react";
-import type { BrowserReasoningEffort } from "../../../../packages/web-contracts/src/index";
+import type { BrowserReasoningEffort, BrowserSkillSelection } from "../../../../packages/web-contracts/src/index";
 import type { ControlIntents } from "../hooks/useControlIntents";
 
 /**
@@ -32,7 +32,8 @@ export interface RunControlContextValue {
   readonly draftGoalBusy: boolean;
   readonly setCommandError: (error: string | null) => void;
   readonly stoppingRunId: string | null;
-  readonly onSubmitDraftMessage: (content: string, reasoningEffort?: BrowserReasoningEffort) => Promise<boolean>;
+  /** 新建 Goal；未选择技能时省略，明确选择时随原收据一并提交。 */
+  readonly onSubmitDraftMessage: (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null) => Promise<boolean>;
   readonly onInterrupt: () => Promise<void>;
   /** 恢复快照可能重复外部副作用时，要求调用者明确传入确认。 */
   readonly onSubmitResume: (acknowledgeUnknownEffects?: boolean) => Promise<void>;
@@ -40,8 +41,8 @@ export interface RunControlContextValue {
   readonly onRetryFailedRun: (runId: string) => Promise<void>;
   /** 在 blocked 等待提交显式文本，解除等待并继续同一 Run。 */
   readonly onSubmitBlockedMessage: (content: string) => Promise<boolean>;
-  /** 向已结算终态的手动 Goal 提交普通消息；返回是否已持久受理。 */
-  readonly onSubmitContinuation: (content: string, reasoningEffort?: BrowserReasoningEffort) => Promise<boolean>;
+  /** 向已结算终态的手动 Goal 提交消息及可选的下一 Run 技能选择；返回是否已持久受理。 */
+  readonly onSubmitContinuation: (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null) => Promise<boolean>;
   /** 向已结算终态的手动 Goal 提交一条 Spec Writing 需求；返回是否已持久受理。 */
   readonly onSubmitSpec: (requirement: string) => Promise<boolean>;
   /** 向运行中的 Run 提交一条 Steer 指导消息；返回是否已持久受理。 */

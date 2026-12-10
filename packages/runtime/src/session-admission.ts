@@ -257,6 +257,7 @@ export class SessionInputAdmission {
                 const queue = goal.state.messageQueue;
                 const status = goal.state.run.status;
                 const startsFreshRun = isRunEnded(status) && (queue?.items.length ?? 0) === 0;
+                const skillBinding = input.skillSelection === undefined ? {} : { skillSelection: input.skillSelection };
                 const nextGoal: Goal = {
                     ...goal,
                     state: {
@@ -266,6 +267,7 @@ export class SessionInputAdmission {
                             inputId: input.inputId,
                             content: input.content,
                             sequence,
+                            ...skillBinding,
                         }),
                     },
                 };

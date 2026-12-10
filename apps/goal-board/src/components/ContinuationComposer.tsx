@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from "react";
-import type { BrowserGoalSessionState } from "../../../../packages/web-contracts/src/index";
+import type { BrowserGoalSessionState, BrowserSkillSelection } from "../../../../packages/web-contracts/src/index";
+import type { ComposerSkillControls } from "../composer-skills";
 import type { MetricsState } from "../types";
 import { workbenchReasonText, type WorkbenchAction } from "../workbench-actions";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
@@ -40,6 +41,7 @@ export function ContinuationComposer({
   composerMode = "default",
   onComposerModeChange,
   textareaRef,
+  skills,
   submitBlocked = false,
 }: {
   readonly session: BrowserGoalSessionState;
@@ -54,8 +56,9 @@ export function ContinuationComposer({
   readonly draft: string;
   readonly onDraftChange: React.Dispatch<React.SetStateAction<string>>;
   /** 按提交时的草稿版本清除已成功发送的文字。 */
-  readonly onDraftSent?: () => void;
-  readonly onSubmit: (content: string) => Promise<boolean>;
+  readonly onDraftSent?: (includedSkill: boolean) => void;
+  readonly onSubmit: (content: string, skillSelection?: BrowserSkillSelection | null) => Promise<boolean>;
+  readonly skills?: ComposerSkillControls;
   readonly permissionControls: ReactNode;
   readonly supervisor: boolean;
   readonly onOpenModelPicker: () => void;
@@ -83,6 +86,7 @@ export function ContinuationComposer({
       composerMode={composerMode}
       onComposerModeChange={onComposerModeChange}
       textareaRef={textareaRef}
+      skills={skills}
       submitLabels={{ idle: "Send message", busy: "Sending message", empty: "Type a message to send" }}
       footerControls={permissionControls}
       sendControls={

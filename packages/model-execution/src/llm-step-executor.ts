@@ -18,7 +18,7 @@ import type {
 } from "../../runtime/src/step-executor";
 import type { ContextCompactor } from "../../context-budget/src/index";
 import type { ModelConversationMessage } from "../../model-view/src/index";
-import { buildStepRequest } from "../../model-request/src/index";
+import { buildStepRequest, type RequestSkills } from "../../model-request/src/index";
 import { LLMResponseProtocolError } from "../../model-response/src/index";
 import type { PromptBundleRenderer } from "../../prompt-renderer/src/index";
 import type { TrajectoryModelContextAssembler } from "../../model-context/src/index";
@@ -70,6 +70,8 @@ import { toModelStageFeedback } from "./stage-feedback";
  * ```
  */
 export interface LLMStepExecutorDependencies {
+    /** 从当前 Goal 的授权根加载本轮 Skill，目录可见性独立于工具执行授权。 */
+    readonly readSkills?: (goal: Goal, allowDiscovery: boolean) => Promise<RequestSkills | undefined>;
     readonly adapter?: LLMAdapter;
     /** 由 Composition Root 创建、供统一执行流使用的 Prompt Bundle Renderer。 */
     readonly renderer: PromptBundleRenderer;
@@ -126,6 +128,7 @@ function resolveStageCompactor(
  * 也不把未授权 Tool 暴露给模型。
  */
 export class LLMStepExecutor implements StepExecutor {
+    private readonly readSkills: LLMStepExecutorDependencies["readSkills"];
     private readonly bindingProvider: ModelExecutionBindingProvider;
     private readonly renderer: PromptBundleRenderer;
     private readonly contextCompactor: ContextCompactor<ModelConversationMessage>;
@@ -136,6 +139,7 @@ export class LLMStepExecutor implements StepExecutor {
     private readonly assertEpochCapacity: ((goal: Goal) => void) | undefined;
     /** @param dependencies - 阶段绑定或单 Adapter Decide 入口、共享 Renderer 与共享裁剪策略。 */
     constructor(dependencies: LLMStepExecutorDependencies) {
+        this.readSkills = dependencies.readSkills;
         this.renderer = dependencies.renderer;
         this.contextCompactor = dependencies.contextCompactor;
         this.traceSink = dependencies.traceSink;
@@ -299,7 +303,8 @@ export class LLMStepExecutor implements StepExecutor {
             },
             adapter.nativeConversationIdentity,
             input.exposedToolIds,
-            binding.modelCapabilities === undefined ? binding.modelContextPolicy : undefined,
+            this.readSkills && (() => this.readSkills!(goal, input.authorizedTools.some(tool => tool.id === "load_skill"))),
+            binding.modelContextPolicy,
         );
         const { response, startedAt, callId } = await this.callModelForStage(
             adapter,
@@ -309,6 +314,7 @@ export class LLMStepExecutor implements StepExecutor {
             "think",
             plan.modelContextFrame.sections.map(section => section.content),
             input.thinkHistory.map(exchange => exchange.output),
+            plan.diagnosticSkill,
         );
         let output: string;
         try {
@@ -353,7 +359,8 @@ export class LLMStepExecutor implements StepExecutor {
             },
             adapter.nativeConversationIdentity,
             input.exposedToolIds,
-            binding.modelCapabilities === undefined ? binding.modelContextPolicy : undefined,
+            this.readSkills && (() => this.readSkills!(goal, input.authorizedTools.some(tool => tool.id === "load_skill"))),
+            binding.modelContextPolicy,
         );
         const { response, startedAt, callId } = await this.callModelForStage(
             adapter,
@@ -363,6 +370,7 @@ export class LLMStepExecutor implements StepExecutor {
             "decide",
             plan.modelContextFrame.sections.map(section => section.content),
             thinkHistory.map(exchange => exchange.output),
+            plan.diagnosticSkill,
         );
         let classified: DecideResponseOutcome;
         try {
@@ -467,6 +475,7 @@ export class LLMStepExecutor implements StepExecutor {
         stage: ModelInputRecord["stage"],
         sections: readonly string[],
         stageOutputs: readonly string[],
+        diagnosticSkill?: { readonly index: number; readonly recorded: string },
     ): Promise<{ readonly response: LLMResponse; readonly startedAt: number; readonly callId: string }> {
         const { goal, control } = input;
         const selection = goal.state.modelSelection;
@@ -489,6 +498,7 @@ export class LLMStepExecutor implements StepExecutor {
                 return Math.max(1, Math.ceil(characters / 4));
             },
         }, {
+            ...(diagnosticSkill ? { diagnosticSkill } : {}),
             context: {
                 goalId: goal.id,
                 runId: goal.state.run.id,

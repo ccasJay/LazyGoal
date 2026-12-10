@@ -3,8 +3,8 @@
   "version": 1,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
-    "path": "packages/web-contracts/src/wire.ts#BrowserCreateSessionCommand,BrowserReasoningEffort",
-    "sha256": "fc2744e0d8afdf32517fc96e770ea6a7c1a6a8061559a49666329a8bb0c92151"
+    "path": "packages/web-contracts/src/wire.ts#BrowserCreateSessionCommand,BrowserReasoningEffort,BrowserSkillSelection",
+    "sha256": "85048d22f3e326b2c712285ddd8b37032bd25b65e2361f96cfa97ffd80ad2d66"
   },
   "generator": {
     "name": "ts-json-schema-generator",

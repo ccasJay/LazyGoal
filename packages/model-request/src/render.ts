@@ -158,6 +158,7 @@ function renderViewWorkingContextMessage(
  * @param renderer - 由 Composition Root 创建并与 Executor 共享的 Bundle Renderer。
  * @param responseShapeGuide - 可选的 prompt-only 结构指引文本；strict 模式时省略。
  * @param latestSteer - 当前 Run 最近一次已应用的 Steer 原文。
+ * @param skillMessage - 本次主请求已重新核验的资料。它不属于历史或可重放的动态 section。
  * @returns 固定 system、原生历史、阶段输入、动态 section、Working Context 和末尾纠错反馈；反馈不进入真实会话。
  * @throws 渲染失败时抛出。
  */
@@ -168,6 +169,7 @@ export function renderRequest(
     dynamicSections?: readonly DynamicSectionUpdateMessage[],
     stageMessages: readonly LLMMessage[] = [],
     latestSteer?: string,
+    skillMessage?: LLMMessage,
 ): LLMRequest {
     const priorExchanges = view.trajectoryContext?.priorRunExchanges ?? [];
     const currentExchanges = (view.trajectoryContext?.hot.flatMap(unit => unit.nativeExchanges ?? []) ?? [])
@@ -206,6 +208,7 @@ export function renderRequest(
                 role: section.role,
                 content: section.content,
             })),
+            ...(skillMessage ? [skillMessage] : []),
             renderViewWorkingContextMessage(view, responseShapeGuide, latestSteer),
             ...filteredStageMessages.filter(message => readModelMessageText(message).startsWith('{"source":"runtime_feedback",')),
         ],

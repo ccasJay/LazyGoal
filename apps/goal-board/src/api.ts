@@ -26,6 +26,7 @@ import {
   browserProviderModelsBinding,
   browserSettingsReadResultBinding,
   browserSettingsWriteResultBinding,
+  browserSkillCatalogBinding,
   browserSessionInputQueryResultBinding,
   browserSessionInputResultBinding,
   browserTrajectoryDetailBinding,
@@ -75,6 +76,7 @@ import {
   type BrowserSettingsError,
   type BrowserSettingsWriteInput,
   type BrowserSettingsWriteResult,
+  type BrowserSkillCatalog,
   type BrowserSessionInputCommand,
   type BrowserSessionInputQueryResult,
   type BrowserSessionInputResult,
@@ -270,6 +272,11 @@ export const browserApi = {
   },
   specDraft(goalId: string, runId: string, signal?: AbortSignal): Promise<BrowserRunSpecContent> {
     return requestContract(`/api/goals/${encodeURIComponent(goalId)}/spec-drafts/${encodeURIComponent(runId)}`, browserRunSpecContentBinding, signal);
+  },
+  /** 读取当前授权目录的技能元数据；正文不进入浏览器。 */
+  readRuntimeSkills(projectId: string, goalId: string | undefined, signal?: AbortSignal): Promise<BrowserSkillCatalog> {
+    const path = goalId === undefined ? "/api/skills" : `/api/goals/${encodeURIComponent(goalId)}/skills`;
+    return requestContract(projectApiPath(projectId, path), browserSkillCatalogBinding, signal, { cache: "no-store" });
   },
   goalDirectory(projectId: string, goalId: string, path: string, cursor?: string, signal?: AbortSignal) {
     const params = new URLSearchParams({ path });

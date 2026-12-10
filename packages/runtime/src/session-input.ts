@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { canonicalJson } from "../../contracts/src/index";
 import type { AskUserAnswer } from "../../model-contracts/src/index";
-import type { Goal, JsonValue, RunState } from "./domain";
+import { isSkillSelection, type Goal, type JsonValue, type RunState, type SkillSelection } from "./domain";
 
 /** 单条会话输入正文允许的最大 UTF-16 code unit 数。 */
 export const MAX_SESSION_INPUT_TEXT_LENGTH = 64_000;
@@ -116,6 +116,7 @@ export type SessionInput =
         readonly content: string;
         /** 显式排队时，受理前必须核对用户看到的当前 Run。 */
         readonly enqueueForRunId?: string;
+        readonly skillSelection?: SkillSelection | null;
     }
     | { readonly kind: "spec"; readonly inputId: string; readonly content: string }
     | {
@@ -228,6 +229,8 @@ export interface SessionInputRecord {
  * ```
  */
 export interface SessionMessageQueueItem {
+    /** 冻结该输入的选择意图；直到真正消费队首才修改 Goal 绑定。 */
+    readonly skillSelection?: SkillSelection | null;
     /** 对应输入账本中的稳定身份。 */
     readonly inputId: string;
     /** 受理时保存的原文正文。 */
@@ -447,6 +450,9 @@ export function validateSessionInputShape(
                     code: "TEXT_TOO_LARGE",
                     message: `Session input content exceeds ${MAX_SESSION_INPUT_TEXT_LENGTH} UTF-16 code units`,
                 };
+            }
+            if (input.kind === "message" && input.skillSelection != null && !isSkillSelection(input.skillSelection)) {
+                return { code: "INVALID_INPUT", message: "Invalid Skill selection" };
             }
             if (input.kind === "message" && input.enqueueForRunId !== undefined
                 && (typeof input.enqueueForRunId !== "string" || input.enqueueForRunId.trim().length === 0)) {

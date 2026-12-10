@@ -1,3 +1,4 @@
+import { LOAD_SKILL_TOOL_ID, LoadSkillTool, type LoadSkillInput } from "./load-skill";
 import type { ProcessSessionStore } from "../../runtime/src/index";
 import type { AdditionalWorkspaceRoots } from "../../sandbox/src/index";
 import {
@@ -67,6 +68,7 @@ import { WriteFileTool, WRITE_FILE_TOOL_ID } from "./write-file";
  * ```
  */
 export const DEFAULT_TOOL_IDS: readonly string[] = Object.freeze([
+    LOAD_SKILL_TOOL_ID,
     LIST_DIRECTORY_TOOL_ID,
     FIND_FILES_TOOL_ID,
     READ_FILE_TOOL_ID,
@@ -110,6 +112,8 @@ export const DEFAULT_TOOL_IDS: readonly string[] = Object.freeze([
  * ```
  */
 export interface DefaultToolOptions extends AdditionalWorkspaceRoots {
+    /** 按当前 Goal 的授权目录重新验证 Skill 身份，不提供模型指定路径的能力。 */
+    readonly skillAvailable?: (goalId: string, selection: LoadSkillInput) => Promise<boolean>;
     /** 长进程生命周期管理器。 */
     readonly processManager?: ProcessManager;
     /** 进程持久化存储。 */
@@ -142,6 +146,7 @@ export function createDefaultToolRegistrations(
     };
 
     const registrations: ToolRegistration[] = [
+        createToolRegistration(new LoadSkillTool(options?.skillAvailable)),
         createToolRegistration(new ListDirectoryTool(workspaceRoot, workspaceOptions)),
         createToolRegistration(new FindFilesTool(workspaceRoot, workspaceOptions)),
         createToolRegistration(new ReadFileTool(workspaceRoot, workspaceOptions)),
