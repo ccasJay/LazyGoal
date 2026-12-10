@@ -110,6 +110,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     draftModelId: modelSelectionManager.draftModelId,
     draftModelConnectionName: modelSelectionManager.draftModelConnectionName,
     onOpenModelPicker: modelSelectionManager.setModelPickerTarget,
+    onDraftCatalogRejected: modelSelectionManager.rejectDraftCatalog,
     onDraftCreated: (goalId) => {
       const sent = sentDraft.current;
       if (sent) {
@@ -166,11 +167,6 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     modelSelectionManager.currentModelError,
     session?.currentModelId,
   );
-
-  const draftModelName = modelSelectionManager.draftModelId === null
-    ? (modelSelectionManager.draftModelCatalog === null && modelSelectionManager.draftModelError === null
-      && !modelSelectionManager.draftProvidersEmpty ? "Loading model…" : "Choose model")
-    : modelSelectionManager.draftModelCatalog?.models.find((m) => m.id === modelSelectionManager.draftModelId)?.displayName ?? modelSelectionManager.draftModelId;
 
   const sessionState = sessionManager.sessionState;
   const isBlockedWaitingRun = session !== null
@@ -280,7 +276,8 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     draftModelCatalog: modelSelectionManager.draftModelCatalog,
     draftModelError: modelSelectionManager.draftModelError,
     draftProvidersEmpty: modelSelectionManager.draftProvidersEmpty,
-    draftModelName,
+    draftModelName: modelSelectionManager.draftModelName,
+    draftModelLoading: modelSelectionManager.draftModelLoading,
     loadDraftDefault: modelSelectionManager.refreshDirectory,
   };
 

@@ -116,16 +116,19 @@ export function SupervisorIndicator({
 export function CurrentModelControl({
   label,
   enabled,
+  unavailable = false,
   onClick,
 }: {
   label: string;
   enabled: boolean;
+  unavailable?: boolean;
   onClick?: () => void;
 }) {
   const button = (
     <Button variant="ghost" size="sm"
       type="button"
       className="current-model-control"
+      data-status={unavailable ? "unavailable" : undefined}
       disabled={!enabled}
       aria-label={`Current model: ${label}${enabled ? ". Change model" : ""}`}
       title={enabled ? label : `${label}. Change model after the current action settles or the Run finishes.`}

@@ -31,16 +31,19 @@ test("设置面板保持显式的 AI 与显示分区，显示宽度是受控偏�
   assert.doesNotMatch(appearance, /settings-save|Save changes/);
 });
 
-test("AI 总览说明设置文件并提供显式编辑入口，但不显示凭据输入或提交按钮", async () => {
+test("AI 总览说明本地凭据并提供显式编辑入口，但不显示凭据输入或提交按钮", async () => {
   const { AiSection } = await import("../src/components/SettingsPage");
   const html = await render(<AiSection connections={[{
     family: "openai-compatible", name: "local-fixture", hasApiKey: true, apiKeyMask: "masked-key",
     models: [{ id: "model", displayName: "Model" }],
   }]} presets={[]} onAdd={noop} onEdit={noop} />);
-  assert.match(html, /Changes are written to settings\.json/);
+  assert.doesNotMatch(html, /settings\.json/);
+  assert.match(html, /credentials saved on this device/);
+  assert.match(html, /<strong>OpenAI compatible<\/strong>/);
+  assert.match(html, /Connection: /);
   assert.match(html, /Add Provider/);
-  assert.match(html, /aria-label="Configure local-fixture"/);
+  assert.match(html, /aria-label="Set up connection local-fixture"/);
   assert.match(html, /Credential saved/);
-  assert.match(html, /masked-key/);
+  assert.doesNotMatch(html, /masked-key/);
   assert.doesNotMatch(html, /<input|type="submit"|settings-save|Save changes/);
 });

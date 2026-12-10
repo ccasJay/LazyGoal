@@ -255,7 +255,7 @@ export function AiSection(props: {
     <div className="settings-page-head">
       <div>
         <h3 className="settings-page-title">AI</h3>
-        <p className="settings-page-sub">Model providers available to goals. Changes are written to settings.json.</p>
+        <p className="settings-page-sub">Each connection uses credentials saved on this device to access a model provider.</p>
       </div>
       <AddProviderMenu onSelect={props.onAdd} />
     </div>
@@ -288,8 +288,8 @@ export function AiSection(props: {
           </div>}
           {connections.length > 0 && <ul className="settings-provider-connections" aria-label={`${preset.name} connections`}>
             {connections.map(connection => <li key={connection.name}>
-              <span>{connection.name}</span>
-              <ConfigureConnectionButton connection={connection} onEdit={props.onEdit} />
+              <span className="settings-row-desc">Connection: {connection.name}</span>
+              <ConnectionSetupButton connection={connection} onEdit={props.onEdit} />
             </li>)}
           </ul>}
         </li>;
@@ -298,12 +298,13 @@ export function AiSection(props: {
         data-testid={`settings-connection-${connection.family}-${connection.name}`}>
         <div className="settings-provider-entry-main">
           <div className="settings-provider-heading">
-            <strong>{connection.name}</strong>
+            <strong>{providerProtocolLabel(connection.family)}</strong>
           </div>
+          <p className="settings-row-desc">Connection: {connection.name}</p>
           <ConnectionFacts connection={connection} />
         </div>
         <div className="settings-row-control">
-          <ConfigureConnectionButton connection={connection} onEdit={props.onEdit} />
+          <ConnectionSetupButton connection={connection} onEdit={props.onEdit} />
         </div>
       </li>)}
     </ul>
@@ -311,13 +312,13 @@ export function AiSection(props: {
   </>;
 }
 
-function ConfigureConnectionButton({ connection, onEdit }: {
+function ConnectionSetupButton({ connection, onEdit }: {
   readonly connection: BrowserSettingsConnection;
   readonly onEdit: (connection: BrowserSettingsConnection) => void;
 }) {
   return <Button variant="ghost" size="sm" type="button" className="secondary"
-    aria-label={`Configure ${connection.name}`} onClick={() => onEdit(connection)}>
-    Configure<ChevronRight size={13} aria-hidden="true" />
+    aria-label={`Set up connection ${connection.name}`} onClick={() => onEdit(connection)}>
+    Set up<ChevronRight size={13} aria-hidden="true" />
   </Button>;
 }
 
@@ -354,7 +355,7 @@ function ConnectionFacts(props: { readonly connection: BrowserSettingsConnection
     <p className="settings-provider-meta">
       <span>{connection.models.length} {connection.models.length === 1 ? "model" : "models"}</span>
       {connection.hasApiKey
-        ? <span>Credential saved{connection.apiKeyMask.length === 0 ? "" : <span className="settings-credential-mask"> ({connection.apiKeyMask})</span>}</span>
+        ? <span>Credential saved</span>
         : <span className="settings-row-warning">No credential saved.</span>}
     </p>
   </>;
@@ -406,7 +407,7 @@ function AddProviderMenu(props: { readonly onSelect: (target: ProviderCreateTarg
 export function ProviderEditor(props: {
   readonly draft: SettingsConnectionDraft;
   readonly creating: boolean;
-  /** 创建页标题；编辑页在未匹配预设时使用连接名。 */
+  /** 创建页标题；编辑页使用供应商品牌或协议名称。 */
   readonly title: string;
   /** 匹配到的内置预设品牌，与连接名分别展示。 */
   readonly presetName?: string | undefined;
@@ -499,11 +500,11 @@ export function ProviderEditor(props: {
   };
 
   const acceptsEndpoint = providerFamilyAcceptsEndpoint(props.draft.family);
-  const displayName = props.creating ? props.title : props.draft.name;
+  const displayName = props.creating ? props.title : props.presetName ?? props.protocolLabel;
 
   return (
     <form className="settings-provider-form" data-testid="settings-provider-form"
-      aria-label={props.creating ? props.title : `Edit ${displayName}`}
+      aria-label={props.creating ? props.title : `Set up ${displayName} connection ${props.draft.name}`}
       onSubmit={(event: FormEvent<HTMLFormElement>) => event.preventDefault()}>
       <button className="settings-back" type="button" onClick={props.onCancel}>
         <ChevronLeft size={13} aria-hidden="true" />AI
@@ -518,7 +519,7 @@ export function ProviderEditor(props: {
             description="This label identifies the connection in the model picker. Keep the suggested name or choose another unique name.">
             <Input id={nameId} className="settings-input" value={props.draft.name} placeholder="e.g. personal" required
               onChange={event => update({ name: event.target.value })} />
-          </SettingsRow> : null}
+          </SettingsRow> : <SettingsRow title="Connection name"><span className="settings-value">{props.draft.name}</span></SettingsRow>}
 
         <SettingsGroup label="Connection" />
         <SettingsRow title="Protocol"><span className="settings-value">{props.protocolLabel}</span></SettingsRow>
@@ -704,8 +705,8 @@ export function ProviderEditorActions(props: {
     </div>;
   }
   const note = props.missing
-    ? "This connection is no longer in settings.json. Cancel, then add it again if you still need it."
-    : props.blocked ? "Saving is disabled until settings.json has no issues."
+    ? "This connection no longer exists. Cancel, then add it again if you still need it."
+    : props.blocked ? "Resolve the settings issues before saving."
       : props.plan?.kind === "invalid" ? props.plan.message
         : undefined;
   const warning = props.missing || props.blocked || props.plan?.kind === "invalid";
@@ -1177,7 +1178,7 @@ export function SettingsPage(props: {
 
   const notices = settings === undefined ? null : <>
     <SettingsDiagnostics
-      title={`settings.json reports ${settings.diagnostics.length} ${settings.diagnostics.length === 1 ? "issue" : "issues"}. Saving is disabled until ${settings.diagnostics.length === 1 ? "it is" : "they are"} fixed.`}
+      title={`Settings contain ${settings.diagnostics.length} ${settings.diagnostics.length === 1 ? "issue" : "issues"}. Saving is disabled until ${settings.diagnostics.length === 1 ? "it is" : "they are"} fixed.`}
       diagnostics={settings.diagnostics} />
     {rejected !== undefined && <SettingsDiagnostics title={rejected.title} diagnostics={rejected.diagnostics} />}
     {error !== undefined && <p className="ui-feedback settings-notice settings-error" role="alert">{error}</p>}
@@ -1335,7 +1336,7 @@ function providerConnectionTestError(cause: unknown): string {
     return "Could not reach the provider. Check your network and retry.";
   }
   switch (cause.code) {
-    case "provider_connection_not_found": return "This connection is no longer in settings.json. Reload settings and try again.";
+    case "provider_connection_not_found": return "This connection no longer exists. Reload settings and try again.";
     case "provider_connection_invalid": return "The saved connection has no usable API key or endpoint.";
     case "model_catalog_authentication": return "Provider authentication failed. Check the saved API key.";
     case "model_catalog_permission": return "The provider denied access to its model catalog.";

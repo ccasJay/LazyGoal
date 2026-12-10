@@ -128,6 +128,8 @@ export interface GoalSessionContextValue {
   /** 草稿的来源清单为空：Home 没有可读取的 Provider 连接。 */
   readonly draftProvidersEmpty: boolean;
   readonly draftModelName: string;
+  /** 草稿所需的目录读取尚未完成，而非等待用户选择。 */
+  readonly draftModelLoading: boolean;
   readonly loadDraftDefault: () => void;
 }
 

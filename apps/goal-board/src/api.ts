@@ -372,14 +372,14 @@ export const browserApi = {
     const path = target?.goalId === undefined
       ? `/api/models${query}`
       : `/api/goals/${encodeURIComponent(target.goalId)}/models${query}`;
-    return requestContract(path, browserModelCatalogBinding, signal);
+    return readModelDirectory(path, browserModelCatalogBinding, signal);
   },
 
   listModelSources(target?: { goalId: string; runId: string }, signal?: AbortSignal): Promise<BrowserModelSources> {
     const params = new URLSearchParams({ view: "sources" });
     if (target !== undefined) params.set("runId", target.runId);
     const path = target === undefined ? "/api/models" : `/api/goals/${encodeURIComponent(target.goalId)}/models`;
-    return requestContract(`${path}?${params}`, browserModelSourcesBinding, signal);
+    return readModelDirectory(`${path}?${params}`, browserModelSourcesBinding, signal);
   },
 
   async setModelPreference(modelId: string, name?: string): Promise<{ readonly ok: true; readonly modelId: string }> {
@@ -858,6 +858,24 @@ async function postContract<T>(path: string, body: unknown, binding: ContractBin
     headers: authorizedHeaders({ "content-type": "application/json" }),
     body: JSON.stringify(body),
   }, precheck);
+}
+
+/** 包含响应正文在内的目录读取有时限；切换草稿时沿用调用方取消语义。 */
+async function readModelDirectory<T>(path: string, binding: ContractBinding<T>, signal?: AbortSignal): Promise<T> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  else signal?.addEventListener("abort", abort, { once: true });
+  const timeout = setTimeout(abort, 15_000);
+  try {
+    return await requestContract(path, binding, controller.signal);
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) throw new BrowserApiError("model_catalog_timeout", 0, false);
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", abort);
+  }
 }
 
 async function requestContract<T>(

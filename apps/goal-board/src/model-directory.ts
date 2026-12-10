@@ -77,7 +77,39 @@ export function initialDraftModel(view: ModelDirectoryView): { name: string; mod
   return chosen === undefined ? undefined : { name: source.name, modelId: chosen.id };
 }
 
-export function createModelDirectory(client: Pick<typeof browserApi, "listModels" | "listModelSources"> = browserApi) {
+/** 从已声明连接及其实时目录投影新草稿；读取中的缓存不授予发送权限。 */
+export function desktopDraftCatalog(view: ModelDirectoryView, choice?: {
+  readonly name: string | undefined; readonly modelId: string; readonly fromDirectory?: true;
+}) {
+  const empty = { modelId: null, catalog: null, error: null, loading: false };
+  if (view.sources.kind === "failed") return { ...empty, error: view.sources.error };
+  if (view.sources.kind !== "ready") return { ...empty, loading: true };
+  const { sources } = view.sources.value;
+  if (sources.length === 0) return empty;
+  const unavailable = "The selected model is unavailable. Choose another model.";
+  if (choice) {
+    const source = sources.find(item => item.name === choice.name);
+    if (!source) return { ...empty, error: unavailable };
+    const read = view.groups.get(sourceKey(source));
+    if (read?.kind === "failed") return { ...empty, error: read.error };
+    if (read?.kind !== "ready") return { ...empty, loading: true };
+    if (read.value.name !== source.name || !read.value.models.some(model => model.id === choice.modelId && model.selectable)
+      || (choice.fromDirectory && initialDraftModel(view)?.modelId !== choice.modelId)) {
+      return { ...empty, error: unavailable };
+    }
+    return { ...empty, modelId: choice.modelId,
+      catalog: { ...read.value, currentModelId: choice.modelId, defaultModelNotice: undefined } };
+  }
+  const groups = sources.map(source => view.groups.get(sourceKey(source)));
+  if (groups.some(group => group?.kind === "ready" && group.value.models.some(model => model.selectable))) return empty;
+  const failed = groups.find(group => group?.kind === "failed");
+  if (failed?.kind === "failed") return { ...empty, error: failed.error };
+  if (groups.some(group => group?.kind !== "ready")) return { ...empty, loading: true };
+  return { ...empty, error: "No selectable models are available. Check your provider connection." };
+}
+
+/** 桌面新草稿显式选择连接，不读取仅供 Web 草稿或既有 Run 使用的默认模型。 */
+export function createModelDirectory(client: Pick<typeof browserApi, "listModels" | "listModelSources"> = browserApi, desktop = false) {
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
   let revision = 0;
@@ -242,8 +274,9 @@ export function createModelDirectory(client: Pick<typeof browserApi, "listModels
           entry.groups.delete(key);
         }
         for (const key of entry.invalidGroups) if (!present.has(key)) entry.invalidGroups.delete(key);
-        const needsDefault = all || entry.current.kind === "idle" || entry.current.kind === "loading"
-          || (entry.currentSource !== undefined && !present.has(entry.currentSource));
+        const needsDefault = !(desktop && entry.target.kind === "draft")
+          && (all || entry.current.kind === "idle" || entry.current.kind === "loading"
+            || (entry.currentSource !== undefined && !present.has(entry.currentSource)));
         const defaultRead = needsDefault ? readDefault(entry, false) : entry.defaultTask?.result;
         for (const source of sources.sources) {
           const key = sourceKey(source);
@@ -320,10 +353,26 @@ export function createModelDirectory(client: Pick<typeof browserApi, "listModels
         void readGroup(entry, source);
       }
     },
+    /** 提交被权威端以目录错误拒绝：保留同一连接的候选名称，但必须重读后才能再用。 */
+    rejectDraftCatalog(target: ModelDirectoryTarget, name: string | undefined, error: string): boolean {
+      const entry = get(target);
+      if (target.kind !== "draft" || !entry) return false;
+      const source = directoryValue(entry.sources)?.sources.find(item =>
+        item.name === name || (!desktop && name === undefined && sourceKey(item) === entry.currentSource));
+      if (!source) return false;
+      const key = sourceKey(source);
+      const group = entry.groups.get(key);
+      if (group?.kind !== "ready") return false;
+      entry.groups.set(key, { kind: "failed", value: group.value, error });
+      if (!desktop) entry.current = { kind: "failed", value: directoryValue(entry.current), error };
+      publish();
+      return true;
+    },
     selectionConnectionVersion(target: ModelDirectoryTarget, catalog: BrowserModelCatalog): number {
       const entry = get(target);
       const source = entry === undefined ? undefined : directoryValue(entry.sources)?.sources.find(item => item.name === catalog.name);
-      if (entry === undefined || source === undefined || directoryValue(entry.groups.get(sourceKey(source))) !== catalog) {
+      const group = source && entry?.groups.get(sourceKey(source));
+      if (entry === undefined || source === undefined || entry.sources.kind !== "ready" || group?.kind !== "ready" || group.value !== catalog) {
         throw new Error("The provider catalog changed. Choose the model again.");
       }
       return entry.connectionVersions.get(sourceKey(source)) ?? 0;

@@ -93,11 +93,11 @@ test("AI providers list presets with icons and API key links", async () => {
   assert.match(html, /0 models/);
   assert.match(html, /No credential saved\./);
   assert.doesNotMatch(html, /AIza\.\.\.77ab/);
-  assert.match(html, /aria-label="Configure mistral"/);
-  assert.match(html, /aria-label="Configure local"/);
-  assert.match(html, /aria-label="Configure gemini"/);
+  assert.match(html, /aria-label="Set up connection mistral"/);
+  assert.match(html, /aria-label="Set up connection local"/);
+  assert.match(html, /aria-label="Set up connection gemini"/);
 
-  // 列表只呈现掩码，不携带任何明文凭据字段。
+  // 列表不显示凭据字符，包括掩码。
   assert.equal(html.includes("apiKey"), false);
   assert.equal(html.includes("sk-live-plaintext"), false);
 });
@@ -108,8 +108,8 @@ test("two connections to Mistral are both configurable under the Mistral preset"
   const team = { ...mistralConnection, family: "openai-compatible", name: "team-mistral" };
   const html = await render(<AiSection connections={[mistralConnection, team]} presets={PROVIDER_PRESETS} onAdd={noop} onEdit={noop} />);
   const group = html.slice(html.indexOf('data-testid="settings-preset-mistral"'), html.indexOf('data-testid="settings-preset-opencode-go"'));
-  assert.match(group, /aria-label="Configure mistral"/);
-  assert.match(group, /aria-label="Configure team-mistral"/);
+  assert.match(group, /aria-label="Set up connection mistral"/);
+  assert.match(group, /aria-label="Set up connection team-mistral"/);
   assert.doesNotMatch(html, /settings-connection-openai-compatible-team-mistral/);
 });
 
@@ -438,7 +438,7 @@ test("settings diagnostics are listed and block saving", async () => {
     onCancel={noop}
     onDelete={noop}
   />);
-  assert.match(actions, /Saving is disabled until settings\.json has no issues\./);
+  assert.match(actions, /Resolve the settings issues before saving\./);
   assert.match(actions, /data-testid="settings-save" disabled=""/);
 });
 
@@ -573,11 +573,11 @@ test("editing a preset connection shows the provider name and masks the saved ke
     onChange={noop}
     onCancel={noop}
   />);
-  assert.match(html, /class="settings-page-title">main</);
+  assert.match(html, /class="settings-page-title">Mistral AI</);
   assert.match(html, /settings-value">Mistral AI</);
   assert.match(html, /settings-value">OpenAI compatible</);
   assert.doesNotMatch(html, /Provider family/);
-  assert.match(html, /aria-label="Edit main"/);
+  assert.match(html, /aria-label="Set up Mistral AI connection main"/);
   assert.match(html, /placeholder="••••••••••••"/);
   assert.match(html, /A key is saved\. Leave blank to keep it\./);
 });
@@ -594,7 +594,7 @@ test("editing a custom connection keeps its own name and key prompt", async () =
     onChange={noop}
     onCancel={noop}
   />);
-  assert.match(html, /class="settings-page-title">gateway</);
+  assert.match(html, /class="settings-page-title">OpenAI compatible</);
   assert.match(html, /settings-value">OpenAI compatible</);
   assert.match(html, /placeholder="Enter your API key"/);
   assert.doesNotMatch(html, /••••/);

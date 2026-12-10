@@ -130,7 +130,7 @@ export function ChatGPTPlanSettings({ onChange }: { readonly onChange: (connecte
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void finish("DELETE")}>Disconnect</Button>
           </>
           : <Button type="button" variant="outline" size="sm" disabled={busy}
-            onClick={() => void signIn()}>Continue with ChatGPT</Button>}
+            onClick={() => void signIn()}>Set up ChatGPT</Button>}
     </div>
   </li>;
 }

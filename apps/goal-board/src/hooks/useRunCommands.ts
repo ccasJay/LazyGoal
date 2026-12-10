@@ -35,6 +35,7 @@ export function useRunCommands({
   draftModelId,
   draftModelConnectionName,
   onOpenModelPicker,
+  onDraftCatalogRejected,
   onDraftCreated,
   onRefreshSession,
   onRefreshGoals,
@@ -47,6 +48,7 @@ export function useRunCommands({
   draftModelId: string | null;
   draftModelConnectionName: string | undefined;
   onOpenModelPicker: (target: ModelPickerTarget) => void;
+  onDraftCatalogRejected: (name: string | undefined, error: string) => boolean;
   onDraftCreated: (goalId: string) => void;
   onRefreshSession: () => Promise<void>;
   onRefreshGoals: () => Promise<void>;
@@ -147,7 +149,12 @@ export function useRunCommands({
     if (receipt.status !== "rejected" || ["create_failed", "goal_unreadable", "service_shutting_down"].includes(receipt.error)) {
       return checkStart(attempt);
     }
-    setCommandError(errorMessage(new BrowserApiError(receipt.error, 0, receipt.refresh === true)));
+    const message = errorMessage(new BrowserApiError(receipt.error, 0, receipt.refresh === true));
+    // 目录本身承担错误和重试入口，不在命令横幅叠加同一个错误。
+    const catalogRejected = receipt.error.startsWith("model_catalog_") || receipt.error === "model_not_selectable";
+    if (!catalogRejected || !onDraftCatalogRejected(command.name, message)) {
+      setCommandError(message);
+    }
     if (receipt.error === "execution_unavailable") {
       publishStart({ ...attempt, retryable: true, allowEdit: true });
     } else {
@@ -156,7 +163,7 @@ export function useRunCommands({
       if (receipt.error === "goal_busy") { setDraftGoalBusy(true); void onRefreshGoals(); }
     }
     return false;
-  }, [control.submit, finishStart, checkStart, publishStart, setCommandError, draftGoalId, onRefreshGoals]);
+  }, [control.submit, finishStart, checkStart, publishStart, setCommandError, draftGoalId, onRefreshGoals, onDraftCatalogRejected]);
 
   const recoverDraftStart = useCallback(async (): Promise<void> => {
     const attempt = pendingStart.current;
