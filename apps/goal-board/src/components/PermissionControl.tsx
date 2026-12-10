@@ -49,14 +49,13 @@ interface PermissionDisplayProps extends PermissionPresetProps {
  * <PermissionControl open={open} profile={profile} profileError={null} profileBusy={false}
  *   onChoosePreset={choose} exemptions={[]} exemptionsLoading={false} exemptionsError={null}
  *   hasGoal revokingExemptionId={null} onRevokeExemption={revoke}
- *   onToggle={toggle} onClose={close} />
+ *   onOpenChange={setOpen} />
  * ```
  */
 export function PermissionControl({
   open,
   disabled = false,
-  onToggle,
-  onClose,
+  onOpenChange,
   profile,
   profileError,
   profileBusy,
@@ -71,8 +70,7 @@ export function PermissionControl({
   open: boolean;
   /** 为 `true` 时禁用权限触发器并收起弹层，与命令提交过渡期保持一致。 */
   disabled?: boolean;
-  onToggle: () => void;
-  onClose: () => void;
+  onOpenChange: (open: boolean) => void;
   exemptions: readonly BrowserPermissionExemptionSummary[];
   exemptionsLoading: boolean;
   exemptionsError: string | null;
@@ -83,7 +81,7 @@ export function PermissionControl({
   const label = profile === null ? null : permissionPresetLabel(profile);
   const effectiveOpen = disabled ? false : open;
   return (
-    <Popover open={effectiveOpen} onOpenChange={next => { if (!disabled && next !== open) next ? onToggle() : onClose(); }}>
+    <Popover open={effectiveOpen} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm"
           type="button"
@@ -97,7 +95,7 @@ export function PermissionControl({
           <ChevronDown size={12} aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" side="top" sideOffset={6} collisionPadding={12} onEscapeKeyDown={() => onClose()} className="permission-popover" aria-label="Project permissions">
+      <PopoverContent align="start" side="top" sideOffset={6} collisionPadding={12} className="permission-popover" aria-label="Project permissions">
         <PermissionPanel
           profile={profile}
           profileError={profileError}
@@ -110,6 +108,7 @@ export function PermissionControl({
           revokingExemptionId={revokingExemptionId}
           onRevokeExemption={onRevokeExemption}
         />
+        <p className="permission-close-hint"><kbd>Esc</kbd> Close permissions</p>
       </PopoverContent>
     </Popover>
   );

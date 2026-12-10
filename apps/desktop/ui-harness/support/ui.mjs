@@ -28,7 +28,7 @@ export const CONVERSATION_VIEW_BUTTON = 'button[data-dock-toggle="chat"]';
 export const ARCHITECTURE_SOURCE_TAG = ".architecture-source .tag";
 export const ARCHITECTURE_SOURCE_PATH = ".architecture-source .architecture-source-path";
 
-/** 侧栏项目行主体；名称与行内留白属于同一按钮，点击即展开或折叠。 */
+/** 侧栏项目行主体；点击进入项目概览，不改变列表折叠状态。 */
 export function projectRowSelector(name) {
   return `//button[contains(@class, "project-list-name")]`
     + `[.//span[contains(@class, "project-list-label") and normalize-space(.)="${name}"]]`;
@@ -115,23 +115,23 @@ export async function waitForProjectName(name, timeoutMs = 30_000) {
   });
 }
 
-/** 通过项目行主体展开或折叠一个项目。 */
+/** 通过项目行独立箭头展开或折叠。 */
 export async function toggleProjectRow(name) {
-  const row = await waitForDisplayed(projectRowSelector(name));
+  const row = await waitForDisplayed(`button.project-list-chevron[aria-label$=" goals in ${name}"]`);
   await row.click();
   return row;
 }
 
 /** 展开一个项目并等待其 Goal 行出现。 */
 export async function expandProjectRow(name) {
-  const row = await waitForDisplayed(projectRowSelector(name));
+  const row = await waitForDisplayed(`button.project-list-chevron[aria-label$=" goals in ${name}"]`);
   if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
   return row;
 }
 
 /** 当前项目行是否已展开。 */
 export async function isProjectRowExpanded(name) {
-  const row = await waitForDisplayed(projectRowSelector(name));
+  const row = await waitForDisplayed(`button.project-list-chevron[aria-label$=" goals in ${name}"]`);
   return (await row.getAttribute("aria-expanded")) === "true";
 }
 

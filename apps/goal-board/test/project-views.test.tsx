@@ -112,7 +112,7 @@ test("侧栏项目行分别渲染展开与新建入口，并保留全部 Goal", 
   assert.doesNotMatch(html, /status-dot/);
 });
 
-test("项目行尾的新建入口与行主体是相邻的两个原生按钮", () => {
+test("项目概览、折叠与新建是三个独立的键盘入口", () => {
   const html = ReactDOMServer.renderToStaticMarkup(React.createElement(ProjectList, {
     selectedProjectId: "project-1",
     projects: [project],
@@ -125,8 +125,9 @@ test("项目行尾的新建入口与行主体是相邻的两个原生按钮", ()
 
   const body = html.match(/<button[^>]*class="[^"]*project-list-name[^"]*"[^>]*>/);
   assert.ok(body, "project row body button required");
-  assert.match(body![0], /aria-expanded="true"/);
-  assert.match(body![0], /aria-controls="project-goals-project-1"/);
+  assert.match(body![0], /aria-current="page"/);
+  assert.doesNotMatch(body![0], /aria-expanded|aria-controls/);
+  assert.match(html, /aria-label="Collapse goals in Desktop Suite" aria-expanded="true" aria-controls="project-goals-project-1"/);
   assert.doesNotMatch(body![0], /tabindex=|role="/, "行主体必须保持原生按钮，Enter 与 Space 由浏览器激活");
   assert.match(html, /<\/button><div class="project-list-row-tail">/,
     "行尾动作必须是行主体的兄弟节点，点击留白与点击新建因此互不嵌套");

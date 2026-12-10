@@ -43,7 +43,7 @@ interface ProjectListProps {
   readonly registryError: string | null;
   /** 重新读取登记表。 */
   readonly onRefreshRegistry: () => void;
-  /** 主内容区当前显示的视图；决定展开项目时是否切到项目概览。 */
+  /** 主内容区当前显示的视图；用于标注当前的项目概览入口。 */
   readonly currentView: WorkspaceView;
   /** 当前项目已加载的 Goal；更新后立即反映在侧栏。 */
   readonly selectedGoals?: readonly BrowserGoalListItem[];
@@ -55,12 +55,8 @@ interface ProjectListProps {
  * 侧栏中的常驻项目列表。
  *
  * @remarks
- * 每行主体（名称与展开图标）负责展开或折叠该项目的 Goal，行尾独立的 `+` 为该行项目创建
- * 新 Goal。两者是独立操作：展开不改变当前 Goal，新建会切换项目并打开草稿。项目行主体在
- * 主内容区正显示项目概览、或该项目还没有 Goal 时同时把该项目切换为当前项目，使概览始终
- * 可达；不可用原因以徽标和行内提示表达，项目仍保留在列表中。Goal 行缩进表达归属，选中
- * 时使用 `aria-current="true"`。项目不可用时打开失败只在行内报告；可以靠添加目录或设置
- * 主目录修复的失败仍切换项目，让项目概览承载后续操作。
+ * 点击项目名称打开概览，独立箭头只展开或收起 Goal 列表。行尾按钮直接执行标签所指的
+ * 动作：添加目录、定位主目录设置或新建 Goal。项目打开失败保留可读的行内原因。
  *
  * 切换项目会重建侧栏，因此键盘操作前记录目标行的 `data-nav-key`，重建后把焦点放回同一行。
  *
@@ -218,18 +214,18 @@ export function ProjectList({
       });
       return;
     }
-    if (folderSetupAction(project) !== null) {
-      await select(project);
-      setExpanded(current => new Set(current).add(project.projectId));
-      return;
-    }
-    if (project.state !== "opened" && !await openInBackground(project)) return;
-    setExpanded((current) => new Set(current).add(project.projectId));
-    const projectGoals = projectGoalsFor(project.projectId);
-    const showsGoalList = currentView === "project" || (projectGoals !== undefined && projectGoals.length === 0);
-    if (showsGoalList && project.projectId !== selectedProjectId) {
-      requestSidebarFocus(`${project.projectId}/project`);
-      await select(project);
+    if (folderSetupAction(project) === null && project.state !== "opened" && !await openInBackground(project)) return;
+    setExpanded(current => new Set(current).add(project.projectId));
+  };
+
+  const showOverview = async (project: DesktopRegisteredProject) => {
+    const connection = readConnection();
+    if (project.state !== "opened" && folderSetupAction(project) === null && !await openInBackground(project)) return;
+    if (readConnection() !== connection) return;
+    requestProjectIntent(project.projectId, { kind: "overview", target: "heading" });
+    if (project.projectId !== selectedProjectId) {
+      rememberLastProject(project.projectId);
+      selectWorkspace(project.projectId);
     }
   };
 
@@ -259,11 +255,12 @@ export function ProjectList({
 
   const createDraft = async (project: DesktopRegisteredProject) => {
     const connection = readConnection();
-    const setup = folderSetupAction(project) !== null;
+    const setup = folderSetupAction(project);
     if (!setup && project.state !== "opened" && !await openInBackground(project)) return;
     if (readConnection() !== connection) return;
     if (!setup && project.projectId !== selectedProjectId) requestSidebarFocus(`${project.projectId}/new`);
-    requestProjectIntent(project.projectId, { kind: setup ? "folders" : "draft" });
+    requestProjectIntent(project.projectId, setup === null ? { kind: "draft" }
+      : { kind: "overview", target: setup === "Add folder…" ? "add-folder" : "setup" });
     if (project.projectId !== selectedProjectId) {
       rememberLastProject(project.projectId);
       selectWorkspace(project.projectId);
@@ -316,6 +313,12 @@ export function ProjectList({
             return (
               <div className={`project-list-row${row.current ? " current" : ""}`} key={project.projectId}>
                 <div className="project-list-row-main">
+                  <Button type="button" size="sm" variant="ghost" className="project-list-chevron"
+                    aria-label={`${isExpanded ? "Collapse" : "Expand"} goals in ${row.name}`}
+                    aria-expanded={isExpanded} aria-controls={isExpanded ? `project-goals-${project.projectId}` : undefined}
+                    disabled={busy} onClick={() => void toggle(project)}>
+                    {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                  </Button>
                   <TooltipProvider delayDuration={250}><Tooltip>
                   <TooltipTrigger asChild>
                   <Button
@@ -323,15 +326,11 @@ export function ProjectList({
                     size="sm"
                     className="project-list-name"
                     data-nav-key={`${project.projectId}/project`}
-                    aria-expanded={isExpanded}
-                    aria-controls={`project-goals-${project.projectId}`}
+                    aria-current={row.current && currentView === "project" ? "page" : undefined}
                     aria-label={notice === undefined ? row.name : `${row.name}: ${notice}`}
                     disabled={busy}
-                    onClick={() => void toggle(project)}
+                    onClick={() => void showOverview(project)}
                   >
-                    <span className="project-list-chevron" aria-hidden="true">
-                      {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                    </span>
                     <span className="project-list-label">{row.name}</span>
                     {notice !== undefined && (
                       <AlertCircle size={12} aria-hidden="true" className="project-list-badge" />

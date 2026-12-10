@@ -278,12 +278,12 @@ function registryPath(projectId: string, path: string): string {
   return `/api/project-registry/${encodeURIComponent(projectId)}${path}`;
 }
 
-async function writeRegistry(
+async function sendRegistry(
   path: string,
   method: "POST" | "PUT" | "DELETE",
   body?: unknown,
   signal?: AbortSignal,
-): Promise<DesktopRegisteredProject> {
+): Promise<Response> {
   const headers = authorization();
   if (body !== undefined) headers.set("content-type", "application/json");
   const response = await fetch(apiUrl(path), {
@@ -293,7 +293,11 @@ async function writeRegistry(
     ...(signal === undefined ? {} : { signal }),
   });
   if (!response.ok) throw await readError(response);
-  return readProjectEnvelope(response);
+  return response;
+}
+
+async function writeRegistry(...args: Parameters<typeof sendRegistry>): Promise<DesktopRegisteredProject> {
+  return readProjectEnvelope(await sendRegistry(...args));
 }
 
 /**
@@ -364,21 +368,28 @@ export async function createProject(
  * @param projectId - 目标项目身份。
  * @param directory - 用户选择的目录绝对路径。
  * @param signal - 取消请求的信号。
- * @returns 更新后的项目。
+ * @returns 服务端规范化后的目标目录，以及是否由本次操作新增；重复或符号链接别名返回已有目录。
  * @throws 未注入桌面连接或响应不符合契约时抛出 `DesktopProjectError`；服务端拒绝时错误码
  * 为 `project_not_registered`、`project_not_found`、`invalid_project_request` 或
  * `project_registry_invalid`。
  * @example
  * ```ts
- * const project = await addProjectFolder("project-1", "/workspace/alpha");
+ * const { folder, added } = await addProjectFolder("project-1", "/workspace/alpha");
  * ```
  */
 export async function addProjectFolder(
   projectId: string,
   directory: string,
   signal?: AbortSignal,
-): Promise<DesktopRegisteredProject> {
-  return await writeRegistry(registryPath(projectId, "/folders"), "POST", { directory }, signal);
+): Promise<{ readonly folder: DesktopProjectFolder; readonly added: boolean }> {
+  const body = await readProjectJson(await sendRegistry(registryPath(projectId, "/folders"), "POST", { directory }, signal));
+  if (!isRecord(body) || !isRecord(body.folderAddition) || typeof body.folderAddition.added !== "boolean") {
+    throw new DesktopProjectError("invalid_project_response");
+  }
+  const { folderId, added } = body.folderAddition;
+  const folder = parseRegisteredProject(body.project).folders.find(item => item.folderId === folderId);
+  if (folder === undefined) throw new DesktopProjectError("invalid_project_response");
+  return { folder, added };
 }
 
 /**

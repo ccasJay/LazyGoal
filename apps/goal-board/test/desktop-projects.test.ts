@@ -90,10 +90,10 @@ test("addProjectFolder posts the directory to the encoded project folder route",
   const requests: Array<{ url: string; method: string | undefined; body: string | undefined }> = [];
   t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
     requests.push({ url, method: init?.method, body: typeof init?.body === "string" ? init.body : undefined });
-    return Response.json({ project });
+    return Response.json({ project, folderAddition: { folderId: "folder-1", added: false } });
   });
 
-  await addProjectFolder("project 1", "/workspace/alpha");
+  assert.deepEqual(await addProjectFolder("project 1", "/workspace/alpha"), { folder: project.folders[0], added: false });
   assert.deepEqual(requests, [{
     url: "http://127.0.0.1:9000/api/project-registry/project%201/folders",
     method: "POST",

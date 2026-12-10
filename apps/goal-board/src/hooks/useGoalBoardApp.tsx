@@ -65,9 +65,12 @@ export function useGoalBoardApp(projectAvailable: boolean) {
   const activeGoal = goalsManager.goals.find((goal) => goal.goalId === sessionManager.selectedGoalId);
   const sessionVisible = activeGoal !== undefined || sessionManager.draftSessionOpen;
 
-  const handleDeleteGoal = async (goal: BrowserGoalListItem) => {
+  const handleDeleteGoal = async (goal: BrowserGoalListItem, onDeleted?: () => void) => {
     await goalsManager.deleteGoal(goal, () => {
-      if (sessionManager.selectedGoalId === goal.goalId) sessionManager.setSelectedGoalId(null);
+      if (control.currentState().view?.goalId === goal.goalId) {
+        sessionManager.setSelectedGoalId(null);
+        onDeleted?.();
+      }
     });
   };
 
@@ -205,8 +208,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     <PermissionControl
       open={permissionsManager.permissionMenuOpen}
       disabled={commandsManager.commandBusy}
-      onToggle={() => permissionsManager.setPermissionMenuOpen((v) => !v)}
-      onClose={() => permissionsManager.setPermissionMenuOpen(false)}
+      onOpenChange={permissionsManager.setPermissionMenuOpen}
       profile={permissionsManager.permissionProfile?.profile ?? null}
       profileError={permissionsManager.permissionProfileError}
       profileBusy={permissionsManager.permissionProfileBusy}
