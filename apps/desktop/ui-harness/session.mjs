@@ -14,7 +14,10 @@ const file = fileURLToPath(import.meta.url);
 async function cli(argv) {
   if (argv[0] === "__host" && process.send) {
     const [{hostSession},{startNative}] = await Promise.all([import("./session/host.mjs"),import("./session/native.mjs")]);
-    try { await hostSession({target:"macos-tauri-ui-harness",startTarget:startNative,reuse:argv[1]==="--no-build"}); }
+    try {
+      const { reuse, scenario } = parse(["open", ...argv.slice(1)]);
+      await hostSession({ target: "macos-tauri-ui-harness", startTarget: startNative, reuse, scenario });
+    }
     catch(error) { if (process.connected) process.send({error:error.message}); throw error; }
     return;
   }
@@ -27,7 +30,7 @@ async function cli(argv) {
     const logPath = join(await mkdtemp(join(artifactsRoot,"launch-")),"host.log");
     const log = await open(logPath,"wx",0o600);
     // Inherited pipes keep execFile/agents waiting until the daemon quits.
-    const proc = launchHost(file, ["__host",...(cmd.reuse?["--no-build"]:[])], log.fd);
+    const proc = launchHost(file, ["__host", "--scenario", cmd.scenario, ...(cmd.reuse ? ["--no-build"] : [])], log.fd);
     await log.close();
     const result = await new Promise((resolve,reject)=>{
       proc.once("error",reject);

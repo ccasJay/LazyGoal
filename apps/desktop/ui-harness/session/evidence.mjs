@@ -91,7 +91,7 @@ export async function collect(command, meta, control, {
   const dir = await mkdtemp(join(meta.artifacts,`${command.name}-`));
   const start = performance.now(), elapsed = () => Math.round(performance.now()-start);
   const manifest = {
-    version:1, target:meta.target, head:meta.head, dirty:meta.dirty, session:meta.id,
+    version:1, target:meta.target, head:meta.head, dirty:meta.dirty, session:meta.id, scenario:meta.scenario,
     mode:command.name, startedAt:new Date().toISOString(),
     ...(command.name==="capture" ? {requestedFrames:command.frames,requestedIntervalMs:command.interval} : {}),
     // Never echo form contents (even though fixtures must not receive secrets).
