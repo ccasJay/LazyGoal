@@ -110,12 +110,14 @@
 
 .docked-chat { container: dock-chat / inline-size; }
 .docked-chat .session { --conversation-width: min(840px, 100%); min-block-size: 0; }
+.docked-chat .desktop-draft-composer-area { padding-block-end: var(--space-4); }
 .docked-body[data-activity-width="wide"] .docked-chat .session { --conversation-width: 100%; }
 .docked-chat .timeline { min-block-size: 0; }
 .dock-waiting-target:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
 @container dock-chat (max-width: 530px) {
   .docked-chat .timeline { padding-inline: 11px; }
   .docked-chat .composer-area { padding-inline: 8px; padding-block-end: 10px; }
+  .docked-chat .desktop-draft-composer-area { padding-block-end: var(--space-3); }
   .docked-chat .desktop-composer-area > .session-metrics { justify-content: flex-start; flex-wrap: wrap; gap: 2px 10px; height: auto; }
   .docked-chat .message, .docked-chat .user-bubble, .docked-chat .timeline-item { max-width: 100%; overflow-wrap: anywhere; }
 }

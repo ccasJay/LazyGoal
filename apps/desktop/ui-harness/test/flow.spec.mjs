@@ -34,16 +34,34 @@ async function modelCalls(path) {
   return contents.trim().split("\n").map((line) => JSON.parse(line));
 }
 
-async function composerLayout(relativeToStatusBar = false) {
-  return browser.execute((relative) => {
-    const anchor = relative ? document.querySelector(".dock-strip").getBoundingClientRect().top : 0;
+async function composerLayout() {
+  return browser.execute(() => {
     const selectors = [".desktop-composer .composer", ".desktop-composer textarea", ".desktop-composer .permission-trigger",
       ".desktop-model-slot", ".desktop-stop-slot", ".desktop-composer .send"];
     return selectors.map(selector => {
       const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
-      return [x, y - anchor, width, height].map(Math.round);
+      return [x, y, width, height].map(Math.round);
     });
-  }, relativeToStatusBar);
+  });
+}
+
+async function composerBottomSpacing() {
+  return browser.execute(() => {
+    const chat = document.querySelector(".docked-chat");
+    const area = chat.querySelector(".desktop-composer-area");
+    const composer = area.querySelector(".desktop-composer .composer");
+    const metrics = area.querySelector(":scope > .session-metrics");
+    const footer = document.querySelector(".dock-strip");
+    return {
+      narrow: chat.getBoundingClientRect().width <= 530,
+      gap: footer.getBoundingClientRect().top - composer.getBoundingClientRect().bottom,
+      padding: Number.parseFloat(getComputedStyle(area).paddingBlockEnd),
+      metrics: metrics && {
+        height: metrics.getBoundingClientRect().height,
+        margin: Number.parseFloat(getComputedStyle(metrics).marginBlockStart),
+      },
+    };
+  });
 }
 
 /** 在隔离项目的可写文件上检查 WKWebView 的选择与保存接线；输入法仍须实机人工检查。 */
@@ -648,7 +666,9 @@ describe("desktop project flow", () => {
     await (await ui.waitForDisplayed(ui.COMPOSER_TEXTAREA)).setValue(goalSteer.intent);
     await ui.click(".desktop-model-slot .current-model-control");
     await ui.chooseModel("harness-model");
-    const beforeStart = await composerLayout(true);
+    const draftSpacing = await composerBottomSpacing();
+    assert.equal(draftSpacing.metrics, null, "a new Goal has no metrics placeholder");
+    assert.ok(Math.abs(draftSpacing.gap - (draftSpacing.narrow ? 12 : 16)) <= 1, JSON.stringify(draftSpacing));
     await ui.saveViewportScreenshot(join(artifacts, "06-desktop-before-start.png"));
     await ui.click(ui.SEND_BUTTON);
     await ui.waitForText(ui.USER_MESSAGE, goalSteer.intent);
@@ -661,8 +681,12 @@ describe("desktop project flow", () => {
     await ui.waitForText(".message.assistant.transient-message .message-body", goalSteer.partial);
     const steerComposer = await ui.waitForDisplayed('textarea[aria-label="Steer this Run"]');
     await browser.execute(() => { window.harnessComposerInput = document.querySelector(".desktop-composer textarea"); });
+    await ui.waitForDisplayed('.desktop-composer-area > [aria-label="Goal metrics"]');
+    const savedSpacing = await composerBottomSpacing();
+    assert.ok(savedSpacing.metrics?.height >= 26, JSON.stringify(savedSpacing));
+    const expectedGap = savedSpacing.padding + savedSpacing.metrics.height + savedSpacing.metrics.margin;
+    assert.ok(Math.abs(savedSpacing.gap - expectedGap) <= 1, "only the real metrics and composer padding separate the input from the status bar");
     const runningLayout = await composerLayout();
-    assert.deepEqual(await composerLayout(true), beforeStart, "starting the Agent must keep the input and control slots anchored to the status bar");
     await steerComposer.setValue("Review the release notes in the next Run.");
     const selectDelivery = async (label) => {
       const control = await ui.waitForDisplayed(".composer-delivery-trigger");
