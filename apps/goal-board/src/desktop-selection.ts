@@ -21,7 +21,7 @@ const LAST_PROJECT_COOKIE = "lazygoal_desktop_project";
  * ```
  */
 export type ProjectIntent =
-  | { readonly kind: "folders" }
+  | { readonly kind: "overview"; readonly target: "heading" | "setup" | "add-folder" }
   | { readonly kind: "draft" }
   | { readonly kind: "goal"; readonly goalId: string };
 
@@ -176,6 +176,8 @@ export async function createAndSelectProject(name: string): Promise<void> {
   const connectionAtStart = readConnection();
   if (connectionAtStart === undefined) throw new Error("desktop_connection_missing");
   const created = await createProject(name);
+  if (readConnection() !== connectionAtStart) return;
+  requestProjectIntent(created.projectId, { kind: "overview", target: "setup" });
   if (selectWorkspaceForConnection(connectionAtStart, created.projectId)) {
     rememberLastProject(created.projectId);
   }

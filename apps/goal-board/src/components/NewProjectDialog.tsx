@@ -34,6 +34,7 @@ export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const valid = name.trim().length > 0 && name.trim().length <= MAX_PROJECT_NAME_LENGTH;
 
   useEffect(() => {
@@ -61,7 +62,11 @@ export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) 
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="new-project-dialog" aria-describedby={undefined} onOpenAutoFocus={event => {
         event.preventDefault();
+        opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         input.current?.focus();
+      }} onCloseAutoFocus={event => {
+        event.preventDefault();
+        if (opener.current?.isConnected) opener.current.focus();
       }}>
         <form onSubmit={event => { event.preventDefault(); void submit(); }}>
           <DialogTitle>New project</DialogTitle>

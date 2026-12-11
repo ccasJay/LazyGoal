@@ -29,11 +29,16 @@ test("sidebar Goal rows carry no leading status icon", async () => {
   assert.match(goalRow![0], /recent-title/);
 });
 
-test("the project row body owns expansion while the separate action creates a Goal", async () => {
+test("project name opens the overview; its dedicated chevron and new Goal button are independent", async () => {
   const list = await readProjectList();
   const rowBody = list.match(/className="project-list-name"[\s\S]*?<\/Button>/);
   assert.ok(rowBody, "project row body required");
-  assert.match(rowBody![0], /aria-expanded=\{isExpanded\}/);
+  assert.match(rowBody![0], /showOverview\(project\)/);
+  assert.doesNotMatch(rowBody![0], /aria-expanded=|toggle\(project\)/);
+  const chevron = list.match(/className="project-list-chevron"[\s\S]*?<\/Button>/);
+  assert.ok(chevron);
+  assert.match(chevron[0], /aria-expanded=\{isExpanded\}/);
+  assert.match(chevron[0], /toggle\(project\)/);
   assert.doesNotMatch(rowBody![0], /project-list-create/);
   const create = list.match(/className="icon project-list-action project-list-create"[\s\S]*?<\/Button>/);
   assert.ok(create, "row tail create button required");
@@ -47,20 +52,20 @@ test("the row tail create action stays visible without hover", async () => {
   assert.match(create![1]!, /opacity:\s*1/);
 });
 
-test("the project row body fills the row so its whitespace toggles the Goal list", async () => {
+test("the project name fills the middle column between disclosure and actions", async () => {
   const style = await readStyle();
   const main = style.match(/\.project-list-row-main\s*\{([^}]*)\}/);
   assert.ok(main, ".project-list-row-main rule required");
-  assert.match(main![1]!, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
+  assert.match(main![1]!, /grid-template-columns:\s*24px\s+minmax\(0,\s*1fr\)\s+auto/);
   const body = style.match(/\.project-list-name\s*\{([^}]*)\}/);
   assert.ok(body, ".project-list-name rule required");
   assert.match(body![1]!, /flex:\s*1 1 auto/);
   assert.match(body![1]!, /min-height:\s*32px/);
 });
 
-test("row actions ask for focus on the same row before a project switch rebuilds the sidebar", async () => {
+test("overview navigation focuses its destination; Goal actions retain their keyboard anchor", async () => {
   const list = await readProjectList();
-  assert.match(list, /requestSidebarFocus\(`\$\{project\.projectId\}\/project`\)/);
+  assert.match(list, /requestProjectIntent\(project\.projectId, \{ kind: "overview", target: "heading" \}\)/);
   assert.match(list, /requestSidebarFocus\(`\$\{project\.projectId\}\/new`\)/);
   assert.match(list, /requestSidebarFocus\(`\$\{project\.projectId\}\/\$\{goalId\}`\)/);
   assert.match(list, /takeSidebarFocus\(\)/);

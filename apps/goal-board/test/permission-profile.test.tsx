@@ -257,8 +257,7 @@ test("PermissionControl 在 disabled 时禁用触发器并折叠展开态", asyn
     React.createElement(PermissionControl, {
       open: true,
       disabled: true,
-      onToggle: () => {},
-      onClose: () => {},
+      onOpenChange: () => {},
       profile: askProfile,
       profileError: null,
       profileBusy: false,

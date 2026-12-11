@@ -161,7 +161,7 @@ export function createDesktopProjectRegistryPort(options: {
         describe: (project: RegisteredProject) => Promise<BrowserRegisteredProject>,
     ): Promise<BrowserProjectRegistryMutationResult> {
         if (!result.ok) return result;
-        return { ok: true, project: await describe(result.project) };
+        return { ...result, project: await describe(result.project) };
     }
 }
 

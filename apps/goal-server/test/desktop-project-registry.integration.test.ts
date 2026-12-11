@@ -377,6 +377,9 @@ test("并发创建项目与重复添加同一目录都不会产生重复条目",
             for (const response of added) {
                 assert.equal(response.status, 200, JSON.stringify(response.body));
             }
+            const additions = added.map(response => response.body.folderAddition as { folderId: string; added: boolean });
+            assert.deepEqual(additions.map(receipt => receipt.added).sort(), [false, false, true]);
+            assert.equal(new Set(additions.map(receipt => receipt.folderId)).size, 1);
             assert.equal(readFolders(await readFirstProject(request)).length, 1);
         });
     } finally {

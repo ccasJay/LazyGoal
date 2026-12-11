@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Folder } from "lucide-react";
 import type { BrowserGoalListItem } from "../../../../packages/web-contracts/src/index";
 import {
@@ -43,8 +43,10 @@ export interface ProjectOverviewProps {
   readonly onRetryGoals?: () => void;
   /** 打开一个 Goal 会话。 */
   readonly onSelectGoal: (goalId: string) => void;
-  /** 指向当前可用的目录设置按钮，供侧栏导航后聚焦。 */
-  readonly folderSetupButton?: RefObject<HTMLButtonElement | null>;
+  /** 用户明确要求的概览落点；添加目录复用主区按钮，其他落点只移动焦点。 */
+  readonly landing?: "heading" | "setup" | "add-folder" | "goals" | null;
+  /** 落点已挂载且执行后消费一次，不持久化。 */
+  readonly onLanded?: () => void;
   /** 从项目主目录开始一个新 Goal。 */
   readonly onNewGoal: () => void;
   /** 打开仅显示已归档 Goal 的列表，允许查看其历史。 */
@@ -67,51 +69,101 @@ export interface ProjectOverviewProps {
  *   onSelectGoal={selectGoal} onNewGoal={startNewGoal} onViewArchivedGoals={viewArchivedGoals} />
  * ```
  */
-export function ProjectOverview({ project, goals, goalsError, goalsLoading = false, onRetryGoals, onSelectGoal, onNewGoal, onViewArchivedGoals, folderSetupButton }: ProjectOverviewProps) {
+export function ProjectOverview({ project, goals, goalsError, goalsLoading = false, onRetryGoals, onSelectGoal, onNewGoal, onViewArchivedGoals, landing, onLanded }: ProjectOverviewProps) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<DesktopProjectFolder | null>(null);
 
+  const page = useRef<HTMLDivElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const setupButton = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const newGoal = useRef<HTMLButtonElement>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const focusAfterWrite = useRef<{ folderId: string } | "new-goal" | "add" | null>(null);
+  const removeTrigger = useRef<HTMLButtonElement | null>(null);
+  const pending = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!project || !landing || !page.current) return;
+    onLanded?.();
+    if (landing === "add-folder") {
+      addButton.current?.focus();
+      addButton.current?.click();
+    } else if (landing === "setup") (setupButton.current ?? addButton.current)?.focus();
+    else if (landing === "goals") (page.current.querySelector<HTMLElement>(".project-goal-row") ?? newGoal.current ?? heading.current)?.focus();
+    else heading.current?.focus();
+  }, [project, landing, onLanded]);
+
+  useLayoutEffect(() => {
+    const target = focusAfterWrite.current;
+    if (busy || !target || !page.current) return;
+    let next: HTMLElement | null;
+    if (target === "new-goal") next = newGoal.current;
+    else if (target === "add") next = addButton.current;
+    else {
+      const row = Array.from(page.current.querySelectorAll<HTMLElement>("[data-folder-id]"))
+        .find(el => el.dataset.folderId === target.folderId);
+      next = row?.querySelector<HTMLElement>("[data-set-main]") ?? row ?? null;
+    }
+    if (!next) return;
+    focusAfterWrite.current = null;
+    if (document.activeElement === document.body || page.current.contains(document.activeElement)) next.focus();
+  }, [project, busy]);
+
   if (project === null) {
-    return (
-      <div className="project-page">
-        <div className="ui-empty project-overview-status" role="status">Loading project details…</div>
-      </div>
-    );
+    return <div className="project-page"><div className="ui-empty project-overview-status" role="status">Loading project details…</div></div>;
   }
 
-  const runAction = async (action: () => Promise<unknown>) => {
-    if (busy) return;
+  const runAction = async (action: () => Promise<void>) => {
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
     setActionError(null);
+    setMessage(null);
+    focusAfterWrite.current = null;
     try {
       await action();
     } catch (cause) {
+      setMessage(null);
       setActionError(describeProjectFailure(cause));
+      focusAfterWrite.current = "add";
     } finally {
+      pending.current = false;
       setBusy(false);
-      refreshProjectRegistry();
     }
   };
 
-  const addFolder = async () => {
-    if (busy) return;
-    setActionError(null);
-    let directory: string | null;
-    try {
-      directory = await chooseProjectDirectory();
-    } catch (cause) {
-      setActionError(describeProjectFailure(cause));
+  const addFolder = () => runAction(async () => {
+    setMessage("Choose a folder…");
+    const directory = await chooseProjectDirectory();
+    if (!page.current) return;
+    if (directory === null) {
+      setMessage(null);
+      focusAfterWrite.current = "add";
       return;
     }
-    if (directory === null) return;
-    await runAction(() => addProjectFolder(project.projectId, directory));
-  };
+    const { added, folder } = await addProjectFolder(project.projectId, directory);
+    const name = selectFolderRowState(folder, null).label;
+    setMessage(added ? `Added ${name}.` : `${name} is already in this project.`);
+    focusAfterWrite.current = { folderId: folder.folderId };
+    refreshProjectRegistry();
+  });
 
-  const removeFolder = async (folder: DesktopProjectFolder) => {
+  const removeFolder = (folder: DesktopProjectFolder) => runAction(async () => {
+    removeTrigger.current = null;
     setRemoving(null);
-    await runAction(() => removeProjectFolder(project.projectId, folder.folderId));
-  };
+    await removeProjectFolder(project.projectId, folder.folderId);
+    focusAfterWrite.current = "add";
+    refreshProjectRegistry();
+  });
+
+  const makeMain = (folder: DesktopProjectFolder) => runAction(async () => {
+    await setMainFolder(project.projectId, folder.folderId);
+    focusAfterWrite.current = "new-goal";
+    setMessage(`${selectFolderRowState(folder, folder.folderId).label} is now the main folder.`);
+    refreshProjectRegistry();
+  });
 
   const notice = describeProjectState(project);
   const activeGoals = goals.filter(goal => !goal.archived);
@@ -121,9 +173,10 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
   const firstAvailable = project.folders.find(folder => !folder.missing);
 
   return (
-    <div className="project-page">
-      <h1 className="project-overview-title">{project.name}</h1>
+    <div className="project-page" ref={page} aria-busy={busy}>
+      <h1 className="project-overview-title" tabIndex={-1} ref={heading}>{project.name}</h1>
       {notice !== undefined && <p className="project-overview-notice" role="status">{notice}</p>}
+      {message !== null && <p className="project-overview-notice" role="status">{message}</p>}
       {actionError !== null && <p className="project-overview-error" role="alert">{actionError}</p>}
 
       <section className="project-section" aria-labelledby="project-folders-heading">
@@ -132,14 +185,14 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
             <h2 id="project-folders-heading">Folders</h2>
             <p className="project-section-hint">New Goals start in the main folder.</p>
           </div>
-          <Button variant="outline" size="sm" type="button" ref={setup === "Add folder…" ? folderSetupButton : undefined} disabled={busy} onClick={() => void addFolder()}>
+          <Button variant="outline" size="sm" type="button" ref={addButton} disabled={busy} onClick={() => void addFolder()}>
             Add folder…
           </Button>
         </div>
         {project.folders.map((folder) => {
           const row = selectFolderRowState(folder, project.mainFolderId);
           return (
-            <div className="folder-row" key={folder.folderId}>
+            <div className="folder-row" key={folder.folderId} data-folder-id={folder.folderId} role="group" aria-label={row.label} tabIndex={-1}>
               <div className="folder-row-info">
                 <div className="folder-row-name">
                   <Folder size={14} aria-hidden="true" />
@@ -153,13 +206,13 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
               <div className="folder-row-actions">
                 {row.showSetAsMain && !row.missing && (
                   <Button variant="outline" size="sm" type="button" disabled={busy}
-                    ref={setup === "Choose main folder" && folder === firstAvailable ? folderSetupButton : undefined}
-                    onClick={() => void runAction(() => setMainFolder(project.projectId, folder.folderId))}>
+                    data-set-main="" ref={setup === "Choose main folder" && folder === firstAvailable ? setupButton : undefined}
+                    onClick={() => void makeMain(folder)}>
                     Set as main
                   </Button>
                 )}
                 <Button variant="ghost" size="sm" type="button" className="folder-row-remove" disabled={busy}
-                  onClick={() => setRemoving(folder)}>
+                  onClick={event => { removeTrigger.current = event.currentTarget; setRemoving(folder); }}>
                   Remove
                 </Button>
               </div>
@@ -177,7 +230,7 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
       <section className="project-section" aria-labelledby="project-goals-heading">
         <div className="project-section-head">
           <h2 id="project-goals-heading">Goals</h2>
-          {setup === null && <Button variant="outline" size="sm" type="button" onClick={onNewGoal}>New goal</Button>}
+          {setup === null && <Button variant="outline" size="sm" type="button" ref={newGoal} aria-label={`New goal for ${project.name}`} onClick={onNewGoal}>New goal</Button>}
         </div>
         {project.state === "closed" && setup === null && (
           <p className="project-section-hint">Choose New goal to start a task in this project.</p>
@@ -209,7 +262,10 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
       </section>
 
       <AlertDialog open={removing !== null} onOpenChange={open => { if (!open) setRemoving(null); }}>
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={event => {
+          event.preventDefault();
+          if (removeTrigger.current?.isConnected && !removeTrigger.current.disabled) removeTrigger.current.focus();
+        }}>
           <AlertDialogHeader>
             <AlertDialogTitle>{removing === null ? "Remove folder" : `Remove ${selectFolderRowState(removing, project.mainFolderId).label}?`}</AlertDialogTitle>
             <AlertDialogDescription>

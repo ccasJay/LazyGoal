@@ -95,7 +95,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
     return () => media.removeEventListener("change", update);
   }, []);
   const [searchMode, setSearchMode] = useState<"all" | "archived" | null>(null);
-  const [drawerDestination, setDrawerDestination] = useState<Exclude<ProjectIntent, { kind: "folders" }> | null>(null);
+  const [drawerDestination, setDrawerDestination] = useState<Exclude<ProjectIntent, { kind: "overview" }> | null>(null);
   const [retryingDrawerGoal, setRetryingDrawerGoal] = useState<string | null>(null);
   const searchReturnTarget = useRef<HTMLElement | null>(null);
   const searchOpen = searchMode !== null;
@@ -139,8 +139,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
     if (searchMode === "all") void refreshGoals();
   }, [searchMode, refreshGoals]);
   const setup = currentProject === null ? null : folderSetupAction(currentProject);
-  const folderSetupButton = useRef<HTMLButtonElement>(null);
-  const [focusFolderSetup, setFocusFolderSetup] = useState(false);
+  const [overviewTarget, setOverviewTarget] = useState<Extract<ProjectIntent, { kind: "overview" }>["target"] | "goals" | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const settingsReturnTarget = useRef<HTMLElement | null>(null);
   const { session, sessionTab, setSessionTab, setTrajectoryTarget } = app.sessionContextValue;
@@ -154,13 +153,6 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
     project: currentProject,
     ...(app.activeGoal?.execution?.workspace === undefined ? {} : { workspace: app.activeGoal.execution.workspace }),
   });
-
-  useEffect(() => {
-    if (focusFolderSetup && activeView === "project" && currentProject !== null) {
-      folderSetupButton.current?.focus();
-      setFocusFolderSetup(false);
-    }
-  }, [focusFolderSetup, activeView, currentProject]);
 
   const changeActivityWidth = (width: "standard" | "wide") => {
     setActivityWidth(width);
@@ -236,9 +228,9 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
       if (intent === null) return;
       // 在新项目首帧前接手意图；之后到达的工作区身份不能把它换成上次的 Goal。
       recordNavigation(intent.kind === "goal" ? intent.goalId : null);
-      if (intent.kind === "folders") {
+      if (intent.kind === "overview") {
         setView("project");
-        setFocusFolderSetup(true);
+        setOverviewTarget(intent.target);
         if (window.matchMedia("(max-width: 879px)").matches) setDrawerCollapsed(true);
         return;
       }
@@ -766,6 +758,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
 
   const retryGoalList = async () => { if (registry.error) registry.refresh(); else await refreshGoals(); };
   const openOverview = () => {
+    setOverviewTarget("heading");
     recordNavigation();
     setSettingsOpen(false);
     setView("project");
@@ -786,7 +779,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
     setOpenError(null);
     if (setup !== null) {
       openOverview();
-      setFocusFolderSetup(true);
+      setOverviewTarget("setup");
       return;
     }
     if (currentProject !== null && currentProject.state !== "opened") {
@@ -821,13 +814,13 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
   const navigation = (
     <div className="workspace-sidebar-content" id="workspace-navigation">
             <div className="workspace-brand-row dock-header">
-              <Button variant="ghost" size="sm" className="sidebar-brand" aria-label="Open project overview" onClick={openOverview}>
+              <Button variant="ghost" size="sm" className="sidebar-brand" aria-label="Open project overview" disabled={activeView === "project" && !opening} title={activeView === "project" && !opening ? "Already on project overview" : "Open project overview"} onClick={openOverview}>
                 <picture className="brand-logo dock-brand-day"><source media="(max-width: 879px)" srcSet={markOnLight} /><img className="sidebar-full-logo" src={logoOnLight} alt="" width={124} height={30} /></picture>
                 <picture className="brand-logo dock-brand-night"><source media="(max-width: 879px)" srcSet={markOnDark} /><img className="sidebar-full-logo" src={logoOnDark} alt="" width={124} height={30} /></picture>
               </Button>
               <DockButton label="Hide Workspace navigation" className="dock-nav-hide" onClick={() => { setCollapsed(true); requestAnimationFrame(() => sidebarToggle.current?.focus()); }}><X aria-hidden="true" /></DockButton>
             </div>
-            <Button variant="ghost" className="workspace-project-name" title={currentProject?.name ?? "Current project"} aria-label={`Open project overview for ${workspaceName}`} onClick={openOverview}>
+            <Button variant="ghost" className="workspace-project-name" disabled={activeView === "project" && !opening} title={activeView === "project" && !opening ? "Already on project overview" : workspaceName} aria-label={`Open project overview for ${workspaceName}`} onClick={openOverview}>
               <span className="project-symbol">{workspaceName[0]?.toUpperCase()}</span>
               <span className="project-name-text sidebar-label">{workspaceName}</span>
             </Button>
@@ -901,7 +894,10 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                         draftSkill={app.draftSkill} onDraftSkillChange={app.setDraftSkill}
                         onSelectGoal={selectGoal} onViewArchitecture={() => openTool("architecture")} onChangeArchive={app.onChangeArchive}
                         renderPermissionControl={app.renderPermissionControl} onRevokeExemption={app.revokeExemption}
-                        onDeleteGoal={app.onDeleteGoal} manageBusyId={app.manageBusyId} visibleTab={visibleSessionTab}
+                        onDeleteGoal={goal => app.onDeleteGoal(goal, () => {
+                          openOverview();
+                          setOverviewTarget("goals");
+                        })} manageBusyId={app.manageBusyId} visibleTab={visibleSessionTab}
                         detailsTarget={visibleDetails ? detailsTarget : null} trajectoryMount={trajectoryMount} planMount={planMount}
                         onOpenTrajectory={target => openInspection("Trajectory", target)} onOpenPlan={() => openInspection("Plan")}
                         projectId={selectedProjectId ?? ""} followUpDrafts={followUpDrafts}
@@ -940,7 +936,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                         : <><span className="loading-mark" /><p>Opening the selected Goal…</p></>}
                     </div> : activeView === "project" && <>
                       {openError && <p className="project-overview-error" role="alert">{openError}</p>}
-                      <ProjectOverview folderSetupButton={folderSetupButton} project={currentProject} goals={app.goals} goalsError={app.goalsError}
+                      <ProjectOverview landing={overviewTarget} onLanded={() => setOverviewTarget(null)} project={currentProject} goals={app.goals} goalsError={app.goalsError}
                         goalsLoading={currentProject?.state === "opened" && !app.goalsLoaded} onRetryGoals={retryGoalList} onSelectGoal={selectGoal}
                         onNewGoal={() => void startNewGoal()} onViewArchivedGoals={() => openGoalSearch("archived", document.activeElement)} />
                     </>}

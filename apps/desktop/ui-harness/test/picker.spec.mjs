@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { realpath } from "node:fs/promises";
+import { realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { portClosed, processesContaining, waitFor, waitForProcessesGone } from "../support/processes.mjs";
@@ -23,20 +23,30 @@ describe("desktop project picker", () => {
     // 新建项目直接进入项目概览：第一个目录自动成为主目录。
     await ui.createProject(projectName);
     assert.equal(await (await browser.$(ui.NEW_GOAL_BUTTON)).isExisting(), false);
+    await browser.waitUntil(async () => (await browser.$(ui.ADD_FOLDER_BUTTON)).isFocused());
     await ui.click('button[aria-label="Set up project folders"]');
     await browser.waitUntil(async () => (await browser.$(ui.ADD_FOLDER_BUTTON)).isFocused());
     assert.equal(await ui.hasText(".project-page", "This project is closed"), false);
-    await ui.addProjectFolder(projectA);
+    await writeFile(required("UI_HARNESS_PROJECT_FILE"), projectA);
+    await ui.click(`button[aria-label="Add folder… in ${projectName}"]`);
     const folderPath = await realpath(projectA);
     await ui.waitForText(ui.FOLDER_PATH, folderPath);
     await ui.waitForText(ui.FOLDER_MAIN_TAG, "Main");
     assert.equal(await (await browser.$(ui.SET_MAIN_FOLDER_BUTTON)).isExisting(), false);
+    await ui.addProjectFolder(projectA);
+    await ui.waitForText(".project-overview-notice[role=status]:last-of-type", "already in this project");
     await ui.saveViewportScreenshot(join(artifacts, "02-project-overview-main-folder.png"));
 
     await ui.click(ui.NEW_GOAL_BUTTON);
     const draft = await ui.waitForDisplayed(ui.COMPOSER_TEXTAREA);
     const intent = "Keep this draft while configuring a provider.";
     await draft.setValue(intent);
+    const permissions = await ui.waitForDisplayed("button.permission-trigger");
+    await permissions.click();
+    await ui.waitForText(".permission-popover", "Close permissions");
+    await browser.keys("Escape");
+    await browser.waitUntil(async () => (await permissions.isFocused()) && !await (await browser.$(".permission-popover")).isDisplayed());
+    assert.equal(await draft.getValue(), intent);
     await ui.click('//button[normalize-space(.)="Open Settings"]');
     await ui.waitForText(".settings-page-title", "AI");
     await browser.keys("Escape");

@@ -186,13 +186,9 @@ async function openProject(name, directory) {
     await ui.addProjectFolder(directory);
     await ui.waitForText(ui.FOLDER_MAIN_TAG, "Main");
   }
-  // 展开态下点行主体只折叠列表；再展开才会装配项目，因此按需再点一次直到项目打开。
+  // 名称进入概览；独立箭头不导航。
   const actions = `button[aria-label="Actions for ${name}"]`;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (await (await browser.$(actions)).isExisting()) return;
-    await ui.toggleProjectRow(name);
-    await browser.pause(500);
-  }
+  if (!await (await browser.$(actions)).isExisting()) await ui.click(ui.projectRowSelector(name));
   await browser.waitUntil(async () => (await browser.$(actions)).isExisting(),
     { timeout: 30_000, timeoutMsg: `project "${name}" did not open` });
 }
@@ -359,7 +355,7 @@ describe("desktop project flow", () => {
       "project B must not display project A's goal");
     await ui.toggleProjectRow("project-a");
     assert.equal(await ui.isProjectRowExpanded("project-a"), false,
-      "the project row body must collapse the Goal list");
+      "the project chevron must collapse its Goal list");
 
     await ui.startGoal(goalB.intent, "project-b");
     await ui.waitForText(ui.COMMITTED_ASSISTANT, goalB.partial + goalB.rest);

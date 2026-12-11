@@ -139,7 +139,12 @@ export type BrowserProjectRegistryMutationError =
  * ```
  */
 export type BrowserProjectRegistryMutationResult =
-    | { readonly ok: true; readonly project: BrowserRegisteredProject }
+    | {
+        readonly ok: true;
+        readonly project: BrowserRegisteredProject;
+        /** 仅 POST folders 返回；重复路径不改登记表，仍标明已有目录的身份。 */
+        readonly folderAddition?: { readonly folderId: string; readonly added: boolean };
+    }
     | { readonly ok: false; readonly error: BrowserProjectRegistryMutationError };
 
 /**
@@ -308,7 +313,7 @@ function mutationResponse(context: Context, result: BrowserProjectRegistryMutati
                 return context.json({ error: result.error }, 500);
         }
     }
-    return context.json({ project: result.project });
+    return context.json({ project: result.project, ...(result.folderAddition && { folderAddition: result.folderAddition }) });
 }
 
 async function readJsonObject(request: Request): Promise<Record<string, unknown> | undefined> {

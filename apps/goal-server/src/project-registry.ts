@@ -50,7 +50,12 @@ export type ProjectRegistryError =
  * ```
  */
 export type ProjectRegistryResult =
-    | { readonly ok: true; readonly project: RegisteredProject }
+    | {
+        readonly ok: true;
+        readonly project: RegisteredProject;
+        /** 仅添加目录返回：规范化目录的身份，以及本次事务是否实际追加了条目。 */
+        readonly folderAddition?: { readonly folderId: string; readonly added: boolean };
+    }
     | { readonly ok: false; readonly error: ProjectRegistryError };
 
 /**
@@ -172,7 +177,7 @@ export class ProjectRegistry {
      *
      * @remarks
      * 目录必须存在且是目录，添加时按 `realpath` 规范化；同一项目内重复添加同一路径返回
-     * 已有条目，不追加第二个。首次向空项目添加目录时设为主目录；之后不会替换已有选择。
+     * 已有条目，不追加第二个。两种成功结果均携带目标 folderId 与是否新建的回执（不持久化）。首次向空项目添加目录时设为主目录；之后不会替换已有选择。
      *
      * @param projectId - 目标项目标识。
      * @param directory - 用户选择的目录。
@@ -191,7 +196,7 @@ export class ProjectRegistry {
             if (project === undefined) return unchanged(projects, "project_not_registered");
             const existing = project.folders.find((folder) => folder.path === path);
             if (existing !== undefined) {
-                return { projects, write: false, result: { ok: true, project } };
+                return { projects, write: false, result: { ok: true, project, folderAddition: { folderId: existing.folderId, added: false } } };
             }
             const folder = { folderId: randomUUID(), path };
             const updated: RegisteredProject = {
@@ -199,7 +204,7 @@ export class ProjectRegistry {
                 mainFolderId: project.folders.length === 0 ? folder.folderId : project.mainFolderId,
                 folders: [...project.folders, folder],
             };
-            return replaced(projects, project, updated);
+            return replaced(projects, project, updated, { folderId: folder.folderId, added: true });
         });
     }
 
@@ -309,11 +314,12 @@ function replaced(
     projects: readonly RegisteredProject[],
     previous: RegisteredProject,
     updated: RegisteredProject,
+    folderAddition?: { readonly folderId: string; readonly added: boolean },
 ): MutationOutcome {
     return {
         projects: projects.map((project) => project === previous ? updated : project),
         write: true,
-        result: { ok: true, project: updated },
+        result: { ok: true, project: updated, ...(folderAddition && { folderAddition }) },
     };
 }
 
