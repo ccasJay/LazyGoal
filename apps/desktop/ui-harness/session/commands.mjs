@@ -2,7 +2,7 @@ const ref = /^e[1-9]\d{0,8}$/;
 const maxWindowDimension = 4096;
 const keys = /^(?:(?:Control|Meta|Shift|Alt|Cmd|Ctrl)\+){0,3}(?:Enter|Tab|Escape|Space|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Up|Right|Down|Left)|[a-z0-9])$/i;
 
-export const usage = `ui:session -- open [--no-build] [--scenario empty|project-ready|goal-ready]
+export const usage = `ui:session -- open [--no-build] [--scenario empty|project-ready|goal-ready|mistral-deepseek]
   snapshot | observe | close
   click eN | hover eN | fill eN "text" | press Enter | drag eN eM | scroll up|down|top|bottom|eN
   resize WIDTH HEIGHT   (outer window in logical pixels; each 1–${maxWindowDimension})
@@ -34,7 +34,7 @@ export function parse(args) {
     for (let i = 0; i < rest.length; i++) {
       if (rest[i] === "--no-build" && !reuse) reuse = true;
       else if (rest[i] === "--scenario" && scenario === undefined
-          && ["empty", "project-ready", "goal-ready"].includes(rest[i + 1])) scenario = rest[++i];
+          && ["empty", "project-ready", "goal-ready", "mistral-deepseek"].includes(rest[i + 1])) scenario = rest[++i];
       else throw Error("Unknown or invalid open option.\n" + usage);
     }
     return { name, reuse, scenario: scenario ?? "empty" };

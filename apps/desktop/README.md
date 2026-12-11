@@ -111,12 +111,14 @@ npm --prefix apps/desktop run ui:session -- capture --frames 5 --interval-ms 250
 ```bash
 npm --prefix apps/desktop run ui:session -- open --scenario project-ready
 npm --prefix apps/desktop run ui:session -- open --scenario goal-ready
+npm --prefix apps/desktop run ui:session -- open --scenario mistral-deepseek
 ```
 
 - `project-ready` 打开临时项目，在空白新建 Goal 输入框中选好离线模型，不创建 Goal。发送 `Harness project B goal` 可体验预置回复。
 - `goal-ready` 自动发送一次上述提示，等回复、已结束的 Run 和真实指标栏可见后返回。现有离线夹具不提供实际 token 用量，也不会将未匹配的提示转给外部模型。
+- `mistral-deepseek` 打开隔离测试项目，并从本机 `~/.lazygoal/settings.json` 中唯一匹配的 Mistral 连接复制 `deepseek-v4-1-flash-1017` 及其凭据到临时 Home；模型请求会发送到 Mistral 并可能产生费用。只输入合成数据；截图、控件树、日志和模型请求可能包含 Goal 内容。关闭会话时删除临时 Home。此模式的 Node fetch 仅允许本地 HTTP 和 Mistral HTTPS，不是限制工具进程的网络沙箱。
 
-每次只打开一个会话；下一次 `open` 要先 `close`。场景可和 `--no-build` 一起使用，产物仍须与干净的当前 HEAD 匹配。本次场景写入会话及截图清单，准备失败会报告步骤并保留可取得的证据。若要手工检验首次连接，使用默认 `open`，在 **Settings → AI** 添加 OpenAI compatible 连接，端点 `http://127.0.0.1:9/v1`、占位密钥 `harness-key`、模型 `harness-model`。不要使用个人凭据。
+每次只打开一个会话；下一次 `open` 要先 `close`。场景可和 `--no-build` 一起使用，产物仍须与干净的当前 HEAD 匹配。本次场景写入会话及截图清单，准备失败会报告步骤并保留可取得的证据。若要手工检验首次连接，使用默认 `open`，在 **Settings → AI** 添加 OpenAI compatible 连接，端点 `http://127.0.0.1:9/v1`、占位密钥 `harness-key`、模型 `harness-model`。不要在界面中输入个人凭据。
 
 完成或失败都要关闭会话，再跑固定回归。关闭后临时 Home 与项目被清除，截图、`snapshot.txt`、清单和 `timeline.jsonl` 保留在 `apps/desktop/ui-harness/.artifacts/sessions/<id>/`。
 

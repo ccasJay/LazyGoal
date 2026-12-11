@@ -27,7 +27,7 @@ export async function hostSession({ target, startTarget, reuse = false, scenario
     await mkdir(artifacts, { mode:0o700 });
     workspace = await createWorkspace(artifacts,{linkDependencies:false});
     runtimeDir = join(workspace.root,"wdio");
-    handle = await startTarget({workspace, artifacts, reuse});
+    handle = await startTarget({workspace, artifacts, reuse, scenario});
     if (!Number.isInteger(handle.port) || handle.port < 1 || handle.port > 65535) throw Error("Invalid fixture driver port");
     const config = join(workspace.root,"session.conf.mjs");
     // The upstream config target connects to our already-started, loopback-only

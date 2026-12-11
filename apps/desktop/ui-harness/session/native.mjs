@@ -8,9 +8,10 @@ import {
   appBinary, buildHarness, freePort, gitValue, harnessRoot, readBuildStamp, writeBuildStamp,
 } from "../support/workspace.mjs";
 import { reserveNative } from "./lease.mjs";
+import { prepareMistralSettings } from "./real-model.mjs";
 
 /** Only for a development .app; no arbitrary app, URL, or production package. */
-export async function startNative({ workspace, artifacts, reuse }) {
+export async function startNative({ workspace, artifacts, reuse, scenario }) {
   if (process.platform !== "darwin" || process.arch !== "arm64") {
     throw Error("Native interactive sessions require macOS arm64 and the ui-harness .app. Linux production preview has no embedded driver.");
   }
@@ -43,11 +44,14 @@ export async function startNative({ workspace, artifacts, reuse }) {
         .filter(k => process.env[k] !== undefined).map(k => [k, process.env[k]]));
       await buildHarness(buildEnv); await writeBuildStamp();
     }
+    if (scenario === "mistral-deepseek") await prepareMistralSettings(workspace.home);
     await writeFile(workspace.projectFile, workspace.projectB);
     port = await freePort();
     const log = await open(join(artifacts, "native.log"), "a", 0o600);
-    // No inherited provider credentials/proxies or normal LazyGoal settings.
-    const preloads = ["scripted-stream.cjs","session-offline.cjs","record-native-open.cjs"]
+    // The child uses the isolated Home and does not inherit provider or proxy environment variables.
+    const preloads = (scenario === "mistral-deepseek"
+      ? ["session-mistral.cjs", "record-native-open.cjs"]
+      : ["scripted-stream.cjs", "session-offline.cjs", "record-native-open.cjs"])
       .map(s => `--require "${join(harnessRoot, "support", s)}"`).join(" ");
     try {
       child = spawn(appBinary, [], {

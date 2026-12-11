@@ -81,15 +81,17 @@ async function prepareWindow(browser, api, fixture) {
   const selected = `#dock-chat button[aria-label^="Current model: ${fixture.model}."]`;
   try {
     await wait(() => clickable(folder));
-    step = "saving the offline model";
-    if (!await browser.execute(api, "settings", fixture)) return { step };
+    if (!fixture.realModel) {
+      step = "saving the offline model";
+      if (!await browser.execute(api, "settings", fixture)) return { step };
+    }
 
     step = "opening the fixture project";
     await click(folder);
     await wait(() => displayed(draft));
     await wait(() => browser.execute(api, "project", fixture));
 
-    step = "selecting the offline model";
+    step = "selecting the model";
     if (!await displayed(selected)) {
       await click(modelButton);
       await click(`[aria-label="Choose model"] [role="option"][aria-label="${fixture.model}"]`);
@@ -121,10 +123,11 @@ async function prepareWindow(browser, api, fixture) {
 /** 在已连接的测试窗口完成固定场景；不上报部分完成的窗口，也不接受外部 URL 或脚本。 */
 export async function prepareScenario(call, scenario, workspace) {
   if (scenario === "empty") return;
-  if (!["project-ready", "goal-ready"].includes(scenario)) throw Error("Unknown offline UI scenario.");
+  if (!["project-ready", "goal-ready", "mistral-deepseek"].includes(scenario)) throw Error("Unknown UI scenario.");
   const fixture = {
     directory: await realpath(workspace.projectB),
-    model,
+    model: scenario === "mistral-deepseek" ? "deepseek-v4-1-flash-1017" : model,
+    realModel: scenario === "mistral-deepseek",
     seedGoal: scenario === "goal-ready",
   };
   if (fixture.seedGoal) {

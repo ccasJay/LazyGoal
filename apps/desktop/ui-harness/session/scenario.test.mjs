@@ -108,7 +108,7 @@ function fixtureActor(directory, { wrongOrigin = false, metricReady = true } = {
 
 test("default startup performs no provider, project or Goal preparation", async () => {
   await prepareScenario(() => assert.fail("The empty scenario should not use a driver."), "empty");
-  await assert.rejects(prepareScenario(() => assert.fail(), "https://example.invalid"), /Unknown offline UI scenario/);
+  await assert.rejects(prepareScenario(() => assert.fail(), "https://example.invalid"), /Unknown UI scenario/);
 });
 
 test("prepared modes use the canonical registered folder even when the fixture path is an alias", async t => {

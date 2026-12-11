@@ -30,6 +30,7 @@ test("commands accept latest refs and bounded samples, never a selector, executa
   assert.deepEqual(parse(["open","--scenario","project-ready","--no-build"]),{name:"open",reuse:true,scenario:"project-ready"});
   assert.deepEqual(parse(["open","--no-build","--scenario","goal-ready"]),{name:"open",reuse:true,scenario:"goal-ready"});
   assert.deepEqual(parse(["open","--scenario","empty"]),{name:"open",reuse:false,scenario:"empty"});
+  assert.deepEqual(parse(["open","--scenario","mistral-deepseek"]),{name:"open",reuse:false,scenario:"mistral-deepseek"});
   assert.equal(parse(["click","e15"]).action.args.target,"e15");
   assert.equal(parse(["fill","e2","--help"]).action.args.text,"--help");
   assert.equal(parse(["fill","e2","x".repeat(4000)]).action.args.text.length,4000);
