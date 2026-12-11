@@ -64,6 +64,57 @@ async function composerBottomSpacing() {
   });
 }
 
+async function checkFileSearchTheme(code) {
+  await ui.click('button[aria-label="Find in file"]');
+  await ui.waitForDisplayed('input[aria-label="Find"]');
+  const { ratios, gradients, size, focused } = await browser.execute(() => {
+    const find = document.querySelector('.cm-search input[aria-label="Find"]');
+    const replace = document.querySelector('.cm-search input[aria-label="Replace"]');
+    const panel = find.closest(".cm-search");
+    const buttons = [...panel.querySelectorAll("button.cm-button")];
+    const size = Math.min(...[...panel.querySelectorAll("input, label, button")].map(control => parseFloat(getComputedStyle(control).fontSize)));
+    const root = document.documentElement;
+    const original = root.getAttribute("data-theme");
+    const ratios = [], gradients = [];
+    const lightness = color => {
+      const channels = color.match(/[\d.]+/g).slice(0, 3).map(Number);
+      return channels.reduce((sum, n, i) => {
+        const c = n / 255;
+        return sum + (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4) * [.2126, .7152, .0722][i];
+      }, 0);
+    };
+    const contrast = (front, back) => {
+      const [a, b] = [lightness(front), lightness(back)];
+      return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+    };
+    try {
+      for (const theme of ["day", "night"]) {
+        root.dataset.theme = theme;
+        for (const control of [find, replace, ...buttons]) {
+          const style = getComputedStyle(control);
+          ratios.push(contrast(style.color, style.backgroundColor));
+          gradients.push(style.backgroundImage);
+          if (control.tagName === "INPUT") {
+            const placeholder = getComputedStyle(control, "::placeholder");
+            ratios.push(contrast(placeholder.color, style.backgroundColor));
+            if (placeholder.opacity !== "1" || Number(placeholder.color.match(/[\d.]+/g)[3] ?? 1) !== 1) ratios.push(0);
+          }
+        }
+      }
+    } finally {
+      if (original === null) root.removeAttribute("data-theme");
+      else root.setAttribute("data-theme", original);
+    }
+    return { ratios, gradients, size, focused: document.activeElement === find };
+  });
+  assert.equal(focused, true, "Find must receive focus");
+  assert.ok(ratios.every(ratio => ratio >= 4.5), `Search text and placeholders must remain readable in each theme: ${ratios}`);
+  assert.ok(gradients.every(gradient => gradient === "none"), "CodeMirror search must not restore a light gradient");
+  assert.ok(size >= 12, "Search controls and labels need at least 12px text");
+  await browser.keys("Escape");
+  await browser.waitUntil(() => browser.execute(selector => document.activeElement?.matches(selector) && !document.querySelector(".cm-search"), code));
+}
+
 /** 在隔离项目的可写文件上检查 WKWebView 的选择与保存接线；输入法仍须实机人工检查。 */
 async function checkDirectFileEditor(project) {
   const name = "editor-fixture.txt", source = join(project, name);
@@ -75,6 +126,7 @@ async function checkDirectFileEditor(project) {
   const code = '[role="textbox"][aria-label="Current file code"][aria-readonly="false"]';
   await ui.waitForDisplayed(code);
   assert.equal(await browser.$('//*[@aria-label="File Preview"]//button[normalize-space(.)="Edit"]').isExisting(), false);
+  await checkFileSearchTheme(code);
   const [left, right, y] = await browser.execute(selector => {
     const line = document.querySelector(`${selector} .cm-line`).firstChild;
     const position = index => {
