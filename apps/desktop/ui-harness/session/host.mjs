@@ -9,11 +9,13 @@ import { getLiveState, send } from "@wdio/session";
 import { appRoot, createWorkspace, gitValue, wdioBin } from "../support/workspace.mjs";
 import { activeFile, artifactsRoot, sessionName } from "./paths.mjs";
 import { claim } from "./lease.mjs";
+import { collect } from "./evidence.mjs";
+import { prepareScenario } from "./scenario.mjs";
 
 const run = promisify(execFile);
 
 /** Internal seam for integration tests. The shipped CLI supplies only startNative. */
-export async function hostSession({ target, startTarget, reuse = false }) {
+export async function hostSession({ target, startTarget, reuse = false, scenario = "empty" }) {
   const id = new Date().toISOString().replace(/[:.]/g,"-") + "-" + randomUUID().slice(0,8);
   const artifacts = join(artifactsRoot,id);
   await mkdir(artifactsRoot,{recursive:true, mode:0o700});
@@ -45,29 +47,45 @@ export async function hostSession({ target, startTarget, reuse = false }) {
     }
     const { sessionId } = getLiveState(sessionName,runtimeDir);
     if (!sessionId) throw Error("WDIO did not return a live WebDriver session ID");
-    const client = (cmd,args) => send(sessionName,cmd,args,{runtimeDir,cwd:appRoot,timeout:15_000});
+    const client = (cmd, args, timeout = 15_000) => send(sessionName, cmd, args, { runtimeDir, cwd: appRoot, timeout });
     if (handle.url) {
       const url = new URL(handle.url);
       if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") throw Error("Test renderer must be a private loopback fixture");
       await client("navigate",{url:url.href});
     }
+    const head = gitValue(["rev-parse","HEAD"]);
+    const info = { id, target, scenario, head, dirty:gitValue(["status","--porcelain"])!=="", artifacts, openedAt:new Date().toISOString() };
+    const control = { runtimeDir, port: handle.port, sessionId };
+    const stopFile = join(artifacts, ".stop");
+    const cancelled = () => stopping || existsSync(stopFile);
+    if (!cancelled() && scenario !== "empty") {
+      try {
+        await prepareScenario(client, scenario, workspace);
+      } catch (error) {
+        // Do not publish control for a partially prepared window. Keep the usual evidence if the driver still answers.
+        await collect({ name: "observe" }, info, control, {
+          sendAction: (name, args) => client(name, args, 4000),
+        }).catch(() => {});
+        throw Error(`${error.message}\nArtifacts: ${artifacts}`);
+      }
+    }
     let snapshot;
     const deadline = Date.now()+25_000;
+    if (cancelled()) throw Error("Session closed before readiness.");
     do {
       snapshot = (await client("snapshot",{interactive:true,maxChars:12000})).text;
       if (/\[ref=e\d+\]/.test(snapshot)) break;
       await delay(250);
-    } while (!stopping && Date.now()<deadline);
+    } while (!cancelled() && Date.now()<deadline);
+    if (cancelled()) throw Error("Session closed before readiness.");
     if (!/\[ref=e\d+\]/.test(snapshot ?? "")) throw Error("No interactive control rendered in the test window");
-    const head = gitValue(["rev-parse","HEAD"]);
-    const info = { id, target, head, dirty:gitValue(["status","--porcelain"])!=="", artifacts, openedAt:new Date().toISOString() };
-    await writeFile(join(artifacts,"session.json"),JSON.stringify(info,null,2)+"\n");
-    await writeFile(join(artifacts,".control.json"),JSON.stringify({runtimeDir,port:handle.port,sessionId}),{mode:0o600});
-    ready = true;
     if (process.send && !process.connected) throw Error("The open caller disconnected before readiness");
+    await writeFile(join(artifacts,"session.json"),JSON.stringify(info,null,2)+"\n");
+    await writeFile(join(artifacts,".control.json"),JSON.stringify(control),{mode:0o600});
+    ready = true;
     if (process.send) process.send({ready:true, ...info, snapshot});
     else console.log(JSON.stringify({ready:true, ...info, snapshot}));
-    while (!stopping && !existsSync(join(artifacts,".stop"))) {
+    while (!cancelled()) {
       try { getLiveState(sessionName,runtimeDir); } catch { break; }
       if (handle.isAlive && !handle.isAlive()) break;
       await delay(300);
@@ -79,11 +97,14 @@ export async function hostSession({ target, startTarget, reuse = false }) {
       await handle?.close();
     } catch (error) { cleanupError = error; throw error; }
     finally {
-      if (workspace) await rm(workspace.root,{recursive:true,force:true});
-      await rm(join(artifacts,".control.json"),{force:true}); await rm(join(artifacts,".stop"),{force:true});
-      if (ready) await writeFile(join(artifacts,"closed.json"),JSON.stringify({closedAt:new Date().toISOString(), ok:!cleanupError, ...(cleanupError ? {error:cleanupError.message} : {})})+"\n");
-      process.off("SIGTERM",stop); process.off("SIGINT",stop);
-      await release();
+      try {
+        if (workspace) await rm(workspace.root,{recursive:true,force:true});
+        await rm(join(artifacts,".control.json"),{force:true}); await rm(join(artifacts,".stop"),{force:true});
+        if (ready) await writeFile(join(artifacts,"closed.json"),JSON.stringify({closedAt:new Date().toISOString(), ok:!cleanupError, ...(cleanupError ? {error:cleanupError.message} : {})})+"\n");
+      } finally {
+        process.off("SIGTERM",stop); process.off("SIGINT",stop);
+        await release();
+      }
     }
   }
 }

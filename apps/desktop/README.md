@@ -92,7 +92,17 @@ npm --prefix apps/desktop run ui:session -- capture --frames 5 --interval-ms 250
 
 命令返回本次截图与 `manifest.json` 的路径。清单记录实际采集时刻及动作时间；带动作时首帧在触发前、末帧在动作命令完成后，中间各帧不保证捕获每次重绘。默认 5 帧、间隔 250 ms；可选 2–20 帧、100–2000 ms，请求跨度不超过 10 秒，实际耗时可能更长。
 
-如需体验一次 Goal 回复，可通过 **Settings → AI** 添加 OpenAI compatible 连接：端点 `http://127.0.0.1:9/v1`、测试占位密钥 `harness-key`、模型 `harness-model`。打开临时项目，在输入框选择该模型并发送 `Harness project B goal`。这是预置的离线回复；未匹配的普通提示不会转给真实模型，不要使用个人凭据。
+`open` 默认从没有 Provider、登记项目或 Goal 的临时 Home 启动，便于验收首次配置。只看已有界面时，可任选一个场景跳过手工准备：
+
+```bash
+npm --prefix apps/desktop run ui:session -- open --scenario project-ready
+npm --prefix apps/desktop run ui:session -- open --scenario goal-ready
+```
+
+- `project-ready` 打开临时项目，在空白新建 Goal 输入框中选好离线模型，不创建 Goal。发送 `Harness project B goal` 可体验预置回复。
+- `goal-ready` 自动发送一次上述提示，等回复、已结束的 Run 和真实指标栏可见后返回。现有离线夹具不提供实际 token 用量，也不会将未匹配的提示转给外部模型。
+
+每次只打开一个会话；下一次 `open` 要先 `close`。场景可和 `--no-build` 一起使用，产物仍须与干净的当前 HEAD 匹配。本次场景写入会话及截图清单，准备失败会报告步骤并保留可取得的证据。若要手工检验首次连接，使用默认 `open`，在 **Settings → AI** 添加 OpenAI compatible 连接，端点 `http://127.0.0.1:9/v1`、占位密钥 `harness-key`、模型 `harness-model`。不要使用个人凭据。
 
 完成或失败都要关闭会话，再跑固定回归。关闭后临时 Home 与项目被清除，截图、`snapshot.txt` 和清单保留在 `apps/desktop/ui-harness/.artifacts/sessions/<id>/`。
 

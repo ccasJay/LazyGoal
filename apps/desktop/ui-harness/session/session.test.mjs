@@ -25,7 +25,11 @@ const tmp=async t=>{
 };
 
 test("commands accept latest refs and bounded samples, never a selector, executable or URL",()=>{
-  assert.deepEqual(parse(["open","--no-build"]),{name:"open",reuse:true});
+  assert.deepEqual(parse(["open"]), { name:"open", reuse:false, scenario:"empty" });
+  assert.deepEqual(parse(["open","--no-build"]),{name:"open",reuse:true,scenario:"empty"});
+  assert.deepEqual(parse(["open","--scenario","project-ready","--no-build"]),{name:"open",reuse:true,scenario:"project-ready"});
+  assert.deepEqual(parse(["open","--no-build","--scenario","goal-ready"]),{name:"open",reuse:true,scenario:"goal-ready"});
+  assert.deepEqual(parse(["open","--scenario","empty"]),{name:"open",reuse:false,scenario:"empty"});
   assert.equal(parse(["click","e15"]).action.args.target,"e15");
   assert.equal(parse(["fill","e2","--help"]).action.args.text,"--help");
   assert.equal(parse(["fill","e2","x".repeat(4000)]).action.args.text.length,4000);
@@ -34,6 +38,8 @@ test("commands accept latest refs and bounded samples, never a selector, executa
   assert.equal(parse(["capture","--frames","20","--interval-ms","100","--","drag","e1","e5"]).frames,20);
   for (const invalid of [
     ["click","not-a-ref"],["open","https://example.invalid"],["open","--renderer"],["exec","x"],
+    ["open","--scenario"],["open","--scenario","https://example.invalid"],["open","--scenario","real-model"],
+    ["open","--scenario","empty","--scenario","project-ready"],["open","--no-build","--no-build"],
     ["snapshot","x"],["fill","e2","x".repeat(4001)],["press","not-a-key"],["capture","--frames","1"],["capture","--frames","21"],
     ["capture","--frames","8","--interval-ms","2000"],["capture","--interval-ms","99"],
     ["capture","--interval-ms","50000"],["capture","--frames","2","--frames","3"],
@@ -316,7 +322,7 @@ test("burst on one driver session links baseline, action, intermediate frames an
 });
 
 test("packaged CLI fails closed on unsupported host or ambiguous target",async()=>{
-  await assert.rejects(exec(process.execPath,[join(harness,"session.mjs"),"open","--app","x"]),/invalid action/);
+  await assert.rejects(exec(process.execPath,[join(harness,"session.mjs"),"open","--app","x"]),/invalid open option/);
   if(process.platform!=="darwin" || process.arch!=="arm64"){
     await assert.rejects(exec(process.execPath,[join(harness,"session.mjs"),"open"]),/requires macOS arm64/);
   }
