@@ -40,14 +40,15 @@ export interface ControlResources {
  *
  * @remarks
  * `applied` 表示权威状态已出现预期事实，`not_applied` 表示已读取成功但事实尚未出现，
- * `unknown` 表示无法完成读取，`expired` 表示目标已变化或删除；`unpublished` 是首条记录已冻结、仍需以原载荷完成发布。
+ * `unknown` 表示无法完成读取，`expired` 表示目标已变化或删除；`unpublished` 是首条记录已冻结、
+ * 仍需以原载荷完成发布。中断的 `admitted` 只证明已持久受理，`rejected` 只来自明确拒绝收据。
  *
  * @example
  * ```ts
  * const verification: ControlVerification = "applied";
  * ```
  */
-export type ControlVerification = "applied" | "not_applied" | "unknown" | "expired" | "unpublished";
+export type ControlVerification = "applied" | "not_applied" | "unknown" | "expired" | "unpublished" | "admitted" | "rejected";
 
 /**
  * 单条控制意图在页面侧的派生生命周期。

@@ -230,9 +230,9 @@ OpenCode Go 在线文本模型按实时模型元数据确认文本生成、工�
 
 Worker 推进 Run 或应用交互与权限回复前，从 Supervisor 读取已提交的 Goal 快照，按其中的 `GoalModelSelection` 装配执行模型。断开连接时沿用本地快照。选择引用的连接无法解析时拒绝本次执行命令。
 
-对已确认绑定的 Worker，[取消路由](../src/runtime/worker-scheduler.ts)直接派发当前 Run 的取消。正在提交推进或回复命令时，取消等该命令提交后即可发送。原操作槽保留到其结果返回或通信失败。断线且缺少终态证据时，Supervisor 保留持久绑定与未路由 Trigger，供恢复流程核验。
+[停止命令](../src/runtime/worker-scheduler.ts)核对当前 Run 并持久保存原取消 Trigger 后即可回答；同来源、同 Goal、同 Run、同输入身份返回原收据，不等待 Worker 或项目队列。已确认绑定时按 Goal 后台派发，不阻塞其他 Goal；项目重新打开后按原身份路由未结算记录。Worker 将中断与暂停队列、输入账本同次提交，收据应用不等于 Run 终止。明确的拒绝持久可查，通道断开或读取失败不改判为已终止，也不释放绑定。
 
-[Worker 调度器](../src/runtime/worker-scheduler.ts) 按持久队列顺序认领 Goal，匹配同一授权工作区的空闲 Worker，需要时启动新进程。等待中的 Goal 保持 Worker 占用。原操作返回、终态 Snapshot 与响应保存、队列提交终态后，Worker 才可复用。取消遇到已完成或失败的 Run 时返回已有终态。
+[Worker 调度器](../src/runtime/worker-scheduler.ts) 按持久队列顺序认领 Goal，匹配同一授权工作区的空闲 Worker，需要时启动新进程。等待中的 Goal 保持 Worker 占用。原操作返回、终态 Snapshot 与响应保存、队列提交终态后，Worker 才可复用。取消在路由前遇到已自然结束的 Run 时不改写其终态。
 
 [Goal 工作区管理器](../src/runtime/goal-workspace.ts) 根据准入选择使用共享目录或在干净 Git 项目中创建可恢复的独立 worktree。项目权限身份保持在项目根；合并前需要绑定 Goal、目标分支、head 和变更摘要的用户确认，合并后才清理 worktree。
 

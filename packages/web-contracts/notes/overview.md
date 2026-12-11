@@ -22,6 +22,8 @@
 
 统一输入命令中的 `queue_control.remove` 必须携带观察到的队列修订与目标消息身份；排队消息转为当前 Run 的 Steer 时，`steer.queueBinding` 携带同一来源绑定。wire parser 校验这两个边界字段，Runtime 再按持久化状态拒绝过期修订或不匹配的消息。
 
+中断收据以原 Goal、Run 和输入身份返回。`pending` 表示宿主已持久受理；`applied` 表示 Runtime 已保存中断，不意味着 Run 完结；`rejected` 携带明确拒绝代码。客户端只从权威会话读取 Run 终态，通道故障不改变收据。
+
 `BrowserSessionInputCommand.resume.acknowledgeUnknownEffects` 用于用户确认已知 Worker 退出后恢复运行中检查点时，最后一个动作可能已经产生外部效果；恢复运行中的 Goal 必须带 `true` 才会重新排队。Desktop 用 `message.delivery: queue` 受理当前 Run 的后继消息。普通续接沿用省略标记的消息形态。
 
 Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用户消息不带助手用途。来源为模型正文或阶段正文的助手消息可带 `sourceKey`，guard 要求它只出现在有界助手消息上。只有 `run_stage_declared` 事实可以携带最多 1,000 字符的 `stageTarget`，值只来自已提交声明。wire guard 拒绝缺失或无效的助手用途，以及放在其他事件类型上的阶段目标。

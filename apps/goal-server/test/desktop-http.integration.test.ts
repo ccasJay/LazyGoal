@@ -10,9 +10,17 @@ import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { isSeatbeltSupported } from "../../../packages/sandbox/src/index";
-import { createGoal, SessionInputAdmission, transition, type GoalModelSelection } from "../../../packages/runtime/src/index";
+import { computeSessionInputDigest, createGoal, DEFAULT_GOAL_MODEL_SELECTION, Runner, SessionInputAdmission, transition, type GoalModelSelection } from "../../../packages/runtime/src/index";
 import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
+import { JsonFileTrajectoryStore } from "../../../packages/storage/src/index";
+import type { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
+import type { TriggerStore } from "../../../packages/storage/src/trigger-store";
+import { workTrigger } from "../../../packages/runtime/test/trigger-fixtures";
+import { admitTrigger } from "../src/runtime/trigger-admission";
+import { WorkerScheduler } from "../src/runtime/worker-scheduler";
+import { SupervisorWorkerProcess, type WorkerProgress } from "../src/runtime/worker-process";
+import { createWorkerProcessRegistration } from "../src/runtime/worker-process-registry";
 import { resolveLazyGoalHomePaths, resolveProjectHomePaths } from "../../../packages/config/src/index";
 import { createDesktopHttpServer } from "../src/desktop-http";
 import { createRuntimeComposition } from "../src/runtime";
@@ -302,6 +310,235 @@ test("desktop starts a Spec Run and saves a corrected draft without Python on PA
         assert.equal(draft.body.feature, "demo-valid");
         assert.equal(draft.body.content, await readFile(environment.env.SCRIPTED_MODEL_SPEC_DRAFT, "utf8"));
     } finally {
+        await server.close();
+        await environment.cleanup();
+    }
+});
+
+test("Desktop Stop confirms durable admission while a Worker is stalled, then settles only its original Run", {
+    timeout: 15_000,
+}, async t => {
+    const environment = await createHotReloadEnvironment();
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env, externalId: "stop-fixture-owner" });
+    const gate = {
+        entered: Promise.withResolvers<void>(),
+        deliver: Promise.withResolvers<void>(),
+        delivered: Promise.withResolvers<void>(),
+        releaseModel: Promise.withResolvers<void>(),
+    };
+    let scheduler: WorkerScheduler | undefined;
+    const originalPump = WorkerScheduler.prototype.pump;
+    t.mock.method(WorkerScheduler.prototype, "pump", function (this: WorkerScheduler) {
+        scheduler = this;
+        return originalPump.call(this);
+    });
+    try {
+        const request = createClient((await server.start(0)).origin);
+        const opened = await openProjectByDirectory(request, environment.project);
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const projectId = readString(opened.body, "projectId");
+        assert.ok(scheduler);
+        const fixture = scheduler as unknown as {
+            readonly options: { owner: SupervisorOwnership; triggers: TriggerStore; goals: JsonFileGoalStore };
+            readonly workers: Map<string, TestWorkerSlot>;
+        };
+        const { owner, triggers, goals } = fixture.options;
+        type TestWorkerSlot = {
+            workerId: string; generation: string; projectRoot: string; executionRoot: string;
+            process: {
+                assignedGoalId: string | undefined;
+                cancel(goalId: string, runId: string, inputId: string): Promise<WorkerProgress>;
+                acknowledgeProgress(): void; confirmTerminal(): void;
+                close(): Promise<void>; detach(): Promise<void>; terminate(): Promise<void>;
+            };
+        };
+        const workspace = { mode: "shared" as const, projectRoot: environment.project, executionRoot: environment.project };
+        const principal = { role: "user" as const, externalId: "stop-fixture-owner", mayCreateGoal: true, goalIds: [] };
+        const model = { async generate() { throw new Error("No model is used to create these test Goals"); } };
+        let stopCommands = 0;
+        let aborts = 0;
+        async function bind(goalId: string, stop: TestWorkerSlot["process"]["cancel"]) {
+            const runId = "run-" + goalId;
+            const trigger = workTrigger("start-" + goalId, "Check an isolated test Run", { role: "external", externalId: principal.externalId });
+            const accepted = await admitTrigger(owner, triggers, goals, model, trigger, principal, async (intent) => ({
+                goal: createGoal({
+                    ...currentProtocols, id: goalId, runId, intent, promptBundleVersion: 1,
+                    modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
+                    profile: { id: "default", systemPrompt: "Test", instructions: [], toolIds: [] },
+                }),
+                authorization: { workspace, toolIds: [] },
+            }));
+            assert.equal(accepted.kind, "accepted");
+            const workerId = "worker-" + goalId;
+            const generation = "generation-" + goalId;
+            assert.equal(await triggers.claimNextGoal(owner, workerId, generation, goalId), goalId);
+            const process: TestWorkerSlot["process"] = {
+                assignedGoalId: goalId, cancel: stop, acknowledgeProgress() {},
+                confirmTerminal() { process.assignedGoalId = undefined; },
+                async close() {}, async detach() {}, async terminate() {},
+            };
+            fixture.workers.set(workerId, { ...workspace, workerId, generation, process });
+            return { goalId, runId };
+        }
+        const trajectory = new JsonFileTrajectoryStore(join(projectDataDirectory(environment.env, projectId), "goals"));
+        const runner = new Runner({ store: goals, trajectoryStore: trajectory, executor: {
+            async decide({ control }) {
+                assert.ok(control?.signal);
+                control.signal.addEventListener("abort", () => { aborts++; }, { once: true });
+                gate.entered.resolve();
+                await gate.releaseModel.promise;
+                return { kind: "decision", decision: { kind: "complete", summary: "Late model answer", evidenceSequences: [] } };
+            },
+            async think() { throw new Error("No Think in this test"); },
+        } });
+        let execution: ReturnType<Runner["runUntilBlocked"]>;
+        const a = await bind("stalled-a", async (goalId, runId, inputId) => {
+            stopCommands++;
+            await gate.deliver.promise;
+            const result = await runner.interrupt({ goalId, runId }, inputId, {
+                digest: computeSessionInputDigest({ kind: "interrupt", inputId, runId }),
+            });
+            assert.ok(result.ok);
+            gate.delivered.resolve();
+            const settled = await execution;
+            assert.ok(settled.ok);
+            return { kind: "terminal", status: "cancelled" };
+        });
+        execution = runner.runUntilBlocked(a);
+        await gate.entered.promise;
+        const b = await bind("separate-b", async () => ({
+            kind: "rejected", code: "INTERRUPT_CONFLICT", message: "The test Worker explicitly declined",
+        }));
+        const initialB = (await goals.restore(b.goalId))!;
+        const startedB = transition(initialB.state.run, { kind: "start" });
+        assert.ok(startedB.ok);
+        await goals.save({ ...initialB, state: { ...initialB.state, run: startedB.state } });
+
+        const inputs = (goalId: string, id: string) => `/api/projects/${projectId}/goals/${goalId}/inputs/${id}`;
+        const command = (goalId: string, runId: string, inputId: string) => ({
+            kind: "session_input", goalId, intentId: inputId,
+            input: { kind: "interrupt", runId, inputId },
+        });
+        const send = (goalId: string, runId: string, inputId: string) => request(
+            `/api/projects/${projectId}/api/control`, { method: "POST", body: command(goalId, runId, inputId) },
+        );
+        const first = await send(a.goalId, a.runId, "stop-a");
+        assert.equal(first.status, 202, JSON.stringify(first.body));
+        assert.equal(first.body.status, "accepted");
+        const pending = (await request(inputs(a.goalId, "stop-a"))).body.receipt as Record<string, unknown>;
+        assert.equal(pending.status, "pending");
+        assert.equal(pending.targetRunId, a.runId);
+        assert.equal(pending.appliedRunId, undefined);
+        const replay = await send(a.goalId, a.runId, "stop-a");
+        assert.equal(replay.status, 200, JSON.stringify(replay.body));
+        assert.equal(replay.body.status, "existing");
+        assert.equal((await send(a.goalId, "wrong-run", "stop-a")).body.error, "INPUT_CONFLICT");
+        assert.equal((await send(b.goalId, b.runId, "stop-a")).body.error, "INPUT_CONFLICT");
+        assert.equal((await send(a.goalId, a.runId, "second-stop-a")).body.error, "INTERRUPT_CONFLICT");
+        assert.equal((await send(a.goalId, "wrong-run", "new-stale-stop")).body.error, "RUN_NOT_FOUND");
+
+        // 无法得到 A 的进度仍可派发另一个 Goal，明确的拒绝从同一持久收据查询。
+        const other = await send(b.goalId, b.runId, "stop-b");
+        assert.equal(other.status, 202, JSON.stringify(other.body));
+        await scheduler.pump();
+        const rejected = await waitForInputReceipt(request, inputs(b.goalId, "stop-b"), receipt => receipt.status === "rejected");
+        assert.equal(rejected.rejection, "INTERRUPT_CONFLICT");
+        assert.equal((await goals.restore(b.goalId))?.state.run.status, "running");
+        assert.equal((await send(b.goalId, b.runId, "stop-b")).status, 200);
+        assert.equal(stopCommands, 1);
+        assert.equal((await goals.restore(a.goalId))?.state.run.status, "running");
+
+        gate.deliver.resolve();
+        await gate.delivered.promise;
+        const acknowledged = await waitForInputReceipt(request, inputs(a.goalId, "stop-a"), receipt => receipt.status === "applied");
+        assert.equal(acknowledged.appliedRunId, a.runId);
+        const stopping = readSession((await request(`/api/projects/${projectId}/goals/${a.goalId}?view=state`)).body);
+        assert.equal(stopping.runStatus, "running");
+        assert.equal(stopping.queuePauseReason, "user_interrupt");
+        assert.equal((stopping.interruption as { readonly status: string } | undefined)?.status, "requested");
+        assert.equal(aborts, 1);
+        gate.releaseModel.resolve();
+        await waitForExecutionInactive(request, `/api/projects/${projectId}/goals/${a.goalId}`);
+        const stopped = await goals.restore(a.goalId);
+        assert.equal(stopped?.state.run.status, "cancelled");
+        assert.equal(stopped?.state.run.interruption?.status, "finished");
+        assert.equal(stopped?.state.inputLedger?.filter(record => record.kind === "interrupt").length, 1);
+        assert.equal(triggers.routeStatus("stop-a"), "routed");
+        assert.equal(stopCommands, 1);
+
+        const failedDelivery = Promise.withResolvers<void>();
+        const c = await bind("recover-c", async () => {
+            failedDelivery.resolve();
+            throw new Error("Worker connection disappeared after durable admission");
+        });
+        const beforeC = (await goals.restore(c.goalId))!;
+        const startC = transition(beforeC.state.run, { kind: "start" });
+        assert.ok(startC.ok);
+        await goals.save({ ...beforeC, state: { ...beforeC.state, run: startC.state } });
+        await createWorkerProcessRegistration(projectDataDirectory(environment.env, projectId), "worker-recover-c", "generation-recover-c", workspace, []);
+        const savedC = await send(c.goalId, c.runId, "stop-recover-c");
+        assert.equal(savedC.status, 202);
+        await failedDelivery.promise;
+        assert.equal(triggers.routeStatus("stop-recover-c"), "unrouted");
+        assert.equal((await request(inputs(c.goalId, "stop-recover-c"))).body.found, true);
+
+        assert.equal((await request(`/api/projects/${projectId}`, { method: "DELETE" })).status, 204);
+        const recoveredStop = Promise.withResolvers<string>();
+        t.mock.method(SupervisorWorkerProcess, "attach", async (options: Parameters<typeof SupervisorWorkerProcess.attach>[0]) => {
+            assert.equal(options.workerId, "worker-recover-c");
+            const resumedRunner = new Runner({ store: options.goals, trajectoryStore: trajectory, executor: {
+                async decide() { throw new Error("Recovery must not run the model before replaying Stop"); },
+                async think() { throw new Error("Recovery must not run Think"); },
+            } });
+            const reacquired = {
+                assignedGoalId: c.goalId as string | undefined, remoteOperationActive: true,
+                onExit() {}, setOfflineProgressHandler() {}, async replayOfflineMessages() {}, async probe() { return 1234; },
+                async cancel(goalId: string, runId: string, inputId: string): Promise<WorkerProgress> {
+                    assert.deepEqual({ goalId, runId }, c);
+                    recoveredStop.resolve(inputId);
+                    const applied = await resumedRunner.interrupt(c, inputId, {
+                        digest: computeSessionInputDigest({ kind: "interrupt", inputId, runId }),
+                    });
+                    assert.ok(applied.ok);
+                    return { kind: "terminal", status: "cancelled" };
+                },
+                acknowledgeProgress() {}, confirmTerminal() { reacquired.assignedGoalId = undefined; },
+                async close() {}, async detach() {}, async terminate() {},
+            };
+            return reacquired as unknown as SupervisorWorkerProcess;
+        });
+        const reopened = await openProjectByDirectory(request, environment.project);
+        assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
+        assert.equal(await recoveredStop.promise, "stop-recover-c");
+        await waitForExecutionInactive(request, `/api/projects/${projectId}/goals/${c.goalId}`);
+        const recovered = await request(inputs(c.goalId, "stop-recover-c"));
+        assert.equal((recovered.body.receipt as Record<string, unknown>)?.appliedRunId, c.runId);
+        assert.equal((await send(c.goalId, c.runId, "stop-recover-c")).status, 200);
+        const recoveredGoalStore = (scheduler as unknown as { options: { goals: JsonFileGoalStore } }).options.goals;
+        const afterC = (await recoveredGoalStore.restore(c.goalId))!;
+        const successor = createGoal({ ...currentProtocols, id: c.goalId, runId: "next-run", intent: "New work",
+            promptBundleVersion: 1, profile: afterC.definition.profile, modelSelection: DEFAULT_GOAL_MODEL_SELECTION });
+        await recoveredGoalStore.save({
+            ...afterC,
+            state: {
+                ...afterC.state,
+                run: successor.state.run,
+                completedRuns: [{
+                    runId: c.runId, status: "cancelled", stepCount: afterC.state.run.stepCount,
+                    committedThroughSequence: afterC.state.run.committedThroughSequence,
+                    messageRange: { start: 0, end: afterC.state.messages.length },
+                }],
+            },
+        });
+        const old = await send(c.goalId, c.runId, "stop-recover-c");
+        assert.equal(old.status, 200);
+        const oldReceipt = await waitForInputReceipt(request, inputs(c.goalId, "stop-recover-c"), receipt => receipt.status === "applied");
+        assert.equal(oldReceipt.appliedRunId, c.runId);
+        assert.equal((await send(c.goalId, c.runId, "too-late")).body.error, "RUN_NOT_FOUND");
+        assert.deepEqual((await recoveredGoalStore.restore(c.goalId))?.state.run, successor.state.run);
+    } finally {
+        gate.deliver.resolve();
+        gate.releaseModel.resolve();
         await server.close();
         await environment.cleanup();
     }

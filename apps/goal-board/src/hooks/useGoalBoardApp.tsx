@@ -121,6 +121,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
       sessionManager.setSelectedGoalId(goalId);
     },
     onRefreshSession: sessionManager.refreshSelectedSession,
+    onReadStopState: sessionManager.readSessionState,
     onRefreshGoals: goalsManager.refreshGoals,
     control,
   });

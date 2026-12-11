@@ -17,8 +17,9 @@ import { readSelectedWorkspaceId } from "../api-connection";
 import { verifyCreateSession } from "../control/verify";
 import { draftTextDigest, readDraftStart, rememberDraftStart, type DraftStartAttempt, type DraftStartCommand } from "../control/draft-start";
 import type { ControlIntents } from "./useControlIntents";
-import { pendingIntentOfKind } from "../control/reducer";
-import { hasBlockingStopIntent } from "../workbench-actions";
+import { hasBlockingStopIntent, selectCurrentStopIntent } from "../workbench-actions";
+import { isStopIntent, readStopAttempt, rememberStopAttempt, forgetStopAttempt, STOP_CHECK_TIMEOUT_MS, type StopIntent } from "../control/stop-intent";
+import type { GoalView } from "../control/types";
 
 /**
  * 首次 Goal 提交、Run 控制与结果不明核验的命令入口。
@@ -37,6 +38,7 @@ export function useRunCommands({
   onOpenModelPicker,
   onDraftCreated,
   onRefreshSession,
+  onReadStopState,
   onRefreshGoals,
   control,
 }: {
@@ -49,6 +51,7 @@ export function useRunCommands({
   onOpenModelPicker: (target: ModelPickerTarget) => void;
   onDraftCreated: (goalId: string) => void;
   onRefreshSession: () => Promise<void>;
+  onReadStopState: (view: GoalView, signal: AbortSignal) => Promise<boolean>;
   onRefreshGoals: () => Promise<void>;
   control: ControlIntents;
 }) {
@@ -84,11 +87,65 @@ export function useRunCommands({
     return () => window.clearTimeout(timer);
   }, [compactNotice]);
   const commandBusy = control.state.intents.some((entry) => entry.phase === "pending"
-    && (entry.intent.kind === "create_session" || entry.intent.kind === "session_input"
+    && !isStopIntent(entry.intent) && (entry.intent.kind === "create_session" || entry.intent.kind === "session_input"
       || entry.intent.kind === "model_selection"));
-  const pendingSessionInput = pendingIntentOfKind(control.state, "session_input");
-  const compacting = pendingSessionInput?.input.kind === "compact";
-  const stoppingRunId = pendingSessionInput?.input.kind === "interrupt" ? pendingSessionInput.input.runId : null;
+  const compacting = control.state.intents.some(({ phase, intent }) =>
+    phase === "pending" && intent.kind === "session_input" && intent.input.kind === "compact");
+  const stop = selectCurrentStopIntent(control.state.intents, session);
+  const stoppingRunId = stop?.phase === "pending" ? session?.currentRunId ?? null : null;
+  const stopOperations = useRef(new Set<string>());
+  const stopChecks = useRef(new Set<string>());
+  const stopProjectId = readSelectedWorkspaceId();
+  const currentRunId = session?.currentRunId;
+  const currentRunStatus = session?.runStatus;
+  const stopPhase = stop?.phase;
+  const activeStopBlocksMutation = useCallback((): boolean => {
+    const snapshot = control.currentState().snapshot;
+    if (!snapshot || (snapshot.session.runStatus !== "running" && snapshot.session.runStatus !== "waiting")) return false;
+    return snapshot.session.interruption?.status === "requested"
+      || hasBlockingStopIntent(control.currentState().intents, snapshot.goal.goalId, snapshot.session.runId)
+      || readStopAttempt(readSelectedWorkspaceId(), snapshot.goal.goalId)?.input.runId === snapshot.session.runId;
+  }, [control.currentState]);
+  useEffect(() => {
+    if (sessionGoalId === null || currentRunId === undefined) return;
+    const previous = readStopAttempt(stopProjectId, sessionGoalId);
+    if (previous === undefined) return;
+    if (previous.input.runId !== currentRunId || (currentRunStatus !== "running" && currentRunStatus !== "waiting")
+      || control.currentState().intents.some(({ phase, intent }) => phase === "rejected" && intent.intentId === previous.intentId)) {
+      forgetStopAttempt(stopProjectId, previous);
+      return;
+    }
+    control.restoreStop(previous);
+  }, [sessionGoalId, currentRunId, currentRunStatus, stopProjectId, stopPhase, control.currentState, control.restoreStop]);
+
+  const checkStop = useCallback(async (intentId: string): Promise<void> => {
+    const state = control.currentState();
+    const entry = selectCurrentStopIntent(state.intents, state.snapshot?.goal ?? null);
+    const view = state.view;
+    if (view === null || entry?.intent.intentId !== intentId || entry.phase === "pending" || stopChecks.current.has(intentId)) return;
+    stopChecks.current.add(intentId);
+    try {
+      const [result] = await Promise.all([
+        control.verify(intentId),
+        onReadStopState(view, AbortSignal.timeout(STOP_CHECK_TIMEOUT_MS)),
+      ]);
+      if (result === "rejected" && mounted.current && control.ownsView(view)
+        && control.currentState().snapshot?.session.runId === state.snapshot?.session.runId
+        && ["running", "waiting"].includes(control.currentState().snapshot?.session.runStatus ?? "")) {
+        setCommandError("The local service rejected this stop request. Check the Run before trying again.");
+      }
+    } finally {
+      stopChecks.current.delete(intentId);
+    }
+  }, [control.currentState, control.ownsView, control.verify, onReadStopState, setCommandError]);
+
+  // 正常由 SSE 更新；有限的主动核验覆盖已丢回执、未收到终态和不产生快照的明确拒绝。
+  const checkStopId = stop?.phase === "pending" ? undefined : stop?.intent.intentId;
+  useEffect(() => {
+    if (checkStopId === undefined) return;
+    const timers = [0, 1_500, 4_000, 8_000].map(ms => window.setTimeout(() => void checkStop(checkStopId), ms));
+    return () => { for (const timer of timers) window.clearTimeout(timer); };
+  }, [checkStopId, checkStop]);
 
   const finishStart = useCallback(async (goalId: string) => {
     publishStart(null);
@@ -263,6 +320,11 @@ export function useRunCommands({
    */
   const verifyIntent = useCallback(
     async (intentId: string): Promise<void> => {
+      const entry = control.currentState().intents.find(item => item.intent.intentId === intentId);
+      if (entry !== undefined && isStopIntent(entry.intent)) {
+        await checkStop(intentId);
+        return;
+      }
       const verification = await control.verify(intentId);
       if (verification === "applied") {
         setCommandError(null);
@@ -280,8 +342,38 @@ export function useRunCommands({
       }
       setCommandError("Could not read the input receipt. Try the verification again.");
     },
-    [control.verify, onRefreshSession, setCommandError]
+    [checkStop, control.currentState, control.verify, onRefreshSession, setCommandError]
   );
+
+  const submitStop = useCallback(async (intent: StopIntent): Promise<boolean> => {
+    if (stopOperations.current.has(intent.intentId)) return false;
+    const view = control.currentState().view;
+    if (view?.goalId !== intent.goalId || control.currentState().snapshot?.session.runId !== intent.input.runId) return false;
+    const projectId = readSelectedWorkspaceId();
+    rememberStopAttempt(projectId, intent);
+    stopOperations.current.add(intent.intentId);
+    setCommandError(null);
+    try {
+      const result = await control.submit(intent);
+      const rejected = result.status === "rejected" ? result.error
+        : (result.status === "accepted" || result.status === "existing") && result.result.kind === "session_input"
+          && result.result.result.ok && result.result.result.receipt.status === "rejected"
+          ? result.result.result.receipt.rejection ?? "RUN_CONTROL_UNAVAILABLE" : undefined;
+      if (rejected !== undefined) {
+        forgetStopAttempt(projectId, intent);
+        if (mounted.current && control.ownsView(view)) {
+          setCommandError(rejected === "RUN_NOT_RUNNING" ? "This Run already ended."
+            : rejected === "INTERRUPT_CONFLICT" ? "Another stop request is already recorded for this Run."
+              : errorMessage(new BrowserApiError(rejected, 0, true)));
+          void onReadStopState(view, AbortSignal.timeout(STOP_CHECK_TIMEOUT_MS));
+        }
+        return false;
+      }
+      return result.status !== "unknown";
+    } finally {
+      stopOperations.current.delete(intent.intentId);
+    }
+  }, [control.currentState, control.submit, control.ownsView, onReadStopState, setCommandError]);
 
   /**
    * 以原身份与冻结载荷重试一条结果不明的命令。
@@ -292,9 +384,9 @@ export function useRunCommands({
    */
   const retryIntent = useCallback(
     async (intentId: string): Promise<boolean> => {
-      const entry = control.state.intents.find((candidate) => candidate.intent.intentId === intentId);
-      if (entry === undefined) return false;
-      if (entry.intent.kind !== "session_input") return false;
+      const entry = control.currentState().intents.find((candidate) => candidate.intent.intentId === intentId);
+      if (entry === undefined || entry.intent.kind !== "session_input") return false;
+      if (isStopIntent(entry.intent)) return (entry.phase === "unknown" || entry.phase === "accepted") && await submitStop(entry.intent);
       const receipt = await control.submit(entry.intent);
       if (receipt.status === "rejected") {
         setCommandError(receipt.error);
@@ -302,42 +394,37 @@ export function useRunCommands({
         return false;
       }
       if (receipt.status === "unknown") {
-        setCommandError(entry.intent.input.kind === "interrupt"
-          ? null
-          : "The request result is still unknown. Verify it again before retrying.");
+        setCommandError("The request result is still unknown. Verify it again before retrying.");
         return false;
       }
       setCommandError(null);
       await onRefreshSession();
       return true;
     },
-    [control.state.intents, control.submit, onRefreshSession, setCommandError]
+    [control.currentState, control.submit, onRefreshSession, setCommandError, submitStop]
   );
 
   /** 放弃一条结果不明的动作；其原身份不再重发。 */
   const discardIntent = useCallback((intentId: string): void => {
-    control.discard(intentId);
-  }, [control.discard]);
+    const entry = control.currentState().intents.find(item => item.intent.intentId === intentId);
+    if (entry !== undefined && !isStopIntent(entry.intent)) control.discard(intentId);
+  }, [control.currentState, control.discard]);
 
   const interruptCurrentRun = useCallback(async (): Promise<void> => {
     if (!session || !["running", "waiting"].includes(session.runStatus)
+      || session.interruption?.status === "requested"
       || hasBlockingStopIntent(control.currentState().intents, session.goalId, session.currentRunId)) return;
-    setCommandError(null);
-    const receipt = await submitInput(session.goalId, {
-      kind: "interrupt",
-      inputId: crypto.randomUUID(),
-      runId: session.currentRunId,
+    const previous = readStopAttempt(readSelectedWorkspaceId(), session.goalId);
+    if (previous?.input.runId === session.currentRunId) {
+      control.restoreStop(previous);
+      return;
+    }
+    const inputId = crypto.randomUUID();
+    await submitStop({
+      kind: "session_input", intentId: inputId, goalId: session.goalId,
+      input: { kind: "interrupt", inputId, runId: session.currentRunId },
     });
-    if (receipt.status === "rejected") {
-      setCommandError(receipt.error);
-      if (receipt.refresh === true) await onRefreshSession();
-      return;
-    }
-    if (receipt.status === "unknown") {
-      return;
-    }
-    await onRefreshSession();
-  }, [session, control.currentState, submitInput, onRefreshSession, setCommandError]);
+  }, [session, control.currentState, control.restoreStop, submitStop]);
 
   const submitResume = useCallback(async (acknowledgeUnknownEffects = false) => {
     if (!session || commandBusy) return;
@@ -393,7 +480,7 @@ export function useRunCommands({
 
   /** 在 blocked 等待提交显式文本；文本与恢复事实同次提交，继续同一 Run。 */
   const submitBlockedMessage = useCallback(async (content: string): Promise<boolean> => {
-    if (!session || commandBusy) return false;
+    if (!session || commandBusy || activeStopBlocksMutation()) return false;
     if (session.runStatus !== "waiting" || session.interaction !== undefined || session.pendingAction !== undefined) {
       return false;
     }
@@ -418,7 +505,7 @@ export function useRunCommands({
     }
     await onRefreshSession();
     return true;
-  }, [session, sessionState?.commitRevision, commandBusy, submitInput, onRefreshSession, setCommandError]);
+  }, [session, sessionState?.commitRevision, commandBusy, activeStopBlocksMutation, submitInput, onRefreshSession, setCommandError]);
 
   /**
    * 向已结算终态的手动 Goal 提交一条普通消息。
@@ -493,7 +580,7 @@ export function useRunCommands({
    * 仅在活跃运行态受理；支持 `//` 转义发送以 `/` 开头的纯文本，其他斜杠命令在运行期明确提示不可用。
    */
   const submitSteer = useCallback(async (content: string): Promise<boolean> => {
-    if (!session || commandBusy || session.runStatus !== "running") return false;
+    if (!session || commandBusy || activeStopBlocksMutation() || session.runStatus !== "running") return false;
     let text = content.trim();
     if (text.length === 0) return false;
     if (text.startsWith("/")) {
@@ -523,7 +610,7 @@ export function useRunCommands({
     }
     await onRefreshSession();
     return true;
-  }, [session, commandBusy, submitInput, onRefreshSession, setCommandError]);
+  }, [session, commandBusy, activeStopBlocksMutation, submitInput, onRefreshSession, setCommandError]);
 
   /**
    * 请求整理当前 Goal 的工作窗口。
@@ -531,7 +618,7 @@ export function useRunCommands({
    * @remarks 命令不写入对话，也不创建业务 Run；压缩中展示状态条，完成后自动提示并在数秒后淡出。
    */
   const compactSession = useCallback(async (): Promise<boolean> => {
-    if (!session || commandBusy) return false;
+    if (!session || commandBusy || activeStopBlocksMutation()) return false;
     setCommandError(null);
     setCompactNotice(null);
     const receipt = await submitInput(session.goalId, {
@@ -551,7 +638,7 @@ export function useRunCommands({
     await onRefreshSession();
     setCompactNotice("Context compacted");
     return true;
-  }, [session, commandBusy, submitInput, onRefreshSession, setCommandError]);
+  }, [session, commandBusy, activeStopBlocksMutation, submitInput, onRefreshSession, setCommandError]);
 
   return {
     commandBusy,
