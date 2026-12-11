@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -6,6 +8,8 @@ import { saveViewportScreenshot } from "./support/ui.mjs";
 
 const appBinary = required("UI_HARNESS_APP_BINARY");
 const artifacts = required("UI_HARNESS_ARTIFACTS");
+const outputDir = required("UI_HARNESS_WDIO_LOGS");
+const failurePath = join(outputDir, "failure.json");
 const port = Number(required("UI_HARNESS_EMBEDDED_PORT"));
 const nativeOpenPreload = fileURLToPath(new URL("./support/record-native-open.cjs", import.meta.url));
 
@@ -36,7 +40,6 @@ export const config = {
       appBinaryPath: appBinary,
       startTimeout: 120_000,
       captureBackendLogs: true,
-      logDir: join(artifacts, "wdio"),
       env: appEnvironment,
     },
   ]],
@@ -46,9 +49,23 @@ export const config = {
   waitforTimeout: 30_000,
   connectionRetryTimeout: 120_000,
   connectionRetryCount: 1,
+  // WDIO routes launcher and worker diagnostics to files while the reporter still shows test results.
+  outputDir,
   logLevel: "info",
-  afterTest: async function (_test, _context, result) {
-    if (result.error === undefined) return;
-    await saveViewportScreenshot(join(artifacts, `failure-${Date.now()}.png`)).catch(() => {});
+  afterTest: async function (test, _context, { error }) {
+    if (!error || existsSync(failurePath)) return;
+    const failure = {
+      step: [test.parent, test.title].filter(Boolean).join(" > "),
+      message: error.message ?? String(error),
+      stack: error.stack,
+    };
+    const screenshot = join(outputDir, "failure.png");
+    try {
+      await saveViewportScreenshot(screenshot);
+      failure.screenshot = screenshot;
+    } catch (cause) {
+      failure.screenshotError = cause.message ?? String(cause);
+    }
+    await writeFile(failurePath, `${JSON.stringify(failure, null, 2)}\n`);
   },
 };

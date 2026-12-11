@@ -1,12 +1,18 @@
 const ref = /^e[1-9]\d{0,8}$/;
+const maxWindowDimension = 4096;
 const keys = /^(?:(?:Control|Meta|Shift|Alt|Cmd|Ctrl)\+){0,3}(?:Enter|Tab|Escape|Space|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Up|Right|Down|Left)|[a-z0-9])$/i;
 
 export const usage = `ui:session -- open [--no-build] | snapshot | observe | close
   click eN | hover eN | fill eN "text" | press Enter | drag eN eM | scroll up|down|top|bottom|eN
+  resize WIDTH HEIGHT   (outer window in logical pixels; each 1–${maxWindowDimension})
   capture [--frames 5] [--interval-ms 250] [-- <one action>]`;
 
 export function isFillArgs(target, text) {
   return typeof target === "string" && ref.test(target) && typeof text === "string" && text.length <= 4000;
+}
+
+export function isWindowDimension(value) {
+  return Number.isInteger(value) && value >= 1 && value <= maxWindowDimension;
 }
 
 export function actionFor(args) {
@@ -23,6 +29,14 @@ export function parse(args) {
   const [name, ...rest] = args;
   if (name === "open" && (!rest.length || (rest.length === 1 && rest[0] === "--no-build"))) return { name, reuse: !!rest.length };
   if (!rest.length && ["snapshot","observe","close","--help","help"].includes(name)) return { name };
+  if (name === "resize") {
+    const [width, height] = rest.map(Number);
+    if (rest.length !== 2 || !rest.every(value => /^\d{1,4}$/.test(value))
+        || !isWindowDimension(width) || !isWindowDimension(height)) {
+      throw Error(`Resize requires two integer dimensions between 1 and ${maxWindowDimension}.\n` + usage);
+    }
+    return { name: "act", action: { name, args: { width, height } } };
+  }
   if (name !== "capture") return { name: "act", action: actionFor(args) };
   const split = rest.indexOf("--");
   const flags = split < 0 ? rest : rest.slice(0, split);

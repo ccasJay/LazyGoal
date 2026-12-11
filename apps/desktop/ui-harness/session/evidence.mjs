@@ -30,6 +30,55 @@ async function liveFrame(control, file) {
   return info;
 }
 
+async function sampleWindow(browser) {
+  const read = async () => ({
+    outer: await browser.getWindowSize().catch(() => null),
+    viewport: await browser.execute(() => ({
+      width: window.innerWidth,
+      height: window.innerHeight,
+      devicePixelRatio: window.devicePixelRatio,
+    })).catch(() => null),
+  });
+  let last = await read();
+  // A native resize can finish before the WebView has applied its new viewport.
+  for (let attempt = 0; attempt < 6; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const next = await read();
+    if (JSON.stringify(next) === JSON.stringify(last)) return { ...next, stable: true };
+    last = next;
+  }
+  return { ...last, stable: false };
+}
+
+function hasSize(value) {
+  return Number.isSafeInteger(value?.width) && value.width > 0
+    && Number.isSafeInteger(value.height) && value.height > 0;
+}
+
+async function readResizeEvidence(call) {
+  const reply = await call("exec", { code: `return await (${sampleWindow})(browser);`, history: false }).catch(() => null);
+  const { outer, viewport, stable } = reply?.data?.value ?? {};
+  return {
+    outer: hasSize(outer) ? { width: outer.width, height: outer.height } : null,
+    viewport: hasSize(viewport) && Number.isFinite(viewport.devicePixelRatio) && viewport.devicePixelRatio > 0
+      ? { width: viewport.width, height: viewport.height, devicePixelRatio: viewport.devicePixelRatio } : null,
+    stable: stable === true,
+  };
+}
+
+function resizeError({ width, height }, { outer, viewport, stable }) {
+  const request = `${width}×${height}`;
+  if (!outer) return Error(`Resize to ${request} could not be confirmed: outer window size unavailable.`);
+  const actual = `${outer.width}×${outer.height}`;
+  // The embedded driver allows one logical pixel of native DPI rounding.
+  if (Math.abs(outer.width - width) > 1 || Math.abs(outer.height - height) > 1) {
+    return Error(`Requested window ${request}; read back ${actual} logical pixels.`);
+  }
+  if (!viewport || !stable) {
+    return Error(`Resize to ${request} could not be confirmed: WebView geometry unavailable or still changing.`);
+  }
+}
+
 export async function collect(command, meta, control, {
   // Test seam: another real WDIO client may own the same W3C session. The CLI
   // does not accept an alternate endpoint, socket, or injected action source.
@@ -50,11 +99,12 @@ export async function collect(command, meta, control, {
     frames:[], status:"incomplete",
   };
   const output = join(dir,"manifest.json");
+  const resize = command.action?.name === "resize";
   let actionPromise, actionError;
   const act = () => {
     manifest.action.dispatchedMs = elapsed();
     actionPromise = dispatchSessionAction(call,command.action).then(()=>{
-      manifest.action.status = "ok";
+      if (!resize) manifest.action.status = "ok";
     },error=>{
       actionError = error; manifest.action.status = "failed";
     }).finally(()=>{ manifest.action.settledMs = elapsed(); });
@@ -76,6 +126,12 @@ export async function collect(command, meta, control, {
       }
     } else {
       if (command.action) { act(); await actionPromise; }
+      if (resize) {
+        const window = await readResizeEvidence(call);
+        manifest.window = { ...window, measuredMs: elapsed() };
+        actionError ??= resizeError(command.action.args, window);
+        manifest.action.status = actionError ? "failed" : "ok";
+      }
       const file="frame-001.png", startMs=elapsed();
       await call("screenshot",{path:join(dir,file)});
       const info=frameInfo(await readFile(join(dir,file)));
@@ -86,7 +142,8 @@ export async function collect(command, meta, control, {
     manifest.snapshot = "snapshot.txt";
     if (actionError) throw actionError;
     manifest.status = "complete";
-    return {target:meta.target,manifest:output,frames:manifest.frames.map(f=>join(dir,f.file)),snapshot:text};
+    return {target:meta.target,manifest:output,frames:manifest.frames.map(f=>join(dir,f.file)),snapshot:text,
+      ...(resize ? {window:manifest.window} : {})};
   } catch (error) {
     manifest.error = error.message;
     throw Error(`${error.message}\nPartial evidence: ${output}. Do not repeat a dispatched action blindly; observe first.`);

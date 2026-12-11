@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { killProcessesContaining, processesContaining, waitFor } from "./support/processes.mjs";
 import {
@@ -11,6 +11,7 @@ import { reserveNative } from "./session/lease.mjs";
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const artifacts = join(harnessRoot, ".artifacts", stamp);
+const reportPath = join(artifacts, "report.json");
 const preloadPath = join(harnessRoot, "support", "scripted-stream.cjs");
 
 const args = process.argv.slice(2);
@@ -37,7 +38,15 @@ const report = {
   bundle: previousBuild,
   headSha: gitValue(["rev-parse", "HEAD"]),
   workingTreeDirty: (gitValue(["status", "--porcelain"]) ?? "").length > 0,
-  specs: [],
+  specs: [
+    ["picker", "project picker"],
+    ["flow", "project flow"],
+  ].map(([id, name]) => ({
+    name,
+    spec: join(harnessRoot, "test", `${id}.spec.mjs`),
+    logs: join(artifacts, "wdio", id),
+    status: "not-run",
+  })),
   exitCode: 1,
 };
 
@@ -51,24 +60,34 @@ try {
   }
   await stopStaleProcesses();
 
-  const picker = await runSpec("project picker", join(harnessRoot, "test", "picker.spec.mjs"));
-  const flow = picker === 0 ? await runSpec("project flow", join(harnessRoot, "test", "flow.spec.mjs")) : 1;
-  exitCode = picker === 0 && flow === 0 ? 0 : 1;
+  const [picker, flow] = report.specs;
+  if (await runSpec(picker) === 0) exitCode = await runSpec(flow);
+  else flow.reason = "project picker failed";
 } catch (error) {
-  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  report.error = error instanceof Error ? error.message : String(error);
 } finally {
   killProcessesContaining(appBinary);
   killProcessesContaining(sidecarDirectory);
   await mkdir(artifacts, { recursive: true });
   report.exitCode = exitCode;
-  await writeFile(join(artifacts, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+  await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
 }
 
 if (exitCode === 0) {
   await rm(workspace.root, { recursive: true, force: true });
-  process.stdout.write(`\nUI harness passed.\nArtifacts: ${artifacts}\n`);
+  process.stdout.write(`\nUI harness passed.\nReport: ${reportPath}\nArtifacts: ${artifacts}\n`);
 } else {
-  process.stderr.write(`\nUI harness failed.\nArtifacts: ${artifacts}\nWorkspace kept at ${workspace?.root ?? "(not created)"}\n`);
+  const failed = report.specs.find(spec => spec.status !== "not-run" && spec.status !== 0);
+  const problem = failed?.failure?.message ?? failed?.error ?? report.error ?? "The WDIO runner failed before reporting a test error.";
+  const firstLine = problem.split(/\r?\n/, 1)[0];
+  const step = failed?.failure?.step || failed?.name || "startup";
+  const screenshot = failed?.failure?.screenshot ?? "Not recorded";
+  const skipped = report.specs.filter(spec => spec.status === "not-run")
+    .map(spec => `Not run: ${spec.name} (${spec.reason ?? "regression did not start"})\n`).join("");
+  process.stderr.write(`\nUI harness failed at ${step}: ${firstLine}\nScreenshot: ${screenshot}\n`
+    + `Report: ${reportPath}\n`
+    + (failed ? `WDIO logs: ${failed.logs}\n` : "")
+    + skipped + `Workspace kept at ${workspace?.root ?? "(not created)"}\n`);
 }
 await releaseNative();
 process.exit(exitCode);
@@ -84,9 +103,13 @@ async function stopStaleProcesses() {
 }
 
 /** 用一条 WDIO 命令运行一个 spec，并使用独立的回环端口。 */
-async function runSpec(label, spec) {
+async function runSpec(record) {
+  const { name, spec, logs } = record;
   const port = await freePort();
-  process.stdout.write(`\n=== ${label} (WebDriver port ${port}) ===\n`);
+  await mkdir(logs, { recursive: true });
+  const start = performance.now();
+  record.port = port;
+  process.stdout.write(`\n=== ${name} (WebDriver port ${port}) ===\n`);
   const result = spawnSync(process.execPath, [wdioBin, "run", join(harnessRoot, "wdio.conf.mjs")], {
     cwd: harnessRoot,
     env: {
@@ -94,6 +117,7 @@ async function runSpec(label, spec) {
       UI_HARNESS_APP_BINARY: appBinary,
       UI_HARNESS_SIDECAR_DIRECTORY: sidecarDirectory,
       UI_HARNESS_ARTIFACTS: artifacts,
+      UI_HARNESS_WDIO_LOGS: logs,
       UI_HARNESS_HOME: workspace.home,
       UI_HARNESS_PROJECT_FILE: workspace.projectFile,
       UI_HARNESS_PROJECT_A: workspace.projectA,
@@ -107,10 +131,18 @@ async function runSpec(label, spec) {
     },
     stdio: "inherit",
   });
-  if (result.error !== undefined) throw result.error;
-  const status = result.status ?? 1;
-  report.specs.push({ name: label, spec, port, status });
+  record.status = result.status ?? 1;
+  record.durationMs = Math.round(performance.now() - start);
+  if (result.error) record.error = result.error.message;
+  else if (result.signal) record.error = `WDIO runner terminated with ${result.signal}.`;
+  if (record.status !== 0) {
+    try {
+      record.failure = JSON.parse(await readFile(join(logs, "failure.json"), "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") record.error ??= `Could not read the WDIO failure record: ${error.message}`;
+    }
+  }
   killProcessesContaining(appBinary);
   killProcessesContaining(sidecarDirectory);
-  return status;
+  return record.status;
 }

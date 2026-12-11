@@ -26,7 +26,7 @@ describe("desktop project picker", () => {
     await browser.waitUntil(async () => (await browser.$(ui.ADD_FOLDER_BUTTON)).isFocused());
     await ui.click('button[aria-label="Set up project folders"]');
     await browser.waitUntil(async () => (await browser.$(ui.ADD_FOLDER_BUTTON)).isFocused());
-    assert.equal(await ui.hasText(".project-page", "This project is closed"), false);
+    await ui.waitForText(ui.PROJECT_OVERVIEW_TITLE, projectName);
     await writeFile(required("UI_HARNESS_PROJECT_FILE"), projectA);
     await ui.click(`button[aria-label="Add folder… in ${projectName}"]`);
     const folderPath = await realpath(projectA);
@@ -52,9 +52,13 @@ describe("desktop project picker", () => {
     await browser.keys("Escape");
     await browser.waitUntil(() => draft.isFocused());
     assert.equal(await draft.getValue(), intent);
-    await ui.click('.breadcrumb-project');
-    await ui.waitForDisplayed(ui.PROJECT_OVERVIEW_TITLE);
-    assert.equal(await ui.hasText(".project-page", "This project is closed"), false);
+    await ui.openProjectOverview(projectName);
+    await ui.waitForText(ui.FOLDER_PATH, folderPath);
+    await ui.waitForText(ui.FOLDER_MAIN_TAG, "Main");
+    await (await browser.$(`button[aria-label="Actions for ${projectName}"]`)).waitForExist({
+      timeout: 5_000,
+      timeoutMsg: `Project "${projectName}" should remain open after navigating to its overview`,
+    });
 
     assert.ok(processesContaining(appBinary).length > 0, "the app process must be running before quit");
     assert.ok(processesContaining(sidecarDirectory).length > 0, "the sidecar must be running before quit");

@@ -30,12 +30,16 @@ test("commands accept latest refs and bounded samples, never a selector, executa
   assert.equal(parse(["fill","e2","--help"]).action.args.text,"--help");
   assert.equal(parse(["fill","e2","x".repeat(4000)]).action.args.text.length,4000);
   assert.equal(parse(["press","Shift+Tab"]).action.args.keys,"Shift+Tab");
+  assert.deepEqual(parse(["resize","820","680"]),{name:"act",action:{name:"resize",args:{width:820,height:680}}});
   assert.equal(parse(["capture","--frames","20","--interval-ms","100","--","drag","e1","e5"]).frames,20);
   for (const invalid of [
     ["click","not-a-ref"],["open","https://example.invalid"],["open","--renderer"],["exec","x"],
     ["snapshot","x"],["fill","e2","x".repeat(4001)],["press","not-a-key"],["capture","--frames","1"],["capture","--frames","21"],
     ["capture","--frames","8","--interval-ms","2000"],["capture","--interval-ms","99"],
     ["capture","--interval-ms","50000"],["capture","--frames","2","--frames","3"],
+    ["resize","0","680"],["resize","820","-680"],["resize","4100","680"],["resize","8e2","680"],
+    ["resize","820.5","680"],["resize","820"],["resize","820","680","main"],
+    ["resize","820; process.exit(1)","680"],["capture","--","resize","820","680"],
     ["capture","--","close"],["capture","--","click","e1","click","e2"],
   ]) assert.throws(()=>parse(invalid),invalid.join(" "));
 });
@@ -197,6 +201,93 @@ test("observe persists one validated PNG + fresh snapshot; never reports fake su
   const files=await readdir(dir);
   const failed=(await Promise.all(files.map(f=>readFile(join(dir,f,"manifest.json"),"utf8").then(JSON.parse)))).find(x=>x.status==="incomplete");
   assert.equal(failed.action.status,"failed");
+});
+
+function resizeFixture({ applied, missingOuter = false, missingViewport = false, resizeFailure = false } = {}) {
+  const calls = [], nativeSizes = [];
+  let size = { width: 1024, height: 768 };
+  let viewportReads = 0;
+  const window = {
+    get innerWidth() {
+      // The first WebView observation can precede native layout settlement.
+      return viewportReads++ === 0 ? 1024 : size.width;
+    },
+    get innerHeight() { return size.height - 28; },
+    devicePixelRatio: 2,
+  };
+  return {
+    calls, nativeSizes,
+    async sendAction(name, args) {
+      calls.push(name);
+      if (name === "screenshot") await writeFile(args.path, png(135));
+      if (name !== "exec") return { text: 'button "Settings" [ref=e4]' };
+      assert.equal(args.history, false);
+      const value = await runInNewContext(`(async () => { ${args.code} })()`, {
+        window,
+        setTimeout: resolve => resolve(),
+        browser: {
+          async setWindowSize(width, height) {
+            nativeSizes.push({ width, height });
+            if (resizeFailure) throw Error("Driver does not support resizing");
+            size = applied ?? { width, height };
+          },
+          async getWindowSize() {
+            if (missingOuter) throw Error("No native window");
+            return size;
+          },
+          async execute(measure) {
+            if (missingViewport) throw Error("WebView is unavailable");
+            return measure();
+          },
+        },
+      });
+      return { data: { value } };
+    },
+  };
+}
+
+test("resize dispatches once on the same session and separates logical window, CSS viewport, and PNG dimensions", async t => {
+  const artifacts = await tmp(t);
+  const actor = resizeFixture({ applied: { width: 819, height: 680 } });
+  const result = await collect(parse(["resize","820","680"]), {
+    id:"test", head:"x", dirty:false, target:"fixture", artifacts,
+  }, {}, actor);
+  assert.deepEqual(actor.nativeSizes, [{ width:820, height:680 }]);
+  assert.deepEqual(actor.calls, ["exec","exec","screenshot","snapshot"]);
+  const manifest = JSON.parse(await readFile(result.manifest, "utf8"));
+  assert.equal(manifest.status, "complete");
+  assert.deepEqual(result.window, manifest.window);
+  assert.equal(manifest.action.width, 820);
+  assert.equal(manifest.action.height, 680);
+  assert.equal(manifest.action.status, "ok");
+  assert.deepEqual(manifest.window.outer, { width:819, height:680 });
+  assert.deepEqual(manifest.window.viewport, { width:819, height:652, devicePixelRatio:2 });
+  assert.ok(manifest.frames[0].startMs >= manifest.window.measuredMs);
+  assert.deepEqual([manifest.frames[0].width, manifest.frames[0].height], [4,3]);
+});
+
+test("clamped, unsupported and unconfirmed resizes return a failure with available evidence and no retry", async t => {
+  for (const [fixture, error, outer, viewport] of [
+    [{ applied:{ width:900, height:700 } }, /read back 900×700/, { width:900,height:700 }, { width:900,height:672,devicePixelRatio:2 }],
+    [{ missingOuter:true }, /outer window size unavailable/, null, { width:820,height:652,devicePixelRatio:2 }],
+    [{ missingViewport:true }, /WebView geometry unavailable/, { width:820,height:680 }, null],
+    [{ resizeFailure:true }, /Driver does not support resizing/, { width:1024,height:768 }, { width:1024,height:740,devicePixelRatio:2 }],
+  ]) {
+    const artifacts = await tmp(t);
+    const actor = resizeFixture(fixture);
+    await assert.rejects(collect(parse(["resize","820","680"]), {
+      id:"test", head:"x", dirty:false, target:"fixture", artifacts,
+    }, {}, actor), error);
+    const [dir] = await readdir(artifacts);
+    const manifest = JSON.parse(await readFile(join(artifacts,dir,"manifest.json"),"utf8"));
+    assert.equal(manifest.status, "incomplete");
+    assert.equal(manifest.action.status, "failed");
+    assert.deepEqual(manifest.window.outer, outer);
+    assert.deepEqual(manifest.window.viewport, viewport);
+    assert.equal(manifest.frames.length, 1);
+    assert.ok(manifest.snapshot);
+    assert.equal(actor.nativeSizes.length, 1);
+  }
 });
 
 test("burst on one driver session links baseline, action, intermediate frames and final result",async t=>{

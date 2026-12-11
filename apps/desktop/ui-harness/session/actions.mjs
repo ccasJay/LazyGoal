@@ -1,4 +1,4 @@
-import { isFillArgs } from "./commands.mjs";
+import { isFillArgs, isWindowDimension } from "./commands.mjs";
 
 function replaceTextareaValue(element, text) {
   if (!(element instanceof HTMLTextAreaElement)) return "other-control";
@@ -30,6 +30,13 @@ function replaceTextareaValue(element, text) {
 }
 
 export async function dispatchSessionAction(call, { name, args }) {
+  if (name === "resize") {
+    const { width, height } = args;
+    if (!isWindowDimension(width) || !isWindowDimension(height)) throw Error("Invalid window dimensions.");
+    // Forward only validated dimensions to WDIO's native window command.
+    await call("exec", { code: `await browser.setWindowSize(${width}, ${height});`, history: false });
+    return;
+  }
   if (name !== "fill") return call(name, args);
   const { target, text } = args;
   if (!isFillArgs(target, text)) throw Error("Fill requires an element ref and at most 4000 characters.");
