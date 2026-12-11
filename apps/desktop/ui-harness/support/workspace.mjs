@@ -116,7 +116,26 @@ export async function createWorkspace(artifacts, { linkDependencies = true } = {
     toolIds: ["bash", "write_file"],
   }, null, 2)}\n`);
 
+  const literalLines = [
+    "Harness multiline LONG-OK",
+    ...Array.from({ length: 9 }, (_, index) => `${index === 0 ? "\t" : ""}${index + 1}. Keep this line separate.`),
+    "LOREM-77",
+  ];
+  literalLines[9] += " This local draft must not send until asked.".repeat(30)
+    .slice(0, 1184 - literalLines.join("\n").length);
   const scenario = {
+    composer: {
+      literal: {
+        intent: literalLines.join("\n"),
+        reply: "The offline model received the literal multiline draft.",
+        modelInputs: join(root, "model-inputs-literal.jsonl"),
+      },
+      keyboard: {
+        intent: "AAA\nbbb",
+        reply: "The offline model received the keyboard newline.",
+        modelInputs: join(root, "model-inputs-keyboard.jsonl"),
+      },
+    },
     specDraft: await readFile(join(repositoryRoot, "apps", "goal-server", "test", "support", "spec-plan-draft.md"), "utf8"),
     goals: [
       {

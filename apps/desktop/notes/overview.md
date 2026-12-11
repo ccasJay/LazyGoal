@@ -84,7 +84,7 @@ Linux 预览包用同一 sidecar 资源布局与独立下载校验的 x64 Node�
 
 WebdriverIO 以 embedded 方式启动 `.app/Contents/MacOS/lazygoal-desktop`，通过 `TAURI_WEBDRIVER_PORT` 连接内嵌 WebDriver 服务。入口负责构建、临时 Home 与项目准备、运行用例和进程清理。固定回归的截图按 WebView 可视区保存，去除嵌入式驱动可能附加的底部背景。窗口操作与断言见 [UI 验收说明](../README.md#ui-验收webdriverio)。脚本化模型通过 `NODE_OPTIONS=--require` 注入 sidecar 与执行子进程，流式场景通过释放标记控制响应时序。
 
-固定的 `wdio run` 用例在断言结束后退出；[WDIO Session](../README.md#wdio-session) 保持同一测试窗口，让外部 Agent 操作一步、读取新画面，再决定下一步。逐帧采样只说明实际捕获时刻的画面。
+固定的 `wdio run` 用例在断言结束后退出；[WDIO Session](../README.md#wdio-session) 保持同一测试窗口，让外部 Agent 操作一步、读取新画面，再决定下一步。逐帧采样只说明实际捕获时刻的画面。 测试会话对当前可编辑的 textarea 一次替换字面文本并派发输入事件，键盘动作单独发送；此桥仅运行在隔离的验收工具中，不加入正式应用。
 
 Linux 预览的 WDIO 独立入口使用外部 `tauri-driver` 和 `WebKitWebDriver`，在临时 X11 会话中测试解包后的原始生产程序。它不加载内嵌驱动、测试 IPC 或项目场景。见 [Linux 原生窗口验收](../README.md#linux-启动预览webdriverio)。
 
