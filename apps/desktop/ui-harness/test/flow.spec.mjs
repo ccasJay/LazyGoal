@@ -206,7 +206,7 @@ async function openProject(name, directory) {
   }
   // 名称进入概览；独立箭头不导航。
   const actions = `button[aria-label="Actions for ${name}"]`;
-  if (!await (await browser.$(actions)).isExisting()) await ui.click(ui.projectRowSelector(name));
+  if (!await (await browser.$(actions)).isExisting()) await ui.openProjectOverview(name);
   await browser.waitUntil(async () => (await browser.$(actions)).isExisting(),
     { timeout: 30_000, timeoutMsg: `project "${name}" did not open` });
 }
@@ -281,10 +281,9 @@ describe("desktop project flow", () => {
     await ui.saveViewportScreenshot(join(artifacts, "01a-desktop-close-project.png"));
     await browser.keys("Enter");
     await ui.waitForText(ui.PICKER_TITLE, "Open a project");
-    const closedProject = 'button[aria-label="project-a"]';
-    await ui.waitForDisplayed(closedProject);
+    await ui.waitForDisplayed(ui.projectRowSelector("project-a"));
     assert.equal(await browser.$('button[aria-label="Actions for project-a"]').isExisting(), false);
-    await ui.click(closedProject);
+    await ui.openProjectOverview("project-a");
     await ui.waitForProjectName("project-a");
 
     await browser.execute(() => {
@@ -363,7 +362,7 @@ describe("desktop project flow", () => {
     await openProject("project-b", projectB);
     await ui.expandProjectRow("project-a");
     assert.equal(await ui.isProjectRowExpanded("project-a"), true,
-      "the project row body must expand its Goal list");
+      "the project chevron must expand its Goal list");
     await ui.waitForDisplayed(ui.goalRowSelector(goalA.intent));
     await ui.hoverProjectRow("project-a");
     await ui.waitForText('.project-card', 'project-a');

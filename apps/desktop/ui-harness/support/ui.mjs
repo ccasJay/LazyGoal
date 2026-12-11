@@ -30,8 +30,13 @@ export const ARCHITECTURE_SOURCE_PATH = ".architecture-source .architecture-sour
 
 /** 侧栏项目行主体；点击进入项目概览，不改变列表折叠状态。 */
 export function projectRowSelector(name) {
-  return `//button[contains(@class, "project-list-name")]`
-    + `[.//span[contains(@class, "project-list-label") and normalize-space(.)="${name}"]]`;
+  return `nav[aria-label="Projects"] button[data-nav-key$="/project"][aria-label=${JSON.stringify(name)}]`;
+}
+
+/** 通过项目名进入该项目的概览；折叠、新建和关闭是独立操作。 */
+export async function openProjectOverview(name) {
+  await click(projectRowSelector(name));
+  await waitForText(PROJECT_OVERVIEW_TITLE, name);
 }
 
 /** 侧栏项目行尾的独立新建入口。 */
@@ -60,7 +65,7 @@ export async function saveViewportScreenshot(path) {
 /** 等待元素出现在页面上。 */
 export async function waitForDisplayed(selector, timeoutMs = 30_000) {
   const element = await browser.$(selector);
-  await element.waitForDisplayed({ timeout: timeoutMs });
+  await element.waitForDisplayed({ timeout: timeoutMs, timeoutMsg: `Element "${selector}" was not displayed` });
   return element;
 }
 
@@ -96,7 +101,7 @@ export async function hasText(selector, needle) {
 /** 点击可见且可点击的元素。 */
 export async function click(selector) {
   const element = await waitForDisplayed(selector);
-  await element.waitForClickable({ timeout: 30_000 });
+  await element.waitForClickable({ timeout: 30_000, timeoutMsg: `Element "${selector}" was not clickable` });
   await element.click();
 }
 
@@ -190,11 +195,8 @@ export async function setMainFolder() {
 
 /** 读取侧栏项目行的项目身份；行用 `data-nav-key` 携带 `projectId/row`。 */
 export async function projectIdOf(name) {
-  return browser.execute((label) => {
-    const rows = Array.from(document.querySelectorAll("button.project-list-name"));
-    const row = rows.find(element => element.querySelector(".project-list-label")?.textContent === label);
-    return row?.dataset.navKey?.split("/")[0] ?? null;
-  }, name);
+  const row = await browser.$(projectRowSelector(name));
+  return await row.isExisting() ? (await row.getAttribute("data-nav-key"))?.split("/")[0] ?? null : null;
 }
 
 /** 按模型标识选择当前打开的目录项。 */

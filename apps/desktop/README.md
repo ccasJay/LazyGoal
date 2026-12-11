@@ -80,6 +80,8 @@ npm --prefix apps/desktop run ui:session -- click e3
 
 每次单独点击、输入或按键后，结果都有一张新 PNG 和更新的控件树；先看结果再选下一步。异步状态还在变化时用 `observe` 重新看；只需找最新控件引用可用 `snapshot`，不产生截图。完整操作和参数见 `npm --prefix apps/desktop run ui:session -- --help`。
 
+核对整个窗口的宽窄布局时，可用 `npm --prefix apps/desktop run ui:session -- resize 820 680`。宽、高是窗口外框的逻辑像素，各为 1–4096 的整数。操作仍在同一测试窗口，返回新截图和控件树；清单分开记录请求尺寸、窗口实测外框、WebView 视口的 CSS 像素及 DPR，以及 PNG 的像素尺寸。读回外框允许原生换算产生的 1px 误差。系统限制尺寸、驱动不支持或几何读回未稳定时，命令失败并保留能取得的实测数据和截图；先查看证据，不要盲目重试。调整尺寸是单独操作，不放在 `capture` 后。
+
 给多行输入框填字时，将整段文本作为一个参数传给 `fill <当前文本框引用> "text"`。测试窗口按字面保留换行和 Tab，只更新草稿，不发送。需要时再点发送按钮或单独用 `press` 检查键盘行为。单次 `fill` 上限仍为 4000 字符；请勿填入个人凭据。这个动作不调用系统剪贴板，不能代替 macOS 上真实的 Cmd+V 验收。
 
 核对静态布局，一张当前截图即可。要看过渡，让采样覆盖一次动作。例如，若当前要验证的按钮引用是 `e8`，用下面这条命令代替单独点击；不要先点击，再重复点击录制：
@@ -102,7 +104,7 @@ npm --prefix apps/desktop run ui:session -- close
 
 `npm --prefix apps/desktop run test:ui-harness` 在真实 macOS 测试 `.app` 中验收窗口流程。入口依次构建 Goal Board 的 `ui-harness` 前端、sidecar、打包输入与测试应用，然后串行运行两条 WebdriverIO 用例：
 
-1. 项目选择页出现后触发应用退出，确认 `.app`、sidecar 与 WebDriver 端口全部释放。
+1. 在项目选择页新建项目并登记主目录，确认设置关闭恢复草稿焦点，从侧栏项目名返回概览，最后退出并确认 `.app`、sidecar 与 WebDriver 端口全部释放。
 2. 从没有设置文件的 Home 启动，配置 Provider，在首次发送前为各 Goal 选择工作模型，再在两个项目间创建与切换 Goal。流程覆盖项目指标刷新（含 Goal Board 范围与后端快照核对）及失败后保留旧快照、`/spec` 草案校验、问答等待时换模、下一轮消息队列，以及运行中的 Steer 与 `blocked` 恢复。
 
 两个入口共用同一批用例，构建与否由调用者选择：
@@ -111,6 +113,10 @@ npm --prefix apps/desktop run ui:session -- close
 - `npm --prefix apps/desktop run test:ui-harness:reuse` 跳过构建，直接启动已有测试应用。入口依据该版本戳报告产物与当前源码的差异；不一致或工作区脏时只告警，是否接受陈旧产物由调用者判断。产物缺失时明确失败并指向构建入口。
 
 测试应用启用 `ui-harness` Cargo feature，标识为 `dev.lazygoal.desktop.uiharness`，产物在 `src-tauri/target/ui-harness/`，与正式包隔离。目录选择器由仅测试构建注册的命令替代；模型响应来自 `ui-harness/support/scripted-stream.cjs`，经 `NODE_OPTIONS` 注入 sidecar 与 Worker。每轮在临时目录生成独立 `LAZYGOAL_HOME` 与两个项目，截图、sidecar 日志与 WDIO 日志写入 `ui-harness/.artifacts/<timestamp>/`；失败时保留临时工作区并返回非零状态。
+
+固定回归以用户能找到的入口定位控件，例如在 **Projects** 中点项目名进入同一项目概览，不沿用旧界面层级。调整入口或其可访问名称时，在同一次变更检查并更新相关验收场景。
+
+终端显示首个失败步骤和证据路径，`report.json` 记录实际运行、耗时与跳过原因。每条用例的完整 WDIO 日志保存在 `wdio/picker/` 或 `wdio/flow/`；若采集到失败截图，它也在对应目录中。前一条失败而未执行的流程不会算成通过。
 
 文件产物用例从桌面窗口点击 **Open file** 和 **Reveal in Finder**，断言接口响应以及文件操作的绝对路径和参数。测试 sidecar 将 `/usr/bin/open` 调用记录到该轮的 `native-open.jsonl`，避免启动编辑器和 Finder 窗口。
 
