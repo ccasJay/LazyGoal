@@ -75,6 +75,7 @@ export async function createWorkspace(artifacts, { linkDependencies = true } = {
     coverage: { tool: "c8", version: "10.1.3", format: "lcov" },
     files: [{
       path: "packages/runtime/src/value.ts",
+      sourceHash: createHash("sha256").update(await readFile(join(projectB, "packages/runtime/src/value.ts"))).digest("hex"),
       functions: [{
         name: "value",
         startLine: 1,
@@ -94,6 +95,7 @@ export async function createWorkspace(artifacts, { linkDependencies = true } = {
     coverage: { tool: "c8", version: "10.1.3", format: "lcov" },
     files: [{
       path: "apps/goal-board/src/value.ts",
+      sourceHash: createHash("sha256").update(await readFile(join(projectB, "apps/goal-board/src/value.ts"))).digest("hex"),
       functions: [{
         name: "value",
         startLine: 1,

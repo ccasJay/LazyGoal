@@ -2341,6 +2341,8 @@
           "BrowserArchitectureComponent",
           "BrowserArchitectureCrapSummary",
           "BrowserArchitectureCrapFreshness",
+          "BrowserArchitectureQualityFunction",
+          "BrowserArchitectureQualityIssues",
           "BrowserArchitectureFile",
           "BrowserArchitectureFileMembers",
           "BrowserArchitectureDeclaration",

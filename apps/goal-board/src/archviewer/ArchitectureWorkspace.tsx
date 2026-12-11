@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -19,10 +19,11 @@ import type {
   BrowserArchitectureGraph,
   BrowserArchitectureReExport,
 } from "../../../../packages/web-contracts/src/index";
-import { formatCrapScore, projectArchitectureLevel, type ArchitectureConnection, type ArchitectureLevel, type ArchitectureSelection } from "./architecture-graph";
+import { projectArchitectureLevel, type ArchitectureConnection, type ArchitectureLevel, type ArchitectureNode, type ArchitectureSelection } from "./architecture-graph";
 import { firstRowScrollLeft, layoutArchitectureLevel } from "./architecture-layout";
 import { ARCHITECTURE_CANVAS_GUTTER, ArchitectureCanvas } from "./ArchitectureCanvas";
 import { ArchitectureFilePair } from "./ArchitectureReferenceDialog";
+import { ArchitectureQualityBrief, ArchitectureQualityDialog } from "./ArchitectureQuality";
 import { useArchitectureMetricsRefresh } from "./architecture-metrics-refresh";
 import type { GoalArchitectureApi } from "./goal-architecture";
 import {
@@ -104,6 +105,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
   wheelZoomRef.current = zoom;
   const details = useRef<HTMLElement>(null);
   const [showArrows, setShowArrows] = useState(true);
+  const [qualityNodeId, setQualityNodeId] = useState<string | null>(null);
+  const qualityTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [focusedNodeIds, setFocusedNodeIds] = useState(NO_FOCUSED_NODES);
   const [persistReady, setPersistReady] = useState(false);
   const [scrollRestoreToken, setScrollRestoreToken] = useState(0);
@@ -135,15 +138,15 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
   const selectedNode = selection?.kind === "node"
     ? level.nodes.find((node) => node.id === selection.nodeId)
     : undefined;
+  const qualityNode = qualityNodeId === null ? undefined : level.nodes.find((node) => node.id === qualityNodeId);
   const visibleConnectionKeys = useMemo(() => {
     if (focusedNodeIds.size === 0) return null;
     return new Set(level.connections.filter(({ from, to }) =>
       focusedNodeIds.has(from.id) || focusedNodeIds.has(to.id)).map(({ key }) => key));
   }, [focusedNodeIds, level.connections]);
-  const selectedNodePath = selectedNode === undefined ? undefined
-    : selectedNode.kind === "component"
-      ? graph.components.find(({ id }) => id === selectedNode.id)?.sourceRoot ?? selectedNode.id
-      : selectedNode.id;
+  const sourcePathOf = (node: ArchitectureNode | undefined) => node?.kind === "component"
+    ? graph.components.find(({ id }) => id === node.id)?.sourceRoot ?? node.id : node?.id;
+  const selectedNodePath = sourcePathOf(selectedNode);
   const incoming = selectedNode === undefined ? []
     : level.connections.filter(({ to }) => to.id === selectedNode.id);
   const outgoing = selectedNode === undefined ? []
@@ -186,6 +189,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
       }
       return level.connections.some((connection) => connection.key === current.key) ? current : null;
     });
+    setQualityNodeId((current) => current !== null && level.nodes.some((node) => node.id === current) ? current : null);
   }, [level]);
 
   useEffect(() => {
@@ -395,6 +399,18 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
     toggleNodeFocus(nodeId);
   }, [noteUserAction, toggleNodeFocus]);
 
+  const openQuality = useCallback((nodeId: string, trigger: HTMLButtonElement) => {
+    qualityTriggerRef.current = trigger;
+    setQualityNodeId(nodeId);
+  }, []);
+
+  const restoreQualityFocus = () => {
+    const trigger = qualityTriggerRef.current;
+    qualityTriggerRef.current = null;
+    (trigger?.isConnected ? trigger : detailsHeadingRef.current ?? currentBreadcrumbRef.current)
+      ?.focus({ preventScroll: true });
+  };
+
   const selectConnection = useCallback((key: string) => {
     noteUserAction();
     setSelection({ kind: "connection", key });
@@ -485,9 +501,57 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
       : selectedFile === undefined
         ? selectedNode === undefined ? "No node or connection selected"
           : `${selectedNode.label}, ${countLabel(selectedNode.fileCount, "file")}, ${incoming.length} incoming, ${outgoing.length} outgoing`
-        : `${selectedFile.path}${selectedFile.crap === undefined
-          ? ", no CRAP data"
-          : `, ${selectedFile.crap.functionName}, CRAP ${formatCrapScore(selectedFile.crap.crap)}`}`;
+        : selectedFile.path;
+  const detailsKey = selectedNode?.id ?? selectedConnection?.key;
+  const selectedFileModule = selectedNode?.moduleSummary?.title;
+  const qualityDiagnostics = graph.qualityIssues === undefined ? [] : [
+    graph.qualityIssues.unmatchedEntries > 0 ? `${graph.qualityIssues.unmatchedEntries} unmatched` : "",
+    graph.qualityIssues.invalidReports > 0 ? countLabel(graph.qualityIssues.invalidReports, "invalid report") : "",
+    graph.qualityIssues.limited ? "import limit reached" : "",
+  ].filter(Boolean);
+
+  const qualityBrief = selectedNode === undefined || selectedExternal !== undefined ? null : (
+    <ArchitectureQualityBrief node={selectedNode} hasDiagnostics={qualityDiagnostics.length > 0}
+      onOpen={(trigger) => openQuality(selectedNode.id, trigger)} />
+  );
+  const structureDetails = (
+    <>
+      {selectedConnection !== undefined ? (
+        <ConnectionDetails connection={selectedConnection} readReference={api.readReference} />
+      ) : selectedExternal !== undefined ? (
+        <ExternalCrateDetails crate={selectedExternal} />
+      ) : selectedFile !== undefined ? (
+        <FileDetails file={selectedFile} moduleTitle={selectedFileModule} qualityBrief={qualityBrief}
+          onSource={(anchor, title, trigger) => onOpenSource(selectedFile.path, anchor, title, trigger)} />
+      ) : selectedNode !== undefined ? (
+        <>
+          <div className="architecture-detail-title"><span>{selectedNode.label}</span></div>
+          {qualityBrief}
+          <dl className="architecture-file-metrics ui-fields">
+            <div><dt>Path</dt><dd><code>{selectedNodePath}</code></dd></div>
+            <div><dt>Files</dt><dd>{selectedNode.fileCount}</dd></div>
+          </dl>
+          {selectedNode.hasChildren && (
+            <div className="architecture-node-entry">
+              <Button type="button" variant="outline" size="sm"
+                aria-label={`Open ${selectedNode.label} in Architecture`}
+                onClick={(event) => enterScope(selectedNode.id, event.detail === 0)}>
+                Open node <ChevronRight aria-hidden="true" />
+              </Button>
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="architecture-empty">Select a node or connection to inspect it.</p>
+      )}
+      {selectedNode !== undefined && (
+        <div className="architecture-node-dependencies">
+          <NodeDependencies direction="Incoming" connections={incoming} onInspect={inspectNodeConnection} />
+          <NodeDependencies direction="Outgoing" connections={outgoing} onInspect={inspectNodeConnection} />
+        </div>
+      )}
+    </>
+  );
 
   return (
     <>
@@ -600,55 +664,28 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
           canvasRef={canvasRef}
           selection={selection}
           onSelectNode={selectNode}
+          onOpenQuality={openQuality}
           onClearFocus={clearFocus}
           onOpenScope={enterScope}
           onSelectConnection={selectConnection}
         />
 
         <aside ref={details} tabIndex={-1} className="architecture-details" aria-labelledby="architecture-details-heading">
-          <h2 id="architecture-details-heading" ref={detailsHeadingRef} tabIndex={-1}>
-            {selectedExternal !== undefined ? "External crate"
-              : selectedFile !== undefined ? "File details"
-              : selectedNode !== undefined ? "Node details" : "Connection details"}
-          </h2>
+          <header className="architecture-inspector-header">
+            <h2 id="architecture-details-heading" ref={detailsHeadingRef} tabIndex={-1}>
+              {selectedExternal !== undefined ? "External crate"
+                : selectedFile !== undefined ? "File details"
+                : selectedNode !== undefined ? "Node details" : "Connection details"}
+            </h2>
+          </header>
           <p className="sr-only" aria-live="polite">{selectedSummary}</p>
-          <div key={selectedNode?.id ?? selectedConnection?.key} className="architecture-detail-scroll">
-            {selectedConnection !== undefined ? (
-              <ConnectionDetails connection={selectedConnection} readReference={api.readReference} />
-            ) : selectedExternal !== undefined ? (
-              <ExternalCrateDetails crate={selectedExternal} />
-            ) : selectedFile !== undefined ? (
-              <FileDetails file={selectedFile} moduleTitle={selectedNode?.moduleSummary?.title}
-                onSource={(anchor, title, trigger) => onOpenSource(selectedFile.path, anchor, title, trigger)} />
-            ) : selectedNode !== undefined ? (
-              <>
-                <div className="architecture-detail-title"><span>{selectedNode.label}</span></div>
-                <dl className="architecture-file-metrics ui-fields">
-                  <div><dt>Path</dt><dd><code>{selectedNodePath}</code></dd></div>
-                  <div><dt>Files</dt><dd>{selectedNode.fileCount}</dd></div>
-                </dl>
-                {selectedNode.hasChildren && (
-                  <div className="architecture-node-entry">
-                    <Button type="button" variant="outline" size="sm"
-                      aria-label={`Open ${selectedNode.label} in Architecture`}
-                      onClick={(event) => enterScope(selectedNode.id, event.detail === 0)}>
-                      Open node <ChevronRight aria-hidden="true" />
-                    </Button>
-                  </div>
-                )}
-              </>
-            ) : (
-              <p className="architecture-empty">Select a node or connection to inspect it.</p>
-            )}
-            {selectedNode !== undefined && (
-              <div className="architecture-node-dependencies">
-                <NodeDependencies direction="Incoming" connections={incoming} onInspect={inspectNodeConnection} />
-                <NodeDependencies direction="Outgoing" connections={outgoing} onInspect={inspectNodeConnection} />
-              </div>
-            )}
+          <div key={detailsKey} className="architecture-detail-scroll">
+            {structureDetails}
           </div>
         </aside>
       </div>
+      <ArchitectureQualityDialog node={qualityNode} path={sourcePathOf(qualityNode)} diagnostics={qualityDiagnostics}
+        onClose={() => setQualityNodeId(null)} onRestoreFocus={restoreQualityFocus} />
     </>
   );
 }
@@ -682,9 +719,10 @@ interface FileDetailsProps {
   readonly onSource: (anchor: string, title: string, trigger: HTMLElement) => void;
   readonly file: BrowserArchitectureFile;
   readonly moduleTitle: string | undefined;
+  readonly qualityBrief: ReactNode;
 }
 
-function FileDetails({ file, moduleTitle, onSource }: FileDetailsProps) {
+function FileDetails({ file, moduleTitle, qualityBrief, onSource }: FileDetailsProps) {
   const functionEntry = (name: string, anchor: string | undefined, title = name) => anchor
     ? <Button variant="ghost" size="sm" className="architecture-function-source" aria-label={`Open source for ${title}`}
         onClick={event => onSource(anchor, title, event.currentTarget)}><code>{name}</code></Button>
@@ -705,44 +743,7 @@ function FileDetails({ file, moduleTitle, onSource }: FileDetailsProps) {
         <span title={moduleTitle}>{moduleTitle ?? file.path}</span>
       </div>
       {moduleTitle !== undefined && <code className="architecture-file-path ui-code">{file.path}</code>}
-      {file.crap === undefined ? (
-        <p className="architecture-empty">No CRAP data</p>
-      ) : (
-        <dl className="architecture-file-metrics ui-fields">
-          <div>
-            <dt>Highest CRAP function</dt>
-            <dd>{file.crap.functionName}</dd>
-          </div>
-          <div>
-            <dt>CRAP</dt>
-            <dd>{formatCrapScore(file.crap.crap)}</dd>
-          </div>
-          <div>
-            <dt>Cyclomatic complexity</dt>
-            <dd>{file.crap.cyclomaticComplexity}</dd>
-          </div>
-          <div>
-            <dt>Coverage</dt>
-            <dd>{`${Math.round(file.crap.coverage * 100)}% ${file.crap.coverageKind}`}</dd>
-          </div>
-          <div>
-            <dt>Collected</dt>
-            <dd>{file.crap.collectedAt}</dd>
-          </div>
-          <div>
-            <dt>Scope</dt>
-            <dd>{file.crap.scope}</dd>
-          </div>
-          {file.crap.freshness !== "current" && (
-            <div>
-              <dt>Source</dt>
-              <dd>{file.crap.freshness === "unknown"
-                ? "Source version unknown"
-                : "Stale — changed since collection"}</dd>
-            </div>
-          )}
-        </dl>
-      )}
+      {qualityBrief}
       {file.publicFunctions !== undefined && file.publicFunctions.length > 0 && (
         <div className="architecture-file-functions">
           <p className="architecture-function-heading">Public functions</p>

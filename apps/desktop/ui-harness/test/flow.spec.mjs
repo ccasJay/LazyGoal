@@ -428,11 +428,43 @@ describe("desktop project flow", () => {
     assert.equal(await browser.execute(selector => document.activeElement === document.querySelector(selector), architectureScope), true);
 
     await ui.click('[data-node-id="packages/runtime"] > .architecture-node-open');
-    await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
     const runtimeFile = '[data-node-id="packages/runtime/src/value.ts"]';
+    const crapMark = '[data-quality-metric="crap"]';
+    const qualityDialog = '[role="dialog"].architecture-quality-dialog';
+    const qualityMarker = `${runtimeFile} > button[aria-haspopup="dialog"]`;
+    const qualityDetails = '.architecture-details button[aria-label^="Open quality details for "]';
+    const waitForCrap = (file, score) => ui.waitForAttribute(
+      `${file} ${crapMark}`, "title", `CRAP mean + standard deviation: ${score}`,
+    );
+    await waitForCrap(runtimeFile, "2.0");
     assert.equal(await browser.$(`${runtimeFile} > .architecture-node-open`).isExisting(), false);
     await ui.click(`${runtimeFile} > .architecture-node`);
     await ui.waitForText("#architecture-details-heading", "File details");
+    await ui.waitForText(".architecture-details", "Incoming dependencies");
+    assert.equal(await browser.$(qualityDialog).isExisting(), false, "selecting a file must not open the quality dialog");
+
+    await browser.execute(selector => document.querySelector(selector).focus(), qualityDetails);
+    await browser.keys("Enter");
+    await ui.waitForText(qualityDialog, "No mutation report");
+    await ui.waitForText(`${qualityDialog} tbody`, "2.0");
+    const reportInfo = `${qualityDialog} details.architecture-quality-info`;
+    assert.equal(await browser.$(reportInfo).getAttribute("open"), null, "the detailed report summary starts collapsed");
+    await browser.execute(selector => document.querySelector(selector).focus(), `${reportInfo} > summary`);
+    await browser.keys("Enter");
+    await ui.waitForText(reportInfo, "Risk 2.0");
+    await browser.keys("Escape");
+    await (await browser.$(qualityDialog)).waitForExist({ reverse: true });
+    await browser.waitUntil(() => browser.execute(selector =>
+      document.activeElement === document.querySelector(selector), qualityDetails));
+    await ui.waitForText(".architecture-details", "Incoming dependencies");
+
+    await ui.click(qualityMarker);
+    await ui.waitForText(`${qualityDialog} tbody`, "2.0");
+    assert.equal(await browser.$(reportInfo).getAttribute("open"), null, "reopening does not restore expanded metadata");
+    await ui.click(`${qualityDialog} button[aria-label="Close quality details"]`);
+    await (await browser.$(qualityDialog)).waitForExist({ reverse: true });
+    await browser.waitUntil(() => browser.execute(selector =>
+      document.activeElement === document.querySelector(selector), qualityMarker));
     await browser.execute(() => document.querySelector("button.architecture-back").focus());
     await browser.keys("Enter");
     await ui.waitForText(architectureScope, "packages");
@@ -440,11 +472,11 @@ describe("desktop project flow", () => {
       document.activeElement === document.querySelector('[data-node-id="packages/runtime"] > .architecture-node-open'),
     ), true);
     await ui.click('[data-node-id="packages/runtime"] > .architecture-node-open');
-    await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
+    await waitForCrap(runtimeFile, "2.0");
     const refreshMetrics = 'button[data-architecture-action="refresh-metrics"]';
     await ui.click(refreshMetrics);
     await ui.waitForAttribute(refreshMetrics, "aria-busy", "true");
-    await ui.waitForText(".architecture-node-crap", "CRAP 1.0");
+    await waitForCrap(runtimeFile, "1.0");
     await ui.saveViewportScreenshot(join(artifacts, "03-project-b-architecture-metrics.png"));
 
     const runtimeSnapshotPath = join(projectBDataDirectory, "architecture-crap", "packages%2Fruntime.json");
@@ -460,7 +492,7 @@ describe("desktop project flow", () => {
     await writeFile(metricsTestFile, passingMetricsTest.replace("value(), 1", "value(), 2"));
     await ui.click(refreshMetrics);
     await ui.waitForText(".architecture-metrics-error", "CRAP tests failed");
-    await ui.waitForText(".architecture-node-crap", "CRAP 1.0");
+    await waitForCrap(runtimeFile, "1.0");
     await ui.saveViewportScreenshot(join(artifacts, "03b-project-b-architecture-metrics-failed.png"));
     assert.deepEqual(
       JSON.parse(await readFile(runtimeSnapshotPath, "utf8")),
@@ -470,11 +502,12 @@ describe("desktop project flow", () => {
 
     await ui.click('nav[aria-label="Architecture breadcrumb"] button[title="Workspace"]');
     await ui.openArchitectureScope("apps/goal-board");
-    await ui.waitForText(".architecture-node-crap", "CRAP 6.0");
+    const boardFile = '[data-node-id="apps/goal-board/src/value.ts"]';
+    await waitForCrap(boardFile, "6.0");
     await ui.click(refreshMetrics);
     await ui.waitForAttribute(refreshMetrics, "aria-busy", "true");
     await ui.waitForAttribute(refreshMetrics, "aria-busy", "false");
-    await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
+    await waitForCrap(boardFile, "2.0");
     const goalBoardSnapshotPath = join(projectBDataDirectory, "architecture-crap", "apps%2Fgoal-board.json");
     const goalBoardSnapshot = JSON.parse(await readFile(goalBoardSnapshotPath, "utf8"));
     assert.equal(goalBoardSnapshot.scope, "apps/goal-board");
@@ -495,7 +528,7 @@ describe("desktop project flow", () => {
     await writeFile(goalBoardTestFile, passingGoalBoardTest.replace("value(false), 0", "value(false), 5"));
     await ui.click(refreshMetrics);
     await ui.waitForText(".architecture-metrics-error", "CRAP tests failed");
-    await ui.waitForText(".architecture-node-crap", "CRAP 2.0");
+    await waitForCrap(boardFile, "2.0");
     const failedGoalBoardSnapshot = JSON.parse(await readFile(goalBoardSnapshotPath, "utf8"));
     assert.equal(failedGoalBoardSnapshot.collectedAt, goalBoardSnapshot.collectedAt);
     assert.equal(failedGoalBoardSnapshot.coverage.tool, "c8");

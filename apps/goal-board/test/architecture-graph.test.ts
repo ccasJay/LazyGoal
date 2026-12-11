@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { formatCrapScore, projectArchitectureLevel } from "../src/archviewer/architecture-graph";
+import { crapStatistics, mutationRatio } from "../src/archviewer/quality-summary";
 import type { BrowserArchitectureGraph } from "../../../packages/web-contracts/src/index";
 
 test("CRAP scores display exactly one decimal place", () => {
@@ -328,4 +329,43 @@ test("violation counts follow file edges into connections and ports", () => {
     component.connections.find((connection) => connection.key === filePort?.key)?.violationCount,
     1,
   );
+});
+
+test("architecture quality pools child operations without scoring stale or unverified reports", () => {
+  const graph: BrowserArchitectureGraph = {
+    sourceRevision: "quality",
+    components: [{ id: "src", name: "source", kind: "workspace", sourceRoot: "src", collectable: false }],
+    files: [{
+      path: "src/table.ts",
+      componentId: "src",
+      quality: [
+        { name: "a", line: 1, coverage: { tool: "c8", freshness: "current", complexity: 2, crap: 2 },
+          mutation: { freshness: "current", killed: 8, survived: 2, uncovered: 10, sites: 20 } },
+        { name: "b", line: 2, coverage: { tool: "crapper", freshness: "unknown", complexity: 23, crap: 70 },
+          mutation: { freshness: "stale", killed: 1, survived: 0, uncovered: 0, sites: 1 } },
+      ],
+    }, {
+      path: "src/helpers/conversion.ts",
+      componentId: "src",
+      quality: [{ name: "c", line: 1, coverage: { tool: "c8", freshness: "current", complexity: 6, crap: 6 },
+        mutation: { freshness: "current", killed: 0, survived: 0, uncovered: 0, sites: 0 } }],
+    }],
+    dependencies: [],
+  };
+  const root = projectArchitectureLevel(graph, null).nodes[0];
+  assert.deepEqual(root?.qualityFiles?.map(({ path }) => path), ["src/helpers/conversion.ts", "src/table.ts"]);
+  const source = projectArchitectureLevel(graph, "src").nodes;
+  assert.deepEqual(source.find(({ id }) => id === "src/helpers")?.qualityFiles?.map(({ path }) => path), ["src/helpers/conversion.ts"]);
+  assert.deepEqual(source.find(({ id }) => id === "src/table.ts")?.qualityFiles?.map(({ path }) => path), ["src/table.ts"]);
+  const summary = root?.quality;
+  assert.ok(summary);
+  assert.equal(summary.operations, 3);
+  assert.equal(summary.files, 2);
+  assert.equal(summary.crap.functions, 2);
+  assert.equal(summary.crap.unverified, 1);
+  assert.equal(summary.mutation.stale, 1);
+  assert.equal(summary.mutation.killed, 8);
+  assert.equal(summary.mutation.uncovered, 10);
+  assert.deepEqual(crapStatistics(summary.crap), { mean: 4, deviation: 2, risk: 6, maximum: 6 });
+  assert.equal(mutationRatio(summary.mutation), 0.8);
 });

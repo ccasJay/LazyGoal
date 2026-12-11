@@ -3,8 +3,8 @@
   "version": 1,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
-    "path": "packages/web-contracts/src/wire.ts#BrowserArchitectureGraph,BrowserArchitectureComponent,BrowserArchitectureCrapSummary,BrowserArchitectureCrapFreshness,BrowserArchitectureFile,BrowserArchitectureFileMembers,BrowserArchitectureDeclaration,BrowserArchitectureDeclarationKind,BrowserArchitectureClassMember,BrowserArchitectureClassMemberKind,BrowserArchitectureReExport,BrowserArchitectureDependency,BrowserArchitectureDependencyKind,BrowserArchitectureDependencyViolation,BrowserArchitectureExternalCrate,BrowserArchitecturePublicFunction",
-    "sha256": "72a72ae06376c560c352240ff07eb03aa63833dbd3cee33437aa3af6f70dafd0"
+    "path": "packages/web-contracts/src/wire.ts#BrowserArchitectureGraph,BrowserArchitectureComponent,BrowserArchitectureCrapSummary,BrowserArchitectureCrapFreshness,BrowserArchitectureQualityFunction,BrowserArchitectureQualityIssues,BrowserArchitectureFile,BrowserArchitectureFileMembers,BrowserArchitectureDeclaration,BrowserArchitectureDeclarationKind,BrowserArchitectureClassMember,BrowserArchitectureClassMemberKind,BrowserArchitectureReExport,BrowserArchitectureDependency,BrowserArchitectureDependencyKind,BrowserArchitectureDependencyViolation,BrowserArchitectureExternalCrate,BrowserArchitecturePublicFunction",
+    "sha256": "13e05150e4a5ca50abe9779355dcca93ae9e0d936dd46495e80c83cbcc0d23c4"
   },
   "generator": {
     "name": "ts-json-schema-generator",

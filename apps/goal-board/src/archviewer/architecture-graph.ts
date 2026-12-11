@@ -1,10 +1,10 @@
 import type {
   BrowserArchitectureComponent,
-  BrowserArchitectureCrapFreshness,
   BrowserArchitectureDependency,
   BrowserArchitectureFile,
   BrowserArchitectureGraph,
 } from "../../../../packages/web-contracts/src/index";
+import { addFileQuality, createQualitySummary, type ArchitectureQualitySummary } from "./quality-summary";
 
 /** 架构画布中可见节点的层级类型。 */
 export type ArchitectureNodeKind = "group" | "component" | "directory" | "file" | "external";
@@ -31,10 +31,10 @@ export interface ArchitectureNode {
   readonly kind: ArchitectureNodeKind;
   /** 节点子树包含的源文件数量。 */
   readonly fileCount: number;
-  /** 文件节点的最高 CRAP 分数；没有指标的非文件节点省略。 */
-  readonly crap?: number;
-  /** CRAP 相对当前源码的新鲜度；仅在存在分数时出现。 */
-  readonly crapFreshness?: BrowserArchitectureCrapFreshness;
+  /** 从当前节点的所有源文件派生，不将未核实值混入分数。 */
+  readonly quality?: ArchitectureQualitySummary;
+  /** 对话框用现有可见层级归属读取该节点的报告文件，不重新扫描或按名称猜测。 */
+  readonly qualityFiles?: readonly BrowserArchitectureFile[];
   /** 是否显示进入下一层的按钮。 */
   readonly hasChildren: boolean;
 }
@@ -115,8 +115,7 @@ interface HierarchyNode {
   readonly parentId: string | null;
   readonly componentId: string | undefined;
   readonly children: Set<string>;
-  readonly crap?: number;
-  readonly crapFreshness?: BrowserArchitectureCrapFreshness;
+  quality?: ArchitectureQualitySummary;
   /** 外部 crate 显示的包名；其他节点省略。 */
   readonly detailLabel?: string;
   readonly file?: BrowserArchitectureFile;
@@ -166,6 +165,15 @@ export function projectArchitectureLevel(
     .filter((node): node is HierarchyNode => node !== undefined)
     .sort(compareHierarchyNodes);
   const visibleNodeIds = new Set(visibleNodes.map((node) => node.id));
+  const qualityFilesByNode = new Map<string, BrowserArchitectureFile[]>();
+  for (const file of graph.files) {
+    if (!file.quality?.length) continue;
+    const nodeId = visibleNodeId(file.path, scopeNode, nodes);
+    if (nodeId === undefined || !visibleNodeIds.has(nodeId)) continue;
+    const files = qualityFilesByNode.get(nodeId);
+    if (files === undefined) qualityFilesByNode.set(nodeId, [file]);
+    else files.push(file);
+  }
 
   const edgeMap = new Map<string, { from: HierarchyNode; to: HierarchyNode; files: BrowserArchitectureDependency[] }>();
   const portMap = new Map<string, {
@@ -261,7 +269,7 @@ export function projectArchitectureLevel(
     title: scopeNode?.label ?? "Workspace",
     parentScopeId: scopeNode?.parentId ?? null,
     breadcrumb: breadcrumbFor(scopeNode, nodes),
-    nodes: projectVisibleNodes(visibleNodes, scopeNode?.label ?? "Workspace"),
+    nodes: projectVisibleNodes(visibleNodes, scopeNode?.label ?? "Workspace", qualityFilesByNode),
     edges,
     ports,
     connections,
@@ -331,10 +339,6 @@ function buildHierarchy(graph: BrowserArchitectureGraph): {
       componentId: component.id,
       children: new Set(),
       file,
-      ...(file.crap === undefined ? {} : {
-        crap: file.crap.crap,
-        crapFreshness: file.crap.freshness,
-      }),
       fileCount: 1,
     };
     nodes.set(file.path, fileNode);
@@ -342,11 +346,17 @@ function buildHierarchy(graph: BrowserArchitectureGraph): {
   }
 
   for (const file of graph.files) {
-    let current = nodes.get(file.path)?.parentId;
+    const fileNode = nodes.get(file.path);
+    const quality = file.quality ?? [];
+    if (fileNode !== undefined && quality.length > 0) {
+      addFileQuality(fileNode.quality ??= createQualitySummary(), quality);
+    }
+    let current = fileNode?.parentId;
     while (current !== null && current !== undefined) {
       const node = nodes.get(current);
       if (node === undefined) break;
       node.fileCount += 1;
+      if (quality.length > 0) addFileQuality(node.quality ??= createQualitySummary(), quality);
       current = node.parentId;
     }
   }
@@ -524,7 +534,11 @@ function addPort(
   }
 }
 
-function projectVisibleNodes(nodes: readonly HierarchyNode[], scopeName: string): readonly ArchitectureNode[] {
+function projectVisibleNodes(
+  nodes: readonly HierarchyNode[],
+  scopeName: string,
+  qualityFiles: ReadonlyMap<string, readonly BrowserArchitectureFile[]>,
+): readonly ArchitectureNode[] {
   const originalNames = new Map(nodes.map((node) => [node.label, node.id]));
   const preferredTitles = new Map<string, HierarchyNode[]>();
   for (const node of nodes) {
@@ -543,7 +557,7 @@ function projectVisibleNodes(nodes: readonly HierarchyNode[], scopeName: string)
     const primary = candidates.length === 1 ? candidates[0] : entries.length === 1 ? entries[0] : undefined;
     if (primary !== undefined) titleById.set(primary.id, title);
   }
-  return nodes.map((node) => toVisibleNode(node, titleById.get(node.id) ?? node.label));
+  return nodes.map((node) => toVisibleNode(node, titleById.get(node.id) ?? node.label, qualityFiles.get(node.id)));
 }
 
 function summarizeModule(file: BrowserArchitectureFile, title: string): NonNullable<ArchitectureNode["moduleSummary"]> {
@@ -574,7 +588,7 @@ function summarizeModule(file: BrowserArchitectureFile, title: string): NonNulla
   };
 }
 
-function toVisibleNode(node: HierarchyNode, moduleTitle: string): ArchitectureNode {
+function toVisibleNode(node: HierarchyNode, moduleTitle: string, qualityFiles: readonly BrowserArchitectureFile[] | undefined): ArchitectureNode {
   return {
     id: node.id,
     label: node.label,
@@ -586,7 +600,8 @@ function toVisibleNode(node: HierarchyNode, moduleTitle: string): ArchitectureNo
     kind: node.kind,
     fileCount: node.fileCount,
     ...(node.file === undefined ? {} : { moduleSummary: summarizeModule(node.file, moduleTitle) }),
-    ...(node.crap === undefined ? {} : { crap: node.crap, crapFreshness: node.crapFreshness }),
+    ...(node.quality === undefined ? {} : { quality: node.quality }),
+    ...(qualityFiles === undefined ? {} : { qualityFiles: [...qualityFiles].sort((left, right) => compareText(left.path, right.path)) }),
     hasChildren: node.kind !== "file" && node.kind !== "external" && node.children.size > 0,
   };
 }

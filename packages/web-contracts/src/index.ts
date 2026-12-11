@@ -74,6 +74,8 @@ export {
     type BrowserArchitectureFile,
     type BrowserArchitectureFileMembers,
     type BrowserArchitectureGraph,
+    type BrowserArchitectureQualityFunction,
+    type BrowserArchitectureQualityIssues,
     type BrowserArchitectureMetricsRefreshRequest,
     type BrowserArchitectureMetricsRefreshStatus,
     type BrowserArchitectureReferencePreview,

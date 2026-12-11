@@ -4,8 +4,6 @@ import { Hono } from "hono";
 
 import type {
     BrowserArchitectureComponent,
-    BrowserArchitectureCrapFreshness,
-    BrowserArchitectureCrapSummary,
     BrowserArchitectureDependency,
     BrowserArchitectureFile,
     BrowserArchitectureGraph,
@@ -25,9 +23,8 @@ import {
     type ArchitectureRulesReadResult,
 } from "./architecture-rules.mjs";
 import { extractModuleAnalysis, extractModuleReferences, extractTauriInvocations } from "./module-specifiers.mjs";
-import type { CrapFileMetric, CrapFunctionMetric } from "./crap-analysis";
 import { isCollectableScope, type CrapRefreshResult } from "./crap-refresh";
-import { readCrapSnapshots } from "./crap-snapshot";
+import { attachArchitectureQuality } from "./architecture-quality";
 import { buildRustModuleTree, indexRustModules, resolveRustModuleFile, resolveRustUsePath } from "./rust-modules";
 import type { RustLibraryCrate, RustModuleRecord, RustModuleRoot, RustModuleTree } from "./rust-modules";
 import { readRustPackageInfo, type RustPackageInfo } from "./cargo-manifest";
@@ -63,7 +60,7 @@ interface WorkspaceSourceIndex {
 export interface ArchitectureScanOptions {
     /** 仅已鉴权的 Goal 级查询提供；签发绑定同一源文件指纹、成员与行号的预览凭据。 */
     readonly signFunction?: (path: string, hash: string, identity: string, line: number) => string | undefined;
-    /** 当前工作区的数据目录；省略时不附带 CRAP 指标。 */
+    /** 当前工作区的数据目录；省略时仅可读取项目自己的 .metrics 报告。 */
     readonly workspaceDataDirectory?: string;
 }
 
@@ -304,23 +301,24 @@ export async function scanWorkspaceArchitecture(
     const dependencies = [...dependencyKeys.values()].sort(
         (left, right) => compareText(left.from, right.from) || compareText(left.to, right.to),
     );
-    const files = (await attachCrapMetrics(index.files, options.workspaceDataDirectory, sourceHashes))
-        .map((file) => {
-            const publicFunctions = publicFunctionsByFile.get(file.path);
-            const members = membersByFile.get(file.path);
-            if (publicFunctions === undefined && members === undefined) return file;
-            const entry = {
-                ...file,
-                ...(publicFunctions === undefined ? {} : { publicFunctions }),
-                ...(members === undefined ? {} : { members }),
-            };
-            const hash = sourceHashes.get(file.path);
-            const sign = options.signFunction;
-            return sign === undefined || hash === undefined ? entry : attachFunctionAnchors(entry,
-                (identity, line) => sign(file.path, hash, identity, line));
-        });
+    const indexedFiles = index.files.map((file) => {
+        const publicFunctions = publicFunctionsByFile.get(file.path);
+        const members = membersByFile.get(file.path);
+        if (publicFunctions === undefined && members === undefined) return file;
+        const entry = {
+            ...file,
+            ...(publicFunctions === undefined ? {} : { publicFunctions }),
+            ...(members === undefined ? {} : { members }),
+        };
+        const hash = sourceHashes.get(file.path);
+        const sign = options.signFunction;
+        return sign === undefined || hash === undefined ? entry : attachFunctionAnchors(entry,
+            (identity, line) => sign(file.path, hash, identity, line));
+    });
+    const { files, issues } = await attachArchitectureQuality(index.root, indexedFiles, sourceByFile, sourceHashes, options.workspaceDataDirectory);
 
     return {
+        ...(issues === undefined ? {} : { qualityIssues: issues }),
         ...(rules.state === "loaded" ? {} : { ruleStatus: rules.state }),
         sourceRevision,
         components: index.components.map(({ component }) => component),
@@ -356,68 +354,6 @@ function dependencyViolation(
             : PACKAGE_DEPENDENCY_RULE;
     }
     return undefined;
-}
-
-async function attachCrapMetrics(
-    files: readonly BrowserArchitectureFile[],
-    workspaceDataDirectory: string | undefined,
-    sourceHashes: ReadonlyMap<string, string>,
-): Promise<readonly BrowserArchitectureFile[]> {
-    if (workspaceDataDirectory === undefined) return files;
-    const snapshots = await readCrapSnapshots(workspaceDataDirectory);
-    const summaries = new Map<string, BrowserArchitectureCrapSummary>();
-    for (const snapshot of snapshots) {
-        for (const file of snapshot.files) {
-            const currentHash = sourceHashes.get(file.path);
-            if (currentHash === undefined) continue;
-            const highest = highestCrapFunction(file);
-            if (highest === undefined
-                || highest.crap === null
-                || highest.coverage === null
-                || highest.coverageKind === null) {
-                continue;
-            }
-            const existing = summaries.get(file.path);
-            if (existing !== undefined && existing.collectedAt >= snapshot.collectedAt) continue;
-            const freshness: BrowserArchitectureCrapFreshness = file.sourceHash === undefined
-                ? "unknown"
-                : file.sourceHash === currentHash ? "current" : "stale";
-            summaries.set(file.path, {
-                functionName: highest.name,
-                crap: highest.crap,
-                cyclomaticComplexity: highest.cyclomaticComplexity,
-                coverage: highest.coverage,
-                coverageKind: highest.coverageKind,
-                collectedAt: snapshot.collectedAt,
-                scope: snapshot.scope,
-                freshness,
-            });
-        }
-    }
-    return files.map((file) => {
-        const crap = summaries.get(file.path);
-        return crap === undefined ? file : { ...file, crap };
-    });
-}
-
-function highestCrapFunction(file: CrapFileMetric): CrapFunctionMetric | undefined {
-    let highest: CrapFunctionMetric | undefined;
-    for (const fn of file.functions) {
-        if (fn.crap === null || fn.coverage === null || fn.coverageKind === null) continue;
-        if (highest === undefined) {
-            highest = fn;
-            continue;
-        }
-        const highestCrap = highest.crap;
-        if (highestCrap === null) {
-            highest = fn;
-            continue;
-        }
-        if (fn.crap > highestCrap || (fn.crap === highestCrap && fn.name < highest.name)) {
-            highest = fn;
-        }
-    }
-    return highest;
 }
 
 /**

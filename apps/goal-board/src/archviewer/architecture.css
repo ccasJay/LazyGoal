@@ -373,22 +373,43 @@
   flex: 1 1 auto;
 }
 
-.architecture-node-crap {
-  flex: none;
-  padding: 0 6px;
-  border-color: var(--warning-border);
-  background: var(--warning-soft);
-  color: var(--warning);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+/* One entry with two quiet indicators; it is a sibling of the node-selection button. */
+.architecture-quality-marks {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 2px;
+  inset-inline-end: 4px;
+  display: inline-flex;
+  min-width: 26px;
+  min-height: 25px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
 }
 
-.architecture-node-crap[data-freshness="stale"] {
-  border-color: var(--danger-border);
-  background: var(--danger-soft);
-  color: var(--danger);
+.architecture-quality-marks > span {
+  display: inline-grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+  border: var(--border-width) solid currentColor;
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: var(--font-weight-medium);
+  line-height: 1;
 }
+
+.architecture-node-shell:has(> .architecture-quality-marks) .architecture-node-heading { margin-inline-end: 32px; }
+.architecture-node-shell:has(> .architecture-quality-marks):has(> .architecture-node-open) .architecture-node-heading { margin-inline-end: 8px; }
+.architecture-quality-marks:hover { background: var(--surface-hover); }
+.architecture-quality-marks > [data-quality-tone="watch"] { color: var(--warning); }
+.architecture-quality-marks > [data-quality-tone="risk"] { color: var(--danger); }
 
 .architecture-node[data-kind="group"] .architecture-node-label,
 .architecture-node[data-kind="component"] .architecture-node-label {
@@ -598,11 +619,17 @@
   background: var(--panel);
 }
 
-.architecture-details h2 {
+.architecture-inspector-header {
+  display: flex;
+  min-height: 36px;
   flex: none;
-  margin: 0;
-  padding: 10px var(--space-3);
+  align-items: center;
   border-bottom: var(--border-width) solid var(--line);
+}
+
+.architecture-inspector-header h2 {
+  margin: 0;
+  padding: 6px var(--space-3);
   color: var(--muted);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
@@ -610,7 +637,9 @@
 
 .architecture-detail-scroll {
   flex: 1;
+  min-width: 0;
   min-height: 0;
+  margin: 0;
   padding: 6px;
   overflow: auto;
 }
@@ -676,6 +705,229 @@
   color: var(--text);
   font-size: var(--font-size-xs);
   text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.architecture-quality-brief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-1);
+  margin: 2px var(--space-2) var(--space-2);
+  padding: 3px 0;
+  border-bottom: var(--border-width) solid var(--line);
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.architecture-quality-brief p { margin: 0; }
+.architecture-quality-brief strong { color: var(--text); font-weight: var(--font-weight-medium); }
+
+.architecture-quality-brief button,
+.architecture-quality-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.architecture-quality-brief button { min-height: 26px; padding: 0 var(--space-1); }
+.architecture-quality-brief button:hover,
+.architecture-quality-close:hover { background: var(--surface-hover); }
+
+.architecture-quality-brief button:focus-visible,
+.architecture-quality-close:focus-visible,
+.architecture-quality-marks:focus-visible,
+.architecture-quality-table-scroll:focus-visible,
+.architecture-quality-info summary:focus-visible {
+  outline: var(--border-width) solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+[data-slot="dialog-overlay"].architecture-quality-backdrop {
+  background: color-mix(in srgb, var(--overlay) 16%, transparent);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.architecture-quality-dialog {
+  display: flex;
+  max-width: min(630px, calc(100vw - 28px));
+  max-height: min(82dvh, 620px);
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  border: var(--border-width) solid var(--control-border);
+  border-radius: var(--radius-overlay);
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A detached panel below the canvas center leaves more of the graph visible. */
+@media (min-height: 650px) {
+  .architecture-quality-dialog {
+    top: auto;
+    bottom: clamp(24px, 12dvh, 110px);
+    translate: -50% 0;
+  }
+}
+
+@media (min-width: 1000px) {
+  .architecture-quality-dialog { left: 55%; }
+}
+
+.architecture-quality-dialog-bar {
+  display: flex;
+  min-height: 38px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 3px var(--space-2) 3px var(--space-4);
+  border-bottom: var(--border-width) solid var(--line);
+  background: var(--panel);
+}
+
+.architecture-quality-dialog-bar h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  outline: 0;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.architecture-quality-close { width: 30px; height: 30px; flex: none; }
+
+.architecture-quality-dialog-body {
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  overscroll-behavior: contain;
+}
+
+.architecture-quality-location {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
+.architecture-quality-location code { color: var(--text); }
+.architecture-quality-location span { border-inline-start: var(--border-width) solid var(--line); padding-inline-start: var(--space-2); }
+
+.architecture-quality-totals { margin: 0; }
+
+.architecture-quality-totals p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  margin: 0 0 2px;
+}
+
+.architecture-quality-totals strong { font-weight: var(--font-weight-medium); }
+
+.architecture-quality-note { margin: var(--space-2) 0 0; color: var(--muted); }
+.architecture-quality-totals .architecture-quality-note { margin-top: 0; }
+.architecture-quality-no-report { color: var(--muted); }
+
+.architecture-quality-table-scroll {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.architecture-quality-table {
+  width: 100%;
+  min-width: 490px;
+  border-collapse: collapse;
+  text-align: end;
+}
+
+.architecture-quality-function-col { width: 42%; }
+
+.architecture-quality-table :is(th, td) {
+  padding: 3px 6px;
+  vertical-align: top;
+}
+
+.architecture-quality-table thead {
+  border-bottom: var(--border-width) solid var(--line);
+  color: var(--muted);
+}
+
+.architecture-quality-table thead th { font-weight: var(--font-weight-medium); }
+.architecture-quality-table thead th[scope="colgroup"] { text-align: center; }
+.architecture-quality-table thead th[rowspan] { vertical-align: bottom; }
+.architecture-quality-table thead abbr { text-decoration: none; }
+.architecture-quality-table :is(th[rowspan], th[scope="row"], th[scope="rowgroup"]) { text-align: start; }
+.architecture-quality-table th[scope="row"] { font-weight: var(--font-weight-regular); }
+.architecture-quality-table tbody code { overflow-wrap: anywhere; }
+.architecture-quality-table td:is([data-quality-freshness="stale"], [data-quality-freshness="unknown"]),
+.architecture-quality-table td.architecture-quality-no-mutations { color: var(--muted); }
+
+.architecture-quality-table td.architecture-quality-no-mutations { text-align: center; }
+.architecture-quality-table th small {
+  display: inline-block;
+  margin-inline-start: var(--space-1);
+  color: var(--muted);
+  font-size: inherit;
+}
+.architecture-quality-file-row th {
+  padding-block: 5px 2px;
+  color: var(--muted);
+  font-weight: var(--font-weight-regular);
+}
+
+.architecture-quality-table tbody + tbody { border-top: var(--border-width) solid var(--line); }
+
+.architecture-quality-info {
+  margin-top: var(--space-2);
+  border-top: var(--border-width) solid var(--line);
+}
+
+.architecture-quality-info summary {
+  display: flex;
+  min-height: 23px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-1);
+  padding: 4px 2px 0;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.architecture-quality-info summary::-webkit-details-marker { display: none; }
+.architecture-quality-info summary:hover > span { color: var(--text); }
+.architecture-quality-info summary svg { align-self: center; }
+.architecture-quality-info[open] summary svg { transform: rotate(90deg); }
+.architecture-quality-info summary small {
+  margin-inline-start: auto;
+  font-size: inherit;
+}
+.architecture-quality-info-content {
+  padding: var(--space-2) 6px 2px;
   overflow-wrap: anywhere;
 }
 
