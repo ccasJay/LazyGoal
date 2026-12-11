@@ -15,37 +15,107 @@
 .files-code-host .files-located-line { background: var(--accent-selected); }
 
 /* 搜索面板继承工作台主题，不使用 CodeMirror 内置的明色控件。 */
-.files-document .cm-panel.cm-search {
+.files-document .cm-panel.cm-search:not(.files-search-panel) {
   padding: var(--space-1) calc(24px + var(--space-3)) var(--space-1) var(--space-2);
   background: var(--surface-wash); color: var(--text);
   font: var(--font-size-xs)/1.25 var(--font-sans, system-ui, sans-serif);
 }
-.files-document .cm-panel.cm-search :is(.cm-textfield, .cm-button, label) {
+.files-document .cm-panel.cm-search:not(.files-search-panel) :is(.cm-textfield, .cm-button, label) {
   display: inline-flex; align-items: center; vertical-align: middle;
   margin: 2px var(--space-1) 2px 0;
 }
-.files-document .cm-panel.cm-search :is(.cm-textfield, .cm-button) {
+.files-document .cm-panel.cm-search:not(.files-search-panel) :is(.cm-textfield, .cm-button) {
   min-block-size: 24px; padding: 2px var(--space-2);
   border: var(--border-width) solid var(--field-border); border-radius: var(--radius-small);
   background: var(--surface-raised); color: var(--text); font: inherit;
 }
-.files-document .cm-panel.cm-search .cm-textfield { inline-size: min(21ch, 100%); max-inline-size: 100%; }
-.files-document .cm-panel.cm-search .cm-textfield::placeholder { color: var(--muted); opacity: 1; }
-.files-document .cm-panel.cm-search label { min-block-size: 24px; gap: var(--space-1); font: inherit; white-space: nowrap; }
-.files-document .cm-panel.cm-search input[type="checkbox"] { margin: 0; accent-color: var(--accent); }
-.files-document .cm-panel.cm-search button[name="close"] {
+.files-document .cm-panel.cm-search:not(.files-search-panel) .cm-textfield { inline-size: min(21ch, 100%); max-inline-size: 100%; }
+.files-document .cm-panel.cm-search:not(.files-search-panel) .cm-textfield::placeholder { color: var(--muted); opacity: 1; }
+.files-document .cm-panel.cm-search:not(.files-search-panel) label { min-block-size: 24px; gap: var(--space-1); font: inherit; white-space: nowrap; }
+.files-document .cm-panel.cm-search:not(.files-search-panel) input[type="checkbox"] { margin: 0; accent-color: var(--accent); }
+.files-document .cm-panel.cm-search:not(.files-search-panel) button[name="close"] {
   inset: var(--space-1) var(--space-2) auto auto;
   inline-size: 24px; block-size: 24px; border-radius: var(--radius-small);
   background: transparent; color: var(--text); font-size: var(--font-size-base);
 }
-.files-document .cm-panel.cm-search :is(.cm-button, button[name="close"]):hover { background: var(--surface-hover); }
-.files-document .cm-panel.cm-search :is(.cm-button, button[name="close"]):active {
+.files-document .cm-panel.cm-search:not(.files-search-panel) :is(.cm-button, button[name="close"]):hover { background: var(--surface-hover); }
+.files-document .cm-panel.cm-search:not(.files-search-panel) :is(.cm-button, button[name="close"]):active {
   background: var(--state-pressed); color: var(--state-pressed-ink);
 }
-.files-document .cm-panel.cm-search :is(input, button):focus-visible {
+.files-document .cm-panel.cm-search:not(.files-search-panel) :is(input, button):focus-visible {
   outline: var(--border-width) solid var(--focus-ring); outline-offset: 1px;
 }
 
+.files-document .cm-panel.cm-search.files-search-panel {
+  padding: var(--space-1) var(--space-2);
+  color: var(--text); background: var(--surface-wash);
+  font: var(--font-size-xs)/1.25 var(--font-sans, system-ui, sans-serif);
+}
+.files-search-panel .files-search-row {
+  display: flex; align-items: center; gap: var(--space-1); min-inline-size: 0;
+}
+.files-search-panel [hidden] { display: none; }
+.files-search-panel .files-search-replace { margin-block-start: var(--space-1); }
+.files-search-panel .files-search-field {
+  display: flex; align-items: center; flex: 1 1 0; min-inline-size: 76px;
+  border: var(--border-width) solid var(--field-border);
+  border-radius: var(--radius-small); background: var(--surface-raised);
+}
+.files-document .cm-panel.cm-search.files-search-panel input {
+  flex: 1 1 0; min-inline-size: 0; min-block-size: 26px; margin: 0; padding: 0 var(--space-2);
+  border: 0; border-radius: var(--radius-small);
+  color: var(--text); background: transparent; font: inherit;
+}
+.files-document .cm-panel.cm-search.files-search-panel .files-search-replacement-input {
+  border: var(--border-width) solid var(--field-border); background: var(--surface-raised);
+}
+.files-search-panel input::placeholder { color: var(--muted); opacity: 1; }
+.files-search-panel input[aria-invalid="true"] { color: var(--danger); }
+.files-document .cm-panel.cm-search.files-search-panel button {
+  flex: none; min-inline-size: 26px; min-block-size: 26px; margin: 0; padding-inline: var(--space-1);
+  border-radius: var(--radius-small); color: var(--text); background: transparent; font: inherit;
+}
+.files-document .cm-panel.cm-search.files-search-panel .files-search-action {
+  padding-inline: var(--space-2); border: var(--border-width) solid var(--field-border); background: var(--surface-raised);
+}
+.files-document .cm-panel.cm-search.files-search-panel button[aria-pressed="true"] {
+  color: var(--accent-selected-ink); background: var(--accent-selected);
+}
+.files-document .cm-panel.cm-search.files-search-panel button:enabled:hover { background: var(--surface-hover); }
+.files-document .cm-panel.cm-search.files-search-panel button:enabled:active {
+  color: var(--state-pressed-ink); background: var(--state-pressed);
+}
+.files-search-panel button:disabled { opacity: var(--state-disabled-opacity); }
+.files-search-panel :is(input, button):focus-visible {
+  outline: var(--border-width) solid var(--focus-ring); outline-offset: -1px;
+}
+.files-search-panel .files-search-field:has(> input:focus-visible) {
+  outline: var(--border-width) solid var(--focus-ring); outline-offset: 1px;
+}
+.files-search-panel .files-search-field > input:focus-visible { outline: none; }
+.files-search-panel .files-search-word { text-decoration: underline; }
+.files-search-navigation, .files-search-option-list { display: flex; align-items: center; }
+.files-search-navigation { padding-inline-start: var(--space-1); border-inline-start: var(--border-width) solid var(--line); }
+.files-search-result-count {
+  min-inline-size: 4ch; padding-inline: var(--space-1); color: var(--muted);
+  font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap;
+}
+.files-search-panel .files-search-select-all { border-inline-start: var(--border-width) solid var(--line); }
+.files-search-panel .files-search-options-toggle { display: none; }
+@container dock-preview (max-width: 480px) {
+  .files-search-options:not([data-expanded="true"]) .files-search-option-list { display: none; }
+  .files-search-panel .files-search-options-toggle { display: inline-block; }
+  .files-search-options { position: relative; }
+  .files-search-option-list {
+    position: absolute; z-index: 1; inset-block-start: 100%; inset-inline-end: 0;
+    padding: var(--space-1); border: var(--border-width) solid var(--line);
+    border-radius: var(--radius-overlay); background: var(--surface-raised); box-shadow: var(--shadow-overlay);
+  }
+}
+@container dock-preview (max-width: 270px) {
+  .files-search-panel .files-search-row { flex-wrap: wrap; }
+  .files-search-panel .files-search-field { flex-basis: 100%; }
+}
 
 .files-tree-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px; }
 .files-tree-scroll .react-aria-TreeItem { outline: none; border-radius: var(--radius-small); }

@@ -10,6 +10,7 @@ import { fileCodeEditMode, fileCodeNavigation, fileCodeSnapshotFields } from "./
 import { languageFor, syntaxColors } from "./file-code-language";
 import type { FileDraftView } from "./file-editor-drafts";
 import { sourceLineNumber } from "./files-state";
+import { createFileSearchPanel } from "./file-search-panel";
 
 const fromSource = Annotation.define<boolean>();
 
@@ -41,7 +42,7 @@ export default function FileCode({ text, path, label, firstLine = 1, lastRecorde
         EditorView.contentAttributes.of({ tabindex: "0", role: "textbox", "aria-multiline": "true", "aria-label": label, "data-selection-native": "", spellcheck: "false" }),
         lineNumbers({ formatNumber: number => sourceLineNumber(number, firstLine, lastRecordedLine) }),
         fileCodeNavigation,
-        drawSelection(), history(), search({ top: true }), keymap.of([...searchKeymap, ...defaultKeymap]),
+        drawSelection(), history(), search({ top: true, createPanel: createFileSearchPanel }), keymap.of([...searchKeymap, ...defaultKeymap]),
         language.of([]), lineMarker.of([]), syntaxHighlighting(syntaxColors),
         EditorView.updateListener.of(update => {
           if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(fromSource))) {

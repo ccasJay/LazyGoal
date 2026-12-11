@@ -66,13 +66,20 @@ async function composerBottomSpacing() {
 
 async function checkFileSearchTheme(code) {
   await ui.click('button[aria-label="Find in file"]');
-  await ui.waitForDisplayed('input[aria-label="Find"]');
+  const find = await ui.waitForDisplayed('input[aria-label="Find"]');
+  assert.equal(await browser.execute(() => document.activeElement?.getAttribute("aria-label")), "Find");
+  assert.equal(await browser.$('.files-search-panel input[aria-label="Replace"]').isDisplayed(), false);
+  await find.setValue("alpha");
+  await browser.keys("Enter");
+  await ui.waitForText(".files-search-result-count", "1/1");
+  await ui.click('.files-search-panel button[aria-label="Toggle replace"]');
+  await ui.waitForDisplayed('.files-search-panel input[aria-label="Replace"]');
   const { ratios, gradients, size, focused } = await browser.execute(() => {
-    const find = document.querySelector('.cm-search input[aria-label="Find"]');
-    const replace = document.querySelector('.cm-search input[aria-label="Replace"]');
-    const panel = find.closest(".cm-search");
-    const buttons = [...panel.querySelectorAll("button.cm-button")];
-    const size = Math.min(...[...panel.querySelectorAll("input, label, button")].map(control => parseFloat(getComputedStyle(control).fontSize)));
+    const find = document.querySelector('.files-search-panel input[aria-label="Find"]');
+    const replace = document.querySelector('.files-search-panel input[aria-label="Replace"]');
+    const panel = find.closest(".files-search-panel");
+    const controls = [...panel.querySelectorAll("input, button")].filter(control => control.getClientRects().length && !control.disabled);
+    const size = Math.min(...controls.map(control => parseFloat(getComputedStyle(control).fontSize)));
     const root = document.documentElement;
     const original = root.getAttribute("data-theme");
     const ratios = [], gradients = [];
@@ -87,16 +94,23 @@ async function checkFileSearchTheme(code) {
       const [a, b] = [lightness(front), lightness(back)];
       return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
     };
+    const backgroundOf = control => {
+      for (let element = control; element; element = element.parentElement) {
+        const background = getComputedStyle(element).backgroundColor;
+        if (background !== "rgba(0, 0, 0, 0)") return background;
+      }
+    };
     try {
       for (const theme of ["day", "night"]) {
         root.dataset.theme = theme;
-        for (const control of [find, replace, ...buttons]) {
+        for (const control of controls) {
           const style = getComputedStyle(control);
-          ratios.push(contrast(style.color, style.backgroundColor));
+          const background = backgroundOf(control);
+          ratios.push(contrast(style.color, background));
           gradients.push(style.backgroundImage);
           if (control.tagName === "INPUT") {
             const placeholder = getComputedStyle(control, "::placeholder");
-            ratios.push(contrast(placeholder.color, style.backgroundColor));
+            ratios.push(contrast(placeholder.color, background));
             if (placeholder.opacity !== "1" || Number(placeholder.color.match(/[\d.]+/g)[3] ?? 1) !== 1) ratios.push(0);
           }
         }
@@ -105,9 +119,9 @@ async function checkFileSearchTheme(code) {
       if (original === null) root.removeAttribute("data-theme");
       else root.setAttribute("data-theme", original);
     }
-    return { ratios, gradients, size, focused: document.activeElement === find };
+    return { ratios, gradients, size, focused: document.activeElement === replace };
   });
-  assert.equal(focused, true, "Find must receive focus");
+  assert.equal(focused, true, "Expanding Replace must focus its input");
   assert.ok(ratios.every(ratio => ratio >= 4.5), `Search text and placeholders must remain readable in each theme: ${ratios}`);
   assert.ok(gradients.every(gradient => gradient === "none"), "CodeMirror search must not restore a light gradient");
   assert.ok(size >= 12, "Search controls and labels need at least 12px text");
