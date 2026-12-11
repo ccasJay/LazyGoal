@@ -729,10 +729,19 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
   function finishCloseTab(id: MainTab["id"], restoreFocus: boolean) {
     const next = changeMain(previous => closeMainTab(previous, id));
     if (next === null) return;
-    if (tabs.active === id) revealMain();
+    const showChat = next.active === null && dockPreference.open.includes("chat");
+    if (tabs.active === id) {
+      if (showChat) {
+        leaveFocus(false);
+        setFocusedDock("chat");
+      } else revealMain();
+    }
     graphReturns.current.delete(id);
     if (filesScopeKey !== null) visitedDocuments.current.get(filesScopeKey)?.delete(id);
-    if (restoreFocus) focusMainTab(next.active);
+    if (restoreFocus) {
+      if (showChat) requestAnimationFrame(() => focusDock("chat")?.focus({ preventScroll: true }));
+      else focusMainTab(next.active);
+    }
   }
 
   function openInspection(tab: "Plan" | "Trajectory", target?: { runId: string; executionUnitId: string }) {

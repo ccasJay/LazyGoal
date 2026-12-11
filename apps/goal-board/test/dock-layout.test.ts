@@ -18,6 +18,16 @@ test("同一主区只显示激活标签；项目、Chat 和辅助树保留既定
   assert.equal(plan(1120, { preference: setDockPanel(preference, "chat", true) }).areas, '"workspace chat stage"');
 });
 
+test("Goal 没有主区标签时 Chat 占满空间，打开主区工具后恢复分栏", () => {
+  for (const width of [1120, 1440]) {
+    const options = { preference: DEFAULT_DOCK, mainRegion: undefined };
+    assert.equal(plan(width, options).areas, '"workspace chat"');
+    assert.equal(plan(width, options).hasStage, false);
+    assert.equal(plan(width, { ...options, mainRegion: "architecture" }).areas, '"workspace chat stage"');
+  }
+  assert.equal(plan(1440, { preference: setDockPanel(DEFAULT_DOCK, "chat", false), mainRegion: undefined }).hasStage, true);
+});
+
 test("专注只改变可见区域，常规布局可原样恢复", () => {
   const original = plan(1440);
   assert.deepEqual([...plan(1440, { focusRegion: "chat" }).open], ["chat"]);

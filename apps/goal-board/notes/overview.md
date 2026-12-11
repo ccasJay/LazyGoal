@@ -50,7 +50,7 @@ Goal 事件流按原因区分重连：鉴权失败、`project_not_open`、`goal_
 
 ### Goal 文件工作台
 
-[工作台](../src/components/WorkspaceShell.tsx) 保持项目导航和 Chat 的相对位置，没有跨栏顶栏。中央 [Main](../src/main-work-area.ts) 是唯一标签组，架构、Trajectory、计划各按 Goal 复用一个标签，当前文件、Run 记录、函数源码各有自己的标签。底边 Architecture、Files、Trajectory 图标打开或激活对应标签，不负责关闭。普通树预览可被下一次选择替换，固定或显式打开的文档不被替换。关闭活动标签选择相邻项，最后一项关闭仍保留同一 Goal。窄窗在项目、Chat、Main 和辅助区之间就地切换，不写回宽窗设置。
+[工作台](../src/components/WorkspaceShell.tsx) 保持项目导航和 Chat 的相对位置，没有跨栏顶栏。中央 [Main](../src/main-work-area.ts) 是唯一标签组，架构、Trajectory、计划各按 Goal 复用一个标签，当前文件、Run 记录、函数源码各有自己的标签。宽窗没有主区标签且 Chat 可见时由 Chat 占据主区空间；打开主区工具后显示 Main。底边 Architecture、Files、Trajectory 图标打开或激活对应标签，不负责关闭。普通树预览可被下一次选择替换，固定或显式打开的文档不被替换。关闭活动标签选择相邻项，最后一项关闭仍保留同一 Goal。窄窗在项目、Chat、Main 和辅助区之间就地切换，不写回宽窗设置。
 
 四栏并排时，项目导航／Chat、Chat／Main、Main／文件树三条边界都可横向拖动。仅悬停和拖动时高亮接缝；方向键移动边界，Shift 加大步长，Home/End 到可用边界，双击恢复对应栏的默认宽度。项目导航、Chat、Main 和文件树并排时分别至少为 176／280／400／172px。项目导航紧邻固定 Chat 时，两栏共同分配原空间。Chat／Main 共用边界：向右扩大 Chat，向左扩大 Main，普通上限取决于窗口、可见侧栏和另一栏的下限，旁栏不动。继续越过普通边界才预览收起旁栏，拖到窗边松手后进入专注；从专注边缘反拉、按 Esc 或点恢复按钮可还原普通布局。Main 专注保留在文件、架构、轨迹与计划标签之间。只保存明确提交的普通栏宽，预览、专注和临时收紧不覆盖它；窄窗仍从底部切换单个区域。
 

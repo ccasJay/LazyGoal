@@ -128,7 +128,7 @@ export function dockAppearance(input: {
     const auxiliary = ([preference.side, "tree", "details"] as const).find(panel => panel !== "chat" && wants(panel));
     const right = project ? undefined : room === "wide" ? auxiliary : chosen === "tree" || chosen === "details" ? chosen : undefined;
     const chat = !project && (room === "wide" ? wants("chat") : chosen === "chat");
-    const fluid = chat && draft ? "chat" : "stage";
+    const fluid = chat && (draft || mainRegion === undefined) ? "chat" : "stage";
     if (nav) add("workspace");
     if (chat) add("chat");
     if (fluid === "stage") add("stage");
