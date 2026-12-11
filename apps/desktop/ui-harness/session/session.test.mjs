@@ -203,10 +203,11 @@ test("observe persists one validated PNG + fresh snapshot; never reports fake su
   assert.deepEqual([m.status,m.frames.length,m.frames[0].width,m.frames[0].height],["complete",1,4,3]);
   assert.match(await readFile(join(result.manifest,"../snapshot.txt"),"utf8"),/ref=e4/);
   const noop=async(name,args)=>{if(name==="click")throw Error("stale ref");if(name==="screenshot")await writeFile(args.path,png(23));return {text:"refreshed"};};
-  await assert.rejects(collect(parse(["click","e1"]),meta,{}, {sendAction:noop}),/stale ref.*\nPartial evidence/);
+  await assert.rejects(collect(parse(["click","e1"]),meta,{}, {sendAction:noop}),/did not confirm the click action.*\nInspect evidence/);
   const files=await readdir(dir);
   const failed=(await Promise.all(files.map(f=>readFile(join(dir,f,"manifest.json"),"utf8").then(JSON.parse)))).find(x=>x.status==="incomplete");
-  assert.equal(failed.action.status,"failed");
+  assert.equal(failed.action.status,"unknown");
+  assert.equal(failed.evidenceStatus,"complete");
 });
 
 function resizeFixture({ applied, missingOuter = false, missingViewport = false, resizeFailure = false } = {}) {
@@ -273,11 +274,11 @@ test("resize dispatches once on the same session and separates logical window, C
 });
 
 test("clamped, unsupported and unconfirmed resizes return a failure with available evidence and no retry", async t => {
-  for (const [fixture, error, outer, viewport] of [
-    [{ applied:{ width:900, height:700 } }, /read back 900×700/, { width:900,height:700 }, { width:900,height:672,devicePixelRatio:2 }],
-    [{ missingOuter:true }, /outer window size unavailable/, null, { width:820,height:652,devicePixelRatio:2 }],
-    [{ missingViewport:true }, /WebView geometry unavailable/, { width:820,height:680 }, null],
-    [{ resizeFailure:true }, /Driver does not support resizing/, { width:1024,height:768 }, { width:1024,height:740,devicePixelRatio:2 }],
+  for (const [fixture, error, outer, viewport, outcome] of [
+    [{ applied:{ width:900, height:700 } }, /read back 900×700/, { width:900,height:700 }, { width:900,height:672,devicePixelRatio:2 }, "rejected"],
+    [{ missingOuter:true }, /outer window size unavailable/, null, { width:820,height:652,devicePixelRatio:2 }, "unknown"],
+    [{ missingViewport:true }, /WebView geometry unavailable/, { width:820,height:680 }, null, "unknown"],
+    [{ resizeFailure:true }, /did not confirm the resize action/, { width:1024,height:768 }, { width:1024,height:740,devicePixelRatio:2 }, "unknown"],
   ]) {
     const artifacts = await tmp(t);
     const actor = resizeFixture(fixture);
@@ -287,7 +288,7 @@ test("clamped, unsupported and unconfirmed resizes return a failure with availab
     const [dir] = await readdir(artifacts);
     const manifest = JSON.parse(await readFile(join(artifacts,dir,"manifest.json"),"utf8"));
     assert.equal(manifest.status, "incomplete");
-    assert.equal(manifest.action.status, "failed");
+    assert.equal(manifest.action.status, outcome);
     assert.deepEqual(manifest.window.outer, outer);
     assert.deepEqual(manifest.window.viewport, viewport);
     assert.equal(manifest.frames.length, 1);

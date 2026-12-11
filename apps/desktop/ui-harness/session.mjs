@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parse, usage } from "./session/commands.mjs";
-import { collect } from "./session/evidence.mjs";
-import { alive, claim } from "./session/lease.mjs";
+import { collectCommand } from "./session/evidence.mjs";
+import { alive } from "./session/lease.mjs";
 import { activeFile, artifactsRoot, readJson } from "./session/paths.mjs";
 
 const file = fileURLToPath(import.meta.url);
@@ -57,11 +57,8 @@ async function cli(argv) {
   }
   const info = join(artifacts,".control.json");
   if (!existsSync(info)) throw Error("Session is starting or closing; wait until open reports ready.");
-  const release = await claim(join(artifacts,".action.lock"),{pid:process.pid});
-  try {
-    const result = await collect(cmd,await readJson(join(artifacts,"session.json")),await readJson(info));
-    console.log(JSON.stringify(result,null,2));
-  } finally { await release(); }
+  const result = await collectCommand(cmd, artifacts);
+  console.log(JSON.stringify(result,null,2));
 }
 
 cli(process.argv.slice(2)).catch(error=>{console.error(error.message);process.exitCode=1;});

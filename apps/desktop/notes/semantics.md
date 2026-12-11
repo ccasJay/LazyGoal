@@ -18,6 +18,7 @@
 | 项目切换 | 回到项目选择页或选择另一个项目只重建页面状态，不关闭 sidecar 中的项目，也不停止其中的 Goal。 | [Goal Board](../../goal-board/README.md) | [连接 store](../../goal-board/src/api-connection.ts)、[启动门控](../../goal-board/src/main.tsx) |
 | UI harness 构建 | `ui-harness` feature 注册 WDIO 测试插件并暴露测试命令；独立配置切换应用标识与前端产物，正式构建不包含这些内容。 | [Desktop 宿主](../README.md) | [Cargo 配置](../src-tauri/Cargo.toml)、[测试配置](../src-tauri/tauri.ui-harness.conf.json)、[应用入口](../src-tauri/src/main.rs) |
 | WDIO 交互会话 | 跨命令保留隔离测试窗口，可按最新画面选择动作、采集单帧或多帧；不替代固定回归用例。 | [Desktop 宿主](../README.md) | [会话操作](../README.md#wdio-session)、[字面填字与按键动作](../ui-harness/session/actions.mjs) |
+| 会话证据索引 | 在会话目录追加命令、发送标记与结局，分开记录动作结果与取证完整性；不保存表单内容或重放动作。 | [Desktop 宿主](../README.md) | [索引说明](../README.md#会话证据索引)、[证据采集](../ui-harness/session/evidence.mjs) |
 | Linux WDIO 验收 | 外部驱动验证生产预览的 WebView；窗口管理器执行最大化、还原和关闭，关闭后检查宿主与 sidecar 回收。 | [Desktop 宿主](../README.md) | [测试入口](../ui-harness/run-linux-preview.sh)、[说明](../README.md#linux-启动预览webdriverio) |
 | 固定回归截图 | 按 WebView 可视区保存，去除嵌入式驱动快照的底部背景。 | [Desktop 宿主](../README.md) | [截图入口](../ui-harness/support/ui.mjs) |
 | Desktop 架构指标验收 | WebdriverIO 在测试 `.app` 中刷新 `packages/<name>` 与 `apps/goal-board` 范围的 CRAP 指标，核对界面显示、后端写出的快照内容，以及采集失败后仍显示并保留旧快照。 | [Desktop 宿主](../README.md) | [双项目流程](../ui-harness/test/flow.spec.mjs)、[测试入口](../ui-harness/run.mjs)、[模块说明](./overview.md#ui-harness) |
