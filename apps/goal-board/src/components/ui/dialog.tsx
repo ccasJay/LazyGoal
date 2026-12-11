@@ -33,10 +33,12 @@ const DialogContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     /** 是否使用组件内置关闭按钮；业务标题已有关闭操作时关闭此项。 */
     showCloseButton?: boolean
+    /** 特定业务弹窗可调整遮罩，不影响其他 Dialog。 */
+    overlayClassName?: string
   }
->(({ className, children, showCloseButton = true, ...props }, ref) => (
+>(({ className, children, showCloseButton = true, overlayClassName, ...props }, ref) => (
   <DialogPortal>
-    <DialogOverlay />
+    <DialogOverlay className={overlayClassName} />
     <DialogPrimitive.Content
       data-slot="dialog-content"
       ref={ref}

@@ -8,7 +8,7 @@ import type {
   ArchitecturePort,
   ArchitectureSelection,
 } from "./architecture-graph";
-import { formatCrapScore } from "./architecture-graph";
+import { QualityMarks } from "./ArchitectureQuality";
 import type { ArchitectureLayout, ArchitectureLayoutNode } from "./architecture-layout";
 import { Button } from "../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
@@ -39,6 +39,8 @@ export interface ArchitectureCanvasProps {
   readonly selection: ArchitectureSelection;
   /** 激活卡片时更新详情选择并立即切换依赖聚焦。 */
   readonly onSelectNode: (nodeId: string) => void;
+  /** 质量角标是独立按钮，打开详情不重写依赖聚焦或节点选择。 */
+  readonly onOpenQuality: (nodeId: string, trigger: HTMLButtonElement) => void;
   /** 单击空白画布时清空聚焦。拖拽或取消手势时不调用。 */
   readonly onClearFocus: () => void;
   /** 激活节点的下钻按钮时进入子层；键盘激活后将焦点交给新层级。 */
@@ -55,8 +57,8 @@ export interface ArchitectureCanvasProps {
  * 由独立按钮进入子层；点击箭头锁定右侧
  * 文件明细；跨层入口以点击打开的列表提供外部目标，不依赖悬停。关闭箭头后不再
  * 渲染箭头层，每条同层边改为来源节点的出站项和目标节点的入站项，沿用连接键。
- * 文件节点在文件名右侧显示最高 CRAP 标签（最多一位小数），节点可访问名称同步包含
- * 分数；无指标的文件不显示标签。违规计数随连线与入口一起传递，菜单项在箭头隐藏时
+ * 有报告的节点在右上角提供独立 C / M 入口，不改变卡片主体的选择行为。
+ * 违规计数随连线与入口一起传递，菜单项在箭头隐藏时
  * 仍显示相同提示。画布缩放只改变画布表面尺寸，不改变投影或布局结果。
  * 存在聚焦节点时，按端点匹配筛选同层边、违规徽标与跨层入口；
  * 节点本身与布局位置保持不变，隐藏箭头后的菜单也使用同一批连接键。
@@ -80,6 +82,7 @@ export function ArchitectureCanvas({
   canvasRef,
   selection,
   onSelectNode,
+  onOpenQuality,
   onClearFocus,
   onOpenScope,
   onSelectConnection,
@@ -302,6 +305,7 @@ export function ArchitectureCanvas({
                 active={nodeActive}
                 selectedConnectionKey={selectedConnectionKey}
                 onSelectNode={onSelectNode}
+                onOpenQuality={onOpenQuality}
                 onOpenScope={onOpenScope}
                 onSelectConnection={onSelectConnection}
               />
@@ -372,6 +376,7 @@ interface ArchitectureNodeViewProps {
   readonly active: boolean;
   readonly selectedConnectionKey: string | undefined;
   readonly onSelectNode: ArchitectureCanvasProps["onSelectNode"];
+  readonly onOpenQuality: ArchitectureCanvasProps["onOpenQuality"];
   readonly onOpenScope: ArchitectureCanvasProps["onOpenScope"];
   readonly onSelectConnection: (key: string) => void;
 }
@@ -383,6 +388,7 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
   active,
   selectedConnectionKey,
   onSelectNode,
+  onOpenQuality,
   onOpenScope,
   onSelectConnection,
 }: ArchitectureNodeViewProps) {
@@ -415,17 +421,9 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
           if (event.detail <= 1) onSelectNode(node.id);
         }}
       >
-        {node.kind === "file" && node.crap !== undefined ? (
-          <span className="architecture-node-heading">
-            <span className="architecture-node-label">{title}</span>
-            <span className="architecture-node-crap ui-chip" data-freshness={node.crapFreshness}>
-              CRAP {formatCrapScore(node.crap)}
-              {node.crapFreshness === "stale" && " · Stale"}
-            </span>
-          </span>
-        ) : (
+        <span className="architecture-node-heading">
           <span className="architecture-node-label">{title}</span>
-        )}
+        </span>
         {summary === undefined ? (
           <span className="architecture-node-detail">{node.detail}</span>
         ) : summary.members.length > 0 && (
@@ -453,6 +451,10 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
         >
           <ChevronRight aria-hidden="true" />
         </Button>
+      )}
+
+      {node.quality !== undefined && (
+        <QualityMarks summary={node.quality} title={title} onOpen={(trigger) => onOpenQuality(node.id, trigger)} />
       )}
 
       {inbound.length > 0 && (
@@ -557,22 +559,12 @@ function ArchitecturePortButton({
 
 function nodeAriaLabel(node: ArchitectureNode): string {
   const kind = node.kind.charAt(0).toUpperCase() + node.kind.slice(1);
-  const crap = node.kind === "file" && node.crap !== undefined
-    ? ` CRAP ${formatCrapScore(node.crap)}.`
-    : "";
-  const sourceNote = node.crap === undefined
-    ? ""
-    : node.crapFreshness === "stale"
-      ? " Stale source."
-      : node.crapFreshness === "unknown"
-        ? " Source version unknown."
-        : "";
   const summary = node.moduleSummary;
   if (summary !== undefined) {
     const members = summary.members.length > 0 ? ` ${countLabel(summary.members.length, "member")}.` : "";
-    return `Module ${summary.title}.${members}${crap}${sourceNote}`;
+    return `Module ${summary.title}.${members}`;
   }
-  return `${kind} ${node.label}. ${node.detail}.${crap}${sourceNote}`;
+  return `${kind} ${node.label}. ${node.detail}.`;
 }
 
 function countLabel(count: number, noun: string): string {

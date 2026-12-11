@@ -22,6 +22,8 @@ export type {
     BrowserArchitectureFile,
     BrowserArchitectureFileMembers,
     BrowserArchitectureGraph,
+    BrowserArchitectureQualityFunction,
+    BrowserArchitectureQualityIssues,
     BrowserArchitectureMetricsRefreshRequest,
     BrowserArchitectureMetricsRefreshStatus,
     BrowserArchitectureReferencePreview,

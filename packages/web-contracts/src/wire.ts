@@ -2258,6 +2258,66 @@ export interface BrowserArchitectureFileMembers {
     readonly reExports: readonly BrowserArchitectureReExport[];
 }
 
+/**
+ * 源文件中一条已匹配操作的架构质量数据。
+ *
+ * @remarks
+ * CC、覆盖率和 CRAP 来自同一份报告；没有覆盖数据时不补零。突变计数沿用
+ * Mutator 的口径，不把未覆盖计入「已执行」分母。匹配只用于展示，不是源码访问凭据。
+ *
+ * @example
+ * ```ts
+ * const row: BrowserArchitectureQualityFunction = {
+ *     name: "read", line: 7,
+ *     coverage: { tool: "c8", freshness: "current", complexity: 4, ratio: 0.5, kind: "branch", crap: 6 },
+ * };
+ * ```
+ */
+export interface BrowserArchitectureQualityFunction {
+    /** 报告中的操作名。 */
+    readonly name: string;
+    /** 报告中的 1-based 起始行；过期值不是当前源码定位。 */
+    readonly line: number;
+    /** 所属类或报告命名空间；顶层本地函数可以省略。 */
+    readonly owner?: string;
+    /** 复杂度和覆盖率的完整口径；覆盖未知时仅保留复杂度。 */
+    readonly coverage?: {
+        readonly tool: "c8" | "crapper";
+        readonly freshness: BrowserArchitectureCrapFreshness;
+        readonly complexity: number;
+        /** @minimum 0
+         * @maximum 1 */
+        readonly ratio?: number;
+        readonly kind?: "branch" | "line";
+        readonly crap?: number;
+    };
+    /** Mutator 原始被杀、幸存和未覆盖计数；当前仅表示函数源码匹配。 */
+    readonly mutation?: {
+        readonly freshness: BrowserArchitectureCrapFreshness;
+        readonly killed: number;
+        readonly survived: number;
+        readonly uncovered: number;
+        readonly sites: number;
+    };
+}
+
+/**
+ * 只读导入过程中的覆盖缺口；无异常时不出现。
+ *
+ * @example
+ * ```ts
+ * const issues: BrowserArchitectureQualityIssues = { invalidReports: 1, unmatchedEntries: 0, limited: false };
+ * ```
+ */
+export interface BrowserArchitectureQualityIssues {
+    /** 无法安全读取或解析的报告文件数量。 */
+    readonly invalidReports: number;
+    /** 无法唯一匹配到已扫描源码的条目数量。 */
+    readonly unmatchedEntries: number;
+    /** 搜索达到文件或字节上限时为 true；已安全读取的结果仍保留。 */
+    readonly limited: boolean;
+}
+
 /** 单个源文件到所属组件的归属。 */
 export interface BrowserArchitectureFile {
     /** 源文件的仓库相对 POSIX 路径。
@@ -2268,6 +2328,8 @@ export interface BrowserArchitectureFile {
     readonly componentId: string;
     /** 该文件最高 CRAP 的函数摘要；没有有效指标时省略。 */
     readonly crap?: BrowserArchitectureCrapSummary;
+    /** 匹配到该文件的函数质量条目；未扫描的文件不会因报告出现在图中。 */
+    readonly quality?: readonly BrowserArchitectureQualityFunction[];
     /** Rust 文件的公开函数；没有公开函数时省略。 */
     readonly publicFunctions?: readonly BrowserArchitecturePublicFunction[];
     /** TypeScript 文件的本地声明与转导出；两类条目都为空时省略。 */
@@ -2344,6 +2406,8 @@ export interface BrowserArchitectureGraph {
     readonly externalCrates?: readonly BrowserArchitectureExternalCrate[];
     /** 应用依赖规则检查状态；规则已加载时省略。`missing` 表示工作区没有规则文件，`invalid` 表示规则文件无法读取或格式无效。 */
     readonly ruleStatus?: "missing" | "invalid";
+    /** 只读导入的缺口；不影响架构拓扑。 */
+    readonly qualityIssues?: BrowserArchitectureQualityIssues;
 }
 
 /**
