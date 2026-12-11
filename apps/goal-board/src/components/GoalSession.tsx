@@ -639,7 +639,7 @@ export function GoalSession({
               </Button>
             </div>
           )}
-          <div className={desktop ? "composer-area desktop-composer-area" : "composer-area"}>
+          <div className={desktop ? "composer-area desktop-composer-area desktop-draft-composer-area" : "composer-area"}>
             {scopeNotice}
             <div className={desktop ? "desktop-composer" : undefined}>
               <MessageComposer
@@ -683,7 +683,6 @@ export function GoalSession({
                 submitBlockedReason={draftSubmitBlockedReason}
               />
             </div>
-            {desktop && <div className="session-metrics" aria-hidden="true" />}
           </div>
         </div>
       ) : sessionLoading && session === null ? (
