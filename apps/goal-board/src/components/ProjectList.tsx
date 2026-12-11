@@ -47,6 +47,8 @@ interface ProjectListProps {
   readonly currentView: WorkspaceView;
   /** 当前项目已加载的 Goal；更新后立即反映在侧栏。 */
   readonly selectedGoals?: readonly BrowserGoalListItem[];
+  /** 已发送请求但尚未核实创建的 Goal；只显示提示，不提供导航。 */
+  readonly pendingGoalId?: string | undefined;
   /** 当前打开的 Goal。 */
   readonly selectedGoalId?: string | null;
 }
@@ -78,6 +80,7 @@ export function ProjectList({
   currentView,
   selectedGoals,
   selectedGoalId,
+  pendingGoalId,
 }: ProjectListProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Readonly<Record<string, string>>>({});
@@ -310,6 +313,8 @@ export function ProjectList({
             const isExpanded = expanded.has(project.projectId);
             const rowError = rowErrors[project.projectId];
             const projectGoals = project.state === "opened" ? projectGoalsFor(project.projectId) : undefined;
+            const pendingCreation = project.projectId === selectedProjectId && pendingGoalId !== undefined
+              && !projectGoals?.some(goal => goal.goalId === pendingGoalId);
             const busy = busyProjects.has(project.projectId);
             const notice = rowError ?? row.notice;
             const newGoalLabel = `${folderSetupAction(project) ?? "New goal"} in ${row.name}`;
@@ -393,7 +398,10 @@ export function ProjectList({
                     {goalErrors[project.projectId] === undefined && project.state === "opened" && projectGoals === undefined && (
                       <p className="sidebar-empty" role="status">Loading goals…</p>
                     )}
-                    {goalErrors[project.projectId] === undefined && projectGoals?.length === 0 && (
+                    {pendingCreation && (
+                      <p className="sidebar-empty">Creating Goal…</p>
+                    )}
+                    {goalErrors[project.projectId] === undefined && projectGoals?.length === 0 && !pendingCreation && (
                       <p className="sidebar-empty">No goals yet.</p>
                     )}
                     {(projectGoals ?? []).filter(goal => !goal.archived).map((goal) => (

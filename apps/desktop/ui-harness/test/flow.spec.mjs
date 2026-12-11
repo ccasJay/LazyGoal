@@ -720,6 +720,7 @@ describe("desktop project flow", () => {
     await steerComposer.setValue(goalSteer.steerText);
     await ui.click('button[aria-label="Send steer"]');
     await ui.waitForText('[aria-label="Pending steer messages"]', `Queued steer (1): ${goalSteer.steerText}`);
+    await ui.waitForDisplayed('button[aria-label="Message queue, 1 queued"]');
     await browser.waitUntil(async () => await steerComposer.getValue() === "");
     assert.equal(await browser.execute(() => document.activeElement === document.querySelector(".desktop-composer textarea")), true);
     assert.equal(await browser.$('.timeline [aria-label="Pending steer messages"]').isExisting(), true);

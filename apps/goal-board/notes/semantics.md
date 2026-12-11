@@ -10,7 +10,7 @@
 | UI harness 构建 | `--mode ui-harness` 的构建在启动前加载 WebdriverIO 前端插件，并把项目目录选择交给测试命令；常规构建不加载插件，也不调用测试命令。 | [Goal Board](../README.md) | [入口](../src/main.tsx)、[项目选择页](../src/components/ProjectPicker.tsx) |
 | shadcn UI | 官方 Radix 组件源码、Tailwind 样式与 LazyGoal 品牌语义变量；通用交互不重复自制。 | [Goal Board](../README.md) | [组件配置](../components.json)、[品牌主题](../src/ui.css) |
 | 共享样式体系 | 主题变量映射到 shadcn 与跨视图模式；灰白界面和轨迹事件各自使用语义色。 | [Goal Board](../README.md) | [共享样式说明](./overview.md#共享样式体系)、[主题](../src/ui.css)、[模式](../src/patterns.css) |
-| 底部指标行 | 输入框下方独立展示 Goal 聚合指标；窄屏横向滚动，Popover 展示当前 Run 状态与完整计量说明。 | [Goal Board](../README.md) | [SessionMetricsBar](../src/components/SessionMetricsBar.tsx)、[模块说明](./overview.md) |
+| 底部指标行 | 输入框下方按快照 Run 列表和已提交步数展示 Goal 聚合指标；窄屏横向滚动，Popover 展示当前 Run 状态与完整计量说明。 | [Goal Board](../README.md) | [SessionMetricsBar](../src/components/SessionMetricsBar.tsx)、[模块说明](./overview.md) |
 | 历史执行折叠 | Run 默认全部展开；折叠后只保留 Run 标题行，不再保留部分来源。折叠状态按 Run 身份记录，追加内容与结算不覆盖用户选择。 | [Goal Board](../README.md) | [SessionTimeline](../src/components/SessionTimeline.tsx) |
 | 阅读与跟随 | Activity 窗口持有自动滚动状态；暂停滚动仍接收末尾窗口的新回答与终态并保留锚点，有更新方向缺口的历史页只累计提示。未读按新增来源水位计数，显式跳转回到最新。滚动恢复、锚点采集与程序滚动标记由同一 Hook 持有。 | [Goal Board](../README.md) | [Activity 窗口](../src/activity-page-window.ts)、[滚动 Hook](../src/hooks/useActivityScroll.ts) |
 | 模型无响应提示 | 模型六十秒无新公开响应时提示；显示来源时长与最近观察时间，不自动取消或重试。 | [Goal Board](../README.md) | [执行进度](../src/execution-progress.ts) |
@@ -81,7 +81,7 @@
 | `/compact` 命令 | 续接输入框识别的无参 Slash 命令；只提交一次 `compact` 会话输入，不写入对话，失败时展示稳定原因。 | [Goal Board](../README.md) | [输入分发](../src/types.ts)、[运行命令](../src/hooks/useRunCommands.ts) |
 | New Goal 草稿 | 未提交正文不写入浏览器存储。首次提交不明时按原 Goal／inputId 查收据，读取失败不重发；本标签页仅缓存收据身份、模型／技能选择及正文摘要；刷新后先核验，明确未命中且重新输入原文才重试。读到 404 不代表原请求已经结束，只能按原样重试。只有明确的 execution_unavailable 受理前拒绝才允许改草稿；已有 pending 首条记录但尚未发布时只能完成原提交，不另建 Goal；已删除收据不重放。已持久化且服务端确认 Worker 从未认领的 Goal 显示 Retry start 与需二次确认的 Delete goal；未确认的执行状态不可按未启动删除。 | [Goal Board](../README.md) | [MessageComposer](../src/components/MessageComposer.tsx) |
 | Runtime Skill 选择 | 用目录确认的来源和版本作为新建、续发或排队意图的一部分；未发送选择与当前已激活 Skill 分开。已激活来源由服务端投影，Agent 调用沿用 Activity 和 Trajectory。 | [Goal Board](../README.md) | [Runtime Skills](./overview.md#runtime-skills)、[输入区](../src/components/MessageComposer.tsx) |
-| 新 Goal 输入 | 输入框只创建 Goal 并提交首个意图；Steer 与队列操作仍不提供。 | [Goal Board](../README.md) | [输入区](../src/components/MessageComposer.tsx)、[会话视图](../src/components/GoalSession.tsx) |
+| 新 Goal 输入 | 提交原文在创建回执前仅作临时提示，不建立可导航的 Goal。输入框只创建 Goal 并提交首个意图；Steer 与队列操作仍不提供。 | [Goal Board](../README.md) | [输入区](../src/components/MessageComposer.tsx)、[会话视图](../src/components/GoalSession.tsx) |
 | 终态续接输入 | 仅在宿主投影 `continuation.available` 时出现在 Activity：手动创建、当前 Run 已结算终态且连接已确认。提交绑定该终态 Run；结果不明按原 `inputId` 核验，不自动重发；非手动来源或运行中的 Goal 不显示输入框。 | [Goal Board](../README.md) | [输入区](../src/components/MessageComposer.tsx)、[会话视图](../src/components/GoalSession.tsx) |
 | Worker 状态与恢复 | 已运行 Goal 显示所属 Worker；只有 Supervisor 明确记录的待恢复 Worker 退出可继续，恢复运行中检查点要求承认未知外部效果。 | [Goal Board](../README.md) | [会话视图](../src/components/GoalSession.tsx)、[Trigger 浏览器端口](../../goal-server/src/browser-session-port.ts) |
 | blocked 继续输入 | `waiting` 且没有待回答问答或待审批 Action 时，底部输入框提交带非空 `content` 的 `resume`；后端在持有该 Goal 的 Worker 内把文本、等待解除与收据同次提交，继续同一 Run。同身份重试返回原收据；受理后通过 SSE 更新后续进度。待交互、旧修订、旧 Run 或不可恢复状态被拒绝。未发送草稿随当前 Goal 和 Run 的输入框保留，待交互时由结构化交互区域处理。 | [Goal Board](../README.md) | [会话视图](../src/components/GoalSession.tsx)、[运行命令](../src/hooks/useRunCommands.ts)、[Trigger 浏览器端口](../../goal-server/src/browser-session-port.ts) |
