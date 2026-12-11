@@ -1,5 +1,6 @@
 import type { BrowserGoalSessionState, BrowserSessionInputCommand } from "../../../packages/web-contracts/src/index";
 import type { ControlIntentState } from "./control/types";
+import { isStopIntent } from "./control/stop-intent";
 
 /** 工作台动作的稳定身份。 */
 export type WorkbenchActionId = "send_message" | "steer" | "stop" | "resume";
@@ -118,8 +119,9 @@ export function selectWorkbenchActions(context: WorkbenchActionContext): Workben
     steer: action("steer", "Steer", "run",
       liveReason
       ?? (runStatus !== "running" ? "run-not-running"
-        : interruption !== undefined && interruption.status !== "finished" ? "interaction-pending"
-          : undefined)),
+        : context.stopOutcomeUnknown ? "stop-outcome-unknown"
+          : context.stopping || (interruption !== undefined && interruption.status !== "finished") ? "interaction-pending"
+            : undefined)),
     stop: action("stop", "Pause Run", "run",
       sharedReason(context)
       ?? (runStatus !== "running" && runStatus !== "waiting" ? "run-not-running"
@@ -152,7 +154,7 @@ export function workbenchReasonText(reason: WorkbenchUnavailableReason): string 
     case "run-not-running": return "This action needs a running Run.";
     case "interaction-pending": return "Finish the current stop request first.";
     case "stop-in-progress": return "This Run is already stopping.";
-    case "stop-outcome-unknown": return "Verify or discard the previous stop request before sending another one.";
+    case "stop-outcome-unknown": return "Check or retry the existing stop request.";
     case "recovery-unavailable": return "This Run is not recoverable in this process.";
   }
 }
@@ -161,7 +163,7 @@ export function workbenchReasonText(reason: WorkbenchUnavailableReason): string 
  * 判断当前 Goal／Run 是否有尚未结算的暂停命令。
  *
  * @remarks
- * 未知结果仍可能已被 Runtime 接受；在核验、同身份重试或放弃之前，不得新建另一个暂停命令。
+ * 未知结果仍可能已被 Runtime 接受；只能核验或用原身份重试，不得新建另一条暂停命令。
  * 已应用和已拒绝的命令不再阻止新的暂停操作。
  *
  * @param intents - 页面当前保留的控制意图。
@@ -178,11 +180,20 @@ export function hasBlockingStopIntent(
   goalId: string,
   runId: string,
 ): boolean {
-  return intents.some((entry) => entry.intent.kind === "session_input"
-    && entry.intent.goalId === goalId
-    && entry.intent.input.kind === "interrupt"
-    && entry.intent.input.runId === runId
-    && (entry.phase === "pending" || entry.phase === "accepted" || entry.phase === "unknown"));
+  return currentStopIntent(intents, goalId, runId) !== undefined;
+}
+
+/** 当前可见的未结算 Stop；已结束和不同 Run 的旧身份不进入控制区。 */
+export function selectCurrentStopIntent(
+  intents: readonly ControlIntentState[], session: BrowserGoalSessionState | null,
+): ControlIntentState | undefined {
+  return session !== null && (session.runStatus === "running" || session.runStatus === "waiting")
+    ? currentStopIntent(intents, session.goalId, session.currentRunId) : undefined;
+}
+
+function currentStopIntent(intents: readonly ControlIntentState[], goalId: string, runId: string): ControlIntentState | undefined {
+  return intents.find(({ intent, phase }) => isStopIntent(intent) && intent.goalId === goalId && intent.input.runId === runId
+    && (phase === "pending" || phase === "accepted" || phase === "unknown"));
 }
 
 /**

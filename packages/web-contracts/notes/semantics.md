@@ -49,6 +49,7 @@
 
 | BrowserActivityRunContext.terminalDetail | 所属 Run 固定提交水位内的安全失败摘要；可缺失，不承载原始异常。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts)、[Wire 校验](../src/validation.ts) |
 | Activity 问卷和 Run 来源 | `questionnaireId` 关联当前问卷；`queuedStart` 标记首条用户消息由队列应用的 Run；`artifactPaths` 是已结算 Run 的已提交文件相对路径。 | [Web 传输契约](../README.md) | [Wire 契约](../src/wire.ts) |
+| 中断收据 | `pending` 为持久受理，`applied` 为 Runtime 保存，`rejected` 带明确拒绝原因；都不代替 Run 终态。 | [Web 传输契约](../README.md) | [收据 DTO](../src/wire.ts) |
 | 用户中断状态 | 已受理到取消结算的两阶段记录及未知工具效果，不含模型收尾。 | [Goal Runtime](../../runtime/README.md) | [Runtime 中断语义](../../runtime/notes/overview.md) |
 | BrowserActivityStageContext / BrowserActivityActionContext | 阶段的有界目标及阶段／Action 的本页来源完整性；阶段以过程消息结束时保留其精确位置。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserTrajectoryPage | 固定水位的轨迹摘要页：`committedThroughSequence`、不透明双向游标与有界条目。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |

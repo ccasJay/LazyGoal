@@ -24,6 +24,7 @@ import {
 import type { StreamRejectionReason } from "../session-stream-recovery";
 import type { ControlResources, ControlState, GoalView } from "../control/types";
 import { verifyControlIntent, type ControlVerification } from "../control/verify";
+import type { StopIntent } from "../control/stop-intent";
 
 /**
  * 页面侧唯一控制状态与命令入口。
@@ -79,6 +80,11 @@ export function useControlIntents() {
     return verification;
   }, [update]);
 
+  /** 恢复未结算的 Stop 身份；仅登记，不自动重发。 */
+  const restoreStop = useCallback((intent: StopIntent): void => {
+    update((current) => beginControlIntent(current, intent, "unknown"));
+  }, [update]);
+
   /** 放弃一条结果不明的本地意图；不撤回已受理的输入。 */
   const discard = useCallback((intentId: string): void => {
     update((current) => discardControlIntent(current, intentId));
@@ -96,7 +102,7 @@ export function useControlIntents() {
     update((current) => mergeControlResources(current, resources));
   }, [update]);
 
-  return { state, currentState, ownsView, selectGoal, acceptSnapshot, disconnect, reject, submit, verify, discard, applyEvent, markFresh, mergeResources };
+  return { state, currentState, ownsView, selectGoal, acceptSnapshot, disconnect, reject, submit, verify, discard, applyEvent, markFresh, mergeResources, restoreStop };
 }
 
 /** 页面共享的控制状态与命令入口。 */

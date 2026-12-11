@@ -369,7 +369,9 @@ export interface ProjectInputReceipt {
     readonly inputId: string;
     readonly kind: SessionInputKind;
     readonly sequence: number;
-    readonly status: "pending" | "applied" | "cleared";
+    readonly status: "pending" | "applied" | "cleared" | "rejected";
+    /** 已受理中断的明确拒绝原因，不表示 Worker 通道故障。 */
+    readonly rejection?: "RUN_NOT_FOUND" | "RUN_NOT_RUNNING" | "INTERRUPT_CONFLICT";
     readonly admittedAtRevision: number;
     readonly targetRunId?: string | undefined;
     readonly appliedRunId?: string | undefined;
@@ -1110,6 +1112,20 @@ export class ProjectInstance {
             }
             const goal = await this.goals.restore(goalId);
             const kind = projectInputKind(trigger);
+            if (kind === "interrupt" && trigger.type === "instruction") {
+                const targetRunId = trigger.payload.runId;
+                const rejection = this.triggers.cancellationRejection(inputId);
+                const runtimeApplied = goal?.state.inputLedger?.some((record) => record.kind === "interrupt"
+                    && record.inputId === inputId && record.appliedRunId === targetRunId) === true
+                    || (goal?.state.run.id === targetRunId && goal.state.run.interruption?.requestId === inputId);
+                const applied = rejection === undefined && (runtimeApplied || routeStatus === "routed");
+                return { ok: true, found: true, receipt: {
+                    goalId, inputId, kind, sequence, targetRunId, admittedAtRevision: 0,
+                    status: rejection !== undefined ? "rejected" : applied ? "applied" : "pending",
+                    ...(rejection === undefined ? {} : { rejection }),
+                    ...(applied ? { appliedRunId: targetRunId } : {}),
+                } };
+            }
             // 首条收据属于冻结的第一个 Run，不能因为后续续聊而改写。
             const firstRunId = trigger.type === "work" && !("goalId" in trigger) ? this.triggers.frozenGoal(inputId)?.state.run.id : undefined;
             const targetRunId = firstRunId ?? triggerRunId(trigger);

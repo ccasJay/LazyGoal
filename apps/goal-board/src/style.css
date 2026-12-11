@@ -483,6 +483,8 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .unverified-submissions-list { display: grid; gap: 6px; margin-top: 6px; }
 .unverified-submission { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); background: var(--surface-wash); color: var(--text-secondary); font-size: var(--font-size-xs); }
 .unverified-submission > span { flex: 1 1 auto; min-width: 0; }
+.stop-request-status { flex-wrap: wrap; }
+.stop-request-status > span { flex-basis: 12rem; }
 .unverified-submission button { padding: 4px 8px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); background: var(--panel); color: var(--text-secondary); font-size: var(--font-size-xs); }
 .state-stale { display: flex; align-items: center; gap: 9px; margin: 0 0 10px; padding: 7px 10px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); background: var(--surface-wash); color: var(--text-secondary); font-size: var(--font-size-xs); }
 .state-stale button { padding: 4px 8px; border: var(--border-width) solid var(--control-border); border-radius: var(--radius-control); background: var(--panel); color: var(--text-secondary); font-size: var(--font-size-xs); white-space: nowrap; }

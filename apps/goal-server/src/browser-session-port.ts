@@ -307,6 +307,26 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
 
     async function submit(goalId: string, input: BrowserSessionInputCommand): Promise<BrowserSessionInputResult> {
         if (isShuttingDown()) return { ok: false, error: "session_unavailable" };
+        if (input.kind === "interrupt") {
+            const trigger: Trigger = {
+                id: input.inputId,
+                name: "Cancel Goal run",
+                type: "instruction",
+                source: browserActor,
+                target: "worker",
+                goalId,
+                payload: { action: "cancel", runId: input.runId },
+                sentAt: triggerSentAt(triggers, input.inputId),
+            };
+
+            const principal = { ...browserPrincipal, goalIds: [goalId] } as const;
+            // 保存后只读原收据，不等待 Worker 或项目全局调度。存储异常由路由作为结果不明处理。
+            const result = await scheduler.admitCancellation(trigger, principal);
+            if (!result.ok) return { ok: false, error: result.error };
+            const saved = await project.readInput(goalId, input.inputId);
+            if (!saved.ok || !saved.found) throw new Error("Durable cancellation receipt is unavailable");
+            return { ok: true, existing: result.existing, receipt: projectSessionInputReceipt(saved.receipt) };
+        }
         if (triggers.read(input.inputId) !== undefined) {
             const existing = existingMessageReceipt(goalId, input);
             return existing ?? { ok: false, error: "INPUT_CONFLICT" };
@@ -334,33 +354,6 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             } catch {
                 return { ok: false, error: isShuttingDown() ? "session_unavailable" : "input_admission_failed" };
             }
-        }
-
-        if (input.kind === "interrupt") {
-            const trigger: Trigger = {
-                id: input.inputId,
-                name: "Cancel Goal run",
-                type: "instruction",
-                source: browserActor,
-                target: "worker",
-                goalId,
-                payload: { action: "cancel", runId: input.runId },
-                sentAt: triggerSentAt(triggers, input.inputId),
-            };
-
-            const principal = { ...browserPrincipal, goalIds: [goalId] } as const;
-            try {
-                await scheduler.handleCancelTrigger(trigger, principal);
-                await scheduler.pump();
-            } catch (error) {
-                if (isTriggerIdentityConflict(error)) return { ok: false, error: "INPUT_CONFLICT" };
-                return { ok: false, error: isShuttingDown() ? "session_unavailable" : "RUN_CONTROL_UNAVAILABLE" };
-            }
-            const saved = triggers.read(input.inputId);
-            if (saved === undefined) return { ok: false, error: "input_admission_failed" };
-            const goal = await goals.restore(goalId);
-            return { ok: true, existing: false, receipt: toReceipt(saved, triggers, goalId, kind,
-                requiredTriggerSequence(triggers, input.inputId), 0, input.runId, goal?.state.run.id) };
         }
 
         if (input.kind === "respond") {

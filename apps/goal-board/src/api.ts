@@ -93,6 +93,7 @@ import {
 } from "../../../packages/web-contracts/src/index";
 import { apiUrl, projectApiPath, readAccessToken } from "./api-connection";
 import { readSseMessages } from "./sse";
+import { isStopIntent, matchesStopReceipt, STOP_SUBMIT_TIMEOUT_MS } from "./control/stop-intent";
 
 export { readAccessToken, subscribeAccessToken } from "./api-connection";
 
@@ -189,13 +190,21 @@ export const browserApi = {
         method: "POST",
         headers: authorizedHeaders({ "content-type": "application/json" }),
         body: JSON.stringify(intent),
+        ...(isStopIntent(intent) ? { signal: AbortSignal.timeout(STOP_SUBMIT_TIMEOUT_MS) } : {}),
       });
+      if (isStopIntent(intent) && response.status >= 500) return { intentId: intent.intentId, status: "unknown" };
       value = await response.json();
     } catch {
       return { intentId: intent.intentId, status: "unknown" };
     }
     const result = browserControlReceiptBinding.read(value, "strip");
-    if (!result.ok) return { intentId: intent.intentId, status: "unknown" };
+    if (!result.ok || result.data.intentId !== intent.intentId) return { intentId: intent.intentId, status: "unknown" };
+    if (isStopIntent(intent) && (result.data.status === "accepted" || result.data.status === "existing")) {
+      const outcome = result.data.result;
+      if (outcome.kind !== "session_input" || !outcome.result.ok || !matchesStopReceipt(intent, outcome.result.receipt)) {
+        return { intentId: intent.intentId, status: "unknown" };
+      }
+    }
     reportWireDiagnostic(result.diagnostic);
     return result.data;
   },

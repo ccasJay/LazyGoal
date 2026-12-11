@@ -1145,13 +1145,19 @@ function toRuntimeInteractionResponse(
 }
 
 /** 将已持久化的输入收据投影为 Web 协议，省略未给出的可选字段。 */
-export function projectSessionInputReceipt(receipt: Omit<SessionInputReceipt, "digest">): BrowserSessionInputReceipt {
+export function projectSessionInputReceipt(
+    receipt: Omit<SessionInputReceipt, "digest" | "status"> & {
+        readonly status: BrowserSessionInputReceipt["status"];
+        readonly rejection?: BrowserSessionInputReceipt["rejection"];
+    },
+): BrowserSessionInputReceipt {
     return {
         goalId: receipt.goalId,
         inputId: receipt.inputId,
         kind: receipt.kind,
         sequence: receipt.sequence,
         status: receipt.status,
+        ...(receipt.rejection === undefined ? {} : { rejection: receipt.rejection }),
         admittedAtRevision: receipt.admittedAtRevision,
         ...(receipt.targetRunId === undefined ? {} : { targetRunId: receipt.targetRunId }),
         ...(receipt.appliedRunId === undefined ? {} : { appliedRunId: receipt.appliedRunId }),
