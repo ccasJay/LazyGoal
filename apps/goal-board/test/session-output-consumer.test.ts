@@ -10,7 +10,7 @@ import {
   processTextCheckpoints,
   reconcileCommittedMessages,
 } from "../src/session-output-consumer";
-import { applyTextDelta, createLivePreviewState, needsTextSourceCheckpoint, readSource } from "../src/streaming-render";
+import { applyTextDelta, createLivePreviewState, needsTextSourceCheckpoint, readSource, resumeTextFromCheckpoint } from "../src/streaming-render";
 
 function committedEvent(
   messageId: string,
@@ -63,7 +63,7 @@ test("formal Activity page replaces only matching committed answer pushes", () =
   const second = applySessionOutputEvent(first!, committedEvent("msg-2", "Second"));
   assert.ok(second !== undefined);
 
-  const page = { items: [{ type: "message", messageId: "msg-1" }] } as unknown as BrowserActivityPage;
+  const page = { items: [{ type: "message", messageId: "msg-1", runId: "run-1", purpose: "answer", contentLength: 5 }] } as unknown as BrowserActivityPage;
   const reconciled = reconcileCommittedMessages(second, page);
   assert.deepEqual(reconciled.committedMessages.map((message) => message.messageId), ["msg-2"]);
 });
@@ -116,6 +116,7 @@ test("terminal reveal waits for its queue, then hands off across push-before-Act
       role: "assistant",
       purpose: "answer",
       runId: "run-1",
+      contentLength: 12,
       sourceKey,
     }],
   } as unknown as BrowserActivityPage;
@@ -154,6 +155,16 @@ test("process checkpoint is eligible only after its Run reaches terminal state",
 
   assert.equal(collectCommittedTextSourceKeys(stalePage, pushed, new Set()).has(sourceKey), false);
   assert.equal(collectCommittedTextSourceKeys(stalePage, pushed, new Set(["run-1"])).has(sourceKey), true);
+  assert.equal(collectCommittedTextSourceKeys(stalePage, pushed, new Set(["run-1"]),
+    (_, content) => content.startsWith("Partial and more")).has(sourceKey), false);
+});
+
+test("a stale process checkpoint cannot reconcile away a pushed answer of the same message ID", () => {
+  const pushed = applySessionOutputEvent(EMPTY_SESSION_OUTPUT_DISPLAY, committedEvent("same", "Final", "answer"))!;
+  const page = { items: [{ type: "message", messageId: "same", runId: "run-1", purpose: "process", contentLength: 4 }] } as unknown as BrowserActivityPage;
+  assert.equal(reconcileCommittedMessages(pushed, page), pushed);
+  const next = { ...page, items: [{ ...page.items[0], purpose: "answer", contentLength: 5 }] } as BrowserActivityPage;
+  assert.equal(reconcileCommittedMessages(pushed, next).committedMessages.length, 0);
 });
 
 test("a late first worker delta resumes from its committed process checkpoint without fabricating the missing prefix", () => {
@@ -191,26 +202,23 @@ test("a late first worker delta resumes from its committed process checkpoint wi
   const checkpoint = processTextCheckpoints(page, display, "goal-1", "run-1")[0];
   assert.equal(checkpoint?.content, savedPrefix);
   assert.ok(checkpoint);
-  const seeded = applyTextDelta(firstObservedDelta.state, {
-    sourceKey,
-    runId: checkpoint.runId,
-    text: checkpoint.content,
-    startOffset: 0,
-    cursor: 0,
-    truncated: checkpoint.truncated,
-  });
+  const received = {
+    sourceKey, runId: "run-1", text: " resumed tail", startOffset: savedPrefix.length, cursor: 8, truncated: false,
+  };
+  const recovery = resumeTextFromCheckpoint(checkpoint, received);
+  assert.ok(recovery?.suffix);
+  const seeded = applyTextDelta(firstObservedDelta.state, recovery.prefix);
   assert.equal(seeded.outcome, "applied");
-  const resumed = applyTextDelta(seeded.state, {
-    sourceKey,
-    runId: "run-1",
-    text: " resumed tail",
-    startOffset: savedPrefix.length,
-    cursor: 8,
-    truncated: false,
-  });
-
+  const resumed = applyTextDelta(seeded.state, recovery.suffix);
   assert.equal(resumed.outcome, "applied");
-  assert.equal(readSource(resumed.state, sourceKey)?.content, `${savedPrefix} resumed tail`);
+  assert.equal(readSource(resumed.state, sourceKey)?.content, savedPrefix + " resumed tail");
+  const overlapped = resumeTextFromCheckpoint({ ...checkpoint, content: savedPrefix + " resumed" }, received);
+  assert.equal(overlapped?.suffix?.text, " tail");
+  assert.equal(resumeTextFromCheckpoint({ ...checkpoint, content: savedPrefix + " conflicting" }, received), undefined);
+  assert.equal(resumeTextFromCheckpoint({ ...checkpoint, content: savedPrefix.slice(0, -1) }, received), undefined);
+  assert.equal(resumeTextFromCheckpoint({ ...checkpoint, runId: "run-2" }, received), undefined);
+  assert.equal(resumeTextFromCheckpoint({ ...checkpoint, sourceKey: "other" }, received), undefined);
+  assert.equal(resumeTextFromCheckpoint(checkpoint, { ...received, startOffset: 0 }), undefined);
 });
 
 test("checkpoint recovery stays scoped to the selected Goal and Run", () => {

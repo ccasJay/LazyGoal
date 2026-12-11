@@ -296,6 +296,11 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .markdown-table-scroll td { max-width: 36ch; overflow-wrap: break-word; }
 .markdown-table-scroll td code { white-space: nowrap; overflow-wrap: normal; }
 .markdown-table-scroll tr:nth-child(even) td { background: var(--surface); }
+[data-output-state="earlier"].message { padding-block: 0; }
+.timeline-output-heading { min-height: 32px; padding-block: var(--space-1); }
+.timeline-output-label { flex-shrink: 0; font-size: var(--font-size-xs); }
+.timeline-output-excerpt { color: var(--subtle); font-size: var(--font-size-xs); }
+@media (pointer: coarse) { .timeline-output-heading { min-height: 44px; } }
 .transient-message .message-body { color: var(--accent-ink); }
 .transient-message .message-meta small { color: var(--muted); }
 .candidate-message .candidate-settlement-note, .candidate-settlement-note { display: block; margin: 5px 0 0; color: var(--muted); font-size: var(--font-size-xs); }

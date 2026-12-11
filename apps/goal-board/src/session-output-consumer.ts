@@ -4,7 +4,7 @@ import type { BrowserActivityPage, BrowserGoalEvent } from "../../../packages/we
  * 已保存消息在 SSE 推送到达后、Activity 页更新前的短暂展示副本。
  *
  * @remarks
- * 只保存服务端已经确认提交的正文；对应 Activity 消息载入后，页面投影会移除此副本。
+ * 只保存服务端已经确认提交的正文；对应 Activity 消息覆盖该版本后，页面投影才移除此副本。
  *
  * @example
  * ```ts
@@ -176,7 +176,8 @@ export function applySessionOutputEvent(
  *
  * @param page - 当前 Goal 的正式 Activity 页。
  * @param display - 已确认提交、暂存在推送展示缓存中的消息。
- * @param completedRunIds - 可提交 process 消息的已完成 Run 身份集合。
+ * @param completedRunIds - 允许过程消息接管的已结算 Run。
+ * @param coversObservedText - 已保存过程正文是否覆盖同源临时正文。
  * @returns 正式页面或推送缓存中可用于接管的来源键。
  * @example
  * ```ts
@@ -187,25 +188,26 @@ export function collectCommittedTextSourceKeys(
   page: BrowserActivityPage,
   display: SessionOutputDisplay,
   completedRunIds: ReadonlySet<string>,
+  coversObservedText: (sourceKey: string, content: string) => boolean = () => true,
 ): ReadonlySet<string> {
   const sourceKeys = new Set<string>();
   for (const item of page.items) {
     if (item.type !== "message" || item.sourceKey === undefined) continue;
-    if (item.purpose === "process" && !completedRunIds.has(item.runId)) continue;
+    if (item.purpose === "process" && (!completedRunIds.has(item.runId) || !coversObservedText(item.sourceKey, item.content))) continue;
     sourceKeys.add(item.sourceKey);
   }
 
   const pageRunIds = new Set(page.runs.map((run) => run.runId));
   for (const message of display.committedMessages) {
     if (message.goalId !== page.goalId || message.sourceKey === undefined || !pageRunIds.has(message.runId)) continue;
-    if (message.purpose === "process" && !completedRunIds.has(message.runId)) continue;
+    if (message.purpose === "process" && (!completedRunIds.has(message.runId) || !coversObservedText(message.sourceKey, message.content))) continue;
     sourceKeys.add(message.sourceKey);
   }
   return sourceKeys;
 }
 
 /**
- * 移除已出现在正式 Activity 页中的推送消息副本。
+ * 仅移除其正文与用途已被正式 Activity 页覆盖的推送副本。
  *
  * @param current - 当前输出展示状态。
  * @param page - 最新正式 Activity 页。
@@ -219,9 +221,25 @@ export function reconcileCommittedMessages(
   current: SessionOutputDisplay,
   page: BrowserActivityPage,
 ): SessionOutputDisplay {
-  const messageIds = new Set(page.items.filter((item) => item.type === "message").map((item) => item.messageId));
-  const committedMessages = current.committedMessages.filter((message) => !messageIds.has(message.messageId));
+  const saved = new Map(page.items.flatMap((item) => item.type === "message" ? [[item.messageId, item] as const] : []));
+  const committedMessages = current.committedMessages.filter((message) => !activityCoversMessage(saved.get(message.messageId), message));
   return committedMessages.length === current.committedMessages.length
     ? current
     : { ...current, committedMessages };
+}
+
+/**
+ * 判断同一消息的 Activity 版本是否覆盖服务端推送；较短的过程检查点不能覆盖同 ID 的正式答复。
+ *
+ * @param item - 相同 ID 的 Activity 消息（未加载时省略）。
+ * @param message - 已确认提交的推送正文。
+ * @returns 已读取足以取代推送的版本。
+ */
+export function activityCoversMessage(
+  item: Extract<BrowserActivityPage["items"][number], { type: "message" }> | undefined,
+  message: CommittedMessagePresentation,
+): boolean {
+  if (item === undefined || item.runId !== message.runId) return false;
+  if (item.purpose === "answer" && message.purpose === "process") return true;
+  return item.purpose === message.purpose && item.contentLength >= message.contentLength;
 }

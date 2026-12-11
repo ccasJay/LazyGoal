@@ -30,12 +30,12 @@ function stage(eventType: string, sequence: number): SessionTimelineEntry {
     ...(eventType === "run_stage_declared" ? { stageTarget: "Verify the implementation" } : {}) };
 }
 
-function render(items: readonly SessionTimelineEntry[], options: { showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; earlierActivityFailed?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean; livePreviews?: readonly LiveTextBlock[]; liveTextSourceKeys?: ReadonlySet<string>; currentRunPresent?: boolean } = {}) {
+function render(items: readonly SessionTimelineEntry[], options: { showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; earlierActivityFailed?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean; livePreviews?: readonly LiveTextBlock[]; currentRunPresent?: boolean } = {}) {
   return renderToStaticMarkup(<SessionTimeline projection={{ items, stages: options.stages ?? [], actionGroups: options.actionGroups ?? [] }}
     currentRunId="run-1" runStatus={options.waiting ? "waiting" : options.running ? "running" : "completed"} olderAvailable={options.olderAvailable ?? false}
     loadingEarlier={options.loadingEarlier ?? false} earlierActivityFailed={options.earlierActivityFailed}
     showExecutionFacts={options.showExecutionFacts ?? true} streamConnected brandMark="/logo.svg" supervisor={options.supervisor ?? false}
-    livePreviews={options.livePreviews} liveTextSourceKeys={options.liveTextSourceKeys} currentRunPresent={options.currentRunPresent}
+    livePreviews={options.livePreviews} currentRunPresent={options.currentRunPresent}
     onLoadEarlier={options.olderAvailable ? () => {} : undefined} newerItemCount={options.newerItemCount} />);
 }
 
@@ -70,38 +70,60 @@ test("临时正文按来源进入时间线，增长只替换自身正文", () =>
   });
   assert.doesNotMatch(unrelated, /data-item-id="live:/);
   const settled = render(items, { livePreviews: [block("After completion")] });
-  assert.doesNotMatch(settled, /data-item-id="live:/);
+  assert.match(settled, /Earlier output/);
+  assert.doesNotMatch(settled, /aria-label="Assistant reply"|data-output-state="generating"/);
 });
 
-test("a received source hides its longer checkpoint until the first reveal frame", () => {
+test("a source keeps its saved position and never blanks or rewinds to a shorter reveal frame", () => {
   const sourceKey = "model_text:call-1:0";
   const checkpoint: SessionTimelineEntry = {
-    kind: "message", itemId: "message:checkpoint", presentationKey: "message:checkpoint", runId: "run-1",
-    role: "assistant", purpose: "process", sourceKey, content: "Saved checkpoint text that is ahead of reveal",
-    position: position(2),
+    kind: "message", itemId: "message:checkpoint", presentationKey: "text:run-1:" + sourceKey, runId: "run-1",
+    role: "assistant", purpose: "process", sourceKey, content: "Saved checkpoint text",
+    position: position(1),
   };
-  const live = (content: string): LiveTextBlock => ({ sourceKey, runId: "run-1", content, truncated: false, order: 3, active: true });
-
-  const beforeFirstFrame = render([checkpoint], { running: true, liveTextSourceKeys: new Set([sourceKey]) });
-  assert.doesNotMatch(beforeFirstFrame, /Saved checkpoint text/);
-  assert.doesNotMatch(beforeFirstFrame, /transient-message/);
-
-  const revealed = render([checkpoint], {
-    running: true,
-    livePreviews: [live("paced")],
-    liveTextSourceKeys: new Set([sourceKey]),
+  const failedTool = activity("failed");
+  const live = (content: string, active = true): LiveTextBlock => ({
+    sourceKey, runId: "run-1", content, truncated: false, order: 3, active,
   });
-  assert.match(revealed, /paced/);
-  assert.match(revealed, /transient-message/);
-  assert.doesNotMatch(revealed, /Saved checkpoint text/);
 
-  const afterReconnectLoss = render([checkpoint], {
-    running: true,
-    livePreviews: [live("stale preview")],
-    liveTextSourceKeys: new Set(),
-  });
-  assert.match(afterReconnectLoss, /Saved checkpoint text/);
-  assert.doesNotMatch(afterReconnectLoss, /transient-message/);
+  const beforeFirstFrame = render([checkpoint, failedTool], { running: true });
+  assert.match(beforeFirstFrame, /Progress.*Saved checkpoint text/);
+  assert.doesNotMatch(beforeFirstFrame, /data-output-state="generating"/);
+  const firstFrame = render([checkpoint, failedTool], { running: true, livePreviews: [live("Saved check")] });
+  assert.match(firstFrame, /data-output-state="generating"/);
+  assert.match(firstFrame, /Saved checkpoint text/);
+  assert.ok(firstFrame.indexOf('data-item-id="message:checkpoint"') < firstFrame.indexOf('data-item-id="' + failedTool.itemId + '"'));
+  assert.doesNotMatch(firstFrame, /data-item-id="live:/);
+  assert.match(firstFrame, /Failed/);
+
+  const full = render([checkpoint, failedTool], { running: true, livePreviews: [live("Saved checkpoint text and new words")] });
+  assert.match(full, /Saved checkpoint text and new words/);
+  const stopped = render([checkpoint, failedTool], { running: true, livePreviews: [live("Saved checkpoint text and new words", false)] });
+  assert.match(stopped, /Earlier output.*Saved checkpoint text and new words/);
+  assert.doesNotMatch(stopped, /data-output-state="generating"|aria-label="Assistant reply"/);
+
+  const afterReload = render([checkpoint, failedTool], { running: true });
+  assert.match(afterReload, /Progress.*Saved checkpoint text/);
+  assert.doesNotMatch(afterReload, /data-item-id="live:/);
+});
+
+test("a fifth current source does not turn four saved sources back into previews", () => {
+  const saved: SessionTimelineEntry[] = Array.from({ length: 4 }, (_, index) => ({
+    kind: "message", itemId: "message:" + index, presentationKey: "text:run-1:source-" + index, runId: "run-1",
+    role: "assistant", purpose: "process", sourceKey: "source-" + index, content: "Earlier paragraph " + index,
+    position: position(index),
+  }));
+  const fifth: LiveTextBlock = {
+    sourceKey: "source-4", runId: "run-1", content: "Latest paragraph", active: true, truncated: false, order: 5,
+  };
+  const old = { ...fifth, sourceKey: "source-1", content: "Earlier", active: false, order: 2 };
+  const html = render(saved, { running: true, livePreviews: [old, fifth] });
+  assert.equal((html.match(/data-output-state="earlier"/g) ?? []).length, 4);
+  assert.equal((html.match(/data-output-state="generating"/g) ?? []).length, 1);
+  assert.equal((html.match(/data-item-id="live:/g) ?? []).length, 1);
+  assert.equal((html.match(/aria-expanded="false"/g) ?? []).length, 4);
+  for (let i = 0; i < 4; i++) assert.match(html, new RegExp("Earlier paragraph " + i));
+  assert.doesNotMatch(html, /aria-label="Assistant reply"/);
 });
 
 test("only user messages and confirmed supervisor answers show avatars", () => {
@@ -713,43 +735,35 @@ test("Stage revised 在隐藏执行事实且无可见子项时不渲染空折叠
   assert.match(expandedWithFactsHtml, /Model request failed/);
 });
 
-test("uncommitted live previews use calm LazyGoal speaker and Streaming/Draft labels without Not saved yet", () => {
-  const html = renderToStaticMarkup(
-    <SessionTimeline
-      projection={{ items: [], stages: [], actionGroups: [] }}
-      currentRunId="run-1"
-      runStatus="running"
-      olderAvailable={false}
-      showExecutionFacts={false}
-
-      livePreviews={[
-        { sourceKey: "m1", runId: "run-1", content: "First draft note", truncated: false, active: false, order: 1, channel: "text" },
-        { sourceKey: "m2", runId: "run-1", content: "Streaming final note", truncated: false, active: true, order: 2, channel: "text" },
-      ]}
-      streamConnected
-      brandMark="/logo.svg"
-    />,
-  );
-  assert.match(html, /<strong>LazyGoal<\/strong><small>Draft<\/small>/);
-  assert.match(html, /<strong>LazyGoal<\/strong><small>Streaming<\/small><span class="cursor" aria-hidden="true"><\/span>/);
-  assert.doesNotMatch(html, /Live response|Earlier response|Not saved yet/);
+test("unconfirmed stopped text is disclosed, and only genuinely active text is open", () => {
+  const html = render([], {
+    running: true,
+    livePreviews: [
+      { sourceKey: "m1", runId: "run-1", content: "First note\nSecond line only when opened", truncated: false, active: false, order: 1, channel: "text" },
+      { sourceKey: "m2", runId: "run-1", content: "Current text", truncated: false, active: true, order: 2, channel: "text" },
+    ],
+  });
+  assert.match(html, /aria-expanded="false".*Earlier output.*First note/);
+  assert.doesNotMatch(html, /Second line only when opened/);
+  assert.match(html, /<strong>LazyGoal<\/strong><small>Generating<\/small><span class="cursor" aria-hidden="true"><\/span>/);
+  assert.doesNotMatch(html, />Draft<|>Streaming<|aria-label="Assistant reply"/);
 });
 
-test("completed reply tails keep revealing text without claiming a draft or active stream", () => {
-  const source = { sourceKey: "m1", runId: "run-1", content: "The final words", truncated: false, order: 1 } as const;
+test("terminal text never gains a final answer label until its same-source committed answer is visible", () => {
+  const source = { sourceKey: "m1", runId: "run-1", content: "Some final words", truncated: false, order: 1, active: true } as const;
   const saved: SessionTimelineEntry = {
-    kind: "message", itemId: "message:saved", presentationKey: "message:saved", runId: "run-1",
+    kind: "message", itemId: "message:saved", presentationKey: "text:run-1:m1", runId: "run-1",
     role: "assistant", purpose: "answer", sourceKey: source.sourceKey,
-    content: "The final words are here.", position: position(1),
+    content: "Some final words are here.", position: position(1),
   };
-  for (const active of [true, false]) {
-    const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [saved], stages: [], actionGroups: [] }}
-      currentRunId="run-1" runStatus="completed" olderAvailable={false} showExecutionFacts={false}
-      livePreviews={[{ ...source, active }]} liveTextSourceKeys={new Set([source.sourceKey])}
-      showCompletedTextPreview streamConnected brandMark="/logo.svg" />);
-    assert.equal(html.split("The final words").length - 1, 1);
-    assert.doesNotMatch(html, />Draft<|>Streaming<|class="cursor"|Uncommitted assistant activity/);
-  }
+  const pending = render([], { livePreviews: [source] });
+  assert.match(pending, /Earlier output/);
+  assert.doesNotMatch(pending, /Assistant reply|class="cursor"|data-purpose="answer"/);
+  const confirmed = render([saved], { livePreviews: [source] });
+  assert.match(confirmed, /aria-label="Assistant reply"/);
+  assert.match(confirmed, /Some final words are here\./);
+  assert.equal(confirmed.split("Some final words").length - 1, 1);
+  assert.doesNotMatch(confirmed, /Earlier output|class="cursor"|data-item-id="live:/);
 });
 
 test("an expanded failed run shows its terminal cause once", () => {

@@ -44,4 +44,6 @@ export interface LiveTextBlock {
   readonly active: boolean;
   /** 该块首次创建时的连接顺序。 */
   readonly order: number;
+  /** 首次观察的增量位置；读屏补播跳过重连前的已保存前缀。 */
+  readonly firstObservedOffset?: number;
 }
