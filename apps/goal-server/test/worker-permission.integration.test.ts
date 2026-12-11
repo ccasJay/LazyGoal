@@ -122,7 +122,7 @@ test("Worker 的越界 Action 按权限档位自动裁决，命中规则表时�
     const goals = new JsonFileGoalStore(join(dataDirectory, "goals"));
     const admissionAdapter: LLMAdapter = {
         async generate() {
-            return { blocks: [{ index: 0, type: "text", format: "json", text: JSON.stringify({ kind: "accept", reason: null }) }] };
+            return { blocks: [{ index: 0, type: "text", format: "json", text: JSON.stringify({ kind: "accept", workspaceMode: "shared" }) }] };
         },
     };
     const scheduler = new WorkerScheduler({
@@ -131,7 +131,7 @@ test("Worker 的越界 Action 按权限档位自动裁决，命中规则表时�
         retryFailedModelStage: unexpectedModelStageRetry,
         commitContinuation: unusedContinuation,
     });
-    const principal = { role: "user", externalId: "test-actor", mayCreateGoal: true, goalIds: [] } as const;
+    const principal = { role: "external", externalId: "test-actor", mayCreateGoal: true, goalIds: [] } as const;
     try {
         const admitGoal = async (suffix: string, intent: string): Promise<string> => {
             const trigger = workTrigger(`worker-permission-event-${suffix}`, intent);

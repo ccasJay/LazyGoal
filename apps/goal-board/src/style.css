@@ -40,7 +40,6 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .status-dot { width: 7px; height: 7px; display: inline-block; flex-shrink: 0; border-radius: 50%; background: var(--muted); }
 .running .status-dot, .status-dot.running { background: var(--accent-ink); }
 .needs-input .status-dot, .status-dot.needs-input, .status-dot.interrupted { background: var(--warning); }
-.completed .status-dot, .status-dot.completed { background: var(--success); }
 .stopped .status-dot, .status-dot.stopped { background: var(--muted); }
 .failed .status-dot, .status-dot.failed { background: var(--danger); }
 .ready .status-dot, .status-dot.ready { background: var(--muted); }
@@ -115,8 +114,6 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .timeline-fact-content { display: grid; min-width: 0; gap: 2px; }
 .timeline-stage-target { color: var(--text); overflow-wrap: anywhere; }
 .timeline-terminal { display: grid; grid-template-columns: 23px minmax(0, 1fr); align-items: center; gap: 13px; margin: 0; padding: 8px 0; border-bottom: var(--border-width) solid var(--line); color: var(--muted); font-size: var(--font-size-xs); }
-.timeline-terminal.completed { color: var(--muted); }
-.timeline-terminal.completed svg { color: var(--success); }
 .timeline-terminal.failed { color: var(--danger); }
 .timeline-terminal.cancelled { color: var(--muted); }
 .timeline-terminal svg { flex: 0 0 auto; justify-self: center; }
@@ -144,7 +141,9 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .timeline-activity.failed .timeline-activity-marker, .timeline-activity-status.failed { color: var(--danger); }
 .timeline-activity-status.partial-failure { color: var(--danger); }
 .timeline-activity.rejected .timeline-activity-marker, .timeline-activity-status.rejected { color: var(--warning); }
-.timeline-activity-counts { margin-left: auto; font-size: var(--font-size-xs); font-weight: 400; }
+.timeline-activity-counts { flex-shrink: 1; min-width: 0; margin-left: auto; color: var(--muted); font-size: var(--font-size-xs); font-weight: 400; text-align: right; white-space: normal; }
+.timeline-activity-heading > .timeline-activity-mixed-line { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 9px; }
+.timeline-activity-mixed-line .timeline-activity-counts { grid-column: 2; margin-left: 0; text-align: left; }
 .timeline-activity-chevron { flex-shrink: 0; margin-left: auto; color: var(--subtle); transition: transform .15s ease; }
 .timeline-activity-outcome { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 4px; font-size: var(--font-size-xs); }
 .timeline-activity-details-heading { margin: 4px 0 0; color: var(--subtle); font-size: var(--font-size-xs); font-weight: 500; }
@@ -802,7 +801,6 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .task-state.attention, .task-state.interrupted { color: var(--warning); }
 .task-state.failed { color: var(--danger); font-weight: 550; }
 .task-state.stopped { color: var(--muted); }
-.task-state.completed { color: var(--success); }
 .task-state.running { color: var(--accent-ink); }
 .task-state.ready { color: var(--text-secondary); }
 .trajectory-message-link { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; color: var(--muted); font-size: var(--font-size-xs); }

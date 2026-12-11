@@ -1,5 +1,5 @@
 import React from "react";
-import { Check, Circle, CircleAlert, CirclePause, Clock3, Square } from "lucide-react";
+import { Circle, CircleAlert, CirclePause, Clock3, Square } from "lucide-react";
 
 /**
  * 在会话顶栏和 Activity 的 Run 标题中，用同一图形表示 Run 状态。
@@ -12,7 +12,7 @@ export function RunStatusIcon({ status }: { readonly status: string }) {
   const props = { "aria-hidden": true, className: "run-status-icon" } as const;
   switch (status) {
     case "waiting": return <Clock3 {...props} />;
-    case "completed": return <Check {...props} />;
+    case "completed": return <Circle {...props} />;
     case "failed": return <CircleAlert {...props} />;
     case "cancelled": return <Square {...props} />;
     case "interrupted": return <CirclePause {...props} />;

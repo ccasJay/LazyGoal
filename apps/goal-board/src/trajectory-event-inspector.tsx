@@ -199,7 +199,7 @@ const failedTrajectoryEventTypes = new Set([
 const eventStatusLabels = new Map([
   ["tool_started", "Started"],
   ["model_repair_attempt_started", "Attempt"],
-  ["run_completed", "Completed"],
+  ["run_completed", "Finished"],
 ]);
 
 function eventStatus(detail: BrowserTrajectoryDetail | null, entry: BrowserTrajectoryEntry | undefined): string {
@@ -220,6 +220,7 @@ const detailTitleLabels = new Map([
   ["think_requested", "Think requested"],
   ["think_completed", "Think completed"],
   ["execution_error", "Execution stopped"],
+  ["run_completed", "Run finished"],
 ]);
 
 function detailTitle(event: BrowserTrajectoryDetail["event"]): string {

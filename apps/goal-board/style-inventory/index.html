@@ -7,6 +7,7 @@
 <style id="inv-css">
 /* ===== 源副本：ui.css 语义令牌（day） ===== */
 :root {
+  color-scheme: light;
   --border-width: 0.5px;
   --touch-target-size: 44px;
   --radius-small: 7px;
@@ -21,6 +22,8 @@
   --line: #E6E3DC;
   --control-border: #CFCABD;
   --control-border-hover: #BDB7A8;
+  --field-border: #817B70;
+  --field-border-hover: #766F62;
   --accent: #5A4FC7;
   --accent-hover: #4940AF;
   --accent-ink: #5A4FC7;
@@ -47,6 +50,10 @@
   --solid-contrast: #FFFFFF;
   --event-model: #5A4FC7;
   --event-model-soft: #EEEBFA;
+  --trajectory-event-context: var(--success);
+  --trajectory-event-model: var(--event-model);
+  --trajectory-event-tool: var(--warning);
+  --trajectory-event-error: var(--danger);
   --shadow: rgba(32, 31, 28, .07);
   --shadow-strong: rgba(32, 31, 28, .14);
   --overlay: rgba(32, 31, 28, .38);
@@ -83,6 +90,8 @@
   --line: #35322B;
   --control-border: #4A463E;
   --control-border-hover: #5A554B;
+  --field-border: #8B8476;
+  --field-border-hover: #969082;
   --accent: #8B80F5;
   --accent-hover: #A79EFF;
   --accent-ink: #C5BEFE;
@@ -109,6 +118,10 @@
   --solid-contrast: #191816;
   --event-model: #8B80F5;
   --event-model-soft: #232050;
+  --trajectory-event-context: var(--success);
+  --trajectory-event-model: var(--event-model);
+  --trajectory-event-tool: var(--warning);
+  --trajectory-event-error: var(--danger);
   --shadow: rgba(0, 0, 0, .35);
   --shadow-strong: rgba(0, 0, 0, .5);
   --overlay: rgba(0, 0, 0, .5);
@@ -321,7 +334,7 @@
 .ui-textarea,
 .ui-select {
   padding: 6px 9px;
-  border: var(--border-width) solid var(--control-border);
+  border: var(--border-width) solid var(--field-border);
   border-radius: var(--radius-control);
   background: var(--surface-raised);
   color: var(--text);
@@ -336,10 +349,11 @@
   border-color: var(--accent-border);
 }
 @media (hover: hover) {
-  .ui-input:hover:not(:focus-visible),
-  .ui-textarea:hover:not(:focus-visible),
-  .ui-select:hover:not(:focus-visible) { border-color: var(--control-border-hover); }
+  .ui-input:hover:not(:focus-visible, :disabled, [readonly], [aria-readonly="true"]),
+  .ui-textarea:hover:not(:focus-visible, :disabled, [readonly], [aria-readonly="true"]),
+  .ui-select:hover:not(:focus-visible, :disabled, [readonly], [aria-readonly="true"]) { border-color: var(--field-border-hover); }
 }
+:is(.ui-input, .ui-textarea, .ui-select):is(:disabled, [readonly], [aria-readonly="true"]) { border-color: var(--control-border); }
 .ui-input::placeholder,
 .ui-textarea::placeholder { color: var(--subtle); opacity: 1; }
 
@@ -550,7 +564,7 @@ body { margin: 0; padding: 0 0 64px; background: var(--panel); color: var(--text
 <article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--line)"></span><code>var(--line)</code><small>line</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--control-border)"></span><code>var(--control-border)</code><small>control-border</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--control-border-hover)"></span><code>var(--control-border-hover)</code><small>control-border-hover</small></span></span></div><div class="inv-cell inv-desc">分隔线用 --line，控件外框用 --control-border（hover 加深一档）；边框宽度统一 --border-width: 0.5px</div><div class="inv-cell inv-code"><code>border: var(--border-width) solid var(--control-border)</code></div><div class="inv-cell inv-usage">卡片描边、分隔线、输入框与下拉外框</div><div class="inv-cell inv-map">.goal-info-panel / .ui-input</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent)"></span><code>var(--accent)</code><small>accent</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent-hover)"></span><code>var(--accent-hover)</code><small>accent-hover</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent-ink)"></span><code>var(--accent-ink)</code><small>accent-ink</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent-contrast)"></span><code>var(--accent-contrast)</code><small>accent-contrast</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent-soft)"></span><code>var(--accent-soft)</code><small>accent-soft</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent-selected)"></span><code>var(--accent-selected)</code><small>accent-selected</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--accent-border)"></span><code>var(--accent-border)</code><small>accent-border</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--focus-ring)"></span><code>var(--focus-ring)</code><small>focus-ring</small></span></span></div><div class="inv-cell inv-desc">紫罗兰为默认主题色：实底、悬浮、文字（ink）、底上反白、软底、选中底、描边与焦点环各一档</div><div class="inv-cell inv-code"><code>background: var(--accent); color: var(--accent-contrast)</code></div><div class="inv-cell inv-usage">主按钮、选中项、焦点环、running 状态</div><div class="inv-cell inv-map">.primary / .history-unread / .loading-mark</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--text)"></span><code>var(--text)</code><small>text</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--text-secondary)"></span><code>var(--text-secondary)</code><small>text-secondary</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--muted)"></span><code>var(--muted)</code><small>muted</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--subtle)"></span><code>var(--subtle)</code><small>subtle</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--solid-contrast)"></span><code>var(--solid-contrast)</code><small>solid-contrast</small></span></span></div><div class="inv-cell inv-desc">正文、次级文字、弱化文字与实底反白；day 深墨、night 暖白，均达 AA</div><div class="inv-cell inv-code"><code>color: var(--muted)</code></div><div class="inv-cell inv-usage">正文、标题、辅助说明、实底按钮文字</div><div class="inv-cell inv-map">h1 / .timeline-fact / .stream-state</div></article>
-<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--success)"></span><code>var(--success)</code><small>success</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--success-soft)"></span><code>var(--success-soft)</code><small>success-soft</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--success-border)"></span><code>var(--success-border)</code><small>success-border</small></span></span></div><div class="inv-cell inv-desc">成功/完成态：图标与文字用实色，徽章横幅用 soft 底 + border 描边</div><div class="inv-cell inv-code"><code>background: var(--success-soft); color: var(--success)</code></div><div class="inv-cell inv-usage">completed 状态点、通过横幅、diff 新增行</div><div class="inv-cell inv-map">.status-dot.completed / .ui-chip-ok</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--success)"></span><code>var(--success)</code><small>success</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--success-soft)"></span><code>var(--success-soft)</code><small>success-soft</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--success-border)"></span><code>var(--success-border)</code><small>success-border</small></span></span></div><div class="inv-cell inv-desc">成功结果：图标与文字用实色，徽章横幅用 soft 底 + border 描边</div><div class="inv-cell inv-code"><code>background: var(--success-soft); color: var(--success)</code></div><div class="inv-cell inv-usage">通过横幅、diff 新增行；Run Finished 不使用此色</div><div class="inv-cell inv-map">.ui-chip-ok</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--warning)"></span><code>var(--warning)</code><small>warning</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--warning-soft)"></span><code>var(--warning-soft)</code><small>warning-soft</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--warning-border)"></span><code>var(--warning-border)</code><small>warning-border</small></span></span></div><div class="inv-cell inv-desc">等待/需输入态：amber 系；night 下为亮金，soft 底加深保证 AA</div><div class="inv-cell inv-code"><code>background: var(--warning-soft); color: var(--warning)</code></div><div class="inv-cell inv-usage">needs-input 状态点、审批横幅、等待行</div><div class="inv-cell inv-map">.list-notice / .floating-approval-guide</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--danger)"></span><code>var(--danger)</code><small>danger</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--danger-soft)"></span><code>var(--danger-soft)</code><small>danger-soft</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--danger-border)"></span><code>var(--danger-border)</code><small>danger-border</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--danger-solid)"></span><code>var(--danger-solid)</code><small>danger-solid</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--danger-hover)"></span><code>var(--danger-hover)</code><small>danger-hover</small></span></span></div><div class="inv-cell inv-desc">失败/危险态：实色文字、soft 徽章底与 solid 实底按钮两个档位</div><div class="inv-cell inv-code"><code>background: var(--danger-solid); color: var(--solid-contrast)</code></div><div class="inv-cell inv-usage">failed 状态点、删除按钮、错误横幅</div><div class="inv-cell inv-map">.page-error / .status-dot.failed</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><span class="inv-swatches"><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--event-model)"></span><code>var(--event-model)</code><small>event-model</small></span><span class="inv-swatch"><span class="inv-swatch-chip" style="background:var(--event-model-soft)"></span><code>var(--event-model-soft)</code><small>event-model-soft</small></span></span></div><div class="inv-cell inv-desc">模型事件标识色，与 accent 同族但语义独立；night soft 底加深至 AA</div><div class="inv-cell inv-code"><code>color: var(--event-model)</code></div><div class="inv-cell inv-usage">轨迹模型事件、模型标签</div><div class="inv-cell inv-map">.timeline-run-status.running / .event-model 徽章</div></article></section>
@@ -574,11 +588,11 @@ body { margin: 0; padding: 0 0 64px; background: var(--panel); color: var(--text
 <article class="inv-row"><div class="inv-cell inv-demo"><button class="ui-btn ui-btn-danger" type="button">危险操作</button></div><div class="inv-cell inv-desc">danger 描边按钮：--danger-soft 底 + --danger-border 描边 + --danger 文字</div><div class="inv-cell inv-code"><code>&lt;button class="ui-btn ui-btn-danger"&gt;危险操作&lt;/button&gt;</code></div><div class="inv-cell inv-usage">删除、终止</div><div class="inv-cell inv-map">.failure-guidance-actions button</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><button class="ui-btn ui-btn-pill" type="button">⌘</button></div><div class="inv-cell inv-desc">99px 图标胶囊按钮（产品胶囊惯例 99px）：28px 圆形图标底</div><div class="inv-cell inv-code"><code>&lt;button class="ui-btn ui-btn-pill"&gt;⌘&lt;/button&gt;</code></div><div class="inv-cell inv-usage">浮动图标、缩放控件</div><div class="inv-cell inv-map">新增</div></article></section>
 <section class="inv-section" id="family-chip" data-focus="chip"><h2>原语 · 徽章</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip "><span class="d"></span>默认</span></div><div class="inv-cell inv-desc">徽章基类：soft 底 + 语义色文字 + 6px 圆点 .d；radius small</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip"&gt;&lt;span class="d"&gt;&lt;/span&gt;标签&lt;/span&gt;</code></div><div class="inv-cell inv-usage">状态徽章、属性标签</div><div class="inv-cell inv-map">.tag（项目文件夹标签）</div></article>
-<article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip ui-chip-ok"><span class="d"></span>通过</span></div><div class="inv-cell inv-desc">成功徽章：--success-soft 底 + --success 文字与圆点</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip ui-chip-ok"&gt;&lt;span class="d"&gt;&lt;/span&gt;通过&lt;/span&gt;</code></div><div class="inv-cell inv-usage">completed 状态</div><div class="inv-cell inv-map">.status-dot.completed</div></article>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip ui-chip-ok"><span class="d"></span>通过</span></div><div class="inv-cell inv-desc">成功徽章：--success-soft 底 + --success 文字与圆点</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip ui-chip-ok"&gt;&lt;span class="d"&gt;&lt;/span&gt;通过&lt;/span&gt;</code></div><div class="inv-cell inv-usage">具体结果已通过，不表示 Run 结束</div><div class="inv-cell inv-map">.ui-chip-ok</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip ui-chip-warn"><span class="d"></span>等待</span></div><div class="inv-cell inv-desc">等待徽章：--warning-soft 底 + --warning</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip ui-chip-warn"&gt;&lt;span class="d"&gt;&lt;/span&gt;等待&lt;/span&gt;</code></div><div class="inv-cell inv-usage">needs-input 状态</div><div class="inv-cell inv-map">.status-dot.needs-input</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip ui-chip-bad"><span class="d"></span>失败</span></div><div class="inv-cell inv-desc">失败徽章：--danger-soft 底 + --danger</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip ui-chip-bad"&gt;&lt;span class="d"&gt;&lt;/span&gt;失败&lt;/span&gt;</code></div><div class="inv-cell inv-usage">failed 状态</div><div class="inv-cell inv-map">.status-dot.failed</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip ui-chip-accent"><span class="d"></span>运行中</span></div><div class="inv-cell inv-desc">accent 徽章：--accent-soft 底 + --accent-ink</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip ui-chip-accent"&gt;&lt;span class="d"&gt;&lt;/span&gt;运行中&lt;/span&gt;</code></div><div class="inv-cell inv-usage">running 状态、模型事件</div><div class="inv-cell inv-map">.timeline-run-status.running</div></article>
-<article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip ui-chip-plain"><span class="d"></span>中性</span></div><div class="inv-cell inv-desc">中性徽章：--surface-wash 底 + --muted</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip ui-chip-plain"&gt;&lt;span class="d"&gt;&lt;/span&gt;中性&lt;/span&gt;</code></div><div class="inv-cell inv-usage">无状态标签</div><div class="inv-cell inv-map">.status-dot.ready</div></article></section>
+<article class="inv-row"><div class="inv-cell inv-demo"><span class="ui-chip ui-chip-plain"><span class="d"></span>中性</span></div><div class="inv-cell inv-desc">中性徽章：--surface-wash 底 + --muted</div><div class="inv-cell inv-code"><code>&lt;span class="ui-chip ui-chip-plain"&gt;&lt;span class="d"&gt;&lt;/span&gt;中性&lt;/span&gt;</code></div><div class="inv-cell inv-usage">无状态标签、Run Finished</div><div class="inv-cell inv-map">.timeline-run-status.ui-chip-plain</div></article></section>
 <section class="inv-section" id="family-card" data-focus="card"><h2>原语 · 卡片</h2><div class="inv-row inv-row-head"><div class="inv-cell">活体实例</div><div class="inv-cell">说明</div><div class="inv-cell">示例代码</div><div class="inv-cell">适用场景</div><div class="inv-cell">替换映射</div></div><article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-card" style="max-width:280px"><div class="ui-caption">卡片标题</div><p class="inv-demo-text">1px --line 描边、radius overlay、--surface-raised 底的容器卡。</p></div></div><div class="inv-cell inv-desc">卡片容器：1px line 边、radius overlay、surface-raised 底，自带 16px 内边距</div><div class="inv-cell inv-code"><code>&lt;div class="ui-card"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">面板、设置分组、审批卡</div><div class="inv-cell inv-map">.action-approval / .sandbox-review</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-card ui-card-padless" style="max-width:280px"><div style="padding: var(--space-3)"><p class="inv-demo-text">去内边距变体：内边距交由内容区块自排（列表、表格、图表面）。</p></div></div></div><div class="inv-cell inv-desc">去内边距变体：padding 0，适配通栏内容</div><div class="inv-cell inv-code"><code>&lt;div class="ui-card ui-card-padless"&gt;…&lt;/div&gt;</code></div><div class="inv-cell inv-usage">内嵌列表、通栏内容</div><div class="inv-cell inv-map">新增</div></article>
 <article class="inv-row"><div class="inv-cell inv-demo"><div class="ui-card ui-card-padless" style="max-width:280px"><div style="padding: var(--space-3)"><p class="inv-demo-text">卡片内容</p></div><div class="ui-card-sep">分隔行（虚线顶边 + surface 底）</div></div></div><div class="inv-cell inv-desc">虚线分隔行：dashed 顶边 + surface 底 + muted 文字</div><div class="inv-cell inv-code"><code>&lt;div class="ui-card-sep"&gt;脚注&lt;/div&gt;</code></div><div class="inv-cell inv-usage">卡片页脚、操作行</div><div class="inv-cell inv-map">新增</div></article></section>

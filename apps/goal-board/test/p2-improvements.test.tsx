@@ -45,7 +45,7 @@ test("SessionTimeline 保留真实来源身份并按交错顺序渲染消息、�
   assert.ok(positions.every((position) => position >= 0));
   assert.deepEqual(positions, [...positions].sort((left, right) => left - right));
   assert.match(html, /Progress/);
-  assert.match(html, /Run completed/);
+  assert.match(html, /Run finished/);
 });
 
 test("SessionTimeline 把真实工具活动呈现为可展开活动组，并保留成员身份与 Trajectory 定位入口", async () => {

@@ -18,7 +18,7 @@ Web 创建 work Trigger 前，服务端按该命令已解析的 `GoalModelSelect
 
 浏览器入口支持创建 Goal、结构化交互、停止运行、对明确待恢复记录的恢复、blocked 等待的显式文本恢复，以及手动创建 Goal 在当前 Run 已结算终态后的普通消息续接。blocked 恢复把用户文本、等待解除与输入收据作为一次 Worker Runtime 提交，继续原 Run；同身份重试返回既有收据，存在待回答问卷或待审批 Action 时按 `INTERACTION_REQUIRED` 拒绝且不写快照。续接要求消息绑定该终态 Run 身份，后端重新核对创建来源与结算状态；非手动来源、运行中或仍在结算的 Goal 一律拒绝且不写输入。Steer 与消息队列控制仍返回不支持；已有运行快照保留原样，不自动接回旧 Runtime 会话，也不因缺少 Worker 恢复记录而重新执行。恢复运行中检查点要求用户明确承认最后动作可能产生了未知外部效果。
 
-Worker 遇到越界 Action 时由 [WorkerScheduler](../src/runtime/worker-scheduler.ts) 根据已持久化的 Goal 等待创建权限请求 Trigger，并在决策期读取工作区当前权限档位按边界规则裁决。无人工审阅者的宿主把 `reviewer` 按 `auto_review` 处理：越界命中规则表时保留请求等待人工，其余越界自动放行；`approvals` 为 `never` 或档位读取失败时直接拒绝。裁决只决定是否放行，不改写 Action 输入、路径或网络范围。用户回复与自动回复都要匹配同一请求、Run、Action、提交修订和 Worker generation；Worker Runtime 应用决定后，Scheduler 才原子结算请求与回复。
+Worker 遇到越界 Action 时由 [WorkerScheduler](../src/runtime/worker-scheduler.ts) 根据已持久化的 Goal 等待创建权限请求 Trigger，并在决策期读取工作区当前权限档位按边界规则裁决。手动创建的 Goal 使用持久化的 `web-manual` 来源，并保留工作区选定的审阅者：`user` 档位的待审动作留在 Chat，刷新后仍可处理；显式选择 `auto_review` 时按规则裁决，但工具策略单独要求的审批仍需人工决定。后台 Trigger 创建的 Goal 沿用无人值守规则：越界命中风险规则时等待人工，其余越界可自动放行。档位拒绝或读取失败时不执行该动作。裁决只决定是否放行，不改写 Action 输入、路径或网络范围。用户回复与自动回复都要匹配同一请求、Run、Action、提交修订和 Worker generation；Worker Runtime 应用决定后，Scheduler 才原子结算请求与回复。
 
 ## 职责与使用
 
