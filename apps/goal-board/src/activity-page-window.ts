@@ -61,7 +61,7 @@ export interface ActivityWindowState {
   readonly anchor: ActivityAnchor | undefined;
   /** 最新已知的来源位置水位。 */
   readonly newest: BrowserActivityPosition | undefined;
-  /** 未跟随时累计的新增项数量。 */
+  /** 未跟随时累计的新消息数量。 */
   readonly unread: number;
   /** 最近一次局部读取错误。 */
   readonly error: ActivityWindowError | undefined;
@@ -143,7 +143,7 @@ export function applyActivityPageFailure(
  *
  * @remarks
  * 合并按稳定身份去重并按位置排序。当前窗口已到来源末尾时，即使暂停自动滚动，也继续
- * 合并新消息、事实和 Run 状态，并保留阅读锚点；未读按新增来源计数。仍有更新方向缺口
+ * 合并新消息、事实和 Run 状态，并保留阅读锚点；未读只统计新提交的消息，不统计工具或终态事实。仍有更新方向缺口
  * 的历史窗口只更新最新水位和未读提示，不跨过未加载区间拼接最新页。
  *
  * @param state - 当前窗口状态。
@@ -158,7 +158,7 @@ export function mergeLatestPage(state: ActivityWindowState, page: BrowserActivit
   if (state.page === undefined) return applyActivityPage(state, page);
   const newest = state.newest === undefined ? page.range.last : maxPosition(state.newest, page.range.last);
   const unread = state.following ? 0 : state.unread
-    + page.items.filter(item => state.newest === undefined || laterThan(item.position, state.newest)).length;
+    + page.items.filter(item => item.type === "message" && (state.newest === undefined || laterThan(item.position, state.newest))).length;
   if (!state.following && state.page.range.newerAvailable) {
     return { ...state, newest, unread };
   }
@@ -223,7 +223,7 @@ export function mergeActivityItems(
  * 判断滚动位置是否仍处于跟随状态。
  *
  * @remarks
- * 距底部 {@link FOLLOW_THRESHOLD_PX} 以内视为跟随；用户主动向上滚动后立即暂停跟随，
+ * 距底部 {@link FOLLOW_THRESHOLD_PX} 以内视为跟随；用户主动向上滚出该距离后暂停跟随，
  * 程序恢复锚点不算用户重新选择跟随。
  *
  * @param metrics - 滚动容器的度量。
@@ -402,12 +402,7 @@ function laterThan(left: BrowserActivityPosition, right: BrowserActivityPosition
 }
 
 function maxPosition(left: BrowserActivityPosition, right: BrowserActivityPosition | undefined): BrowserActivityPosition {
-  if (right === undefined) return left;
-  const byRun = left.runOrder - right.runOrder;
-  if (byRun !== 0) return byRun > 0 ? left : right;
-  if (left.sequence !== right.sequence) return left.sequence > right.sequence ? left : right;
-  if (left.itemKind === right.itemKind) return left.order >= right.order ? left : right;
-  return left.itemKind === "fact" ? left : right;
+  return right !== undefined && laterThan(right, left) ? right : left;
 }
 
 function mergePageContexts(current: BrowserActivityPage, incoming: BrowserActivityPage, merged: BrowserActivityPage): BrowserActivityPage {

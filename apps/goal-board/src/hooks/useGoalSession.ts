@@ -55,7 +55,7 @@ export function useGoalSession({
   const setFollow = useCallback((value: boolean | ((current: boolean) => boolean)) => {
     setActivityWindow(current => {
       const following = typeof value === "function" ? value(current.following) : value;
-      return { ...current, following, unread: following ? 0 : current.unread };
+      return following === current.following ? current : { ...current, following, unread: following ? 0 : current.unread };
     });
   }, []);
   const [fullSession, setFullSession] = useState<BrowserGoalSession | null>(null);

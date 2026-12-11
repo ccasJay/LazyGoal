@@ -29,9 +29,9 @@ function position(sequence: number, runId = "run-1", itemKind: "fact" | "message
   return { runId, runOrder: 0, sequence, itemKind, order: 0 };
 }
 
-test("repeated latest refreshes count unread items once while keeping the reading page", () => {
+test("repeated latest refreshes count only new messages while keeping the reading page", () => {
   const initial = pageFixture({ items: [factItem(1, "e1")], newerCount: 1 });
-  const latest = pageFixture({ items: [factItem(1, "e1"), factItem(2, "e2")] });
+  const latest = pageFixture({ items: [factItem(1, "e1"), factItem(2, "e2"), messageItem(3, "m1")] });
   const paused = { ...applyActivityPage(createActivityWindowState(), initial), following: false };
   const updated = mergeLatestPage(paused, latest);
   assert.equal(updated.unread, 1);
@@ -109,6 +109,18 @@ function pageFixture(options: {
     ...(options.afterCursor === undefined ? {} : { afterCursor: options.afterCursor }),
   };
 }
+
+test("a committed message at a previously observed fact sequence advances the watermark once", () => {
+  const fact = factItem(2, "last-fact");
+  const reply = { ...messageItem(2, "answer"), position: position(2, "run-1", "message") };
+  const initial = pageFixture({ items: [fact] });
+  const incoming = pageFixture({ items: [fact, reply] });
+  const paused = { ...applyActivityPage(createActivityWindowState(), initial), following: false };
+  const first = mergeLatestPage(paused, incoming);
+  assert.deepEqual(first.newest, reply.position);
+  assert.equal(first.unread, 1);
+  assert.equal(mergeLatestPage(first, incoming).unread, 1);
+});
 
 test("小会话一次读取即可呈现，不需要分页", () => {
   const page = pageFixture({ items: [messageItem(1, "m1"), messageItem(2, "m2")] });
@@ -201,9 +213,9 @@ test("暂停滚动的末尾窗口仍接收正式回答和终态，重复刷新�
   assert.equal(updated.page?.runs[0]?.status, "completed");
   assert.equal(updated.following, false);
   assert.deepEqual(updated.anchor, anchor);
-  assert.equal(updated.unread, 2);
+  assert.equal(updated.unread, 1);
   const repeated = mergeLatestPage(updated, latest);
-  assert.equal(repeated.unread, 2);
+  assert.equal(repeated.unread, 1);
   assert.equal(repeated.page?.items.length, 3);
   assert.deepEqual(repeated.anchor, anchor);
 });

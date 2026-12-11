@@ -12,7 +12,7 @@
 | 共享样式体系 | 主题变量映射到 shadcn 与跨视图模式；灰白界面和轨迹事件各自使用语义色。 | [Goal Board](../README.md) | [共享样式说明](./overview.md#共享样式体系)、[主题](../src/ui.css)、[模式](../src/patterns.css) |
 | 底部指标行 | 输入框下方按快照 Run 列表和已提交步数展示 Goal 聚合指标；窄屏横向滚动，Popover 展示当前 Run 状态与完整计量说明。 | [Goal Board](../README.md) | [SessionMetricsBar](../src/components/SessionMetricsBar.tsx)、[模块说明](./overview.md) |
 | 历史执行折叠 | Run 默认全部展开；折叠后只保留 Run 标题行，不再保留部分来源。折叠状态按 Run 身份记录，追加内容与结算不覆盖用户选择。 | [Goal Board](../README.md) | [SessionTimeline](../src/components/SessionTimeline.tsx) |
-| 阅读与跟随 | Activity 窗口持有自动滚动状态；暂停滚动仍接收末尾窗口的新回答与终态并保留锚点，有更新方向缺口的历史页只累计提示。未读按新增来源水位计数，显式跳转回到最新。滚动恢复、锚点采集与程序滚动标记由同一 Hook 持有。 | [Goal Board](../README.md) | [Activity 窗口](../src/activity-page-window.ts)、[滚动 Hook](../src/hooks/useActivityScroll.ts) |
+| 阅读与跟随 | Activity 窗口持有自动滚动状态；暂停滚动仍接收末尾窗口的新回答与终态并保留锚点，有更新方向缺口的历史页只累计提示。未读只按水位后的正式新消息计数，不含工具事实与流式增量，显式跳转回到最新。滚动恢复、锚点采集与程序滚动标记由同一 Hook 持有。 | [Goal Board](../README.md) | [Activity 窗口](../src/activity-page-window.ts)、[滚动 Hook](../src/hooks/useActivityScroll.ts) |
 | 模型无响应提示 | 模型六十秒无新公开响应时提示；显示来源时长与最近观察时间，不自动取消或重试。 | [Goal Board](../README.md) | [执行进度](../src/execution-progress.ts) |
 | Workspace shell | 项目导航、Chat、Main 标签和文件树可并排显示。可见外层边界支持拖动和键盘调整；显隐和偏好宽度按项目保存，Chat 与 Main 普通态按 280/400px 下限互让；跨越普通边界后的收纳预览和整宽专注不写回偏好或显隐状态。反拉、Esc 或恢复按钮回到原分栏。切换区域或打开架构不清除 Goal。 | [Goal Board](../README.md) | [WorkspaceShell](../src/components/WorkspaceShell.tsx)、[停靠布局](../src/dock-layout.ts)、[工作区偏好](../src/workspace-preferences.ts) |
 | 当前文件草稿 | 可写版本确认后可直接修改，第一次实际修改才标记；正文、编辑现场与回执按原作用域留在窗口，只有明确的保存才写盘。对比按差异块显示磁盘与草稿；两侧及历史代码都可选取、复制和搜索，但不能修改。 | [Goal Board](../README.md) | [FilesPane](../src/files/FilesPane.tsx)、[草稿](../src/files/file-editor-drafts.ts)、[比较](../src/files/FileComparison.tsx) |

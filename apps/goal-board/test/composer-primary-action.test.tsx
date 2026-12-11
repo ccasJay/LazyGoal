@@ -48,6 +48,14 @@ test("the Goal composer enables Start Goal for a non-empty intent", async () => 
   assert.equal(isDisabled(button), false);
 });
 
+test("an empty and populated follow-up use the same action name, not an input hint", async () => {
+  for (const draftValue of ["", "send this"]) {
+    const button = startButton(await renderComposer({ draftValue, submitLabels: { idle: "Send message", busy: "Sending message" } }));
+    assert.match(button, /aria-label="Send message"/);
+    assert.equal(isDisabled(button), !draftValue);
+  }
+});
+
 test("the Goal composer disables submission and keeps the blocked draft editable", async () => {
   const html = await renderComposer({
     draftValue: "Prepare a release plan",
