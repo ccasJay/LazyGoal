@@ -41,7 +41,7 @@
 | 桌面项目工作台 | 侧栏常驻项目登记表，与项目当前是否打开无关：项目行主体展开或折叠 Goal，展开未打开的实例先按 `projectId` 打开；行尾 `+` 为对应项目打开新 Goal 草稿，顶部 `New goal` 使用当前选中项目，两者互不影响。Goal 行缩进 24px、无前置图标，选中时使用 `aria-current`。项目行菜单可关闭已打开实例，登记项保留。打开失败的项目保留在列表中，错误图标与项目信息提示原因，点击项目可重试。可从选择页选文件夹，以目录名创建项目并进入尚未发送的 Goal 草稿；仍可先创建具名空项目。首轮只预选明确支持文本与工具、在线可用且有上下文容量的真实模型：要求单连接，且有受信预设的精确推荐 ID 或仅有一个可选模型。含歧义时手选。 | [Goal Board](../README.md) | [项目列表](../src/components/ProjectList.tsx)、[选择页](../src/components/ProjectPicker.tsx)、[项目请求](../src/desktop-projects.ts)、[模块说明](./overview.md#桌面连接) |
 | 桌面项目导航意图 | 切换项目会重建工作台，因此「在某个项目新建 Goal」与「打开某个项目的某个 Goal」先记录意图，由目标项目在挂载时或事件广播中消费一次；切到其他项目时丢弃遗留意图。 | [Goal Board](../README.md) | [项目导航](../src/desktop-selection.ts)、[工作台外壳](../src/components/WorkspaceShell.tsx) |
 | Session view | 首屏并行读取不含历史的 Goal 状态与固定水位 Activity 页；完整会话按需用于 Plan、Trajectory 和 Goal details。 | [Goal Board](../README.md) | [useGoalSession](../src/hooks/useGoalSession.ts)、[模块说明](./overview.md) |
-| SessionTimeline | 按服务端 Run 内位置合并稳定来源身份，单列呈现消息、活动事实、Run 边界与终态；已提交消息推送按 `messageId` 暂时显示，Activity 到达后接管。 | [Goal Board](../README.md) | [投影](../src/session-timeline.ts)、[视图](../src/components/SessionTimeline.tsx) |
+| SessionTimeline | 按服务端 Run 内位置合并稳定来源身份，单列呈现消息、活动事实、Run 边界与终态；实时正文在同来源位置就地更新；停流后按原顺序折叠，正式回答只来自后端的答复消息。 | [Goal Board](../README.md) | [投影](../src/session-timeline.ts)、[视图](../src/components/SessionTimeline.tsx) |
 | 固定 Activity 页 | 有界正文／安全活动读取带固定水位和 cursor；打开后自动预取更早页（5,000 项预算），超出预算后滚动到顶部继续读取。 | [浏览器服务边界](../../../packages/browser/README.md) | [Activity API](../../../packages/browser/src/browser-goal-routes.ts)、[页面说明](./overview.md) |
 | 输出速率展示 | 显示已结束模型调用的端到端输出速率；在调用完成事实更新后刷新。 | [Goal Board](../README.md) | [模块说明](./overview.md) |
 | Desktop 问答浮层 | 等待时持续显示在输入区上方，左右翻页保留逐题草稿，自填框保持可见。逐题提交要求全部问题已回答。 | [Goal Board](../README.md) | [问答容器](../src/interaction-panel.tsx) |
@@ -86,7 +86,7 @@
 | Worker 状态与恢复 | 已运行 Goal 显示所属 Worker；只有 Supervisor 明确记录的待恢复 Worker 退出可继续，恢复运行中检查点要求承认未知外部效果。 | [Goal Board](../README.md) | [会话视图](../src/components/GoalSession.tsx)、[Trigger 浏览器端口](../../goal-server/src/browser-session-port.ts) |
 | blocked 继续输入 | `waiting` 且没有待回答问答或待审批 Action 时，底部输入框提交带非空 `content` 的 `resume`；后端在持有该 Goal 的 Worker 内把文本、等待解除与收据同次提交，继续同一 Run。同身份重试返回原收据；受理后通过 SSE 更新后续进度。待交互、旧修订、旧 Run 或不可恢复状态被拒绝。未发送草稿随当前 Goal 和 Run 的输入框保留，待交互时由结构化交互区域处理。 | [Goal Board](../README.md) | [会话视图](../src/components/GoalSession.tsx)、[运行命令](../src/hooks/useRunCommands.ts)、[Trigger 浏览器端口](../../goal-server/src/browser-session-port.ts) |
 | 会话渐进加载 | 固定水位 Activity 页支持更早与更新方向翻页；打开时自动预取更早页至 5,000 项预算（最多 50 页），超出后滚动到顶部续取；最多缓存 3 页，阅读锚点按可见项稳定身份及项内偏移恢复。 | [Goal Board](../README.md) | [Activity 窗口](../src/activity-page-window.ts)、[SessionTimeline](../src/components/SessionTimeline.tsx) |
-| 会话输出消费 | 页面消费同一条 Goal SSE：普通正文和公开思考摘要按来源增量更新；已提交消息推送可暂时显示已保存正文，Activity 到达后移除推送副本。 | [Goal Board](../README.md) | [会话输出归约](../src/session-output-consumer.ts) |
+| 会话输出消费 | 页面消费同一条 Goal SSE：普通正文和公开思考摘要按来源增量更新；只用同源已保存检查点恢复实际观察到的缺失前缀；已提交推送在 Activity 覆盖对应版本后移除，不让旧过程消息遮住正式答复。 | [Goal Board](../README.md) | [会话输出归约](../src/session-output-consumer.ts) |
 | 不确定提交核验 | 受理结果不明时保留原 `inputId` 与冻结载荷，由统一核验按收据或资源身份结算；只有未应用允许原身份重试。 | [Goal Board](../README.md) | [控制核验](../src/control/verify.ts)、[运行命令](../src/hooks/useRunCommands.ts) |
 | 渲染错误边界 | 会话与轨迹视图的渲染异常被边界捕获，显示错误卡与重载入口，不整页白屏。 | [Goal Board](../README.md) | [SessionBoundary](../src/components/error-boundary.tsx) |
 | liveText 帧合并 | 打字机增量按帧合并后提交渲染；纯正文帧不重算已保存历史投影或活动分组，跟随与阅读锚点按布局变化统一恢复，流结束不丢字。 | [Goal Board](../README.md) | [live-text-batch](../src/live-text-batch.ts) |

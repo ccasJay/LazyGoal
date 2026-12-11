@@ -5,7 +5,7 @@ import type {
   BrowserGoalSessionState,
   BrowserRunStatus,
 } from "../../../packages/web-contracts/src/index";
-import { EMPTY_SESSION_OUTPUT_DISPLAY, type SessionOutputDisplay } from "./session-output-consumer";
+import { activityCoversMessage, EMPTY_SESSION_OUTPUT_DISPLAY, type SessionOutputDisplay } from "./session-output-consumer";
 import type { ActivityGroup } from "./activity-projector";
 import type { LiveTextBlock } from "./live-timeline";
 
@@ -50,7 +50,7 @@ export type SessionTimelineEntry =
   | { readonly kind: "interaction"; readonly itemId: string; readonly runId: string; readonly interactionId: string; readonly interactionKind: string; readonly position: BrowserActivityPosition }
   | { readonly kind: "fact"; readonly itemId: string; readonly runId: string; readonly title: string; readonly detail?: string; readonly eventType: string; readonly executionUnitId?: string; readonly stageId?: string; readonly stageRevision?: number; readonly stageTarget?: string; readonly position: BrowserActivityPosition }
   | { readonly kind: "terminal"; readonly itemId: string; readonly runId: string; readonly status: "completed" | "failed" | "cancelled"; readonly detail?: BrowserGoalSessionState["currentRunTerminalDetail"]; readonly position: BrowserActivityPosition }
-  | { readonly kind: "live-preview"; readonly itemId: string; readonly runId: string; readonly sourceKey: string; readonly content: string; readonly liveOrder: number; readonly active: boolean; readonly channel?: "text" | "reasoning"; readonly executionUnitId?: string };
+  | { readonly kind: "live-preview"; readonly itemId: string; readonly runId: string; readonly sourceKey: string; readonly content: string; readonly liveOrder: number; readonly firstObservedOffset?: number; readonly active: boolean; readonly truncated?: boolean; readonly channel?: "text" | "reasoning"; readonly executionUnitId?: string };
 
 /**
  * Activity 时间线的只读投影。
@@ -108,9 +108,10 @@ export function projectSessionTimeline(
   }
   const interaction = projectInteractionEntry(state, page);
   if (interaction !== undefined) items.push(interaction);
-  items.push(...projectPushMessageEntries(outputDisplay, new Set(messageIdsOf(unique)), page));
-  items.sort(compareTimelineEntries);
-  return { items, stages: page.stages, actionGroups: page.actionGroups };
+  const savedMessages = new Map(unique.flatMap((item) => item.type === "message" ? [[item.messageId, item] as const] : []));
+  const messagesWithPush = mergePushedMessages(items, outputDisplay, savedMessages, page);
+  messagesWithPush.sort(compareTimelineEntries);
+  return { items: messagesWithPush, stages: page.stages, actionGroups: page.actionGroups };
 }
 
 type ActivityItem = BrowserActivityItem;
@@ -140,14 +141,6 @@ function groupActivityItemsByRun(items: readonly ActivityItem[]): Map<string, Ac
     byRun.set(item.runId, runItems);
   }
   return byRun;
-}
-
-function messageIdsOf(items: readonly ActivityItem[]): string[] {
-  const ids: string[] = [];
-  for (const item of items) {
-    if (item.type === "message") ids.push(item.messageId);
-  }
-  return ids;
 }
 
 function projectRunEntries(
@@ -222,7 +215,7 @@ function projectMessageEntry(item: ActivityMessageItem): SessionTimelineEntry {
   return {
     kind: "message",
     itemId: item.itemId,
-    presentationKey: item.itemId,
+    presentationKey: item.role === "assistant" && item.sourceKey !== undefined ? textPresentationKey({ runId: item.runId, sourceKey: item.sourceKey }) : item.itemId,
     runId: item.runId,
     role: item.role,
     ...(item.purpose === undefined ? {} : { purpose: item.purpose }),
@@ -400,67 +393,83 @@ function projectInteractionEntry(state: BrowserGoalSessionState, page: BrowserAc
   };
 }
 
-function projectPushMessageEntries(
+function mergePushedMessages(
+  items: SessionTimelineEntry[],
   outputDisplay: SessionOutputDisplay,
-  pageMessageIds: ReadonlySet<string>,
+  savedMessages: ReadonlyMap<string, ActivityMessageItem>,
   page: BrowserActivityPage,
 ): SessionTimelineEntry[] {
-  const entries: SessionTimelineEntry[] = [];
+  const replacements = new Map<string, SessionTimelineEntry>();
   for (const message of outputDisplay.committedMessages) {
-    if (pageMessageIds.has(message.messageId)) continue;
+    if (message.goalId !== page.goalId) continue;
+    const saved = savedMessages.get(message.messageId);
+    if (activityCoversMessage(saved, message)) continue;
     const run = page.runs.find((candidate) => candidate.runId === message.runId);
     if (run === undefined) continue;
-    entries.push({
+    const itemId = saved?.itemId ?? `message:${message.messageId}`;
+    const entry: SessionTimelineEntry = {
       kind: "message",
-      itemId: `message:${message.messageId}`,
-      presentationKey: `message:${message.messageId}`,
+      itemId,
+      presentationKey: message.sourceKey === undefined ? itemId : textPresentationKey({ runId: message.runId, sourceKey: message.sourceKey }),
       runId: message.runId,
       role: "assistant",
       ...(message.purpose === undefined ? {} : { purpose: message.purpose }),
       ...(message.sourceKey === undefined ? {} : { sourceKey: message.sourceKey }),
+      ...(message.purpose === "process" && saved?.stageId !== undefined ? { stageId: saved.stageId } : {}),
       content: message.content,
       ...(message.truncated ? { truncated: true } : {}),
-      position: {
+      position: saved?.position ?? {
         runId: message.runId,
         runOrder: run.runOrder,
         sequence: message.position.afterSequence,
-        itemKind: "fact",
+        itemKind: "message",
         order: message.position.order,
       },
-    });
+    };
+    if (saved === undefined) items.push(entry);
+    else replacements.set(itemId, entry);
   }
-  return entries;
+  return replacements.size === 0 ? items : items.map((entry) => replacements.get(entry.itemId) ?? entry);
 }
 
 /**
- * 已知同来源正文正在接收或展示时，隐藏同来源的已提交消息。
+ * 同 Run 的已保存消息与未提交正文共享展示身份；不使用正文判断身份。
  *
- * @remarks
- * Runtime 可能先提交比当前可见实时正文更长的正文检查点。来源已接收但首个展示帧尚未出现时，
- * 调用方可通过 `knownLiveTextSourceKeys` 隐藏检查点，避免提前显示未逐帧呈现的正文。重连后若来源不再
- * 被当前连接确认，调用方传入的集合不含该键，已提交检查点仍可恢复展示。
+ * @param entry - 带 Runtime 来源的正文。
+ * @returns Run 内稳定正文定位键。
+ */
+export function textPresentationKey(entry: { readonly runId: string; readonly sourceKey: string }): string {
+  return "text:" + entry.runId + ":" + entry.sourceKey;
+}
+
+type TimelineLiveText = Extract<SessionTimelineEntry, { kind: "live-preview" }>;
+
+/**
+ * 把实时正文附到同 Run、同来源的已保存位置；只有尚无已保存位置的正文继续参与实时排序。
  *
  * @param entries - Activity 页与已提交推送组成的时间线。
- * @param liveEntries - 当前 Run 的实时正文与推理条目。
- * @param knownLiveTextSourceKeys - 可选的当前连接正文来源；提供时以该集合判定，空集合不隐藏检查点。
- * @returns 去掉被同来源实时正文覆盖的正式消息后的时间线。
- * @example
- * ```ts
- * const visible = hideMessagesCoveredByLiveText(entries, liveEntries, new Set(["model_text:call-1:0"]));
- * ```
+ * @param liveEntries - 当前 Run 的实时条目；公开思考不参与同源正文交接。
+ * @returns 以消息身份索引的实时正文，以及未被已保存项接管位置的实时条目。
  */
-export function hideMessagesCoveredByLiveText(
+export function attachLiveTextToMessages(
   entries: readonly SessionTimelineEntry[],
   liveEntries: readonly SessionTimelineEntry[],
-  knownLiveTextSourceKeys?: ReadonlySet<string>,
-): readonly SessionTimelineEntry[] {
-  const liveSources = knownLiveTextSourceKeys ?? new Set(liveEntries.flatMap((entry) =>
-    entry.kind === "live-preview" && entry.channel !== "reasoning" ? [entry.sourceKey] : []));
-  if (liveSources.size === 0) return entries;
-  return entries.filter((entry) => !(entry.kind === "message"
-    && entry.role === "assistant"
-    && entry.sourceKey !== undefined
-    && liveSources.has(entry.sourceKey)));
+): { byMessageId: ReadonlyMap<string, TimelineLiveText>; tail: readonly SessionTimelineEntry[] } {
+  const bySource = new Map(liveEntries.flatMap((entry) =>
+    entry.kind === "live-preview" && entry.channel !== "reasoning" ? [[textPresentationKey(entry), entry] as const] : []));
+  const byMessageId = new Map<string, TimelineLiveText>();
+  for (const entry of entries) {
+    if (entry.kind !== "message" || entry.role !== "assistant" || entry.sourceKey === undefined) continue;
+    const key = textPresentationKey({ runId: entry.runId, sourceKey: entry.sourceKey });
+    const live = bySource.get(key);
+    if (live === undefined) continue;
+    byMessageId.set(entry.itemId, live);
+    bySource.delete(key);
+  }
+  return { byMessageId,
+    tail: liveEntries.filter((entry) =>
+      entry.kind !== "live-preview" || entry.channel === "reasoning" || bySource.has(textPresentationKey(entry))),
+  };
 }
 
 /**
@@ -468,13 +477,12 @@ export function hideMessagesCoveredByLiveText(
  *
  * @remarks
  * 条目身份只由 Runtime 来源键决定，正文增长只替换 `content`；只有当前 Run 且处于
- * 运行或等待时显示，空正文不产生条目。结果不参与已保存历史投影。
+ * 运行、等待或已完成时显示，空正文不产生条目。终态的未提交正文不冒充正式答复。
  *
  * @param livePreviews - 当前连接已接纳的临时正文块。
  * @param currentRunId - 窄状态中的当前 Run 身份。
  * @param runStatus - 当前 Run 生命周期状态。
  * @param currentRunPresent - Activity 页是否包含该 Run 的当前记录。
- * @param showCompletedText - 成功结算后是否还在逐帧展示已接收的正文尾部。
  * @returns 按来源键去重的临时正文条目。
  * @example
  * ```ts
@@ -486,14 +494,12 @@ export function livePreviewEntries(
   currentRunId: string,
   runStatus: BrowserRunStatus,
   currentRunPresent = true,
-  showCompletedText = false,
 ): readonly SessionTimelineEntry[] {
-  const isCompletedTextReveal = runStatus === "completed" && showCompletedText;
-  if (!currentRunPresent || (!isCompletedTextReveal && runStatus !== "running" && runStatus !== "waiting")) return [];
+  if (!currentRunPresent || (runStatus !== "completed" && runStatus !== "running" && runStatus !== "waiting")) return [];
   return livePreviews
     .filter((block) => block.runId === currentRunId
       && block.content.length > 0
-      && (!isCompletedTextReveal || block.channel !== "reasoning"))
+      && (runStatus !== "completed" || block.channel !== "reasoning"))
     .map((block) => ({
       kind: "live-preview" as const,
       itemId: `live:${block.sourceKey}`,
@@ -501,7 +507,9 @@ export function livePreviewEntries(
       sourceKey: block.sourceKey,
       content: block.content,
       liveOrder: block.order,
-      active: block.active,
+      ...(block.firstObservedOffset === undefined ? {} : { firstObservedOffset: block.firstObservedOffset }),
+      active: runStatus === "running" && block.active,
+      ...(block.truncated ? { truncated: true } : {}),
       ...(block.channel === undefined ? {} : { channel: block.channel }),
       ...(block.executionUnitId === undefined ? {} : { executionUnitId: block.executionUnitId }),
     }));

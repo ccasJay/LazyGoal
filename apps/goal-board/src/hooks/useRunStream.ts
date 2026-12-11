@@ -11,6 +11,7 @@ import {
   collectCommittedTextSourceKeys,
   processTextCheckpoints,
   reconcileCommittedMessages,
+  type ProcessTextCheckpoint,
 } from "../session-output-consumer";
 import { readScopesForEvent } from "../control/event-routing";
 import { releaseObservation, streamRejectionReason } from "../session-stream-recovery";
@@ -18,12 +19,15 @@ import type { GoalView } from "../control/types";
 import type { ControlIntents } from "./useControlIntents";
 import {
   applyTextDelta,
+  MAX_LIVE_PREVIEW_LENGTH,
+  MAX_LIVE_PREVIEW_SOURCES,
   canResetLivePreviewAfterSync,
   createLivePreviewState,
   latestSource,
   needsTextSourceCheckpoint,
   readSource,
   releaseSources,
+  resumeTextFromCheckpoint,
   shouldPreserveLivePreviewOnActivityRefresh,
   takeoverCommittedSources,
   type LivePreviewState,
@@ -127,10 +131,10 @@ export function useRunStream({
   const displayPreviewRef = useRef<LivePreviewState>(displayPreview);
   const revealQueueRef = useRef(createTextRevealQueue());
   const pendingTextSourceRunsRef = useRef(new Map<string, string>());
-  const missingSourceOffsetsRef = useRef(new Map<string, number>());
+  const pendingCheckpointDeltasRef = useRef(new Map<string, TextDeltaInput>());
+  const textCheckpointsRef = useRef<ReadonlyMap<string, ProcessTextCheckpoint>>(new Map());
   const retiredTextSourcesRef = useRef(new Set<string>());
   const terminalRevealRef = useRef(new Map<string, CompletedTextReveal>());
-  const [terminalRevealRunIds, setTerminalRevealRunIds] = useState<ReadonlySet<string>>(() => new Set());
   const revealFrameRef = useRef<(() => void) | null>(null);
   const revealFrameTimeRef = useRef(0);
   const revealCreditRef = useRef(0);
@@ -141,7 +145,7 @@ export function useRunStream({
   const sourceRef = useRef<string | null>(null);
   const receivedTextRevisionRef = useRef(0);
   const liveOrderRef = useRef(0);
-  const sourceOrdersRef = useRef(new Map<string, number>());
+  const sourceStartsRef = useRef(new Map<string, { order: number; offset: number }>());
 
   const nextLiveOrder = useCallback((): number => {
     liveOrderRef.current += 1;
@@ -156,14 +160,6 @@ export function useRunStream({
   const commitDisplayPreview = useCallback((next: LivePreviewState): void => {
     displayPreviewRef.current = next;
     setDisplayPreview(next);
-  }, []);
-
-  const publishTerminalRevealRunIds = useCallback((): void => {
-    setTerminalRevealRunIds((current) => {
-      const next = new Set(terminalRevealRef.current.keys());
-      if (current.size === next.size && [...current].every((runId) => next.has(runId))) return current;
-      return next;
-    });
   }, []);
 
   const applyRevealedText = useCallback((chunks: readonly TextRevealChunk[]): void => {
@@ -302,16 +298,25 @@ export function useRunStream({
    */
   const textBoundaryPendingRef = useRef(false);
 
-  const livePreviews: readonly LiveTextBlock[] = displayPreview.sources.map((source) => ({
-    ...source,
-    order: sourceOrdersRef.current.get(source.sourceKey) ?? 0,
-    active: sourceRef.current === source.sourceKey,
-  }));
+  const livePreviews: readonly LiveTextBlock[] = displayPreview.sources.map((source) => {
+    const active = sourceRef.current === source.sourceKey && connection.connected;
+    // Held text is not replayed one frame at a time while a reader has it expanded.
+    const shown = active || source.channel === "reasoning" ? source
+      : readSource(livePreviewRef.current, source.sourceKey) ?? source;
+    const start = sourceStartsRef.current.get(source.sourceKey);
+    return { ...shown, order: start?.order ?? 0, firstObservedOffset: start?.offset ?? 0, active };
+  });
 
-  /** 结束当前正文块；后续增量必须由 Runtime 来源重新开启，不能回填到已显示节点。 */
+  /** 结束当前来源的流式呈现；已观察正文仍可从折叠行读取。 */
   const closeSource = useCallback((): void => {
+    const sourceKey = sourceRef.current;
+    if (sourceKey === null) return;
     sourceRef.current = null;
-  }, []);
+    if (revealQueueRef.current.hasPending(sourceKey)) flushRevealQueue(sourceKey);
+    else if (readSource(displayPreviewRef.current, sourceKey) !== undefined) {
+      commitDisplayPreview({ ...displayPreviewRef.current });
+    }
+  }, [commitDisplayPreview, flushRevealQueue]);
 
   /** 释放仍处于临时的正文；正式历史接管前由调用方显式清空。 */
   const clearLiveText = useCallback((): void => {
@@ -347,57 +352,91 @@ export function useRunStream({
     }
   }, [commitDisplayPreview, commitPreview, currentState]);
 
-  /**
-   * 按 Runtime 来源键接纳一段增量。
-   *
-   * @remarks
-   * 接纳规则集中在 {@link applyTextDelta}；本回调只把已接纳的状态推向渲染，
-   * 未接纳的重复不会改变页面。已接纳来源出现位置跳跃或部分重叠时结束当前观察：
-   * 清除临时正文与排队帧，再从已提交状态重新同步。
-   */
+  /** 接纳实时增量；只有实际观察到的非零偏移才向已保存正文借用前缀。 */
   const acceptDelta = useCallback((delta: TextDeltaInput): void => {
     if (retiredTextSourcesRef.current.has(delta.sourceKey)) {
       pendingTextSourceRunsRef.current.delete(delta.sourceKey);
       return;
     }
+    let incoming = delta;
     if (needsTextSourceCheckpoint(livePreviewRef.current, delta, retiredTextSourcesRef.current)) {
-      if (!missingSourceOffsetsRef.current.has(delta.sourceKey)) {
-        missingSourceOffsetsRef.current.set(delta.sourceKey, delta.startOffset);
-        gapHandlerRef.current?.(delta.sourceKey);
+      if (delta.channel === "reasoning") return;
+      const pending = pendingCheckpointDeltasRef.current;
+      const previous = pending.get(delta.sourceKey);
+      if (previous !== undefined && previous !== delta) {
+        const previousEnd = previous.startOffset + previous.text.length;
+        if (previous.truncated || delta.startOffset + delta.text.length <= previousEnd) return;
+        if (delta.startOffset === previousEnd) {
+          const text = previous.text + delta.text;
+          incoming = {
+            ...delta, startOffset: previous.startOffset, text: text.slice(0, MAX_LIVE_PREVIEW_LENGTH),
+            truncated: delta.truncated || text.length > MAX_LIVE_PREVIEW_LENGTH,
+          };
+        }
       }
-      return;
+      const checkpoint = textCheckpointsRef.current.get(delta.sourceKey);
+      const displayed = readSource(displayPreviewRef.current, delta.sourceKey);
+      // A reconnect may retain a longer prefix already observed by this window.
+      const prefix = checkpoint !== undefined && displayed?.content.startsWith(checkpoint.content) ? displayed : checkpoint;
+      const restored = prefix === undefined ? undefined : resumeTextFromCheckpoint(prefix, incoming);
+      if (restored === undefined) {
+        pending.set(delta.sourceKey, incoming);
+        if (pending.size > MAX_LIVE_PREVIEW_SOURCES) {
+          const oldest = pending.keys().next().value!;
+          pending.delete(oldest);
+          pendingTextSourceRunsRef.current.delete(oldest);
+        }
+        if (previous === undefined || previous.startOffset !== incoming.startOffset) gapHandlerRef.current?.(delta.sourceKey);
+        return;
+      }
+      pending.delete(delta.sourceKey);
+      if (displayed?.content !== restored.prefix.text) {
+        const otherSources = takeoverCommittedSources(displayPreviewRef.current, new Set([delta.sourceKey]));
+        commitDisplayPreview(applyTextDelta(otherSources, restored.prefix).state);
+      }
+      const received = applyTextDelta(livePreviewRef.current, restored.prefix).state;
+      for (const source of livePreviewRef.current.sources) {
+        if (readSource(received, source.sourceKey) === undefined) markTextSourceRetired(retiredTextSourcesRef.current, source.sourceKey);
+      }
+      commitPreview(received);
+      if (restored.suffix === undefined) {
+        pendingTextSourceRunsRef.current.delete(delta.sourceKey);
+        return;
+      }
+      incoming = restored.suffix;
     }
-    const { state, outcome } = applyTextDelta(livePreviewRef.current, delta);
+    pendingCheckpointDeltasRef.current.delete(incoming.sourceKey);
+    const { state, outcome } = applyTextDelta(livePreviewRef.current, incoming);
     if (outcome === "gap") {
       gapHandlerRef.current?.();
       return;
     }
     if (state === livePreviewRef.current) {
-      pendingTextSourceRunsRef.current.delete(delta.sourceKey);
+      pendingTextSourceRunsRef.current.delete(incoming.sourceKey);
       return;
     }
-    const previous = readSource(livePreviewRef.current, delta.sourceKey);
-    const updated = readSource(state, delta.sourceKey);
+    const previous = readSource(livePreviewRef.current, incoming.sourceKey);
+    const updated = readSource(state, incoming.sourceKey);
     for (const source of livePreviewRef.current.sources) {
       if (!state.sources.some((next) => next.sourceKey === source.sourceKey)) {
         markTextSourceRetired(retiredTextSourcesRef.current, source.sourceKey);
       }
     }
     commitPreview(state);
-    pendingTextSourceRunsRef.current.delete(delta.sourceKey);
+    pendingTextSourceRunsRef.current.delete(incoming.sourceKey);
     if (updated === undefined) return;
     const visibleText = updated.content.slice(previous?.content.length ?? 0);
     if (visibleText.length === 0) return;
     revealQueueRef.current.push({
-      sourceKey: delta.sourceKey,
-      runId: delta.runId,
-      ...(delta.channel === undefined ? {} : { channel: delta.channel }),
-      ...(delta.executionUnitId === undefined ? {} : { executionUnitId: delta.executionUnitId }),
+      sourceKey: incoming.sourceKey,
+      runId: incoming.runId,
+      ...(incoming.channel === undefined ? {} : { channel: incoming.channel }),
+      ...(incoming.executionUnitId === undefined ? {} : { executionUnitId: incoming.executionUnitId }),
       text: visibleText,
       truncated: updated.truncated,
     });
     scheduleReveal();
-  }, [commitPreview, scheduleReveal]);
+  }, [commitDisplayPreview, commitPreview, scheduleReveal]);
 
   /** 观察故障时的收敛入口；由当前连接的读取循环注册。 */
   const gapHandlerRef = useRef<((sourceKey?: string) => void) | null>(null);
@@ -421,18 +460,23 @@ export function useRunStream({
   }, [onReadScopes]);
 
   useLayoutEffect(() => {
-    textBatcher.flush();
+    textBatcher.dispose();
     sourceRef.current = null;
-    pendingTextSourceRunsRef.current.clear();
-    textBoundaryPendingRef.current = false;
+    sourceStartsRef.current.clear();
+    liveOrderRef.current = 0;
+    pendingCheckpointDeltasRef.current.clear();
+    retiredTextSourcesRef.current.clear();
+    terminalRevealRef.current.clear();
+    resetPreview();
     setOutputDisplay(EMPTY_SESSION_OUTPUT_DISPLAY);
     setLiveEvents([]);
     setProgressEntries([]);
-  }, [textBatcher, view]);
+  }, [resetPreview, textBatcher, view]);
 
   // 新的 Run 重置实时顺序；不同 Run 的临时节点不共享排序。
   useEffect(() => {
     sourceRef.current = null;
+    pendingCheckpointDeltasRef.current.clear();
     textBoundaryPendingRef.current = false;
   }, [view, session?.currentRunId]);
 
@@ -456,12 +500,10 @@ export function useRunStream({
           sourceKeys,
           catchingUp: true,
         });
-        publishTerminalRevealRunIds();
         scheduleReveal();
       }
     } else if (currentRunId !== undefined) {
       terminalRevealRef.current.delete(currentRunId);
-      publishTerminalRevealRunIds();
       for (const [sourceKey, runId] of pendingTextSourceRunsRef.current) {
         if (runId === currentRunId) pendingTextSourceRunsRef.current.delete(sourceKey);
       }
@@ -472,100 +514,52 @@ export function useRunStream({
     }
     setLiveEvents([]);
     setProgressEntries([]);
-  }, [flushRevealQueue, publishTerminalRevealRunIds, runIsTerminal, scheduleReveal, session?.currentRunId, session?.runStatus, textBatcher]);
+  }, [flushRevealQueue, runIsTerminal, scheduleReveal, session?.currentRunId, session?.runStatus, textBatcher]);
+
+  const { committedMessages } = outputDisplay;
+  useLayoutEffect(() => {
+    const runId = session?.currentRunId;
+    const checkpoints = !runIsTerminal && runId !== undefined && activityPage?.goalId === selectedGoalId
+      ? processTextCheckpoints(activityPage, { liveText: "", committedMessages }, activityPage.goalId, runId)
+      : [];
+    textCheckpointsRef.current = new Map(checkpoints.map((item) => [item.sourceKey, item]));
+    if (runIsTerminal) return;
+    for (const pending of pendingCheckpointDeltasRef.current.values()) {
+      if (runId === pending.runId) acceptDelta(pending);
+    }
+  }, [acceptDelta, activityPage, committedMessages, runIsTerminal, selectedGoalId, session?.currentRunId]);
 
   useLayoutEffect(() => {
     if (activityPage === null || selectedGoalId !== activityPage.goalId) return;
     setOutputDisplay((current) => reconcileCommittedMessages(current, activityPage));
-    let received = livePreviewRef.current;
-    let receivedChanged = false;
-    let displayed = displayPreviewRef.current;
-    let displayedChanged = false;
-    if (!runIsTerminal && session?.currentRunId !== undefined) {
-      const processCheckpoints = processTextCheckpoints(activityPage, outputDisplay, activityPage.goalId, session.currentRunId);
-      for (const item of processCheckpoints) {
-        const requiredOffset = missingSourceOffsetsRef.current.get(item.sourceKey);
-        if (requiredOffset !== undefined && item.content.length < requiredOffset) continue;
-        const current = readSource(received, item.sourceKey);
-        if (current?.truncated === true) continue;
-        if (current !== undefined && !item.content.startsWith(current.content)) continue;
-        const displayedSource = readSource(displayed, item.sourceKey);
-        let checkpointText = item.content;
-        let checkpointTruncated = item.truncated;
-        if (displayedSource !== undefined && displayedSource.content.startsWith(item.content)) {
-          checkpointText = displayedSource.content;
-          checkpointTruncated = displayedSource.truncated;
-        } else if (displayedSource !== undefined && !item.content.startsWith(displayedSource.content)) {
-          displayed = takeoverCommittedSources(displayed, new Set([item.sourceKey]));
-          displayedChanged = true;
-        }
-        const receivedLength = current?.acceptedLength ?? 0;
-        if (current === undefined || checkpointText.length > receivedLength) {
-          const sourceText = current === undefined ? checkpointText : item.content;
-          const suffix = sourceText.slice(receivedLength);
-          const updated = applyTextDelta(received, {
-            sourceKey: item.sourceKey,
-            runId: item.runId,
-            text: suffix,
-            startOffset: receivedLength,
-            cursor: 0,
-            truncated: checkpointTruncated,
-          });
-          if (updated.outcome === "applied") {
-            received = updated.state;
-            receivedChanged = true;
-            receivedTextRevisionRef.current += 1;
-          }
-        }
-        const seeded = readSource(received, item.sourceKey);
-        if (requiredOffset !== undefined && seeded !== undefined && seeded.acceptedLength >= requiredOffset) {
-          missingSourceOffsetsRef.current.delete(item.sourceKey);
-        }
-
-        const displayedNow = readSource(displayed, item.sourceKey);
-        const representedLength = (displayedNow?.acceptedLength ?? 0) + revealQueueRef.current.pendingLength(item.sourceKey);
-        if (checkpointText.length > representedLength
-          && (displayedNow === undefined || checkpointText.startsWith(displayedNow.content))) {
-          revealQueueRef.current.push({
-            sourceKey: item.sourceKey,
-            runId: item.runId,
-            text: checkpointText.slice(representedLength),
-            truncated: checkpointTruncated,
-          });
-          scheduleReveal();
-        }
-      }
-    }
-    if (receivedChanged) commitPreview(received);
-    if (displayedChanged) commitDisplayPreview(displayed);
     // Activity 页和已确认的 message push 都能证明正式消息已保存；实时队列排空后才接管。
     const completedRunIds = new Set(terminalRevealRef.current.keys());
     if (runIsTerminal && session?.currentRunId !== undefined) completedRunIds.add(session.currentRunId);
-    const committedSources = collectCommittedTextSourceKeys(activityPage, outputDisplay, completedRunIds);
+    const committedSources = collectCommittedTextSourceKeys(activityPage, outputDisplay, completedRunIds, (sourceKey, content) => {
+      const observed = readSource(livePreviewRef.current, sourceKey) ?? readSource(displayPreviewRef.current, sourceKey);
+      return observed === undefined || content.startsWith(observed.content);
+    });
     const readyToTakeOver = new Set([...committedSources].filter((sourceKey) => !revealQueueRef.current.hasPending(sourceKey)));
     for (const sourceKey of readyToTakeOver) {
       pendingTextSourceRunsRef.current.delete(sourceKey);
-      missingSourceOffsetsRef.current.delete(sourceKey);
+      pendingCheckpointDeltasRef.current.delete(sourceKey);
       markTextSourceRetired(retiredTextSourcesRef.current, sourceKey);
     }
     const receivedAfterTakeover = takeoverCommittedSources(livePreviewRef.current, readyToTakeOver);
     const displayedAfterTakeover = takeoverCommittedSources(displayPreviewRef.current, readyToTakeOver);
-    let terminalRunsChanged = false;
     for (const [runId, reveal] of terminalRevealRef.current) {
       const sourceStillVisible = [...reveal.sourceKeys].some((sourceKey) =>
         revealQueueRef.current.hasPending(sourceKey)
         || displayedAfterTakeover.sources.some((source) => source.runId === runId && source.sourceKey === sourceKey));
       if (sourceStillVisible) continue;
       terminalRevealRef.current.delete(runId);
-      terminalRunsChanged = true;
     }
-    if (terminalRunsChanged) publishTerminalRevealRunIds();
     if (receivedAfterTakeover === livePreviewRef.current && displayedAfterTakeover === displayPreviewRef.current) return;
     for (const sourceKey of readyToTakeOver) revealQueueRef.current.clear(sourceKey);
     if (sourceRef.current !== null && readyToTakeOver.has(sourceRef.current)) sourceRef.current = null;
     commitPreview(receivedAfterTakeover);
     commitDisplayPreview(displayedAfterTakeover);
-  }, [activityPage, commitDisplayPreview, commitPreview, displayPreview, outputDisplay, publishTerminalRevealRunIds, runIsTerminal, scheduleReveal, selectedGoalId, session?.currentRunId]);
+  }, [activityPage, commitDisplayPreview, commitPreview, displayPreview, outputDisplay, runIsTerminal, selectedGoalId, session?.currentRunId]);
 
   useEffect(() => {
     if (view === null || !hasSession) return;
@@ -624,6 +618,7 @@ export function useRunStream({
           textBatcher.flush();
           flushRevealQueue();
           sourceRef.current = null;
+          pendingCheckpointDeltasRef.current.clear();
           const currentRunId = currentState().snapshot?.session.runId;
           if (currentRunId !== undefined) {
             for (const [sourceKey, runId] of pendingTextSourceRunsRef.current) {
@@ -695,12 +690,14 @@ export function useRunStream({
             switch (event.activity.kind) {
               case "assistant_text_delta": {
                 const activity = event.activity;
-                if (!retiredTextSourcesRef.current.has(activity.sourceKey)) {
-                  pendingTextSourceRunsRef.current.set(activity.sourceKey, event.runId);
-                }
+                if (retiredTextSourcesRef.current.has(activity.sourceKey)) break;
+                const received = readSource(livePreviewRef.current, activity.sourceKey);
+                if (received !== undefined && (received.truncated || activity.sourceCursor <= received.cursor
+                  || activity.startOffset + activity.text.length <= received.acceptedLength)) break;
+                pendingTextSourceRunsRef.current.set(activity.sourceKey, event.runId);
                 receivedTextRevisionRef.current += 1;
-                if (!sourceOrdersRef.current.has(activity.sourceKey)) {
-                  sourceOrdersRef.current.set(activity.sourceKey, order);
+                if (!sourceStartsRef.current.has(activity.sourceKey)) {
+                  sourceStartsRef.current.set(activity.sourceKey, { order, offset: activity.startOffset });
                 }
                 sourceRef.current = activity.sourceKey;
                 textBatcher.push({
@@ -716,8 +713,8 @@ export function useRunStream({
               case "assistant_reasoning_delta": {
                 const activity = event.activity;
                 receivedTextRevisionRef.current += 1;
-                if (!sourceOrdersRef.current.has(activity.sourceKey)) {
-                  sourceOrdersRef.current.set(activity.sourceKey, order);
+                if (!sourceStartsRef.current.has(activity.sourceKey)) {
+                  sourceStartsRef.current.set(activity.sourceKey, { order, offset: activity.startOffset });
                 }
                 sourceRef.current = activity.sourceKey;
                 textBatcher.push({
@@ -736,7 +733,7 @@ export function useRunStream({
                 // 作废只释放该来源：排队帧一并丢弃，晚到的帧不能重建它。
                 const sourceKey = event.activity.sourceKey;
                 pendingTextSourceRunsRef.current.delete(sourceKey);
-                missingSourceOffsetsRef.current.delete(sourceKey);
+                pendingCheckpointDeltasRef.current.delete(sourceKey);
                 markTextSourceRetired(retiredTextSourcesRef.current, sourceKey);
                 textBatcher.discard((item) => item.sourceKey === sourceKey);
                 const current = livePreviewRef.current;
@@ -795,6 +792,8 @@ export function useRunStream({
         }
         if (!active()) return;
         reconnected = true;
+        textBatcher.flush();
+        closeSource();
         disconnect(view);
         await delay();
       }
@@ -812,27 +811,9 @@ export function useRunStream({
   }, [acceptDelta, applyEvent, closeSource, commitPreview, currentState, disconnect, hasSession, nextLiveOrder,
     onSessionConfirmed, ownsView, reject, resetPreview, restartRequest, textBatcher, view]);
 
-  const liveTextSourceKeys = new Set<string>();
-  const currentRunId = session?.currentRunId;
-  const displayCurrentRunText = session !== null
-    && (session.runStatus === "running" || session.runStatus === "waiting"
-      || terminalRevealRunIds.has(session.currentRunId));
-  if (displayCurrentRunText && currentRunId !== undefined) {
-    for (const source of livePreviewRef.current.sources) {
-      if (source.runId === currentRunId && (source.channel ?? "text") === "text" && source.content.length > 0) {
-        liveTextSourceKeys.add(source.sourceKey);
-      }
-    }
-    for (const [sourceKey, runId] of pendingTextSourceRunsRef.current) {
-      if (runId === currentRunId) liveTextSourceKeys.add(sourceKey);
-    }
-  }
-
   return {
     liveText,
     livePreviews,
-    liveTextSourceKeys,
-    terminalRevealRunIds,
     clearLiveText,
     sessionOutput: outputDisplay,
     liveEvents,

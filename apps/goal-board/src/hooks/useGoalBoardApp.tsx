@@ -249,8 +249,6 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     revokingExemptionId: permissionsManager.revokingExemptionId,
     liveText: streamManager.liveText,
     livePreviews: streamManager.livePreviews,
-    liveTextSourceKeys: streamManager.liveTextSourceKeys,
-    terminalRevealRunIds: streamManager.terminalRevealRunIds,
     progressEntries: streamManager.progressEntries,
     sessionOutput: streamManager.sessionOutput,
     liveEvents: streamManager.liveEvents,

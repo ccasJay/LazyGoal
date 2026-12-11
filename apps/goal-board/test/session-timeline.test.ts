@@ -10,7 +10,8 @@ import {
 import { testAssistantMessage, testUserMessage } from "../../../packages/runtime/test/current-fixtures";
 import { readBrowserGoalActivity, readBrowserGoalSessionState } from "../../../packages/browser/src/index";
 import type { BrowserActivityPage, BrowserGoalSessionState } from "../../../packages/web-contracts/src/index";
-import { hideMessagesCoveredByLiveText, livePreviewEntries, projectSessionTimeline, type SessionTimelineEntry } from "../src/session-timeline";
+import { attachLiveTextToMessages, livePreviewEntries, projectSessionTimeline, type SessionTimelineEntry } from "../src/session-timeline";
+import { applySessionOutputEvent, EMPTY_SESSION_OUTPUT_DISPLAY } from "../src/session-output-consumer";
 import { collectActivityProjections } from "../src/collect-activity-projections";
 
 test("history lookups fold by lookupId while not found and failure remain distinct", async () => {
@@ -196,44 +197,62 @@ test("saved multi-Run activity keeps stable source order across duplicate sync a
   assert.deepEqual(refreshed.items.map((item) => item.itemId), projection.items.map((item) => item.itemId));
 });
 
-test("same-source process checkpoints do not bypass the paced live text", () => {
+test("only same-Run real source identities attach a live row to the saved position", () => {
   const committed: SessionTimelineEntry = {
-    kind: "message",
-    itemId: "message:checkpoint",
-    presentationKey: "message:checkpoint",
-    runId: "run-1",
-    role: "assistant",
-    purpose: "process",
-    sourceKey: "model_text:call-1:0",
-    content: "A".repeat(905),
+    kind: "message", itemId: "message:checkpoint", presentationKey: "text:run-1:shared", runId: "run-1",
+    role: "assistant", purpose: "process", sourceKey: "shared", content: "Same text",
     position: { runId: "run-1", runOrder: 0, sequence: 2, itemKind: "message", order: 0 },
   };
-  const live = livePreviewEntries([
-    { sourceKey: "model_text:call-1:0", runId: "run-1", content: "A".repeat(267), truncated: false, order: 1, active: true },
-  ], "run-1", "running");
-
-  assert.deepEqual(hideMessagesCoveredByLiveText([committed], live), []);
-  const visibleDuringStreaming = [...hideMessagesCoveredByLiveText([committed], live), ...live];
-  assert.equal(visibleDuringStreaming.length, 1, "one representation of the source remains visible");
-  assert.equal(visibleDuringStreaming[0]?.kind, "live-preview");
-  assert.equal(visibleDuringStreaming[0]?.content.length, 267, "the 905-character checkpoint must not leak ahead of the reveal queue");
-  assert.deepEqual(hideMessagesCoveredByLiveText([committed], []), [committed]);
-  assert.deepEqual(hideMessagesCoveredByLiveText([committed], livePreviewEntries([
-    { sourceKey: "model_text:call-2:0", runId: "run-1", content: "unrelated", truncated: false, order: 2, active: true },
-  ], "run-1", "running")), [committed]);
+  const make = (runId: string, sourceKey: string) => ({
+    sourceKey, runId, content: "Same text", truncated: false, order: 4, active: true,
+  });
+  const live = [
+    ...livePreviewEntries([make("run-1", "shared"), make("run-1", "different")], "run-1", "running"),
+    ...livePreviewEntries([make("run-2", "shared")], "run-2", "running"),
+  ];
+  const result = attachLiveTextToMessages([committed], live);
+  assert.equal(result.byMessageId.get(committed.itemId)?.runId, "run-1");
+  assert.deepEqual(result.tail.map((entry) => [entry.runId, entry.itemId]),
+    [["run-1", "live:different"], ["run-2", "live:shared"]]);
 });
 
-test("completed Runs keep only their opted-in text preview visible during terminal catch-up", () => {
-  const previews = [
-    { sourceKey: "model_text:call-1:0", runId: "run-1", content: "paced answer", truncated: false, order: 1, active: false },
-    { sourceKey: "model_reasoning:call-1:0", runId: "run-1", content: "private reasoning", truncated: false, order: 2, active: false, channel: "reasoning" as const },
-    { sourceKey: "model_text:call-2:0", runId: "run-2", content: "another Goal", truncated: false, order: 3, active: false },
-  ];
+test("a committed answer push upgrades a stale same-ID Activity checkpoint at its original position", () => {
+  const position = { runId: "run-1", runOrder: 0, sequence: 3, itemKind: "message" as const, order: 0 };
+  const saved = {
+    type: "message" as const, itemId: "message:reply", messageId: "reply", role: "assistant" as const,
+    purpose: "process" as const, sourceKey: "source", runId: "run-1", position,
+    content: "Prefix", contentLength: 6, truncated: false, stageId: "verified-stage",
+  };
+  const page: BrowserActivityPage = {
+    goalId: "goal-1", limit: 10, items: [saved], window: [], actionGroups: [], stages: [], gaps: [],
+    runs: [{ runId: "run-1", runOrder: 0, current: true, committedThroughSequence: 3, status: "running" }],
+    range: { olderAvailable: false, newerAvailable: false },
+  };
+  const pushed = applySessionOutputEvent(EMPTY_SESSION_OUTPUT_DISPLAY, {
+    type: "message_committed", goalId: "goal-1", runId: "run-1",
+    message: { messageId: "reply", runId: "run-1", role: "assistant", sourceKey: "source", purpose: "answer",
+      content: "Prefix plus final", contentLength: 17, truncated: false, position: { afterSequence: 3, order: 0 }, commitRevision: 8 },
+  })!;
+  const state = { currentRunId: "run-1", runStatus: "running" } as BrowserGoalSessionState;
+  const messages = projectSessionTimeline(page, state, new Map(), pushed).items.filter((entry) => entry.kind === "message");
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0]?.purpose, "answer");
+  assert.equal(messages[0]?.content, "Prefix plus final");
+  assert.equal(messages[0]?.presentationKey, "text:run-1:source");
+  assert.deepEqual(messages[0]?.position, position);
+  assert.equal(messages[0]?.stageId, undefined, "the saved answer is not hidden inside the prior process stage");
+});
 
-  assert.deepEqual(livePreviewEntries(previews, "run-1", "completed"), []);
-  assert.deepEqual(livePreviewEntries(previews, "run-1", "completed", true, true).map((entry) => entry.kind === "live-preview" ? entry.content : ""), ["paced answer"]);
-  assert.deepEqual(livePreviewEntries(previews, "run-2", "completed", true, true).map((entry) => entry.kind === "live-preview" ? entry.content : ""), ["another Goal"]);
-  assert.deepEqual(livePreviewEntries(previews, "run-1", "failed", true, true), [], "failed Runs do not defer final-state alignment");
+test("completed Runs keep only their own public text as inactive until saved messages take over", () => {
+  const previews = [
+    { sourceKey: "model_text:call-1:0", runId: "run-1", content: "received text", truncated: false, order: 1, active: true },
+    { sourceKey: "model_reasoning:call-1:0", runId: "run-1", content: "reasoning", truncated: false, order: 2, active: false, channel: "reasoning" as const },
+    { sourceKey: "model_text:call-2:0", runId: "run-2", content: "another Run", truncated: false, order: 3, active: false },
+  ];
+  const completed = livePreviewEntries(previews, "run-1", "completed").filter((entry) => entry.kind === "live-preview");
+  assert.deepEqual(completed.map((entry) => [entry.content, entry.active]), [["received text", false]]);
+  assert.deepEqual(livePreviewEntries(previews, "run-1", "completed", false), []);
+  assert.deepEqual(livePreviewEntries(previews, "run-1", "failed"), [], "failed Runs do not defer final-state alignment");
 });
 
 test("显式 Think 在时间线中保留获准摘要与详情定位入口", async () => {

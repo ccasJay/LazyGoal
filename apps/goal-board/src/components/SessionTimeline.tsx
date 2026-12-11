@@ -10,7 +10,7 @@ import { RecordedReadCard } from "../files/RecordedReadCard";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { RunStatusIcon } from "./RunStatusIcon";
 import { RunArtifacts } from "./RunArtifacts";
-import { hideMessagesCoveredByLiveText, livePreviewEntries, type SessionTimelineEntry, type SessionTimelineProjection } from "../session-timeline";
+import { attachLiveTextToMessages, livePreviewEntries, textPresentationKey, type SessionTimelineEntry, type SessionTimelineProjection } from "../session-timeline";
 import type { LiveTextBlock } from "../live-timeline";
 import type { ActivityGroup, ActivityGroupMember, ActivityGroupStatus, ActivityMemberStatus } from "../activity-projector";
 import { isActiveStatus, needsAttentionStatus, selectStageSectionPresentation, stageSectionIdentity } from "../stage-section-presentation";
@@ -20,10 +20,13 @@ import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollaps
 import { runStatusChip } from "../run-status-chip";
 import type { ExecutionProgressEntry } from "../execution-progress";
 
-/** Only newly arrived public text is announced, at most once per second. Saved history remains ordinary readable content. */
+type MessageEntry = Extract<SessionTimelineEntry, { kind: "message" }>;
+type LiveTextEntry = Extract<SessionTimelineEntry, { kind: "live-preview" }>;
+
+/** Only newly observed text is announced; disclosure and saved history remain ordinary readable content. */
 function StreamAnnouncement({ block, answer }: {
-  readonly block: Extract<SessionTimelineEntry, { kind: "live-preview" }> | undefined;
-  readonly answer: Extract<SessionTimelineEntry, { kind: "message" }> | undefined;
+  readonly block: LiveTextEntry | undefined;
+  readonly answer: MessageEntry | undefined;
 }) {
   const region = useRef<HTMLSpanElement>(null);
   const previous = useRef({ key: "", content: "" });
@@ -31,15 +34,17 @@ function StreamAnnouncement({ block, answer }: {
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => {
     const last = previous.current;
-    // The saved answer can replace the last visual frame before the stream finishes revealing it.
-    // Never announce a historical answer if no matching live source was observed.
-    const next = block ?? (answer?.sourceKey === last.key ? answer : undefined);
+    const next = block?.active ? block
+      : answer?.sourceKey === last.key ? answer
+        : block?.sourceKey === last.key ? block : undefined;
     if (!next?.sourceKey) return;
-    const same = last.key === next.sourceKey && next.content.startsWith(last.content);
-    const delta = same ? next.content.slice(last.content.length) : next.content;
+    const same = last.key === next.sourceKey;
+    if (same && !next.content.startsWith(last.content)) return;
+    const alreadyRead = same ? last.content.length : next.kind === "live-preview" ? next.firstObservedOffset ?? 0 : 0;
+    const delta = next.content.slice(alreadyRead);
     if (!delta) return;
     previous.current = { key: next.sourceKey, content: next.content };
-    pending.current += !same && pending.current ? `\n${delta}` : delta;
+    pending.current += !same && pending.current ? "\n" + delta : delta;
     if (timer.current !== undefined) return;
     timer.current = window.setTimeout(() => {
       if (region.current !== null) region.current.replaceChildren(document.createTextNode(pending.current));
@@ -56,45 +61,92 @@ function StreamAnnouncement({ block, answer }: {
   return <span ref={region} className="sr-only" aria-live="polite" aria-atomic="true" />;
 }
 
+function AssistantOutputDisclosure({ content, label, truncated, expanded, onOpenChange }: {
+  readonly content: string;
+  readonly label: "Progress" | "Earlier output";
+  readonly truncated: boolean | undefined;
+  readonly expanded: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  const firstLine = content.trim().split("\n", 1)[0] ?? "";
+  const excerpt = firstLine.length > 120 ? firstLine.slice(0, 120) + "…" : firstLine;
+  return <TraceCollapsible open={expanded} onOpenChange={onOpenChange}>
+    <TraceCollapsibleTrigger className="timeline-output-heading">
+      <TraceLine>
+        <TraceTitle className="timeline-output-label">{label}</TraceTitle>
+        {excerpt && <TraceTitle className="timeline-output-excerpt">{excerpt}</TraceTitle>}
+      </TraceLine>
+    </TraceCollapsibleTrigger>
+    <TraceCollapsibleContent>
+      <div className="message-body markdown-body" data-selection-content tabIndex={-1}>
+        <AssistantMarkdown content={content} />
+      </div>
+      {truncated && <small className="candidate-settlement-note">Message truncated for display.</small>}
+    </TraceCollapsibleContent>
+  </TraceCollapsible>;
+}
+
 const SessionMessage = memo(function SessionMessage({
   entry,
   brandMark,
   supervisorAnswer = false,
   laterAnswerId,
+  preview,
+  outputExpanded,
+  onToggleGroup,
 }: {
-  readonly entry: Extract<SessionTimelineEntry, { kind: "message" }>;
+  readonly entry: MessageEntry | LiveTextEntry;
   readonly brandMark: string;
   readonly supervisorAnswer?: boolean;
   readonly laterAnswerId?: string;
+  readonly preview?: LiveTextEntry;
+  readonly outputExpanded: boolean;
+  readonly onToggleGroup: (key: string, open: boolean) => void;
 }) {
-  const role = entry.role;
+  const live = entry.kind === "live-preview";
+  const role = live ? "assistant" : entry.role;
+  const purpose = live ? undefined : entry.purpose;
+  const presentationKey = live ? textPresentationKey(entry) : entry.presentationKey;
   const hasAvatar = role === "user" || supervisorAnswer;
-  const assistantLabel = entry.purpose === "process" ? "Progress"
-    : entry.purpose === "notice" ? "Notice" : "LazyGoal";
+  const process = role === "assistant" && purpose === "process";
+  const active = live ? entry.active : process && preview?.active === true;
+  // The saved position is the anchor. Only a matching, longer live suffix can extend its body.
+  const shown = process && preview !== undefined
+    && preview.content.length > entry.content.length
+    && preview.content.startsWith(entry.content) ? preview : entry;
+  const output = live || process;
+  const collapsed = output && !active;
+  const assistantLabel = purpose === "notice" ? "Notice" : "LazyGoal";
   return (
     <article
-      className={cn("message", role, hasAvatar && "with-avatar")}
-      data-purpose={entry.purpose}
-      id={`timeline-message-${encodeURIComponent(entry.itemId)}`}
+      className={cn("message", role, hasAvatar && "with-avatar", active && "transient-message")}
+      data-purpose={purpose}
+      id={live ? undefined : "timeline-message-" + encodeURIComponent(entry.itemId)}
       data-item-id={entry.itemId}
       data-run-id={entry.runId}
-      data-presentation-key={entry.presentationKey}
+      data-presentation-key={presentationKey}
+      data-output-state={output ? active ? "generating" : "earlier" : undefined}
+      aria-label={role === "assistant" && purpose === "answer" ? "Assistant reply" : active ? "Generating" : undefined}
     >
       {hasAvatar && <span className={`message-avatar ${role}`} aria-hidden="true">
         {role === "user" ? <User size={14} /> : <img src={brandMark} alt="" width={23} height={23} />}
       </span>}
       <div className="message-content">
-        <div className="message-meta">
-          <strong>{role === "user" ? "You" : assistantLabel}</strong>
-          {role === "assistant" && entry.purpose === "process" && <small>Process update</small>}
-        </div>
-        <div className={`message-body ${role === "assistant" ? "markdown-body" : ""}`} data-selection-content tabIndex={-1}>
-          {role === "assistant" ? <AssistantMarkdown content={entry.content} /> : entry.content}
-        </div>
-        {entry.truncated === true && (
-          <small className="candidate-settlement-note">Message truncated for display.</small>
-        )}
-        {laterAnswerId !== undefined && <Button variant="ghost" size="sm" type="button" className="message-later-answer"
+        {collapsed ? <AssistantOutputDisclosure
+          label={process && shown === entry ? "Progress" : "Earlier output"}
+          content={shown.content} truncated={shown.truncated} expanded={outputExpanded}
+          onOpenChange={(open) => onToggleGroup(presentationKey, open)}
+        /> : <>
+          <div className="message-meta">
+            <strong>{role === "user" ? "You" : assistantLabel}</strong>
+            {active && <><small>Generating</small><span className="cursor" aria-hidden="true" /></>}
+          </div>
+          <div className={"message-body " + (role === "assistant" ? "markdown-body" : "")} data-selection-content tabIndex={-1}>
+            {role === "assistant" ? <AssistantMarkdown content={shown.content} /> : shown.content}
+          </div>
+          {shown.truncated && <small className="candidate-settlement-note">Message truncated for display.</small>}
+        </>}
+        {!live && laterAnswerId !== undefined && <Button variant="ghost" size="sm" type="button" className="message-later-answer"
           aria-label={`View later answer after Run ${entry.position.runOrder + 1}`}
           onClick={() => {
             const target = document.getElementById(`timeline-message-${encodeURIComponent(laterAnswerId)}`);
@@ -138,10 +190,6 @@ export interface SessionTimelineProps {
   readonly showExecutionFacts: boolean;
   /** 当前连接尚未提交的正文块；与已保存投影分开传入，逐帧增长不重算历史结构。 */
   readonly livePreviews?: readonly LiveTextBlock[];
-  /** 已接收或仍待展示的正文来源；用于在首帧显示前隐藏同源检查点。 */
-  readonly liveTextSourceKeys?: ReadonlySet<string>;
-  /** Run 已完成但其接收正文仍在短时追赶队列时，继续展示逐帧正文。 */
-  readonly showCompletedTextPreview?: boolean;
   /** Activity 页是否包含当前 Run 的记录；省略时按存在处理。 */
   readonly currentRunPresent?: boolean;
   /** 当前连接观察到的有界执行进度；归入已保存节点详情或临时步骤，等待模型响应时仅保留状态行，不显示连接诊断，也不充当已保存历史。 */
@@ -235,7 +283,8 @@ export function runVisibleEntries(entries: readonly SessionTimelineEntry[], expa
  * 按 Activity 服务端位置单列呈现会话来源。
  *
  * @remarks
- * 消息、事实和临时正文保留各自的稳定来源身份；状态为终态的 Run 才显示终态行，阶段事实
+ * 实时正文使用已保存的同源位置，停流的正文默认折叠；只有正式答复按回复呈现。
+ * 终态只由 Run 确认，阶段事实
  * 不改变 Run 状态。所有 Run 都保留一致的可折叠标题与状态；后续 Run 以用户消息开头时隐藏重复的输入应用事实。
  * Run 默认全部展开，折叠后只保留 Run 标题行；折叠状态按 Run 身份记录，
  * 追加内容与结算不覆盖用户选择。工具活动以真实
@@ -266,8 +315,6 @@ export function SessionTimeline({
   earlierActivityFailed = false,
   showExecutionFacts,
   livePreviews = [],
-  liveTextSourceKeys,
-  showCompletedTextPreview = false,
   currentRunPresent = true,
   progressEntries = [],
   streamConnected,
@@ -328,9 +375,14 @@ export function SessionTimeline({
     const key = owner?.itemId ?? entry.executionUnitId;
     target.set(key, [...(target.get(key) ?? []), entry]);
   }
+  const liveEntries = livePreviewEntries(livePreviews, currentRunId, runStatus, currentRunPresent);
+  const { byMessageId, tail: unpositionedLive } = attachLiveTextToMessages(projection.items, liveEntries);
+  const publicText = liveEntries.filter((entry): entry is LiveTextEntry =>
+    entry.kind === "live-preview" && entry.channel !== "reasoning");
+  const announced = publicText.find((entry) => entry.active) ?? publicText.at(-1);
   const options = {
     currentRunId, stages: projection.stages, actionGroups: projection.actionGroups, runStatus,
-    streamConnected, showExecutionFacts, brandMark, supervisor, expandedGroups, progressByItem,
+    streamConnected, showExecutionFacts, brandMark, supervisor, expandedGroups, progressByItem, liveTextByMessageId: byMessageId,
     progressEntries, now: progressNow,
     latestProgressId: progress.at(-1)?.id,
     onToggleGroup: toggleGroup, onOpenTrajectory, laterAnswers, onLoadEarlier, onLoadNewer,
@@ -358,18 +410,6 @@ export function SessionTimeline({
   const liveOrderOf = (entry: SessionTimelineEntry): number | undefined => entry.kind === "live-preview"
     ? entry.liveOrder
     : entry.kind === "activity" ? entry.liveOrder : undefined;
-
-  const liveEntriesFromPreview = livePreviewEntries(livePreviews, currentRunId, runStatus, currentRunPresent, showCompletedTextPreview);
-  const liveEntries = liveTextSourceKeys === undefined
-    ? liveEntriesFromPreview
-    : liveEntriesFromPreview.filter((entry) => {
-      if (entry.kind !== "live-preview" || entry.channel === "reasoning") return true;
-      if (liveTextSourceKeys.has(entry.sourceKey)) return true;
-      return !projection.items.some((item) => item.kind === "message"
-        && item.role === "assistant"
-        && item.sourceKey === entry.sourceKey);
-    });
-  const visibleProjectionItems = hideMessagesCoveredByLiveText(projection.items, liveEntries, liveTextSourceKeys);
 
   /** 按真实 executionUnitId 把已归属的实时思考块从尾部拆分出来；若存在活跃执行中的 Stage，未归属的进行中思考一并归位到该 Stage 末尾，避免落盘前后左右跳位。 */
   const partitionReasoningForEntries = (
@@ -430,26 +470,15 @@ export function SessionTimeline({
     live: readonly SessionTimelineEntry[] = [],
     renderOptions: TimelineRenderOptions = options,
   ) => {
-    const latestTextProgress = [...renderOptions.progressEntries].reverse().find((entry) =>
+    const recentText = [...renderOptions.progressEntries].reverse().find((entry) =>
       entry.runId === renderOptions.currentRunId && entry.kind === "assistant_text_delta");
-    const hasVisibleRunText = [...visible, ...live].some((entry) => entry.kind === "message"
-      ? entry.role === "assistant" && entry.runId === renderOptions.currentRunId && entry.content.length > 0
-      : entry.kind === "live-preview" && entry.channel !== "reasoning"
-        && entry.runId === renderOptions.currentRunId && entry.content.length > 0);
-    const responseIsArriving = hasVisibleRunText
-      && renderOptions.runStatus === "running"
-      && renderOptions.streamConnected
-      && latestTextProgress !== undefined
-      && renderOptions.now - latestTextProgress.lastObservedAt < 60_000;
-    const activeTextPreview = live.some((entry) => entry.kind === "live-preview"
-      && entry.channel !== "reasoning" && entry.active && entry.content.length > 0)
-      && hasVisibleRunText
-      && (latestTextProgress === undefined || renderOptions.now - latestTextProgress.lastObservedAt < 60_000);
-    const activeLivePreview = live.some((entry) => entry.kind === "live-preview" && entry.active);
+    const activeText = [...renderOptions.liveTextByMessageId.values(), ...live].some((entry) =>
+      entry.kind === "live-preview" && entry.channel !== "reasoning" && entry.active)
+      && (recentText === undefined || renderOptions.now - recentText.lastObservedAt < 60_000);
     const streamingActive = streamConnected && (
-      activeLivePreview
+      activeText
+      || live.some((entry) => entry.kind === "live-preview" && entry.channel === "reasoning" && entry.active)
       || (renderOptions.activeStageReasoning?.some((entry) => entry.active) ?? false)
-      || responseIsArriving
     );
     const actionProgress = selectActionProgress(visible, renderOptions.currentRunId, renderOptions.progressByItem);
     const visiblePending = [...pending.entries()]
@@ -476,23 +505,25 @@ export function SessionTimeline({
       ...[...visible, ...live]
         .map((entry) => ({ entry, order: liveOrderOf(entry) }))
         .filter((item): item is { entry: SessionTimelineEntry; order: number } => item.order !== undefined)
-        .map(({ entry, order }) => ({ order, key: `live:${entry.itemId}`, node: renderTimelineEntries([entry], renderOptions) })),
+        .map(({ entry, order }) => ({
+          order,
+          node: entry.kind === "live-preview" && entry.channel !== "reasoning"
+            ? renderEntry(entry, renderOptions)
+            : <React.Fragment key={"tail:" + entry.itemId}>{renderTimelineEntries([entry], renderOptions)}</React.Fragment>,
+        })),
       ...visiblePending
         .filter(([unitId, entries]) => !compactStepKinds.has(entries.at(-1)?.kind ?? "") || unitId === latestCompactUnitId)
         .map(([unitId, entries]) => ({
           order: entries.at(-1)?.order ?? 0,
-          key: `steps:${unitId}`,
           node: renderStepGroup(unitId, entries),
         })),
     ].sort((left, right) => left.order - right.order);
-    return nodes.map((item) => <React.Fragment key={item.key}>{item.node}</React.Fragment>);
+    return nodes.map((item) => item.node);
   };
 
   return (
     <div className="session-timeline-feed" data-testid="session-timeline">
-      <StreamAnnouncement key={currentRunId}
-        block={[...liveEntries].reverse().find((entry): entry is Extract<SessionTimelineEntry, { kind: "live-preview" }> =>
-          entry.kind === "live-preview" && entry.channel !== "reasoning")}
+      <StreamAnnouncement key={currentRunId} block={announced}
         answer={answers.filter(entry => entry.runId === currentRunId).at(-1)} />
       {olderAvailable && (
         <div className="history-note">
@@ -521,7 +552,7 @@ export function SessionTimeline({
       )}
       {runs.map(run => {
         const expanded = isRunExpanded(expandedRuns, run.runId);
-        const entries = visibleProjectionItems.filter(item => item.runId === run.runId && item.kind !== "run");
+        const entries = projection.items.filter(item => item.runId === run.runId && item.kind !== "run");
         const firstMessage = entries.find((entry): entry is Extract<SessionTimelineEntry, { kind: "message" }> => entry.kind === "message");
         const hasLeadingUserMessage = run.position.runOrder > 0 && firstMessage?.role === "user";
         const visible = runVisibleEntries(entries, expanded);
@@ -535,7 +566,7 @@ export function SessionTimeline({
         const runResult = detail?.message ?? runResultLabel(run, currentRunId);
         const chip = runStatusChip(run.runId, run.status, { id: currentRunId, status: runStatus, interrupted: currentRunInterrupted });
         const runLive = expanded && run.runId === currentRunId
-          ? liveEntries.filter((entry) => entry.runId === run.runId)
+          ? unpositionedLive.filter((entry) => entry.runId === run.runId)
           : [];
         const { reasoningByUnit, activeStageId, activeStageReasoning, tailLive } = partitionReasoningForEntries(visible, runLive, run.runId);
         const retryable = onRetryRun !== undefined
@@ -561,14 +592,10 @@ export function SessionTimeline({
           ...(activeStageId === undefined ? {} : { activeStageId }),
           ...(activeStageReasoning.length === 0 ? {} : { activeStageReasoning }),
         };
+        const rows = renderTimelineEntries(runVisible, runOptions);
+        if (expanded && run.runId === currentRunId) rows.push(...renderLiveTail(visible, pendingSteps, tailLive, runOptions));
         const content = <>
-          {renderTimelineEntries(runVisible, runOptions)}
-          {expanded && run.runId === currentRunId && renderLiveTail(
-            visible,
-            pendingSteps,
-            tailLive,
-            runOptions,
-          )}
+          {rows}
           {expanded && artifactGoalId !== undefined && run.artifactPaths !== undefined && (
             <RunArtifacts goalId={artifactGoalId} runId={run.runId} paths={run.artifactPaths} />
           )}
@@ -591,7 +618,7 @@ export function SessionTimeline({
         </div>;
       })}
       {!projection.items.some(item => item.kind === "run") && (() => {
-        const { reasoningByUnit, activeStageId, activeStageReasoning, tailLive } = partitionReasoningForEntries(projection.items, liveEntries);
+        const { reasoningByUnit, activeStageId, activeStageReasoning, tailLive } = partitionReasoningForEntries(projection.items, unpositionedLive);
         const flatOptions: TimelineRenderOptions = {
           ...options,
           reasoningByUnit,
@@ -600,8 +627,8 @@ export function SessionTimeline({
           ...(activeStageReasoning.length === 0 ? {} : { activeStageReasoning }),
         };
         return <>
-          {renderTimelineEntries(visibleProjectionItems.filter(item => liveOrderOf(item) === undefined), flatOptions)}
-          {renderLiveTail(visibleProjectionItems, pendingSteps, tailLive, flatOptions)}
+          {[...renderTimelineEntries(projection.items.filter(item => liveOrderOf(item) === undefined), flatOptions),
+            ...renderLiveTail(projection.items, pendingSteps, tailLive, flatOptions)]}
         </>;
       })()}
       {savedContentCount === 0 && (
@@ -717,6 +744,7 @@ type TimelineRenderOptions = {
     readonly supervisor: boolean;
     readonly expandedGroups: ReadonlyMap<string, boolean>;
     readonly progressByItem: ReadonlyMap<string, readonly ExecutionProgressEntry[]>;
+    readonly liveTextByMessageId: ReadonlyMap<string, LiveTextEntry>;
     readonly progressEntries: readonly ExecutionProgressEntry[];
     readonly now: number;
     readonly latestProgressId: number | undefined;
@@ -1308,9 +1336,15 @@ function takeUnitReasoning(
 function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions, stageMembers?: "all" | "attention") {
   if (item.kind === "run") return null;
 
-  if (item.kind === "message") return <SessionMessage key={item.presentationKey} entry={item} brandMark={options.brandMark}
-    supervisorAnswer={options.supervisor && item.runId === options.currentRunId && item.role === "assistant" && item.purpose === "answer"}
-    laterAnswerId={options.laterAnswers.get(item.itemId)} />;
+  if (item.kind === "message" || (item.kind === "live-preview" && item.channel !== "reasoning")) {
+    const presentationKey = item.kind === "message" ? item.presentationKey : textPresentationKey(item);
+    return <SessionMessage key={presentationKey} entry={item} brandMark={options.brandMark}
+      supervisorAnswer={options.supervisor && item.runId === options.currentRunId && item.kind === "message"
+        && item.role === "assistant" && item.purpose === "answer"}
+      laterAnswerId={options.laterAnswers.get(item.itemId)}
+      preview={options.liveTextByMessageId.get(item.itemId)}
+      outputExpanded={options.expandedGroups.get(presentationKey) ?? false} onToggleGroup={options.onToggleGroup} />;
+  }
 
   if (item.kind === "activity") {
     const attention = item.group.members.some(member => needsAttentionStatus(member.status));
@@ -1427,26 +1461,7 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
     );
   }
 
-  if (item.channel === "reasoning") {
-    return renderLiveReasoningBlock(item, options);
-  }
-
-  const completedReveal = options.runStatus === "completed" && item.runId === options.currentRunId;
-  return (
-    <article className="message assistant transient-message" key={item.itemId} data-item-id={item.itemId} data-run-id={item.runId}
-      aria-label={completedReveal ? "Assistant reply" : "Uncommitted assistant activity"}>
-      <div className="message-content">
-        <div className="message-meta">
-          <strong>LazyGoal</strong>
-          {!completedReveal && <small>{item.active ? "Streaming" : "Draft"}</small>}
-          {!completedReveal && item.active && <span className="cursor" aria-hidden="true" />}
-        </div>
-        <div className="message-body markdown-body" data-selection-content tabIndex={-1}>
-          <AssistantMarkdown content={item.content} />
-        </div>
-      </div>
-    </article>
-  );
+  return renderLiveReasoningBlock(item, options);
 }
 
 /**

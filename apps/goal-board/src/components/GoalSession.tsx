@@ -160,8 +160,6 @@ export function GoalSession({
     exemptionsError,
     revokingExemptionId,
     livePreviews,
-    liveTextSourceKeys,
-    terminalRevealRunIds,
     progressEntries,
     liveEvents,
     sessionOutput,
@@ -769,8 +767,6 @@ export function GoalSession({
                         loadingEarlier={loadingEarlier}
                         showExecutionFacts={false}
                         livePreviews={livePreviews}
-                        liveTextSourceKeys={liveTextSourceKeys}
-                        showCompletedTextPreview={terminalRevealRunIds.has(session.currentRunId)}
                         currentRunPresent={currentRun !== undefined}
                         progressEntries={progressEntries}
                         streamConnected={connection.allowsNewDecisions}

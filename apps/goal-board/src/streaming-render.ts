@@ -110,7 +110,7 @@ export function canResetLivePreviewAfterSync(input: {
  *
  * @remarks
  * 调用方必须传入刚从控制状态读取的 Run 状态，不能使用触发异步 Activity 请求时捕获的旧闭包值。
- * 同一运行中的正文来源仍由临时预览拥有；成功结算后的短暂追赶期也保留预览，直到正式消息接管。
+ * 同一 Run 的公开正文在运行、等待或成功结算后仍可读；正式消息按来源接管，不因无关消息刷新而清空。
  * @param input - 最新 Run 身份与状态、当前预览来源，以及成功结算追赶状态。
  * @returns 当前预览仍由实时展示拥有时返回 `true`。
  * @example
@@ -132,7 +132,7 @@ export function shouldPreserveLivePreviewOnActivityRefresh(input: {
   const currentRun = input.currentRun;
   if (currentRun === undefined) return false;
   if (input.terminalRevealActive) return true;
-  return currentRun.status === "running"
+  return (currentRun.status === "running" || currentRun.status === "waiting" || currentRun.status === "completed")
     && (input.sources.some((source) => source.runId === currentRun.runId)
       || input.pendingSources.some((source) => source.runId === currentRun.runId));
 }
@@ -242,6 +242,35 @@ export function needsTextSourceCheckpoint(
   return delta.startOffset > 0
     && readSource(state, delta.sourceKey) === undefined
     && !retiredSourceKeys.has(delta.sourceKey);
+}
+
+
+/**
+ * 用已保存的同 Run、同来源前缀恢复一段已观察到的非零偏移增量。
+ *
+ * @param checkpoint - Activity 或已提交推送的正文前缀。
+ * @param delta - 缺少正文前缀的真实增量。
+ * @returns 可直接呈现的前缀及尚未覆盖的增量尾部；检查点不匹配或仍不足时不恢复。
+ */
+export function resumeTextFromCheckpoint(
+  checkpoint: { readonly sourceKey: string; readonly runId: string; readonly content: string; readonly truncated: boolean },
+  delta: TextDeltaInput,
+): { readonly prefix: TextDeltaInput; readonly suffix?: TextDeltaInput } | undefined {
+  if (checkpoint.runId !== delta.runId || checkpoint.sourceKey !== delta.sourceKey
+    || delta.startOffset === 0 || checkpoint.content.length < delta.startOffset) return undefined;
+  const overlap = checkpoint.content.length - delta.startOffset;
+  if (checkpoint.content.slice(delta.startOffset, delta.startOffset + delta.text.length) !== delta.text.slice(0, overlap)) {
+    return undefined;
+  }
+  return {
+    prefix: {
+      sourceKey: checkpoint.sourceKey, runId: checkpoint.runId, text: checkpoint.content,
+      startOffset: 0, cursor: 0, truncated: checkpoint.truncated,
+    },
+    ...(!checkpoint.truncated && overlap < delta.text.length
+      ? { suffix: { ...delta, text: delta.text.slice(overlap), startOffset: checkpoint.content.length } }
+      : {}),
+  };
 }
 
 function boundSources(sources: readonly LivePreviewSource[]): readonly LivePreviewSource[] {
