@@ -915,6 +915,12 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                         key={app.modelPickerTarget.kind === "draft" ? "draft" : `${app.modelPickerTarget.goalId}:${app.modelPickerTarget.runId}`}
                         view={app.directoryView} busyId={app.pendingModelKey} verification={app.modelSelectionVerification}
                         onVerify={app.verifyPendingModelSelection} onRefresh={app.refreshDirectory} onRetry={app.retryDirectoryGroup}
+                        focusComposer={() => {
+                          const input = chatPane.current?.querySelector<HTMLTextAreaElement>('textarea[name="intent"]:not(:disabled)');
+                          if (!input?.getClientRects().length || input.closest("[inert]")) return false;
+                          input.focus({ preventScroll: true });
+                          return document.activeElement === input;
+                        }}
                         onSelect={app.onSelectModel} onDone={app.onDoneModelPicker} />}
                     </Popover>
                   </SessionBoundary>}

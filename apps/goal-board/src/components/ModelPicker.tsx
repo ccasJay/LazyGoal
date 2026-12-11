@@ -28,24 +28,26 @@ export function modelOptionEnabled(
   return !readOnly && model.selectable && busyId === undefined;
 }
 
-export function ModelPicker({ view, busyId, notice, verification, onVerify, readOnly = false, onSelect, onDone, onRefresh, onRetry }: {
+export function ModelPicker({ view, busyId, notice, verification, onVerify, readOnly = false, onSelect, onDone, focusComposer, onRefresh, onRetry }: {
   view: ModelDirectoryView;
   busyId?: string | undefined;
   /** 当前宿主对模型切换的限制说明；省略时不显示。 */
   notice?: string | undefined;
   /** 等待从当前 Goal/Run 权威状态确认模型变更结果。 */
   verification?: { readonly checking: boolean } | undefined;
-  onVerify?: (() => Promise<void>) | undefined;
+  onVerify?: (() => Promise<boolean | undefined>) | undefined;
   /** 只读展示：保留模型清单与当前选择，禁止提交新的选择。 */
   readOnly?: boolean | undefined;
   onSelect: (key: string, model: BrowserModelOption, catalog: BrowserModelCatalog) => Promise<void | "pending">;
   onDone: () => void;
+  focusComposer: () => boolean;
   onRefresh: () => void;
   onRetry: (source: ModelSource) => void;
 }) {
   const [selectionError, setSelectionError] = useState<string>();
   const [showUnavailable, setShowUnavailable] = useState(false);
   const [search, setSearch] = useState("");
+  const confirmed = useRef(false);
   const searchInput = useRef<HTMLInputElement>(null);
 
   async function pick(key: string, model: BrowserModelOption, catalog: BrowserModelCatalog) {
@@ -54,6 +56,7 @@ export function ModelPicker({ view, busyId, notice, verification, onVerify, read
     try {
       const selection = await onSelect(key, model, catalog);
       if (selection === "pending") return;
+      confirmed.current = true;
       onDone();
     } catch (failure) {
       setSelectionError(errorMessage(failure));
@@ -94,6 +97,9 @@ export function ModelPicker({ view, busyId, notice, verification, onVerify, read
   return (
     <PopoverContent className="model-picker" aria-label="Choose model"
       side="top" align="end" sideOffset={6} collisionPadding={8}
+      onCloseAutoFocus={event => {
+        if (confirmed.current && focusComposer()) event.preventDefault();
+      }}
       onOpenAutoFocus={event => {
         event.preventDefault();
         searchInput.current?.focus();
@@ -105,50 +111,29 @@ export function ModelPicker({ view, busyId, notice, verification, onVerify, read
         </div>
         {notice !== undefined && <p className="model-empty">{notice}</p>}
         {selectionError !== undefined && <p className="model-error" role="alert">{selectionError}</p>}
-        {verification !== undefined && (
-          <div className="model-load-feedback">
-            <p className="model-loading" role="status">
-              Checking whether the model change was saved. Your recovery draft is unchanged.
-            </p>
-            {!verification.checking && onVerify !== undefined && (
-              <Button variant="ghost" size="sm" type="button" onClick={() => void onVerify()}>
-                Check again
-              </Button>
-            )}
-          </div>
-        )}
-        <div className="model-load-feedback">
-          {view.sources.kind === "failed"
-            ? <p className="model-error" role="alert">{view.sources.error}</p>
-            : view.sources.kind === "loading" || view.sources.kind === "idle"
-              ? <p className="model-loading" role="status">{sources === undefined ? "Loading providers…" : "Refreshing providers…"}</p>
-              : null}
-          {hasUnavailable && !query && <Button variant="ghost" size="sm" type="button" aria-pressed={showUnavailable}
-            onClick={() => setShowUnavailable(value => !value)}>{showUnavailable ? "Hide unavailable" : "Show unavailable"}</Button>}
-          <Button variant="ghost" size="sm" type="button" disabled={view.sources.kind === "loading"}
-            onClick={() => { onRefresh(); searchInput.current?.focus(); }}>Refresh models</Button>
-        </div>
         <CommandList className="model-list">
-          {visibleGroups.map(({ source, key, heading, result, catalog, models }) =>
+          {visibleGroups.map(({ key, heading, result, catalog, models }) =>
             <CommandGroup key={key} className="model-options" heading={heading}>
-              {result?.kind === "failed" ? <>
-                <p className="model-error" role="alert">{result.error}</p>
-                <CommandItem value={`retry ${key}`} onSelect={() => { onRetry(source); searchInput.current?.focus(); }}>Retry {heading}</CommandItem>
-              </> : result?.kind !== "ready" && <p className="model-loading" role="status">
+              {result?.kind !== "failed" && result?.kind !== "ready" && <p className="model-loading" role="status">
                 {catalog === undefined ? "Loading models…" : "Refreshing models…"}
               </p>}
               {catalog !== undefined && (models.length === 0 ? <p className="model-empty">No models available.</p>
                 : models.map(model => {
                     const id = JSON.stringify([key, model.id]);
                     const selected = key === currentSource && current?.currentModelId === model.id;
+                    const duplicate = (labelCounts.get(model.displayName) ?? 0) > 1 && model.displayName !== model.id;
+                    const description = [duplicate ? model.id : null, selected ? "Current model." : null,
+                      !model.selectable ? model.unavailableReason ?? "Unavailable" : null].filter(Boolean).join(" ");
                     return (
                       <CommandItem value={id} key={model.id} title={model.id}
                         className={`model-option ${selected ? "current" : ""}`}
-                        disabled={!modelOptionEnabled(model, busyId, readOnly)}
+                        aria-label={model.displayName}
+                        aria-description={description || undefined}
+                        disabled={!modelOptionEnabled(model, busyId, readOnly) || result?.kind !== "ready" || view.sources.kind !== "ready"}
                         onSelect={() => void pick(id, model, catalog)}>
                         <span className="model-option-main">
                           <span>{model.displayName}</span>
-                          {(labelCounts.get(model.displayName) ?? 0) > 1 && model.displayName !== model.id && <small>{model.id}</small>}
+                          {duplicate && <small>{model.id}</small>}
                           {!model.selectable && <small className="model-unavailable">{model.unavailableReason ?? "Unavailable"}</small>}
                         </span>
                         {selected && <span className="sr-only">Current model</span>}
@@ -164,6 +149,39 @@ export function ModelPicker({ view, busyId, notice, verification, onVerify, read
           </p>}
         </CommandList>
       </Command>
+      {verification !== undefined && (
+        <div className="model-load-feedback">
+          <p className="model-loading" role="status">
+            Checking whether the model change was saved. Your recovery draft is unchanged.
+          </p>
+          {!verification.checking && onVerify !== undefined && (
+            <Button variant="ghost" size="sm" type="button" onClick={async () => {
+              if (!await onVerify()) return;
+              confirmed.current = true;
+              onDone();
+            }}>
+              Check again
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="model-load-feedback">
+        {view.sources.kind === "failed"
+          ? <p className="model-error" role="alert">{view.sources.error}</p>
+          : view.sources.kind === "loading" || view.sources.kind === "idle"
+            ? <p className="model-loading" role="status">{sources === undefined ? "Loading providers…" : "Refreshing providers…"}</p>
+            : null}
+        {visibleGroups.map(({ key, source, heading, result }) => result?.kind === "failed" && <div key={key}>
+          <p className="model-error" role="alert">{result.error}</p>
+          <Button variant="ghost" size="sm" type="button" onClick={() => { onRetry(source); searchInput.current?.focus(); }}>
+            Retry {heading}
+          </Button>
+        </div>)}
+        {hasUnavailable && !query && <Button variant="ghost" size="sm" type="button" aria-pressed={showUnavailable}
+          onClick={() => setShowUnavailable(value => !value)}>{showUnavailable ? "Hide unavailable" : "Show unavailable"}</Button>}
+        <Button variant="ghost" size="sm" type="button" disabled={view.sources.kind === "loading"}
+          onClick={() => { onRefresh(); searchInput.current?.focus(); }}>Refresh models</Button>
+      </div>
     </PopoverContent>
   );
 }

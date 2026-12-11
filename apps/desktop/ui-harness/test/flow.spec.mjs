@@ -241,7 +241,7 @@ async function configureFirstModel() {
     await (await nextModelRow.$('input[placeholder="Model ID"]')).setValue("harness-model-next");
     await (await nextModelRow.$('input[placeholder="Tokens"]')).setValue("200000");
     await ui.click('[data-testid="settings-save"]');
-    await ui.waitForDisplayed('button[aria-label="Configure primary"]');
+    await ui.waitForDisplayed('button[aria-label="Set up connection primary"]');
     assert.equal(await ui.hasText(".settings-dialog", "Default model"), false);
     await openAddProviderMenu();
     await ui.click('[role="menuitem"]*=Mistral AI');
@@ -250,7 +250,7 @@ async function configureFirstModel() {
     await (await ui.waitForDisplayed(`${editor} input[type="password"]`)).setValue("harness-mistral-key");
     await ui.waitForText(`${editor} [role="status"]`, "2 models available in the model selector after saving.");
     await ui.click('[data-testid="settings-save"]');
-    await ui.waitForDisplayed('[data-testid="settings-preset-mistral"] button[aria-label="Configure mistral"]');
+    await ui.waitForDisplayed('[data-testid="settings-preset-mistral"] button[aria-label="Set up connection mistral"]');
     await ui.click('//button[normalize-space(.)="Done"]');
 }
 
@@ -317,8 +317,10 @@ describe("desktop project flow", () => {
     assert.equal(await ui.hasText('.desktop-composer form + [role="status"]', "Still loading models."), false);
     assert.equal(await intent.getValue(), goalA.intent);
     assert.equal(await browser.execute(() => window.__uiHarnessDraftCatalog.created), 0);
+    await browser.waitUntil(() => browser.execute(selector =>
+      document.activeElement === document.querySelector(selector), ui.COMPOSER_TEXTAREA),
+      { timeoutMsg: "Choosing a model must return focus to the message" });
     await withUnavailableGoalModelCatalog(async () => {
-      await intent.click();
       await browser.keys("Enter");
       await ui.waitForText(ui.USER_MESSAGE, goalA.intent);
       await browser.waitUntil(() => browser.execute(() => document.documentElement.dataset.modelCatalogFailed === "true"));

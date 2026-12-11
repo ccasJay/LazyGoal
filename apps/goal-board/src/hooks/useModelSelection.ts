@@ -7,7 +7,7 @@ import type {
 } from "../../../../packages/web-contracts/src/index";
 import { BrowserApiError, browserApi } from "../api";
 import { isDesktopRuntime } from "../api-connection";
-import { createModelDirectory, directoryValue, initialDraftModel, modelDirectoryKey, modelSourceKey, type ModelConnection, type ModelDirectoryTarget, type ModelDirectoryView, type ModelSource } from "../model-directory";
+import { createModelDirectory, desktopDraftCatalog, directoryValue, initialDraftModel, modelDirectoryKey, modelSourceKey, type ModelConnection, type ModelDirectoryTarget, type ModelDirectoryView, type ModelSource } from "../model-directory";
 import { modelSelectionOutcomeOf } from "../control/model-selection";
 import type { ControlIntents } from "./useControlIntents";
 import { type ModelPickerTarget, errorMessage } from "../types";
@@ -63,7 +63,7 @@ export function useModelSelection({
 }) {
   const [modelPickerTarget, setModelPickerTarget] = useState<ModelPickerTarget | null>(null);
   const [desktopDraftModel, setDesktopDraftModel] = useState<DesktopDraftModel>();
-  const [directory] = useState(() => createModelDirectory());
+  const [directory] = useState(() => createModelDirectory(browserApi, isDesktopRuntime()));
   useSyncExternalStore(directory.subscribe, directory.revision);
   const [modelPreferenceRetry, setModelPreferenceRetry] = useState<string | null>(null);
   const modelSelectionIntent = useRef<Extract<BrowserControlIntentCommand, { readonly kind: "model_selection" }> | null>(null);
@@ -109,30 +109,18 @@ export function useModelSelection({
   const draftSource = draftChoice === undefined ? undefined
     : directoryValue(view.sources)?.sources.find(source => source.name === draftChoice.name);
   const draftSourceKey = draftSource === undefined ? undefined : modelSourceKey(draftSource.kind, draftSource.name);
-  const draftGroup = draftSourceKey === undefined ? undefined : view.groups.get(draftSourceKey);
-  const chosenCatalog = directoryValue(draftGroup);
-  const draftModelCatalog = draftChoice === undefined ? (draftSessionOpen ? activeCatalog : null)
-    : chosenCatalog === undefined ? null
-      : { ...chosenCatalog, currentModelId: draftChoice.modelId, defaultModelNotice: undefined };
-  // 预选只在原候选仍被目录确认时可发送；刷新或能力失效不得沿用旧缓存。
-  const suggestionCurrent = !draftChoice?.fromDirectory ||
-    (suggested?.name === draftChoice.name && suggested?.modelId === draftChoice.modelId);
-  const draftModelId = desktopDraft
-    ? !suggestionCurrent ? null : chosenCatalog?.models.find(model => model.id === draftChoice?.modelId && model.selectable)?.id ?? null
-    : draftModelCatalog?.models.find(model =>
-        model.id === draftModelCatalog.currentModelId && model.selectable)?.id ?? null;
-  let draftModelError = draftSessionOpen && draftChoice === undefined
-    ? desktopDraft && view.sources.kind !== "failed" ? null : directoryError(view)
-    : null;
-  if (draftChoice !== undefined && draftModelId === null
-    && view.sources.kind === "ready" && (draftSource === undefined || draftGroup?.kind === "ready" || draftGroup?.kind === "failed")) {
-    draftModelError = "The selected model is unavailable. Choose another model.";
-  }
-  // A Home without any provider connection reports no sources; the draft then asks for a
-  // connection instead of repeating the catalog failure copy.
-  const draftProvidersEmpty = draftSessionOpen && view.sources.kind === "ready"
-    && (directoryValue(view.sources)?.sources.length ?? 0) === 0;
-  if (draftProvidersEmpty) draftModelError = null;
+  const desktopSelection = desktopDraft ? desktopDraftCatalog(view, draftChoice) : undefined;
+  const draftModelCatalog = desktopSelection ? desktopSelection.catalog : draftSessionOpen ? activeCatalog : null;
+  const readyDefault = draftSessionOpen && view.sources.kind === "ready" && view.current.kind === "ready" ? view.current.value : null;
+  const draftModelId = desktopSelection ? desktopSelection.modelId : readyDefault?.models.find(model =>
+    model.id === readyDefault.currentModelId && model.selectable)?.id ?? null;
+  const draftProvidersEmpty = draftSessionOpen && view.sources.kind === "ready" && view.sources.value.sources.length === 0;
+  const draftModelError = desktopSelection ? desktopSelection.error : draftSessionOpen && !draftProvidersEmpty ? directoryError(view) : null;
+  const draftModelLoading = desktopSelection ? desktopSelection.loading : !draftProvidersEmpty && draftModelError === null
+    && (view.sources.kind !== "ready" || view.current.kind === "loading" || view.current.kind === "idle");
+  const draftModelName = draftModelId !== null
+    ? draftModelCatalog?.models.find(model => model.id === draftModelId)?.displayName ?? draftModelId
+    : draftModelLoading ? "Loading models…" : draftModelError ? "Model unavailable" : "Choose model";
 
   const chooseModel = useCallback(
     async (picker: ModelPickerTarget, key: string, model: BrowserModelOption, catalog: BrowserModelCatalog): Promise<void | "pending"> => {
@@ -239,7 +227,7 @@ export function useModelSelection({
     [directory, draftGoalId, onRefreshSession, onSetCommandError, control.submit, control.verify, persistAsDefault],
   );
 
-  const verifyPendingModelSelection = useCallback(async (): Promise<void> => {
+  const verifyPendingModelSelection = useCallback(async (): Promise<boolean | undefined> => {
     const pending = pendingVerificationRef.current;
     if (pending === null || pending.checking) return;
     const checking = { ...pending, checking: true };
@@ -260,11 +248,11 @@ export function useModelSelection({
       setPendingVerification(null);
       setModelPreferenceRetry(pending.intent.persistAsDefault ? pending.intent.modelId : null);
       if (active.current !== null && modelDirectoryKey(active.current) === pending.targetKey) {
-        setModelPickerTarget(null);
         onSetCommandError(pending.intent.persistAsDefault
           ? "Model switched, but the new Goal default could not be confirmed."
           : null);
         await onRefreshSession();
+        return true;
       }
       return;
     }
@@ -323,7 +311,11 @@ export function useModelSelection({
     draftModelId,
     draftModelConnectionName: desktopDraft ? (draftChoice === undefined ? undefined : draftModelCatalog?.name) : undefined,
     draftModelError,
+    draftModelName,
+    draftModelLoading,
     draftProvidersEmpty,
+    rejectDraftCatalog: (name: string | undefined, error: string) =>
+      target?.kind === "draft" && directory.rejectDraftCatalog(target, name, error),
     directoryView: desktopDraft && draftChoice === undefined
       ? { ...view, current: { kind: "idle" as const }, currentSource: undefined }
       : draftChoice !== undefined && draftModelCatalog !== null

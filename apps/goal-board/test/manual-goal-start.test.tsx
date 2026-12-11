@@ -51,7 +51,7 @@ test("首次发送丢失响应时只查原收据；明确未受理才原样重�
       entry = useRunCommands({
         control, session: null, draftGoalId: React.useRef<string | null>(null), draftSessionOpen: true,
         draftModelId: model, draftModelConnectionName: "fixture-connection",
-        onOpenModelPicker: () => {}, onDraftCreated: id => opened.push(id), onRefreshSession: async () => {}, onRefreshGoals: async () => {},
+        onOpenModelPicker: () => {}, onDraftCatalogRejected: () => false, onDraftCreated: id => opened.push(id), onRefreshSession: async () => {}, onRefreshGoals: async () => {},
       });
       return null;
     }

@@ -183,6 +183,7 @@ export function GoalSession({
     draftModelError,
     draftProvidersEmpty,
     draftModelName,
+    draftModelLoading,
     loadDraftDefault,
   } = useGoalSessionContext();
   const goalInfoOpen = detailsTarget !== null;
@@ -202,7 +203,7 @@ export function GoalSession({
     ? "Add a provider in Settings, then choose a model."
     : draftModelError !== null
       ? "Model selection is unavailable. Select Retry or choose another model."
-      : draftModelCatalog === null
+      : draftModelLoading
         ? "Still loading models. Send your message when a model is ready."
         : "Choose an available model before sending.";
 
@@ -656,6 +657,7 @@ export function GoalSession({
                     {thinkingEffortControl}
                     {!desktop && <CurrentModelControl
                       label={draftStartRecovery?.modelId ?? draftModelName}
+                      unavailable={draftModelError !== null}
                       enabled={!commandBusy && !draftStartRecovery}
                       onClick={() => setModelPickerTarget({ kind: "draft" })}
                     />}
@@ -664,7 +666,7 @@ export function GoalSession({
                 sendControls={desktop && <>
                   <div className="desktop-context-slot" />
                   <div className="desktop-model-slot">
-                    <CurrentModelControl label={draftStartRecovery?.modelId ?? draftModelName} enabled={!commandBusy && !draftStartRecovery}
+                    <CurrentModelControl label={draftStartRecovery?.modelId ?? draftModelName} unavailable={draftModelError !== null} enabled={!commandBusy && !draftStartRecovery}
                       onClick={() => setModelPickerTarget({ kind: "draft" })} />
                   </div>
                   <div className="desktop-stop-slot" />

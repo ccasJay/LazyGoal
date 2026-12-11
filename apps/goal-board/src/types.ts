@@ -343,6 +343,7 @@ export function errorMessage(error: unknown): string {
       case "model_selection_required": return "Choose an available model for this Goal before sending.";
       case "reasoning_effort_unsupported": return "This model does not support the selected thinking effort.";
       case "model_switch_not_allowed": return "This Run cannot change models at its current step.";
+      case "model_catalog_timeout": return "Loading models timed out. Check the connection and retry.";
       case "model_catalog_authentication": return "Model catalog authentication failed. Check the provider credentials.";
       case "model_catalog_permission": return "The provider denied access to its model catalog.";
       case "model_catalog_protocol": return "The provider returned an invalid model catalog.";

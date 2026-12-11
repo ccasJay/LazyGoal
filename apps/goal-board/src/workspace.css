@@ -282,7 +282,6 @@
 .settings-segmented > button:is([aria-pressed="true"], [data-state="checked"]) { border-color: var(--accent-border); }
 .settings-segmented > button > span { display: none; }
 .settings-value { color: var(--text); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
-.settings-credential-mask { font: var(--font-size-xs) ui-monospace, SFMono-Regular, Menlo, monospace; }
 .settings-readonly-note { margin: 10px 0 0; padding: 8px 10px; background: var(--surface); color: var(--text-secondary); font-size: var(--font-size-xs); line-height: 1.5; }
 .settings-readonly-note code, .settings-diagnostics code { color: var(--text); font: var(--font-size-xs) ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 .settings-diagnostics { margin: 0 0 12px; padding: 8px 10px; border: var(--border-width) solid var(--danger); background: var(--panel); }

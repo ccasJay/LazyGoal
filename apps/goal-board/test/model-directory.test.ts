@@ -193,3 +193,92 @@ test("草稿只预选受信端点的精确推荐项或唯一已证实能力的�
   assert.equal(initialDraftModel(view([{ ...fav, selectable: false }])), undefined);
   assert.equal(initialDraftModel(view([{ ...fav, contextWindowTokens: 0 }])), undefined);
 });
+
+
+test("a desktop draft uses one named catalog per provider and never sends from a stale catalog", async () => {
+  const { createModelDirectory, desktopDraftCatalog } = await directoryModule();
+  const draft = { kind: "draft", generation: 1 } as const;
+  const choice = { name: "main", modelId: "manual" };
+  const calls: (string | undefined)[] = [];
+  let live = catalog("main", "manual");
+  let outage = false;
+  const directory = createModelDirectory({
+    async listModelSources() { return { sources: [primary, secondary] }; },
+    async listModels(target) {
+      calls.push(target?.name);
+      if (target?.name === "go" || outage) throw new Error("offline");
+      return live;
+    },
+  }, true);
+  directory.activate(draft);
+  const state = (selected?: typeof choice) => desktopDraftCatalog(directory.view(draft), selected);
+  assert.equal(state().loading, true);
+  await setImmediate();
+  assert.deepEqual(calls, ["main", "go"]);
+  assert.equal(state().loading, false);
+  assert.equal(state().error, null, "one failed provider does not block another");
+  assert.equal(state().modelId, null, "availability alone never picks the first row");
+  assert.equal(state(choice).modelId, "manual");
+  assert.equal(directory.rejectDraftCatalog(draft, "main", "Catalog unavailable."), true);
+  assert.equal(state(choice).error, "Catalog unavailable.");
+  assert.equal(state(choice).modelId, null);
+  assert.throws(() => directory.selectionConnectionVersion(draft, live));
+  outage = true;
+  directory.retryGroup(draft, primary);
+  assert.equal(state(choice).loading, true);
+  await setImmediate();
+  assert.notEqual(state(choice).error, null);
+  assert.equal(state(choice).loading, false);
+  outage = false;
+  directory.retryGroup(draft, primary);
+  await setImmediate();
+  assert.equal(state(choice).modelId, "manual");
+  live = catalog("main", "different-id");
+  directory.refresh(draft);
+  await setImmediate();
+  assert.equal(state(choice).modelId, null);
+  assert.match(state(choice).error ?? "", /choose another model/i);
+  assert.equal(calls.includes(undefined), false);
+});
+
+test("a hung catalog or source request reaches a retryable deadline, while explicit cancellation stays cancelled", async t => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { hash: "#test-access" } } });
+  try {
+    const { browserApi, BrowserApiError } = await import("../src/api");
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.method(globalThis, "fetch", (_url: unknown, { signal }: { signal: AbortSignal }) =>
+      new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError")))));
+    for (const read of [browserApi.listModelSources, browserApi.listModels]) {
+      const timeout = assert.rejects(read(), (error: unknown) => error instanceof BrowserApiError && error.code === "model_catalog_timeout");
+      t.mock.timers.tick(15_000);
+      await timeout;
+      const cancel = new AbortController();
+      const cancelled = assert.rejects(read(undefined, cancel.signal), { name: "AbortError" });
+      cancel.abort();
+      await cancelled;
+    }
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "window", descriptor);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+
+test("a web draft invalidates its actual default provider when the server rejects the unnamed selection", async () => {
+  const { createModelDirectory, modelSourceKey } = await directoryModule();
+  const draft = { kind: "draft", generation: 1 } as const;
+  const directory = createModelDirectory({
+    async listModelSources() { return allSources; },
+    async listModels(target) { return catalog(target?.name ?? "main", "previous"); },
+  });
+  directory.activate(draft);
+  await setImmediate();
+  assert.equal(directory.rejectDraftCatalog(draft, undefined, "Refresh the catalog."), true);
+  assert.equal(directory.view(draft).current.kind, "failed");
+  assert.equal(directory.view(draft).groups.get(modelSourceKey("openai", "main"))?.kind, "failed");
+  assert.equal(directory.view(draft).groups.get(modelSourceKey("opencode-go", "go"))?.kind, "ready");
+  directory.refresh(draft);
+  await setImmediate();
+  assert.equal(directory.view(draft).current.kind, "ready");
+});
