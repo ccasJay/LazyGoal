@@ -92,6 +92,20 @@ npm --prefix apps/desktop run ui:session -- capture --frames 5 --interval-ms 250
 
 命令返回本次截图与 `manifest.json` 的路径。清单记录实际采集时刻及动作时间；带动作时首帧在触发前、末帧在动作命令完成后，中间各帧不保证捕获每次重绘。默认 5 帧、间隔 250 ms；可选 2–20 帧、100–2000 ms，请求跨度不超过 10 秒，实际耗时可能更长。
 
+#### 会话证据索引
+
+会话目录的 `timeline.jsonl` 按已受理命令追加：`observe`、单个动作、`capture`、`resize`。仅取控件树的 `snapshot`、开关会话与窗口准备不记步；并发被拒绝的命令也不占序号。索引不保存输入值或按键内容，截图、控件树及上游 WDIO 诊断仍可能显示测试内容，只使用合成数据。
+
+按 `seq` 分组，`at` 是记录时间，`command`、`action` 标识命令和适用的控件引用，`manifest` 从会话目录相对定位，不复制帧与窗口读数。同一序号有以下记录：
+
+- `begin` 预留清单路径；有动作时此时尚未发送（`not-issued`）。
+- `issuing` 在调用驱动前落盘，表示动作可能已发送（`unknown`），不证明驱动已收到。
+- `end` 在完整写出最终清单后追加。`actionStatus` 区分无动作（`none`）、未送出（`not-issued`）、驱动确认（`ok`）、已知拒绝或实测不符（`rejected`）和结果未确认（`unknown`）；不判断业务目标是否达成。`evidenceStatus` 独立记录 `complete`、`partial` 或 `failed`。动作未知时也可能有完整截图；动作确认后采集仍可能失败。
+
+中断后，没有 `end` 就查看最后一条记录和现存清单；初始 `incomplete` 清单若尚未更换，不确认动作结果或列出所有落盘文件。若最后一行写到一半，保留并读取之前的完整行，另开会话后再操作。超时、掉线和写盘中断都不会自动重放；请先观察，再判断动作是否需要重试。
+
+#### 启动与关闭
+
 `open` 默认从没有 Provider、登记项目或 Goal 的临时 Home 启动，便于验收首次配置。只看已有界面时，可任选一个场景跳过手工准备：
 
 ```bash
@@ -104,7 +118,7 @@ npm --prefix apps/desktop run ui:session -- open --scenario goal-ready
 
 每次只打开一个会话；下一次 `open` 要先 `close`。场景可和 `--no-build` 一起使用，产物仍须与干净的当前 HEAD 匹配。本次场景写入会话及截图清单，准备失败会报告步骤并保留可取得的证据。若要手工检验首次连接，使用默认 `open`，在 **Settings → AI** 添加 OpenAI compatible 连接，端点 `http://127.0.0.1:9/v1`、占位密钥 `harness-key`、模型 `harness-model`。不要使用个人凭据。
 
-完成或失败都要关闭会话，再跑固定回归。关闭后临时 Home 与项目被清除，截图、`snapshot.txt` 和清单保留在 `apps/desktop/ui-harness/.artifacts/sessions/<id>/`。
+完成或失败都要关闭会话，再跑固定回归。关闭后临时 Home 与项目被清除，截图、`snapshot.txt`、清单和 `timeline.jsonl` 保留在 `apps/desktop/ui-harness/.artifacts/sessions/<id>/`。
 
 ```bash
 npm --prefix apps/desktop run ui:session -- close

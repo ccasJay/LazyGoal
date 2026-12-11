@@ -86,6 +86,8 @@ WebdriverIO 以 embedded 方式启动 `.app/Contents/MacOS/lazygoal-desktop`，�
 
 固定的 `wdio run` 用例在断言结束后退出；[WDIO Session](../README.md#wdio-session) 保持同一测试窗口，让外部 Agent 操作一步、读取新画面，再决定下一步。逐帧采样只说明实际捕获时刻的画面。 测试会话对当前可编辑的 textarea 一次替换字面文本并派发输入事件，键盘动作单独发送；此桥仅运行在隔离的验收工具中，不加入正式应用。
 
+[会话证据索引](../README.md#会话证据索引) 在命令独占锁内追加，动作调用前先记录可能发送，最终清单落盘后才记录结束。索引与证据留在会话产物目录，关闭时只释放进程及临时状态；既不恢复执行也不保存业务状态。
+
 Linux 预览的 WDIO 独立入口使用外部 `tauri-driver` 和 `WebKitWebDriver`，在临时 X11 会话中测试解包后的原始生产程序。它不加载内嵌驱动、测试 IPC 或项目场景。见 [Linux 原生窗口验收](../README.md#linux-启动预览webdriverio)。
 
 ## 边界与限制
