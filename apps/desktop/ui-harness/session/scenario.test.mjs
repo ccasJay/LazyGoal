@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { createWorkspace } from "../support/workspace.mjs";
@@ -110,11 +111,17 @@ test("default startup performs no provider, project or Goal preparation", async 
   await assert.rejects(prepareScenario(() => assert.fail(), "https://example.invalid"), /Unknown offline UI scenario/);
 });
 
-test("prepared modes share the same offline provider and project, only goal-ready sends once", async t => {
+test("prepared modes use the canonical registered folder even when the fixture path is an alias", async t => {
   const workspace = await fixtureWorkspace(t);
+  // The chooser can return an alias, but the registry stores the canonical directory.
+  const registeredDirectory = await realpath(workspace.projectB);
+  const alias = join(workspace.root, "linked-project-b");
+  await symlink(registeredDirectory, alias, "dir");
+  assert.notEqual(alias, await realpath(alias));
+
   for (const scenario of ["project-ready", "goal-ready"]) {
-    const actor = fixtureActor(workspace.projectB);
-    await prepareScenario(actor.call, scenario, workspace);
+    const actor = fixtureActor(registeredDirectory);
+    await prepareScenario(actor.call, scenario, { ...workspace, projectB: alias });
     assert.deepEqual(actor.sent, scenario === "goal-ready" ? [intent] : []);
     assert.equal(actor.requests.filter(entry => entry[0] === "PATCH").length, 1);
     assert.equal(actor.requests.some(([, path]) => path.endsWith("/goals/g1")), scenario === "goal-ready");
@@ -123,11 +130,12 @@ test("prepared modes share the same offline provider and project, only goal-read
 
 test("a ready-looking but incomplete window fails without replay, and non-loopback sidecar is rejected before fetch", async t => {
   const workspace = await fixtureWorkspace(t);
-  const pending = fixtureActor(workspace.projectB, { metricReady: false });
+  const registeredDirectory = await realpath(workspace.projectB);
+  const pending = fixtureActor(registeredDirectory, { metricReady: false });
   await assert.rejects(prepareScenario(pending.call, "goal-ready", workspace), /waiting for the saved Goal, reply and metrics/);
   assert.deepEqual(pending.sent, [intent]);
 
-  const remote = fixtureActor(workspace.projectB, { wrongOrigin: true });
+  const remote = fixtureActor(registeredDirectory, { wrongOrigin: true });
   const failure = await prepareScenario(remote.call, "project-ready", workspace).then(assert.fail, error => error.message);
   assert.match(failure, /saving the offline model/);
   assert.doesNotMatch(failure, /fixture-never-log|example\.invalid/);
