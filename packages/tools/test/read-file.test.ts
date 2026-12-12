@@ -19,6 +19,7 @@ import {
     READ_FILE_TOOL_ID,
     type ReadFileOutput,
 } from "../src/index";
+import { computeCanonicalDigest, encodeCursor } from "../src/internal/cursor";
 
 function asJsonValue(value: unknown): JsonValue {
     return JSON.parse(JSON.stringify(value)) as JsonValue;
@@ -129,6 +130,47 @@ test("ReadFileTool 字符截断与行内续读游标", async () => {
             assert.equal(out2.text.includes("second"), true);
             assert.equal(out2.eof, true);
             assert.equal(out2.truncated, false);
+        }
+    } finally {
+        await rm(workspaceRoot, { recursive: true, force: true });
+    }
+});
+
+test("ReadFileTool 长行跨多页续读时游标逐页推进，换行后从行首继续", async () => {
+    const workspaceRoot = await mkdtemp(join(tmpdir(), "lazygoal-read-file-"));
+
+    try {
+        const tool = new ReadFileTool(workspaceRoot);
+        const path = "long.txt";
+        for (const ending of ["\n", "\r\n", ""]) {
+            const suffix = ending ? ending + "尾行" : "";
+            await writeFile(join(workspaceRoot, path), "skip\n甲乙丙丁戊己庚辛" + suffix, "utf8");
+            const pages = ending ? ["甲乙丙", "丁戊己", "庚辛\n", "尾行"] : ["甲乙丙", "丁戊己", "庚辛"];
+            const cursors = new Set<string>();
+            let cursor: string | undefined;
+            let line = 2;
+            for (const [index, text] of pages.entries()) {
+                const result = await tool.execute({
+                    actionId: "page-" + index,
+                    input: { path, startLine: 2, maxChars: 3, ...(cursor ? { cursor } : {}) },
+                });
+                assert.equal(result.kind, "success");
+                const output = result.output as unknown as ReadFileOutput;
+                const last = index === pages.length - 1;
+                assert.equal(output.text, text);
+                assert.equal(output.startLine, line);
+                assert.equal(output.endLine, line);
+                assert.equal(output.eof, last);
+                assert.equal(output.truncated, !last);
+                cursor = output.nextCursor;
+                if (last) {
+                    assert.equal(cursor, undefined);
+                } else {
+                    assert.ok(cursor && !cursors.has(cursor));
+                    cursors.add(cursor);
+                }
+                if (text.endsWith("\n")) line++;
+            }
         }
     } finally {
         await rm(workspaceRoot, { recursive: true, force: true });
@@ -304,13 +346,22 @@ test("ReadFileTool 支持倒置行号自愈、路径归一化与损坏游标平�
         }
 
         // 3. 损坏游标平滑降级：不抛 INVALID_CURSOR，退回到按 startLine 正常读取
-        const degradedResult = await tool.execute({
-            actionId: "act-corrupted-cursor",
-            input: { path: "demo.txt", startLine: 3, endLine: 4, cursor: "corrupted-cursor-payload" },
-        });
-        assert.equal(degradedResult.kind, "success");
-        if (degradedResult.kind === "success") {
+        const range = { path: "demo.txt", startLine: 3, endLine: 4 };
+        const binding = { toolId: READ_FILE_TOOL_ID, queryDigest: computeCanonicalDigest(range) };
+        for (const cursor of [
+            "corrupted-cursor-payload",
+            encodeCursor({ ...binding, nextLine: 2, charOffsetInLine: 0 }),
+            encodeCursor({ ...binding, nextLine: 5, charOffsetInLine: 0 }),
+            encodeCursor({ ...binding, nextLine: 3, charOffsetInLine: -1 }),
+            encodeCursor({ ...binding, nextLine: 3, charOffsetInLine: "1" }),
+        ]) {
+            const degradedResult = await tool.execute({
+                actionId: "act-corrupted-cursor",
+                input: { ...range, cursor },
+            });
+            assert.equal(degradedResult.kind, "success");
             const output = degradedResult.output as unknown as ReadFileOutput;
+            assert.equal(output.text, "Line 3\nLine 4\n");
             assert.equal(output.startLine, 3);
             assert.equal(output.endLine, 4);
             assert.match(degradedResult.summary ?? "", /cursor degraded to line range/);
