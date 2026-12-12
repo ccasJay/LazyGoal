@@ -13,6 +13,7 @@ import type {
     TrajectoryEventType,
 } from "./trajectory";
 import { freezeTrajectoryEvent } from "./trajectory";
+import { matchesExpandedContextObservation } from "./context-observation-source";
 import type { ContextLookupResult } from "./context-retrieval";
 
 /** Evidence Gate 校验失败的稳定错误码。 */
@@ -148,6 +149,17 @@ export function validateContextLookupSourceReferences(
         const sourceIndex = indexByRun.get(source.runId);
         if (sourceIndex === undefined || source.committedThroughSequence > sourceIndex.committedThroughSequence) {
             throw new EvidenceGateError("Context Lookup source boundary is unknown or uncommitted");
+        }
+    }
+
+    const expanded = result.expandedSource;
+    if (expanded?.kind === "event") {
+        const sourceIndex = expanded.runId === undefined ? undefined : indexByRun.get(expanded.runId);
+        const boundary = result.sourceRunBoundaries?.find(source => source.runId === expanded.runId);
+        if (sourceIndex === undefined || boundary === undefined || !matchesExpandedContextObservation(
+            expanded, [...sourceIndex.events.values()].filter(event => event.sequence <= boundary.committedThroughSequence),
+        )) {
+            throw new EvidenceGateError("Expanded observation does not match its committed source");
         }
     }
 

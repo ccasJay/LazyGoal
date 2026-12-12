@@ -811,7 +811,7 @@ var require_SystemContextLookupInput_validator = __commonJS({
         if (data.limit !== void 0) {
           let data3 = data.limit;
           if (!(typeof data3 == "number" && (!(data3 % 1) && !isNaN(data3)) && isFinite(data3))) {
-            const err8 = { instancePath: instancePath + "/limit", schemaPath: "#/definitions/PositiveInteger/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+            const err8 = { instancePath: instancePath + "/limit", schemaPath: "#/definitions/ContextLookupExpandSize/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
             if (vErrors === null) {
               vErrors = [err8];
             } else {
@@ -820,8 +820,8 @@ var require_SystemContextLookupInput_validator = __commonJS({
             errors++;
           }
           if (typeof data3 == "number" && isFinite(data3)) {
-            if (data3 < 1 || isNaN(data3)) {
-              const err9 = { instancePath: instancePath + "/limit", schemaPath: "#/definitions/PositiveInteger/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+            if (data3 > 8192 || isNaN(data3)) {
+              const err9 = { instancePath: instancePath + "/limit", schemaPath: "#/definitions/ContextLookupExpandSize/maximum", keyword: "maximum", params: { comparison: "<=", limit: 8192 }, message: "must be <= 8192" };
               if (vErrors === null) {
                 vErrors = [err9];
               } else {
@@ -829,14 +829,23 @@ var require_SystemContextLookupInput_validator = __commonJS({
               }
               errors++;
             }
+            if (data3 < 1 || isNaN(data3)) {
+              const err10 = { instancePath: instancePath + "/limit", schemaPath: "#/definitions/ContextLookupExpandSize/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+              if (vErrors === null) {
+                vErrors = [err10];
+              } else {
+                vErrors.push(err10);
+              }
+              errors++;
+            }
           }
         }
       } else {
-        const err10 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err11 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err10];
+          vErrors = [err11];
         } else {
-          vErrors.push(err10);
+          vErrors.push(err11);
         }
         errors++;
       }

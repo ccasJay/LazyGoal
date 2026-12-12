@@ -12,6 +12,7 @@ import type {
     NativeTextAnswerExchange,
     NativeToolCallExchange,
 } from "../../model-view/src/index";
+import { readExpandableContextObservation } from "../../runtime/src/context-observation-source";
 import { TrajectoryEventProjector } from "./trajectory-event-projector";
 
 /**
@@ -231,6 +232,10 @@ function settleAction(
         result: {
             actionId,
             sourceSequence: observation.sequence,
+            ...(started?.eventType === "tool_started" && started.payload.toolId === "read_file"
+                && readExpandableContextObservation(events, observation) !== undefined
+                ? { sourceRef: `event:${observation.runId}:${observation.sequence}` }
+                : {}),
             observation: projected.observation,
             ...(revision === undefined ? {} : {
                 revision: {

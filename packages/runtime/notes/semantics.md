@@ -6,6 +6,7 @@
 | --- | --- | --- | --- |
 | Run 推理档位 | 当前 Run 的档位随快照恢复，新 Run 使用本次续接输入的档位。 | [Goal Runtime](../README.md) | [源码](../src/goal-coordinator.ts) |
 | Goal | 可恢复的会话聚合。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
+| Context Lookup | 同一 Goal 内的有界历史查询；来源展开只访问已提交且可展开的内容，不重新执行工具。 | [Goal Runtime](../README.md) | [查询与提交](../src/context-retrieval.ts) |
 | Work Trigger material | `work.submitted` 的 `material` 只承载原始文本；Goal 配置与工具集由 Worker Runtime 和 Supervisor 分别提供，权限档位属于 workspace 且不从 Trigger payload 注入。 | [Goal Runtime](../README.md) | [Trigger 契约](../src/trigger.ts)、[Goal 定义](../src/domain.ts)、[Worker Goal 构造](../../../apps/goal-server/src/runtime/worker-process.ts) |
 | Goal 目录扫描 | 正式快照目录的摘要边界：历史扫描返回可解码摘要与不可解码快照数量，可恢复扫描保持损坏即拒绝。 | [Goal Runtime](../README.md) | [Goal Store 端口](../src/goal-store.ts) |
 | Run | Goal 内的一次执行边界。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |

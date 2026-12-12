@@ -128,6 +128,8 @@ export interface GoalSourceEnvelope {
     }[];
     /** 按 Run 分组的 Trajectory 事件。 */
     readonly eventsByRun: ReadonlyMap<string, readonly ContextRetrievalTrajectoryEvent[]>;
+    /** 宿主已授权展开的成功观察正文；仅按 Run 与提交序号定位，不存储于索引。 */
+    readonly readObservation?: (runId: string, sequence: number) => string | undefined;
 }
 
 /**
@@ -190,7 +192,8 @@ export function buildGoalContextIndex(envelope: GoalSourceEnvelope): GoalContext
     for (const run of envelope.runs) {
         const events = envelope.eventsByRun.get(run.runId) ?? [];
         // 严格遵守边界，过滤未提交 tail
-        const committedEvents = events.filter((e) => e.sequence <= run.committedThroughSequence);
+        const committedEvents = events.filter((event) => event.goalId === envelope.goalId
+            && event.runId === run.runId && event.sequence > 0 && event.sequence <= run.committedThroughSequence);
 
         const stageEntries = new Map<string, {
             target: string;
