@@ -12,7 +12,7 @@ var require_SessionMetricsValues_validator = __commonJS({
   "SessionMetricsValues-validator.cjs"(exports, module) {
     module.exports = validate10;
     module.exports.default = validate10;
-    var schema12 = { "type": "object", "properties": { "stepCount": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "reportedCalls": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "missingCalls": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "inputTokens": { "type": ["number", "null"] }, "outputTokens": { "type": ["number", "null"] }, "coverage": { "$ref": "#/definitions/MetricsCoverage" }, "cacheMeasuredCalls": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "cacheExcludedCalls": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "cacheHitRate": { "type": ["number", "null"] }, "throughputMeasuredCalls": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "throughputExcludedCalls": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "tokensPerSecond": { "type": ["number", "null"] } }, "required": ["stepCount", "reportedCalls", "missingCalls", "inputTokens", "outputTokens", "coverage", "cacheMeasuredCalls", "cacheExcludedCalls", "cacheHitRate", "throughputMeasuredCalls", "throughputExcludedCalls", "tokensPerSecond"], "additionalProperties": false, "description": "\u5355\u4E2A Run \u4E0E\u5168\u4F1A\u8BDD\u5171\u4EAB\u7684\u6A21\u578B\u7528\u91CF\u5B57\u6BB5\u3002" };
+    var schema12 = { "type": "object", "properties": { "stepCount": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "reportedCalls": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "missingCalls": { "type": "integer", "description": "\u5DF2\u77E5\u4F46\u672A\u8BA1\u5165\u7D2F\u8BA1\u7684\u8C03\u7528\u6570\uFF0C\u5305\u62EC\u5931\u8D25\u3001\u53D6\u6D88\u3001\u7528\u91CF\u4E0D\u53EF\u7528\u53CA\u91C7\u96C6\u7F3A\u53E3\u3002", "maximum": 9007199254740991, "minimum": 0 }, "inputTokens": { "type": ["number", "null"], "description": "\u5DF2\u8BA1\u5165\u8C03\u7528\u7684\u7D2F\u8BA1\u8F93\u5165\uFF1B\u6CA1\u6709\u4E0A\u62A5\u6837\u672C\u65F6\u4E3A null\u3002" }, "outputTokens": { "type": ["number", "null"], "description": "\u5DF2\u8BA1\u5165\u8C03\u7528\u7684\u7D2F\u8BA1\u8F93\u51FA\uFF1B\u6CA1\u6709\u4E0A\u62A5\u6837\u672C\u65F6\u4E3A null\u3002" }, "coverage": { "$ref": "#/definitions/MetricsCoverage" }, "cacheMeasuredCalls": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "cacheExcludedCalls": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "cachedInputTokens": { "anyOf": [{ "$ref": "#/definitions/CacheTokenCount" }, { "type": "null" }], "description": "\u53EF\u6D4B\u8C03\u7528\u4E2D\u547D\u4E2D\u7F13\u5B58\u7684\u8F93\u5165 Token \u603B\u6570\u3002\u4E0A\u62A5\u4E3A\u96F6\u65F6\u4FDD\u7559 0\uFF1B \u65E0\u53EF\u6D4B\u6837\u672C\u65F6\u4E3A null\uFF0C\u672A\u4F20\u8F93\u7CBE\u786E\u7F13\u5B58\u8BA1\u6570\u7684\u5FEB\u7167\u7701\u7565\u3002" }, "cacheMeasuredInputTokens": { "anyOf": [{ "$ref": "#/definitions/CacheTokenCount" }, { "type": "null" }], "description": "\u540C\u4E00\u6279\u53EF\u6D4B\u8C03\u7528\u7684\u603B\u8F93\u5165 Token\uFF0C\u4F5C\u4E3A\u547D\u4E2D\u7387\u5206\u6BCD\uFF0C\u4E0D\u542B\u7F13\u5B58\u72B6\u51B5\u672A\u77E5\u7684\u8F93\u5165\u3002 \u4E0E cachedInputTokens \u540C\u65F6\u8FD4\u56DE\uFF1B\u6CA1\u6709\u53EF\u6D4B\u6837\u672C\u65F6\u4E3A null\u3002" }, "cacheHitRate": { "type": ["number", "null"], "description": "\u547D\u4E2D Token \u603B\u6570\u9664\u4EE5\u53EF\u6D4B\u8F93\u5165 Token \u603B\u6570\uFF1B\u4E0D\u662F\u8BA1\u8D39\u6298\u6263\u3002" }, "throughputMeasuredCalls": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "throughputExcludedCalls": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "tokensPerSecond": { "type": ["number", "null"] } }, "required": ["stepCount", "reportedCalls", "missingCalls", "inputTokens", "outputTokens", "coverage", "cacheMeasuredCalls", "cacheExcludedCalls", "cacheHitRate", "throughputMeasuredCalls", "throughputExcludedCalls", "tokensPerSecond"], "additionalProperties": false, "description": "\u5355\u4E2A Run \u4E0E\u5168\u4F1A\u8BDD\u5171\u4EAB\u7684\u6A21\u578B\u7528\u91CF\u5B57\u6BB5\u3002" };
     var schema13 = { "type": "string", "enum": ["complete", "partial", "unavailable"], "description": "\u6307\u6807\u8986\u76D6\u5EA6\u5206\u7C7B\u3002" };
     var func2 = Object.prototype.hasOwnProperty;
     function validate11(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
@@ -343,10 +343,13 @@ var require_SessionMetricsValues_validator = __commonJS({
             }
           }
         }
-        if (data.cacheHitRate !== void 0) {
-          let data8 = data.cacheHitRate;
-          if (!(typeof data8 == "number" && isFinite(data8)) && data8 !== null) {
-            const err32 = { instancePath: instancePath + "/cacheHitRate", schemaPath: "#/properties/cacheHitRate/type", keyword: "type", params: { type: schema12.properties.cacheHitRate.type }, message: "must be number,null" };
+        if (data.cachedInputTokens !== void 0) {
+          let data8 = data.cachedInputTokens;
+          const _errs20 = errors;
+          let valid2 = false;
+          const _errs21 = errors;
+          if (!(typeof data8 == "number" && (!(data8 % 1) && !isNaN(data8)) && isFinite(data8))) {
+            const err32 = { instancePath: instancePath + "/cachedInputTokens", schemaPath: "#/definitions/CacheTokenCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
             if (vErrors === null) {
               vErrors = [err32];
             } else {
@@ -354,21 +357,18 @@ var require_SessionMetricsValues_validator = __commonJS({
             }
             errors++;
           }
-        }
-        if (data.throughputMeasuredCalls !== void 0) {
-          let data9 = data.throughputMeasuredCalls;
-          if (!(typeof data9 == "number" && (!(data9 % 1) && !isNaN(data9)) && isFinite(data9))) {
-            const err33 = { instancePath: instancePath + "/throughputMeasuredCalls", schemaPath: "#/properties/throughputMeasuredCalls/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
-            if (vErrors === null) {
-              vErrors = [err33];
-            } else {
-              vErrors.push(err33);
+          if (typeof data8 == "number" && isFinite(data8)) {
+            if (data8 > 9007199254740991 || isNaN(data8)) {
+              const err33 = { instancePath: instancePath + "/cachedInputTokens", schemaPath: "#/definitions/CacheTokenCount/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+              if (vErrors === null) {
+                vErrors = [err33];
+              } else {
+                vErrors.push(err33);
+              }
+              errors++;
             }
-            errors++;
-          }
-          if (typeof data9 == "number" && isFinite(data9)) {
-            if (data9 > 9007199254740991 || isNaN(data9)) {
-              const err34 = { instancePath: instancePath + "/throughputMeasuredCalls", schemaPath: "#/properties/throughputMeasuredCalls/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+            if (data8 < 0 || isNaN(data8)) {
+              const err34 = { instancePath: instancePath + "/cachedInputTokens", schemaPath: "#/definitions/CacheTokenCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
               if (vErrors === null) {
                 vErrors = [err34];
               } else {
@@ -376,8 +376,13 @@ var require_SessionMetricsValues_validator = __commonJS({
               }
               errors++;
             }
-            if (data9 < 0 || isNaN(data9)) {
-              const err35 = { instancePath: instancePath + "/throughputMeasuredCalls", schemaPath: "#/properties/throughputMeasuredCalls/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+          }
+          var _valid0 = _errs21 === errors;
+          valid2 = valid2 || _valid0;
+          if (!valid2) {
+            const _errs24 = errors;
+            if (data8 !== null) {
+              const err35 = { instancePath: instancePath + "/cachedInputTokens", schemaPath: "#/properties/cachedInputTokens/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
               if (vErrors === null) {
                 vErrors = [err35];
               } else {
@@ -385,31 +390,45 @@ var require_SessionMetricsValues_validator = __commonJS({
               }
               errors++;
             }
+            var _valid0 = _errs24 === errors;
+            valid2 = valid2 || _valid0;
           }
-        }
-        if (data.throughputExcludedCalls !== void 0) {
-          let data10 = data.throughputExcludedCalls;
-          if (!(typeof data10 == "number" && (!(data10 % 1) && !isNaN(data10)) && isFinite(data10))) {
-            const err36 = { instancePath: instancePath + "/throughputExcludedCalls", schemaPath: "#/properties/throughputExcludedCalls/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+          if (!valid2) {
+            const err36 = { instancePath: instancePath + "/cachedInputTokens", schemaPath: "#/properties/cachedInputTokens/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
             if (vErrors === null) {
               vErrors = [err36];
             } else {
               vErrors.push(err36);
             }
             errors++;
-          }
-          if (typeof data10 == "number" && isFinite(data10)) {
-            if (data10 > 9007199254740991 || isNaN(data10)) {
-              const err37 = { instancePath: instancePath + "/throughputExcludedCalls", schemaPath: "#/properties/throughputExcludedCalls/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
-              if (vErrors === null) {
-                vErrors = [err37];
+          } else {
+            errors = _errs20;
+            if (vErrors !== null) {
+              if (_errs20) {
+                vErrors.length = _errs20;
               } else {
-                vErrors.push(err37);
+                vErrors = null;
               }
-              errors++;
             }
-            if (data10 < 0 || isNaN(data10)) {
-              const err38 = { instancePath: instancePath + "/throughputExcludedCalls", schemaPath: "#/properties/throughputExcludedCalls/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+          }
+        }
+        if (data.cacheMeasuredInputTokens !== void 0) {
+          let data9 = data.cacheMeasuredInputTokens;
+          const _errs27 = errors;
+          let valid4 = false;
+          const _errs28 = errors;
+          if (!(typeof data9 == "number" && (!(data9 % 1) && !isNaN(data9)) && isFinite(data9))) {
+            const err37 = { instancePath: instancePath + "/cacheMeasuredInputTokens", schemaPath: "#/definitions/CacheTokenCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+            if (vErrors === null) {
+              vErrors = [err37];
+            } else {
+              vErrors.push(err37);
+            }
+            errors++;
+          }
+          if (typeof data9 == "number" && isFinite(data9)) {
+            if (data9 > 9007199254740991 || isNaN(data9)) {
+              const err38 = { instancePath: instancePath + "/cacheMeasuredInputTokens", schemaPath: "#/definitions/CacheTokenCount/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
               if (vErrors === null) {
                 vErrors = [err38];
               } else {
@@ -417,26 +436,145 @@ var require_SessionMetricsValues_validator = __commonJS({
               }
               errors++;
             }
+            if (data9 < 0 || isNaN(data9)) {
+              const err39 = { instancePath: instancePath + "/cacheMeasuredInputTokens", schemaPath: "#/definitions/CacheTokenCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+              if (vErrors === null) {
+                vErrors = [err39];
+              } else {
+                vErrors.push(err39);
+              }
+              errors++;
+            }
+          }
+          var _valid1 = _errs28 === errors;
+          valid4 = valid4 || _valid1;
+          if (!valid4) {
+            const _errs31 = errors;
+            if (data9 !== null) {
+              const err40 = { instancePath: instancePath + "/cacheMeasuredInputTokens", schemaPath: "#/properties/cacheMeasuredInputTokens/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+              if (vErrors === null) {
+                vErrors = [err40];
+              } else {
+                vErrors.push(err40);
+              }
+              errors++;
+            }
+            var _valid1 = _errs31 === errors;
+            valid4 = valid4 || _valid1;
+          }
+          if (!valid4) {
+            const err41 = { instancePath: instancePath + "/cacheMeasuredInputTokens", schemaPath: "#/properties/cacheMeasuredInputTokens/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+            if (vErrors === null) {
+              vErrors = [err41];
+            } else {
+              vErrors.push(err41);
+            }
+            errors++;
+          } else {
+            errors = _errs27;
+            if (vErrors !== null) {
+              if (_errs27) {
+                vErrors.length = _errs27;
+              } else {
+                vErrors = null;
+              }
+            }
+          }
+        }
+        if (data.cacheHitRate !== void 0) {
+          let data10 = data.cacheHitRate;
+          if (!(typeof data10 == "number" && isFinite(data10)) && data10 !== null) {
+            const err42 = { instancePath: instancePath + "/cacheHitRate", schemaPath: "#/properties/cacheHitRate/type", keyword: "type", params: { type: schema12.properties.cacheHitRate.type }, message: "must be number,null" };
+            if (vErrors === null) {
+              vErrors = [err42];
+            } else {
+              vErrors.push(err42);
+            }
+            errors++;
+          }
+        }
+        if (data.throughputMeasuredCalls !== void 0) {
+          let data11 = data.throughputMeasuredCalls;
+          if (!(typeof data11 == "number" && (!(data11 % 1) && !isNaN(data11)) && isFinite(data11))) {
+            const err43 = { instancePath: instancePath + "/throughputMeasuredCalls", schemaPath: "#/properties/throughputMeasuredCalls/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+            if (vErrors === null) {
+              vErrors = [err43];
+            } else {
+              vErrors.push(err43);
+            }
+            errors++;
+          }
+          if (typeof data11 == "number" && isFinite(data11)) {
+            if (data11 > 9007199254740991 || isNaN(data11)) {
+              const err44 = { instancePath: instancePath + "/throughputMeasuredCalls", schemaPath: "#/properties/throughputMeasuredCalls/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+              if (vErrors === null) {
+                vErrors = [err44];
+              } else {
+                vErrors.push(err44);
+              }
+              errors++;
+            }
+            if (data11 < 0 || isNaN(data11)) {
+              const err45 = { instancePath: instancePath + "/throughputMeasuredCalls", schemaPath: "#/properties/throughputMeasuredCalls/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+              if (vErrors === null) {
+                vErrors = [err45];
+              } else {
+                vErrors.push(err45);
+              }
+              errors++;
+            }
+          }
+        }
+        if (data.throughputExcludedCalls !== void 0) {
+          let data12 = data.throughputExcludedCalls;
+          if (!(typeof data12 == "number" && (!(data12 % 1) && !isNaN(data12)) && isFinite(data12))) {
+            const err46 = { instancePath: instancePath + "/throughputExcludedCalls", schemaPath: "#/properties/throughputExcludedCalls/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+            if (vErrors === null) {
+              vErrors = [err46];
+            } else {
+              vErrors.push(err46);
+            }
+            errors++;
+          }
+          if (typeof data12 == "number" && isFinite(data12)) {
+            if (data12 > 9007199254740991 || isNaN(data12)) {
+              const err47 = { instancePath: instancePath + "/throughputExcludedCalls", schemaPath: "#/properties/throughputExcludedCalls/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+              if (vErrors === null) {
+                vErrors = [err47];
+              } else {
+                vErrors.push(err47);
+              }
+              errors++;
+            }
+            if (data12 < 0 || isNaN(data12)) {
+              const err48 = { instancePath: instancePath + "/throughputExcludedCalls", schemaPath: "#/properties/throughputExcludedCalls/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+              if (vErrors === null) {
+                vErrors = [err48];
+              } else {
+                vErrors.push(err48);
+              }
+              errors++;
+            }
           }
         }
         if (data.tokensPerSecond !== void 0) {
-          let data11 = data.tokensPerSecond;
-          if (!(typeof data11 == "number" && isFinite(data11)) && data11 !== null) {
-            const err39 = { instancePath: instancePath + "/tokensPerSecond", schemaPath: "#/properties/tokensPerSecond/type", keyword: "type", params: { type: schema12.properties.tokensPerSecond.type }, message: "must be number,null" };
+          let data13 = data.tokensPerSecond;
+          if (!(typeof data13 == "number" && isFinite(data13)) && data13 !== null) {
+            const err49 = { instancePath: instancePath + "/tokensPerSecond", schemaPath: "#/properties/tokensPerSecond/type", keyword: "type", params: { type: schema12.properties.tokensPerSecond.type }, message: "must be number,null" };
             if (vErrors === null) {
-              vErrors = [err39];
+              vErrors = [err49];
             } else {
-              vErrors.push(err39);
+              vErrors.push(err49);
             }
             errors++;
           }
         }
       } else {
-        const err40 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err50 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err40];
+          vErrors = [err50];
         } else {
-          vErrors.push(err40);
+          vErrors.push(err50);
         }
         errors++;
       }

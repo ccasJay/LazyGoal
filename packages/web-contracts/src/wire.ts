@@ -2826,7 +2826,22 @@ export type BrowserGoalEvent =
 /** 指标覆盖度分类。 */
 export type MetricsCoverage = "complete" | "partial" | "unavailable";
 
-/** 单个 Run 与全会话共享的模型用量字段。 */
+/**
+ * 缓存汇总的非负安全整数计数；在可空字段中保留整数校验。
+ *
+ * @asType integer
+ * @minimum 0
+ * @maximum 9007199254740991
+ */
+export type CacheTokenCount = number;
+
+/**
+ * 单个 Run 与全会话共享的模型用量字段。
+ *
+ * @remarks
+ * Token 累计只合计已记录、成功返回且供应商上报用量的调用，不代表全部请求或账单。
+ * 缓存命中范围仅覆盖其中提供可用缓存分解的调用，与总体用量覆盖独立。
+ */
 export interface SessionMetricsValues {
     /** @asType integer
      * @maximum 9007199254740991
@@ -2836,11 +2851,14 @@ export interface SessionMetricsValues {
      * @maximum 9007199254740991
      * @minimum 0 */
     readonly reportedCalls: number;
-    /** @asType integer
+    /** 已知但未计入累计的调用数，包括失败、取消、用量不可用及采集缺口。
+     * @asType integer
      * @maximum 9007199254740991
      * @minimum 0 */
     readonly missingCalls: number;
+    /** 已计入调用的累计输入；没有上报样本时为 null。 */
     readonly inputTokens: number | null;
+    /** 已计入调用的累计输出；没有上报样本时为 null。 */
     readonly outputTokens: number | null;
     readonly coverage: MetricsCoverage;
     /** @asType integer
@@ -2851,6 +2869,17 @@ export interface SessionMetricsValues {
      * @maximum 9007199254740991
      * @minimum 0 */
     readonly cacheExcludedCalls: number;
+    /**
+     * 可测调用中命中缓存的输入 Token 总数。上报为零时保留 0；
+     * 无可测样本时为 null，未传输精确缓存计数的快照省略。
+     */
+    readonly cachedInputTokens?: CacheTokenCount | null;
+    /**
+     * 同一批可测调用的总输入 Token，作为命中率分母，不含缓存状况未知的输入。
+     * 与 cachedInputTokens 同时返回；没有可测样本时为 null。
+     */
+    readonly cacheMeasuredInputTokens?: CacheTokenCount | null;
+    /** 命中 Token 总数除以可测输入 Token 总数；不是计费折扣。 */
     readonly cacheHitRate: number | null;
     /** @asType integer
      * @maximum 9007199254740991
@@ -2897,8 +2926,7 @@ export interface SessionMetricsContextCapacity {
  * 当前工作窗口的占用结算。
  *
  * @remarks
- * 仅当当前 Run 最近一次模型调用已成功结算且使用当前模型时提供占用，不回退到
- * 更早调用，也不累加历史调用。`usedPercent` 以 `capacityTokens` 为基数；`source`
+ * 用当前模型在有效工作窗口内最近一次已结算调用估计占用，不累加历史调用。`usedPercent` 以 `capacityTokens` 为基数；`source`
  * 说明基数来自模型标称窗口还是用户配置。无适用结算时，快照仍可单独提供窗口容量。
  *
  * @example

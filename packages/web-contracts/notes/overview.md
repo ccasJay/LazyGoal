@@ -42,7 +42,7 @@ Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用
 
 `BrowserProgramActivityDetail` 是同一水位内按需读取的程序预览，不加入 Activity 页或实时流。正文带明确截断标记；子调用仅携带确切序号、工具名、状态及白名单摘要，并区分未知关联、未完整记录和已确认零条。
 
-会话指标 DTO 的 `tokensPerSecond` 表示应用观察到的端到端 Provider 请求输出速率；其分子使用 Provider 确认的输出 token，时间语义和测量覆盖由 [指标投影模块](../../session-metrics/notes/overview.md)定义。`contextCapacity` 独立携带模型窗口或用户配置的容量；`contextUsage` 仅在当前 Run 的最近一次模型调用成功结算且属于当前模型时提供，未结算时仍可以只提供容量。
+会话指标 DTO 同时提供 Goal 和各 Run 的已上报 Token 累计与用量覆盖。可选的 `cachedInputTokens` 和 `cacheMeasuredInputTokens` 携带同一批可测调用的命中量和输入总量。两者为 `null` 表示没有可测样本；缺省表示快照未传精确缓存计数。不得以全部已上报输入替代可测分母。`tokensPerSecond` 表示应用观察到的端到端 Provider 请求输出速率。`contextUsage` 与累计无关；即使用量不可用，`contextCapacity` 仍可独立携带容量。聚合与窗口选择由[指标投影模块](../../session-metrics/notes/overview.md)定义。
 
 `BrowserSessionStep.sourceEventId` 指向已提交 Trajectory 事件，并可携带 Action 身份和已验证的相邻边界；`BrowserGoalActivityEvent.sourceEventId/sourceCursor` 属于独立的 ExecutionStream 来源。不同来源即使字符串相同也不得互相去重；`actionId` 是前端将同一调用的实时状态和历史步骤协调起来的稳定身份。实时 DTO 只含有界、白名单的输入/结果摘要和公开边界类型，不含隐藏推理、任意工具载荷或输出正文。定义上，`assistant_text_delta` 只携带已公开普通正文及其 Runtime 来源键与块内起始位置，`assistant_text_invalidated` 只携带来源键与作废原因；两者共用 `sourceEventId/sourceCursor` 的订阅顺序语义。该身份形状服务于可重建 UI，不作为持久化 ActivityGroup Schema。
 

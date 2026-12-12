@@ -3274,7 +3274,8 @@
           "MetricsCoverage",
           "RunSessionMetrics",
           "SessionMetricsContextCapacity",
-          "SessionMetricsContextUsage"
+          "SessionMetricsContextUsage",
+          "CacheTokenCount"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
         "artifacts": {
@@ -3334,7 +3335,8 @@
         "rootType": "SessionMetricsValues",
         "declaredTypes": [
           "SessionMetricsValues",
-          "MetricsCoverage"
+          "MetricsCoverage",
+          "CacheTokenCount"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
         "artifacts": {

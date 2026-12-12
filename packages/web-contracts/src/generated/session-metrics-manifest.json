@@ -3,8 +3,8 @@
   "version": 1,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
-    "path": "packages/web-contracts/src/wire.ts#SessionMetricsSnapshot,MetricsCoverage,RunSessionMetrics,SessionMetricsContextCapacity,SessionMetricsContextUsage",
-    "sha256": "655cef287747120bd6f21fc6b1e4f2c1c79120af8b5516209ff8baf2f70a735b"
+    "path": "packages/web-contracts/src/wire.ts#SessionMetricsSnapshot,MetricsCoverage,RunSessionMetrics,SessionMetricsContextCapacity,SessionMetricsContextUsage,CacheTokenCount",
+    "sha256": "42d3c5fefa310e5abd3b35826709d2461ad166e470ed93da148bedbf3d5464ea"
   },
   "generator": {
     "name": "ts-json-schema-generator",

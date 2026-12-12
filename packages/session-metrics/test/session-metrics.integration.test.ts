@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { TransientModelRequestFailure } from "../../execution-control/src/index";
 import type { LLMAdapter } from "../../llm-core/src/index";
 import type { LLMRequest, LLMResponse } from "../../llm-core/src/index";
 import { createCompositionRoot } from "../../../apps/goal-server/src/composition-root";
@@ -24,9 +25,12 @@ class BlockingReportedUsageAdapter implements LLMAdapter {
     readonly provider = "openai";
     readonly entered = deferred<void>();
     private readonly response = deferred<LLMResponse>();
+    requests = 0;
 
     async generate(request: LLMRequest): Promise<LLMResponse> {
         void request;
+        this.requests += 1;
+        if (this.requests === 1) throw new TransientModelRequestFailure("rate_limited", { status: 429 });
         this.entered.resolve();
         return this.response.promise;
     }
@@ -49,7 +53,7 @@ class BlockingReportedUsageAdapter implements LLMAdapter {
     }
 }
 
-test("组合根显式启动 HTTP 后可查询运行指标、接收更新并在重建后恢复", async () => {
+test("组合根的 HTTP 指标只计入重试中的成功调用，重建后不重复累计", async () => {
     const workspace = await mkdtemp(join(tmpdir(), "lazygoal-session-metrics-integration-"));
     const dataDirectory = join(workspace, "runtime-data");
     const adapter = new BlockingReportedUsageAdapter();
@@ -113,7 +117,10 @@ test("组合根显式启动 HTTP 后可查询运行指标、接收更新并在�
         assert.equal(activeResponse.status, 200);
         const activeSnapshot = await activeResponse.json() as Record<string, unknown>;
         assert.equal(activeSnapshot.goalId, "goal-metrics-integration");
-        assert.equal(activeSnapshot.missingCalls, 0, "an in-flight call is not counted as missing usage");
+        assert.equal(adapter.requests, 2);
+        assert.equal(activeSnapshot.reportedCalls, 0);
+        assert.equal(activeSnapshot.missingCalls, 1, "only the failed attempt is missing; the retry is still active");
+        assert.equal(activeSnapshot.cachedInputTokens, null);
 
         adapter.finish();
         await execution;
@@ -124,6 +131,8 @@ test("组合根显式启动 HTTP 后可查询运行指标、接收更新并在�
         assert.equal(updatedResponse.status, 200);
         const updatedSnapshot = await updatedResponse.json() as Record<string, unknown>;
         assert.equal(updatedSnapshot.reportedCalls, 1);
+        assert.equal(updatedSnapshot.missingCalls, 1);
+        assert.equal(updatedSnapshot.coverage, "partial");
         assert.equal(updatedSnapshot.inputTokens, 120);
         assert.equal(updatedSnapshot.outputTokens, 24);
         assert.equal(updatedSnapshot.stepCount, 1);
@@ -135,6 +144,8 @@ test("组合根显式启动 HTTP 后可查询运行指标、接收更新并在�
         const persistedSnapshot = await jsonResponse.json() as Record<string, unknown>;
         assert.equal(persistedSnapshot.roundCount, 1);
         assert.equal(persistedSnapshot.cacheHitRate, 5 / 120);
+        assert.equal(persistedSnapshot.cachedInputTokens, 5);
+        assert.equal(persistedSnapshot.cacheMeasuredInputTokens, 120);
 
         await closeRoot(firstRoot);
         firstRoot = undefined;
@@ -154,8 +165,7 @@ test("组合根显式启动 HTTP 后可查询运行指标、接收更新并在�
         const restoredSnapshot = await restoredResponse.json() as Record<string, unknown>;
         assert.equal(restoredSnapshot.inputTokens, 120);
         assert.equal(restoredSnapshot.outputTokens, 24);
-        assert.equal(restoredSnapshot.reportedCalls, 1);
-        assert.equal(restoredSnapshot.stepCount, 1);
+        assert.deepEqual(restoredSnapshot, persistedSnapshot);
     } finally {
         adapter.finish();
         await execution?.catch(() => undefined);
