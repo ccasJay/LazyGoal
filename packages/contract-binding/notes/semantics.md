@@ -20,4 +20,5 @@
 | 模型投影 | 从同源本地 Schema 派生 Provider wire Schema、本地约束清单与 canonical 解码器。 | [契约运行时绑定](../README.md) | [投影实现](../src/projection.ts)、[模块说明](./overview.md) |
 | Wire Schema | 封闭、required-nullable、内联引用、联合为 `anyOf` 的 draft-07 Schema。 | [契约运行时绑定](../README.md) | [投影实现](../src/projection.ts) |
 | 本地约束标识 | wire 省略的字符串约束以 JSON Pointer 和关键字列表提供给模型装配，由解码强制验证。 | [契约运行时绑定](../README.md) | [投影类型](../src/projection.ts) |
+| 可选参数占位 | 按本地 Schema 还原可选非空属性上的 `null`；不替代输入校验或未知字段处理。 | [契约运行时绑定](../README.md) | [投影实现](../src/projection.ts) |
 | Canonical 解码 | 按唯一联合分支将 wire 可选 `null` 转为 canonical 省略并复用绑定校验。 | [契约运行时绑定](../README.md) | [投影实现](../src/projection.ts) |

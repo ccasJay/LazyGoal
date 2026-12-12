@@ -80,6 +80,7 @@ import {
     decodeBoundAgentDecision,
     modelOutputBindings,
     normalizeAskUserRequest,
+    omitOptionalNullPlaceholders,
     validateModelOutputSemantics,
 } from "../../model-contracts/src/index";
 
@@ -777,6 +778,7 @@ function prepareToolAction(
     control?: ExecutionControl,
     plan?: SandboxExecutionPlan,
     traceSink?: DiagnosticTraceSink,
+    inputSource: "canonical" | "program" = "canonical",
 ): PreparedToolAction {
     throwIfAborted(control);
 
@@ -837,7 +839,10 @@ function prepareToolAction(
     let prepared: PreparedToolResult;
 
     try {
-        prepared = registration.prepare(action.input, control);
+        const input = inputSource === "program"
+            ? omitOptionalNullPlaceholders(action.input, registration.definition.inputBinding?.schema)
+            : action.input;
+        prepared = registration.prepare(input, control);
         throwIfAborted(control);
     } catch (error) {
         if (isExecutionAbortedError(error)) {
@@ -7039,6 +7044,7 @@ class RunExecutor {
                             toolControl,
                             undefined,
                             this.traceSink,
+                            "program",
                         );
                     } catch (error) {
                         if (error instanceof RunnerExecutionError && error.code === "INVALID_TOOL_INPUT") {

@@ -33,7 +33,11 @@ import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandS
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
 import { createProgramCallEnvelope } from "../src/action-approval";
 
-const WRITE_INPUT = objectInputSchema({ path: { type: "string" }, content: { type: "string" } });
+const WRITE_INPUT = objectInputSchema({
+    path: { type: "string" },
+    content: { type: "string" },
+    note: { type: "string" },
+}, ["path", "content"]);
 
 /** 记录真实执行入参的受控写入 Tool。 */
 function createRecordingWriteTool(inputs: { path: string; content: string }[]) {
@@ -72,7 +76,7 @@ test("PTC 子调用按修订后的最终参数执行，并把修订说明返回�
     ]);
 
     const code = [
-        "const first = await tools.write_file({path:'a.txt', content:'original'});",
+        "const first = await tools.write_file({path:'a.txt', content:'original', note:null});",
         "const second = await tools.write_file({path:'c.txt', content:'third'});",
         "return {first:first.observation.kind, second:second.observation.kind, revision:first.revision ?? null};",
     ].join("");
@@ -152,6 +156,7 @@ test("PTC 子调用按修订后的最终参数执行，并把修订说明返回�
     assert.equal(first.waitingFor, "action_approval");
     const childActionId = first.goal.state.run.pendingAction?.action.actionId;
     assert.ok(childActionId !== undefined);
+    assert.deepEqual(first.goal.state.run.pendingAction?.action.input, { path: "a.txt", content: "original" });
     assert.deepEqual(inputs, []);
 
     // 修订为 B 并批准。

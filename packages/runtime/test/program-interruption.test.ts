@@ -135,7 +135,7 @@ test("PTC reports the rejected child Tool input field", {
             return { kind: "success", output: "content", summary: "Read" };
         },
     });
-    const fixture = setup("await tools.read_file({path:'README.md',cursor:null}); return 'done';", read, true);
+    const fixture = setup("await tools.read_file({path:'README.md',cursor:42}); return 'done';", read, true);
     await fixture.store.save(fixture.goal);
     const result = await new Runner({
         workspaceRoot: boundaryWorkspaceRoot,
@@ -207,7 +207,7 @@ test("PTC reports every rejected child Tool input field in one failure", {
     skip: !isSeatbeltSupported(),
 }, async () => {
     const message = await runProgramFailureMessage(
-        "await tools.read_file({path:'README.md',startLine:null,endLine:null,maxChars:null,cursor:null}); return 'done';",
+        "await tools.read_file({path:'README.md',startLine:'1',endLine:false,maxChars:1.5,cursor:42}); return 'done';",
         createRejectedReadTool(objectInputSchema({
             path: { type: "string" },
             startLine: { type: "integer" },
@@ -227,7 +227,7 @@ test("PTC bounds the reported child Tool input fields", {
 }, async () => {
     const fields = Object.fromEntries(Array.from({ length: 8 }, (_, index) => [`f${index + 1}`, { type: "integer" }]));
     const message = await runProgramFailureMessage(
-        "await tools.read_file({path:'README.md',f1:null,f2:null,f3:null,f4:null,f5:null,f6:null,f7:null,f8:null}); return 'done';",
+        "await tools.read_file({path:'README.md',f1:0.1,f2:0.2,f3:0.3,f4:0.4,f5:0.5,f6:0.6,f7:0.7,f8:0.8}); return 'done';",
         createRejectedReadTool(objectInputSchema({
             path: { type: "string" },
             ...fields,
