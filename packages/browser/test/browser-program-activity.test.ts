@@ -33,7 +33,7 @@ async function preview(app: Hono, origin: number, watermark: number) {
     const response = await app.request(previewUrl(origin, watermark));
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    const decoded = browserProgramActivityDetailBinding.read(await response.json(), "strict");
+    const decoded = browserProgramActivityDetailBinding.read(await response.json(), "reject");
     assert.ok(decoded.ok, JSON.stringify(decoded));
     return decoded.data;
 }

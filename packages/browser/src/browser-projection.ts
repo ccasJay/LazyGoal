@@ -1983,11 +1983,12 @@ function projectProgramCalls(
     for (const [index, child] of [...childByIndex].sort(([left], [right]) => left - right)) {
         if (ambiguous.has(child)) continue;
         const facts = factsByChild.get(child) ?? [];
-        const launch = facts.findLast(event => event.eventType === "tool_started");
+        const latestFirst = [...facts].reverse();
+        const launch = latestFirst.find(event => event.eventType === "tool_started");
         const source = launch ?? facts.find(event => event.eventType === "action_staged");
         const state = source === undefined ? undefined : projectActivityToolStates(facts).get(source.eventId)?.state;
         if (source === undefined || state === undefined) continue;
-        const latestAttempt = facts.findLast(event => event.eventType === "tool_attempt_started" || event.eventType === "tool_attempt_failed");
+        const latestAttempt = latestFirst.find(event => event.eventType === "tool_attempt_started" || event.eventType === "tool_attempt_failed");
         const isRead = state.toolId === "read_file";
         entries.push({
             callIndex: index,
