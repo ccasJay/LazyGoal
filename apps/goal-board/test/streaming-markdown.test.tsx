@@ -71,6 +71,28 @@ test("外链在新窗口打开并带安全关系", async () => {
   assert.match(html, /rel="noopener noreferrer"/);
 });
 
+test("文件 Markdown 保留结构与文字，仅明确的 HTTP(S) 链接可打开", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { FileMarkdown } = await import("../src/components/AssistantMarkdown");
+  const content = [
+    "# 项目说明", "", "**说明**和 [站外文档](https://example.invalid/guide)。", "",
+    "- 第一步", "", "```ts", "const n = 1;", "```", "",
+    "| 项目 | 状态 |", "| --- | --- |", "| 板子 | 就绪 |", "",
+    "![图示](https://example.invalid/illustration.png)", "",
+    "[相对文件](../notes.md) [页内锚点](#start) [协议相对](//example.invalid/guide) [本机文件](file:///guide.md) [空地址]()",
+    "", "<div>原始 HTML 内容</div>",
+  ].join("\n");
+  const html = renderToStaticMarkup(React.createElement(FileMarkdown, { content }));
+  assert.match(html, /<h1>项目说明<\/h1>/);
+  assert.match(html, /<strong>说明<\/strong>/);
+  assert.match(html, /<li>第一步<\/li>/);
+  assert.match(html, /<pre><code[^>]*>const n = 1;/);
+  assert.match(html, /<table[^>]*>/);
+  assert.deepEqual(html.match(/<a\b[^>]*>/g), ['<a href="https://example.invalid/guide" target="_blank" rel="noopener noreferrer">']);
+  for (const label of ["图示", "相对文件", "页内锚点", "协议相对", "本机文件", "空地址"]) assert.ok(html.includes(`<span>${label}</span>`));
+  assert.doesNotMatch(html, /<img\b|illustration\.png|原始 HTML 内容/);
+});
+
 test("半截链接与未闭合围栏可以暂时重排，但不丢失已到达的正文", async () => {
   const html = await render("正文开始 [未完成链接](https://example.invalid/");
 

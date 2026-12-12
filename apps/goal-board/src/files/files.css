@@ -140,6 +140,19 @@
 .files-draft-note { margin: 0; padding: 6px 10px; font-size: var(--font-size-xs); color: var(--text-secondary); }
 .files-editor-body { display: flex; flex: 1; flex-direction: column; min-block-size: 0; overflow: hidden; }
 .files-editor-body[hidden] { display: none; }
+.files-markdown-switch > button {
+  inline-size: auto; min-block-size: 26px; block-size: auto; aspect-ratio: auto;
+  padding-inline: var(--space-2); border: 0; border-radius: 0; white-space: nowrap;
+}
+.files-markdown-switch > button > span { display: none; }
+.files-markdown-preview {
+  flex: 1; min-inline-size: 0; min-block-size: 0; overflow: auto;
+  padding: var(--space-4); color: var(--text);
+  font-size: var(--font-size-base); line-height: var(--line-height-body);
+  overflow-wrap: anywhere;
+}
+.files-markdown-preview:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: -1px; }
+.files-markdown-preview > .markdown-body { max-inline-size: 76ch; margin-inline: auto; }
 .files-document-tools { display: contents; }
 .files-document[data-current] .files-document-tools {
   display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
