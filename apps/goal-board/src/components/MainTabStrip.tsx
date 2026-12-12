@@ -5,6 +5,8 @@ import { DockButton } from "./DockChrome";
 import { mainTabTitle, type MainTab, type MainTabs } from "../main-work-area";
 import { isDirtyFileDraft, type createFileEditorDrafts } from "../files/file-editor-drafts";
 
+const temporaryTabDescription = "Temporary tab. Opening another file from the tree may replace it.";
+
 function TabIcon({ tab }: { tab: MainTab }) {
   if (tab.kind === "architecture") return <Network aria-hidden="true" />;
   if (tab.kind === "trajectory") return <ListTree aria-hidden="true" />;
@@ -43,10 +45,13 @@ export function MainTabStrip({ state, editorDrafts, filesScopeKey, onClose, onPi
     {state.tabs.map((tab, index) => {
       const { title, label, path } = mainTabTitle(tab);
       const preview = tab.kind === "document" && tab.preview;
-      const dirtyDescription = dirtyIds.has(tab.id) ? `${descriptionId}-${index}` : undefined;
+      const dirtyDescription = dirtyIds.has(tab.id) ? `${descriptionId}-dirty-${index}` : undefined;
+      const previewDescription = preview ? `${descriptionId}-temporary` : undefined;
+      const description = [previewDescription, dirtyDescription].filter(Boolean).join(" ") || undefined;
+      const tooltip = path && label !== title ? `${label} — ${path}` : path ?? title;
       return <div className="main-tab" key={tab.id} data-active={state.active === tab.id || undefined} data-preview={preview || undefined}>
-        <TabsTrigger className="main-tab-trigger" data-main-tab={tab.id} value={tab.id} aria-label={label} aria-describedby={dirtyDescription}
-          title={path && label !== title ? `${label} — ${path}` : path ?? title}
+        <TabsTrigger className="main-tab-trigger" data-main-tab={tab.id} value={tab.id} aria-label={label} aria-describedby={description}
+          title={preview ? `${tooltip}\n${temporaryTabDescription} Choose Keep open to retain it.` : tooltip}
           onDoubleClick={() => { if (preview) onPin(tab.id); }}
           onKeyDown={event => {
             if (event.key === "Delete") {
@@ -56,9 +61,11 @@ export function MainTabStrip({ state, editorDrafts, filesScopeKey, onClose, onPi
           <TabIcon tab={tab} /><span>{title}</span>
           {dirtyDescription && <span className="main-tab-dirty" aria-hidden="true" />}
         </TabsTrigger>
+        {previewDescription && <span id={previewDescription} className="sr-only">{temporaryTabDescription}</span>}
         {dirtyDescription && <span id={dirtyDescription} className="sr-only">Unsaved changes</span>}
-        {preview && <DockButton label={`Pin ${label}`} className="main-tab-action" onClick={() => onPin(tab.id)}>
-          <Pin aria-hidden="true" />
+        {preview && <DockButton label={`Keep open: ${label}`} aria-describedby={previewDescription}
+          className="main-tab-action main-tab-keep" onClick={() => onPin(tab.id)}>
+          <Pin aria-hidden="true" />Keep open
         </DockButton>}
         <DockButton label={`Close ${label}`} className="main-tab-action" onClick={() => onClose(tab.id, true)}>
           <X aria-hidden="true" />

@@ -2,14 +2,16 @@ import { lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo,
 import { ArrowLeft, Code2, Ellipsis, Folder, FolderTree, History, Search, TriangleAlert } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { DockButton } from "../components/DockChrome";
+import { FileMarkdown } from "../components/AssistantMarkdown";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "../components/ui/alert-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
+import { RadioGroup, RadioGroupItem } from "../components/ui/radio-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { BrowserApiError, browserApi } from "../api";
 import { pathDisplayName } from "../desktop-project-presentation";
 import { FilesContext, type FilesScope } from "./files-context";
 import { fileError } from "./file-errors";
-import { currentRelativePath, type FileTarget } from "./files-state";
+import { currentRelativePath, isMarkdownPath, type FileTarget } from "./files-state";
 import { requestRange } from "./recorded-code";
 import { fileDraftText, isDirtyFileDraft, type createFileEditorDrafts, type FileDraftView } from "./file-editor-drafts";
 import { FileComparison } from "./FileComparison";
@@ -46,6 +48,7 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
   const inAction = useRef(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
   const [editorReset, setEditorReset] = useState(0);
+  const [markdownView, setMarkdownView] = useState("source");
   const [comparison, setComparison] = useState<string>();
   const comparisonId = useId();
   const compareButton = useRef<HTMLButtonElement>(null);
@@ -205,6 +208,9 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
   const line = fn ? result?.line : current?.line;
   const invalidLine = line !== undefined && result?.text !== undefined && (line < 1 || line > result.text.split(/\r\n|\r|\n/u).length);
   const reviewing = comparison !== undefined && draft !== undefined;
+  const documentText = record?.text ?? (result?.text === undefined ? undefined : draft?.text ?? result.text);
+  const hasMarkdownView = current !== undefined && documentText !== undefined && isMarkdownPath(current.path);
+  const showingMarkdown = hasMarkdownView && !reviewing && markdownView === "preview";
   const hasDraftActions = dirty || conflict || failure !== undefined;
   const discardLabel = dirty ? "Discard draft" : "Reload disk version";
   const requestDiscard = () => { if (dirty) setDiscard(true); else discardDraft(); };
@@ -259,8 +265,14 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
               onClick={event => files?.open({ kind: "record", record: history }, event.currentTarget)}>
               <History aria-hidden="true" />
             </DockButton>}
-            {!reviewing && result?.text !== undefined &&
+            {!reviewing && !showingMarkdown && result?.text !== undefined &&
               <DockButton className="files-toolbar-find" label="Find in file" onClick={() => searchControl.current?.()}><Search aria-hidden="true" /></DockButton>}
+            {hasMarkdownView && !reviewing &&
+              <RadioGroup className="ui-segmented files-markdown-switch" aria-label="Markdown view"
+                orientation="horizontal" value={markdownView} onValueChange={setMarkdownView}>
+                <RadioGroupItem value="source" onClick={event => focusVisibleControl(event.currentTarget)}>Source</RadioGroupItem>
+                <RadioGroupItem value="preview" onClick={event => focusVisibleControl(event.currentTarget)}>Preview</RadioGroupItem>
+              </RadioGroup>}
             {canEdit && !reviewing && <Button variant="default" size="sm" title="Save file (Ctrl+S / Cmd+S)" aria-keyshortcuts="Control+S Meta+S" disabled={!canSave} onClick={save}>
               {saving ? "Saving…" : "Save"}
             </Button>}
@@ -301,15 +313,20 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
         {comparison !== undefined && draft && <FileComparison id={comparisonId} regionRef={comparisonRegion} disk={comparison}
           draft={fileDraftText(draft)} path={entryPath} onClose={closeComparison} />}
         {invalidLine && <p className="file-read-notice" role="status">The recorded line is no longer in this file.</p>}
-        {record || result?.text !== undefined ? <Suspense fallback={<p role="status">Opening code…</p>}>
-          <div className="files-editor-body" hidden={comparison !== undefined && draft !== undefined}>
-            <FileCode key={editorReset} path={entryPath} text={draft?.text ?? record?.text ?? result!.text!}
-              label={record ? "Recorded code" : fn ? "Function code" : "Current file code"}
-              firstLine={record?.startLine} lastRecordedLine={record?.endLine} locate={invalidLine ? undefined : line} draftView={draftView}
-              searchControl={current ? searchControl : undefined}
-              {...(canEdit && comparison === undefined ? { onEdit: changeDraft, onSave: save } : {})} />
+        {documentText !== undefined ? <>
+          <div className="files-editor-body" hidden={reviewing || showingMarkdown}>
+            <Suspense fallback={<p role="status">Opening code…</p>}>
+              <FileCode key={editorReset} path={entryPath} text={documentText}
+                label={record ? "Recorded code" : fn ? "Function code" : "Current file code"}
+                firstLine={record?.startLine} lastRecordedLine={record?.endLine} locate={invalidLine ? undefined : line} draftView={draftView}
+                searchControl={current ? searchControl : undefined}
+                {...(canEdit && comparison === undefined ? { onEdit: changeDraft, onSave: save } : {})} />
+            </Suspense>
           </div>
-        </Suspense> : result?.error ? <div role="alert" className="ui-empty"><p>{result.error}</p>
+          {showingMarkdown && <section className="files-markdown-preview" aria-label="Markdown preview" data-selection-content tabIndex={0}>
+            <div className="markdown-body">{documentText.trim() ? <FileMarkdown content={documentText} /> : <p>No content to preview.</p>}</div>
+          </section>}
+        </> : result?.error ? <div role="alert" className="ui-empty"><p>{result.error}</p>
           {!fn && <Button variant="outline" size="sm" onClick={() => setReload(n => n + 1)}>Reload file</Button>}</div> :
           <p className="ui-empty" role="status">{fn ? "Locating declaration…" : "Reading file…"}</p>}
       </> : <div className="ui-empty files-empty"><FolderTree size={25} aria-hidden="true" /><h3>Select a file to read</h3>

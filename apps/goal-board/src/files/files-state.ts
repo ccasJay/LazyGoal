@@ -5,6 +5,17 @@ export function fileLayoutForWidth(width: number): "wide" | "medium" | "narrow" 
   return width >= 1050 ? "wide" : width >= 700 ? "medium" : "narrow";
 }
 
+/** 使用最后一个路径段的扩展名；无扩展名的文件和点文件不猜测语言。 */
+export function fileExtension(path: string): string {
+  const dot = path.lastIndexOf(".");
+  return dot > path.lastIndexOf("/") + 1 ? path.slice(dot + 1).toLowerCase() : "";
+}
+
+export function isMarkdownPath(path: string): boolean {
+  const extension = fileExtension(path);
+  return extension === "md" || extension === "markdown";
+}
+
 /** 历史是指定 Run 的已提交读取结果；它从不因磁盘变化而替换。 */
 export type RecordedCode = {
   path: string; text: string; startLine: number; endLine: number; requestedStart?: number; requestedEnd?: number;
