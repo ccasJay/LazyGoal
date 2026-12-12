@@ -75,3 +75,18 @@ export {
     type SandboxMode,
     type SandboxNetworkAccessRequest,
 } from "./capability";
+
+export {
+    WORKSPACE_FILE_RECOVERY_DIRECTORY,
+    containsPrivateKeyText,
+    decodeWorkspaceUtf8,
+    protectedFilePath,
+    validRelativePath,
+} from "./protected-workspace-file";
+export {
+    WorkspaceEntryError,
+    readVerifiedWorkspaceBytes,
+    withVerifiedWorkspaceEntry,
+    type VerifiedWorkspaceEntry,
+    type VerifiedWorkspaceRoot,
+} from "./verified-workspace-entry";

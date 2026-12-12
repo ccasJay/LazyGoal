@@ -55,8 +55,8 @@ test("Decide 与 Think 固定指令测量真实 tokens 并检查最低覆盖，�
             assert.match(fixedText, /request_think/);
             assert.match(fixedText, /exactly one decision result/);
             assert.match(fixedText, /committed Tool\/Observation evidence/);
-            assert.match(fixedText, /discover execute_program \(PTC\) and the business Tools the program needs/);
-            assert.match(fixedText, /focused, separate queries such as "ptc", "read", and "search"/);
+            assert.match(fixedText, /system_find_tools with an exact Tool ID or a focused query such as "search code"/);
+            assert.match(fixedText, /the program and its inner Tools have already been declared/);
         } else {
             assert.match(fixedText, /explicit Think goal/);
             assert.match(fixedText, /free-text output/);

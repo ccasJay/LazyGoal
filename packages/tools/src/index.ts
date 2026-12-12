@@ -1,3 +1,7 @@
+export {
+    SEARCH_CODE_TOOL_ID, SearchCodeTool, searchCodeInputBinding,
+    type SearchCodeInput, type SearchCodeMatch, type SearchCodeOutput,
+} from "./search-code";
 export { LOAD_SKILL_TOOL_ID, LoadSkillTool, loadSkillInputBinding, type LoadSkillInput } from "./load-skill";
 export {
     BASH_MAX_OUTPUT_CHARS,

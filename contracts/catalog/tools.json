@@ -1057,6 +1057,68 @@
       "role": "boundary-root"
     },
     {
+      "key": "tools/src/search-code.ts#SearchCodeInput",
+      "declaration": "SearchCodeInput",
+      "source": {
+        "path": "packages/tools/src/search-code.ts",
+        "line": 51
+      },
+      "owner": "@lazygoal/tools",
+      "module": "tools",
+      "boundary": "model-tools",
+      "section": "工具输入 TS 契约",
+      "definition": "原生 TS",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/tools/src/search-code.ts"
+      ],
+      "consumerNote": "生成绑定供 ToolRegistration.prepare 与模型声明消费。",
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "tool.search_code.input"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 contracts/catalog.json 生成 Schema、校验器与 ContractBinding；工具注册与 prepare 消费。",
+        "strategy": "typescript-binding",
+        "rootType": "SearchCodeInput",
+        "declaredTypes": [
+          "SearchCodeInput"
+        ],
+        "outputDirectory": "packages/tools/src/generated/search-code",
+        "artifacts": {
+          "schemaModule": "schema.ts",
+          "validator": "validator.mjs",
+          "validatorTypes": "validator.d.mts",
+          "manifest": "manifest.json",
+          "binding": "binding.ts"
+        },
+        "binding": {
+          "module": "../../../../contract-binding/src/index",
+          "dataType": "SearchCodeInput",
+          "dataTypeModule": "../../search-code",
+          "exportName": "searchCodeInputBinding",
+          "names": {
+            "schema": "searchCodeInputSchema",
+            "metadata": "searchCodeInputMetadata",
+            "validator": "validateSearchCodeInput"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成绑定在 ToolRegistration.prepare 读取；非法已知字段拒绝，未知字段剥离并返回有界诊断。"
+      },
+      "role": "boundary-root"
+    },
+    {
       "key": "tools/src/web-search.ts#WebSearchInput",
       "declaration": "WebSearchInput",
       "source": {

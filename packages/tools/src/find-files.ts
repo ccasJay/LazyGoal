@@ -146,7 +146,8 @@ interface FindFilesCursorPayload {
 export class FindFilesTool implements BoundTool<FindFilesInput> {
     readonly definition: BoundToolDefinition<FindFilesInput> = {
         id: FIND_FILES_TOOL_ID,
-        description: "Find files in workspace matching a glob pattern with pagination support.",
+        description: "Find file names in the workspace matching a glob pattern; file contents are not read.",
+        discoveryAliases: ["find files", "find file names", "search filenames", "search file names", "file name search", "查找文件名", "搜索文件名", "文件名搜索"],
         inputBinding: findFilesInputBinding,
         isReadOnly: true,
     };

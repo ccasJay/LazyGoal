@@ -63,7 +63,7 @@
 | 实例生命周期 | 与进程退出无关的 `open`/`closing`/`closed` 状态、受理边界与有界关闭。 | [Goal Runtime](../README.md) | [生命周期核心](../src/lifecycle/runtime-lifecycle.ts) |
 | 受管资源结算 | 实例自有资源按 `ManagedResource` 契约报告成功、拒绝或未完成，失败原因保留至结算或注销。 | [Goal Runtime](../README.md) | [资源注册表](../src/lifecycle/managed-resources.ts) |
 | Step | 一次已提交的决策或动作周期。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
-| 工具发现 | 在授权目录中排序并累积当前 Run 可见工具。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
+| 工具发现 | 只在授权交集中按 ID、别名与词项匹配，不把本地正文搜索误作网页搜索。命中只改变可见性。 | [Goal Runtime](../README.md) | [排序](../src/tool-discovery.ts)、[模块说明](./overview.md) |
 | Memory proposal 纠错 | 模型记忆提议在副作用前校验，拒绝进入同一 Decide 预算。 | [Goal Runtime](../README.md) | [阶段反馈](../src/runtime-feedback.ts) |
 | Run 阶段 | Run 内模型自主组织的阶段说明与完成条件；业务执行需活动阶段，新阶段只能在前序阶段已接受后开始。 | [Goal Runtime](../README.md) | [阶段规则](../src/run-stage.ts) |
 | PTC 子调用参数 | 仅程序传来的可选非空字段接受 `null` 占位；审批与回放使用工具准备后的规范输入。 | [Goal Runtime](../README.md) | [模块说明](./overview.md#恢复与持久化)、[Runner](../src/runner.ts) |

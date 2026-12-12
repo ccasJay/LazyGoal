@@ -132,6 +132,7 @@ export class ListDirectoryTool implements BoundTool<ListDirectoryInput> {
     readonly definition: BoundToolDefinition<ListDirectoryInput> = {
         id: LIST_DIRECTORY_TOOL_ID,
         description: "List immediate entries in a workspace directory with pagination support.",
+        discoveryAliases: ["list directory", "list directories", "列出目录", "列目录"],
         inputBinding: listDirectoryInputBinding,
         isReadOnly: true,
     };

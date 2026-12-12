@@ -15,6 +15,7 @@ import {
     editFileInputBinding,
     EXECUTE_PROGRAM_DEFINITION,
     READ_FILE_TOOL_ID,
+    SearchCodeTool,
     readFileInputBinding,
     WebSearchTool,
     WRITE_FILE_TOOL_ID,
@@ -61,6 +62,7 @@ import type { ContextCompactor } from "../../context-budget/src/index";
 import { ModelInferenceProjector } from "../../model-context/src/index";
 import type { TrajectoryModelContextAssemblyInput } from "../../model-context/src/index";
 import { currentProtocols, currentWorkingMemory } from "../../agent/test/current-fixtures";
+import { createEmptyTrajectoryStore } from "../../model-context/test/current-fixtures";
 import { messageOutline, testAssistantMessage, testUserMessage } from "../../runtime/test/current-fixtures";
 
 const renderer = await createDefaultPromptBundleRenderer();
@@ -351,10 +353,7 @@ test("Prompt 使用 Contract 生成字符稳定且不含 AST 的 Tool Schema", a
     const toolsOffset = toolsContent.indexOf(toolsMarker);
 
     assert.notEqual(toolsOffset, -1);
-    assert.match(toolsContent, /LAZYGOAL_SEARCH_BACKEND=%s/);
-    assert.match(toolsContent, /rg --line-number --no-heading --color never/);
-    assert.match(toolsContent, /find -print0 \| xargs -0 awk/);
-    assert.match(toolsContent, /do not request a business Tool named grep/);
+    assert.doesNotMatch(toolsContent, /LAZYGOAL_SEARCH_BACKEND|tools\.bash/);
     const projectedTools = JSON.parse(
         toolsContent.slice(toolsOffset + toolsMarker.length),
     );
@@ -438,6 +437,28 @@ test("按需请求只携带暴露工具 Schema，并将发现结果反馈给 Dec
     assert.ok(inputTokens(discovered) < inputTokens(allTools));
 });
 
+test("repository and PTC guidance follows only the tools exposed in the current request", async () => {
+    const goal = createExecutingGoal();
+    const tools = [...CURRENT_TOOL_DEFINITIONS, EXECUTE_PROGRAM_DEFINITION, new SearchCodeTool(process.cwd()).definition];
+    async function contentFor(exposed: string[]) {
+        const plan = await buildStepRequest(
+            goal, tools, renderer, contextCompactor, undefined, currentWorkingMemory, new TrajectoryModelContextAssembler({
+                trajectoryStore: createEmptyTrajectoryStore(), policy: createModelContextBudgetPolicy({ modelInputBudget: 100_000 }),
+            }),
+            undefined, undefined, "decide", undefined, undefined, exposed,
+        );
+        return readModelMessageText(plan.request.messages.find(message =>
+            readModelMessageText(message).includes("section: authorized_tools"))!);
+    }
+    const programOnly = await contentFor(["execute_program"]);
+    assert.match(programOnly, /tools\[toolId\]\(input\)/);
+    assert.doesNotMatch(programOnly, /search_code|read_file|tools\.bash/);
+    const declared = await contentFor(["execute_program", "read_file", "search_code"]);
+    assert.match(declared, /declared search_code returns observation.output.matches/);
+    assert.match(declared, /declared read_file from a program/);
+    assert.doesNotMatch(declared, /tools\.bash|LAZYGOAL_SEARCH_BACKEND/);
+});
+
 test("PTC 发现后同步进入 Prompt、结构化契约与原生工具声明", async () => {
     const goal = createExecutingGoal();
     const tools: readonly AnyBoundToolDefinition[] = [
@@ -473,7 +494,7 @@ test("PTC 发现后同步进入 Prompt、结构化契约与原生工具声明", 
     const authorizedSection = discovered.request.messages.find((message) =>
         readModelMessageText(message).includes("[Dynamic section: authorized_tools"));
     assert.ok(authorizedSection);
-    assert.match(readModelMessageText(authorizedSection), /all required inner business Tools have been discovered/);
+    assert.match(readModelMessageText(authorizedSection), /all required inner business Tools are declared/);
     assert.doesNotMatch(readModelMessageText(authorizedSection), /discoveryAliases/);
 });
 
