@@ -15,8 +15,8 @@ const UNKNOWN_FIELD_PATH_SEGMENT = "*";
  * 读取联合与可空字段时使用的值判定选项。
  *
  * @remarks
- * `allowOptionalNull` 只用于模型 wire 解码：wire 把本地可选字段表示为必填可空字段，
- * 因此可选属性上的 `null` 应视为缺席而不是本地值。普通绑定读取不使用该选项。
+ * `allowOptionalNull` 用于模型 wire 解码和参数占位还原：选择联合分支时允许可选属性使用
+ * `null` 占位。普通绑定读取不使用该选项。
  *
  * @example
  * ```ts

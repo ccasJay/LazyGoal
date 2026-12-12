@@ -1,6 +1,6 @@
 import type { ContractBinding } from "./binding";
 import { cloneJsonValue, hasJsonPropertyShape, isJsonValue } from "./json";
-import { escapePointerSegment, resolveSchema, resolveSchemaForValue } from "./schema";
+import { checkValueAgainstSchema, escapePointerSegment, resolveSchema, resolveSchemaForValue } from "./schema";
 import type {
     ContractIssue,
     ContractReadResult,
@@ -407,6 +407,55 @@ function resolveRoot(schema: ContractSchemaNode): ContractSchemaNode {
         current = resolveSchema(current, schema);
     }
     return current;
+}
+
+/**
+ * 在允许省略字段的参数中还原模型的 `null` 占位，不替代绑定读取或语义校验。
+ *
+ * @remarks
+ * 只省略本地 Schema 明确拒绝 `null` 的可选属性。保留必填值、可空值、数组元素
+ * 和未知字段，供下游绑定按原策略校验并报告诊断。无 Schema 或无法确定联合分支时不猜测。
+ *
+ * @param value - 已确认是 JSON 的参数，不会被原地修改。
+ * @param schema - 工具的本地输入 Schema，不是 Provider wire Schema。
+ * @returns 仍需交给原输入绑定读取的参数。
+ * @example
+ * ```ts
+ * const input = omitOptionalNullPlaceholders({ path: "README.md", cursor: null }, binding.schema);
+ * ```
+ */
+export function omitOptionalNullPlaceholders(value: JsonValue, schema: ContractSchemaNode | undefined): JsonValue {
+    if (schema === undefined) return value;
+
+    const visit = (input: JsonValue, node: ContractSchemaNode): JsonValue => {
+        if (input === null || typeof input !== "object") return input;
+        const resolution = resolveSchemaForValue(input, node, schema, "", { allowOptionalNull: true });
+        if (!resolution.ok) return input;
+        const { properties, required, items } = resolution.schema;
+        if (Array.isArray(input)) {
+            return items === undefined ? input : input.map(item => visit(item, items));
+        }
+        if (properties === undefined) return input;
+
+        const result = { ...input } as Record<string, JsonValue>;
+        for (const [name, property] of Object.entries(properties)) {
+            if (!Object.hasOwn(result, name)) continue;
+            const field = result[name]!;
+            if (field === null && !required?.includes(name)) {
+                // 联合分支不唯一时仍由绑定拒绝，不能把歧义当作省略字段的依据。
+                const issues = checkValueAgainstSchema(null, property, schema, "");
+                if (issues.some(issue => issue.code === "invalid_type"
+                    || issue.code === "invalid_literal" || issue.code === "invalid_enum_value")) {
+                    delete result[name];
+                }
+            } else {
+                result[name] = visit(field, property);
+            }
+        }
+        return result;
+    };
+
+    return visit(value, schema);
 }
 
 function decodeModelValue<T>(value: unknown, binding: ContractBinding<T>): ContractReadResult<T> {
