@@ -1,8 +1,10 @@
 import { lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ArrowLeft, Code2, Folder, FolderTree, History, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Code2, Ellipsis, Folder, FolderTree, History, Search, TriangleAlert } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { DockButton } from "../components/DockChrome";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "../components/ui/alert-dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { BrowserApiError, browserApi } from "../api";
 import { pathDisplayName } from "../desktop-project-presentation";
 import { FilesContext, type FilesScope } from "./files-context";
@@ -20,6 +22,12 @@ type ReadResult = {
   key: string; request: number; text?: string; line?: number; error?: string;
   draftVersion?: string; writable?: EditorSource; readOnlyReason?: string;
 };
+
+function focusVisibleControl(...controls: (HTMLElement | null)[]) {
+  const target = controls.find(control => control?.getClientRects().length && !control.closest("[inert]") && !control.matches(":disabled"));
+  target?.focus({ preventScroll: true });
+  return target !== undefined;
+}
 
 /** 当前文件经服务端确认后可直接编辑；历史和签名源码只读。 */
 export default function FilesPane({ scope, scopeKey, target, onBackToArchitecture, onTree, focusControl, focusBack = false, editorDrafts, onPinDraft }: {
@@ -41,11 +49,13 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
   const [comparison, setComparison] = useState<string>();
   const comparisonId = useId();
   const compareButton = useRef<HTMLButtonElement>(null);
+  const actionsButton = useRef<HTMLButtonElement>(null);
+  const searchControl = useRef<(() => void) | null>(null);
   const comparisonRegion = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    if (comparison !== undefined && document.activeElement === compareButton.current
-      && comparisonRegion.current?.getClientRects().length && !comparisonRegion.current.closest("[inert]")) {
-      comparisonRegion.current.focus({ preventScroll: true });
+    const active = document.activeElement;
+    if (comparison !== undefined && (active === compareButton.current || active === actionsButton.current)) {
+      focusVisibleControl(comparisonRegion.current);
     }
   }, [comparison]);
   const draftPath = current?.path;
@@ -148,11 +158,10 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
   };
   const closeComparison = () => {
     setComparison(undefined);
-    compareButton.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => focusVisibleControl(compareButton.current, actionsButton.current, fileHeading.current));
   };
   const compareDisk = () => {
     if (draftPath === undefined || draft === undefined || !canEdit || saving || inAction.current) return;
-    if (comparison !== undefined) { closeComparison(); return; }
     runEditorAction("compare", async () => {
       const disk = await browserApi.goalFileEditor(scope.projectId, scope.goalId, draftPath);
       if (disk.path !== draftPath) throw new Error("File location mismatch");
@@ -196,50 +205,92 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
   const line = fn ? result?.line : current?.line;
   const invalidLine = line !== undefined && result?.text !== undefined && (line < 1 || line > result.text.split(/\r\n|\r|\n/u).length);
   const reviewing = comparison !== undefined && draft !== undefined;
+  const hasDraftActions = dirty || conflict || failure !== undefined;
+  const discardLabel = dirty ? "Discard draft" : "Reload disk version";
+  const requestDiscard = () => { if (dirty) setDiscard(true); else discardDraft(); };
+  const fileStatus = editingAction === "compare" ? "Checking disk…"
+    : draft?.save?.kind === "saved" ? dirty ? "Saved the submitted version. Newer edits are unsaved." : "Saved to disk."
+    : dirty ? "Unsaved changes" : !canEdit && !checking && result?.text !== undefined ? "Read-only" : "";
   return <section className="goal-files-workbench dock-file-preview" aria-label="File Preview">
-    <header className="dock-header files-toolbar">
+    {!current && <header className="dock-header files-toolbar">
       <h2 ref={fileHeading} tabIndex={-1}><Code2 size={16} aria-hidden="true" />File Preview</h2>
       {fn && onBackToArchitecture && <DockButton ref={back} label="Back to Architecture" onClick={onBackToArchitecture}>
         <ArrowLeft aria-hidden="true" />
       </DockButton>}
       {focusControl}
-    </header>
-    <article className="files-document" data-comparing={reviewing || undefined} aria-label={record ? "Run record" : fn ? "Function source" : "Current file"}>
+    </header>}
+    <article className="files-document" data-current={current !== undefined || undefined} data-comparing={reviewing || undefined}
+      aria-label={record ? "Run record" : fn ? "Function source" : "Current file"}>
       {entryPath ? <>
         <div className="files-document-tools">
           <div className="files-document-head">
-            <div className="files-document-kind">{record ? <History size={14} aria-hidden="true" /> : fn ? <Code2 size={14} aria-hidden="true" /> : <Folder size={14} aria-hidden="true" />}
-              {record ? "Run record" : fn ? "Function source" : "Current file"}</div>
-            <h3 title={entryPath}>{entryPath}</h3>
-            {record ? <div className="file-read-meta"><span>Run {record.runId}</span><span>Event {record.sequence}</span>
-              <span>Requested: {requestRange(record)}</span><span>Returned: {record.text ? `${record.startLine}–${record.endLine}` : "Empty"}</span>
-              {record.eof && <span>EOF</span>}{record.truncated && <span>Truncated</span>}</div> : <div className="file-read-meta">
-              {fn && <><span>{fn.title}</span>{line !== undefined && <span>Line {line}</span>}</>}
-              <span title={scope.root}>Execution folder: {scope.root === undefined ? "Unavailable" : pathDisplayName(scope.root)}</span>
-            </div>}
-            {history && (record && relativeHistory || !record) && <DockButton label={record ? "Open current file" : "Back to Run record"}
-              onClick={event => files?.open(record && relativeHistory ? { kind: "current", path: relativeHistory, line: history.startLine, record: history } :
-                { kind: "record", record: history }, event.currentTarget)}>
-              {record ? <Folder aria-hidden="true" /> : <History aria-hidden="true" />}
+            {current ? <>
+              <h2 ref={fileHeading} tabIndex={-1} title={entryPath}>{entryPath}</h2>
+              <div className="files-current-meta">
+                <span role="status" className="files-draft-status">{fileStatus}</span>
+                {scope.root === undefined ? <span className="files-execution-folder">Execution folder: Unavailable</span> :
+                  <Tooltip>
+                    <TooltipTrigger asChild><span tabIndex={0} className="files-execution-folder">
+                      Execution folder: {pathDisplayName(scope.root)}
+                    </span></TooltipTrigger>
+                    <TooltipContent className="max-w-[min(36rem,90vw)] wrap-anywhere">
+                      <div>{entryPath}</div><div>Execution folder: {scope.root}</div>
+                    </TooltipContent>
+                  </Tooltip>}
+              </div>
+            </> : <>
+              <div className="files-document-kind">{record ? <History size={14} aria-hidden="true" /> : <Code2 size={14} aria-hidden="true" />}
+                {record ? "Run record" : "Function source"}</div>
+              <h3 title={entryPath}>{entryPath}</h3>
+              {record ? <div className="file-read-meta"><span>Run {record.runId}</span><span>Event {record.sequence}</span>
+                <span>Requested: {requestRange(record)}</span><span>Returned: {record.text ? `${record.startLine}–${record.endLine}` : "Empty"}</span>
+                {record.eof && <span>EOF</span>}{record.truncated && <span>Truncated</span>}</div> : <div className="file-read-meta">
+                {fn && <><span>{fn.title}</span>{line !== undefined && <span>Line {line}</span>}</>}
+                <span title={scope.root}>Execution folder: {scope.root === undefined ? "Unavailable" : pathDisplayName(scope.root)}</span>
+              </div>}
+            </>}
+            {record && relativeHistory && <DockButton label="Open current file"
+              onClick={event => files?.open({ kind: "current", path: relativeHistory, line: record.startLine, record }, event.currentTarget)}>
+              <Folder aria-hidden="true" />
             </DockButton>}
           </div>
-          {draftPath !== undefined && (draft !== undefined || result?.text !== undefined) && <div className="files-draft-controls">
-            <span role="status" className="files-draft-status">{draft?.save?.kind === "saved"
-              ? dirty ? "Saved the submitted version. Newer edits are unsaved." : "Saved to disk."
-              : dirty ? "Unsaved changes" : !canEdit && !checking ? "Read-only" : ""}</span>
+          {current && <div className="files-draft-controls">
+            {history && <DockButton label="Back to Run record"
+              onClick={event => files?.open({ kind: "record", record: history }, event.currentTarget)}>
+              <History aria-hidden="true" />
+            </DockButton>}
+            {!reviewing && result?.text !== undefined &&
+              <DockButton className="files-toolbar-find" label="Find in file" onClick={() => searchControl.current?.()}><Search aria-hidden="true" /></DockButton>}
             {canEdit && !reviewing && <Button variant="default" size="sm" title="Save file (Ctrl+S / Cmd+S)" aria-keyshortcuts="Control+S Meta+S" disabled={!canSave} onClick={save}>
               {saving ? "Saving…" : "Save"}
             </Button>}
-            {draft && (dirty || conflict || failure || comparison !== undefined) && <Button ref={compareButton} variant="ghost" size="sm" disabled={!canEdit || saving}
-              aria-disabled={editingAction !== null || undefined} aria-expanded={comparison !== undefined}
-              aria-controls={comparison === undefined ? undefined : comparisonId} onClick={compareDisk}>
-              {editingAction === "compare" ? "Checking disk…" : comparison === undefined ? "Compare with disk" : "Close comparison"}
+            {draft && (hasDraftActions || reviewing) && <Button ref={compareButton} className={reviewing ? undefined : "files-inline-action"}
+              variant="ghost" size="sm" disabled={!canEdit || saving} aria-disabled={editingAction !== null || undefined} aria-expanded={reviewing}
+              aria-controls={reviewing ? comparisonId : undefined} onClick={reviewing ? closeComparison : compareDisk}>
+              {reviewing ? "Close comparison" : "Compare with disk"}
             </Button>}
-            {!reviewing && canEdit && (draft?.hasPrevious ?? writable?.hasPrevious) && !dirty && !saving && !conflict && !failure &&
-              <Button variant="ghost" size="sm" disabled={editingAction !== null} onClick={loadPrevious}>Load previous version</Button>}
-            {!reviewing && result?.readOnlyReason && <Button ref={reloadButton} variant="ghost" size="sm" disabled={checking || saving} onClick={() => setReload(value => value + 1)}>Reload file</Button>}
-            {!reviewing && (dirty || conflict || failure) && <Button ref={discardButton} variant="ghost" size="sm" disabled={saving || editingAction !== null}
-              onClick={() => dirty ? setDiscard(true) : discardDraft()}>{dirty ? "Discard draft" : "Reload disk version"}</Button>}
+            {!reviewing && <>
+              {canEdit && (draft?.hasPrevious ?? writable?.hasPrevious) && !hasDraftActions && !saving &&
+                <Button variant="ghost" size="sm" disabled={editingAction !== null} onClick={loadPrevious}>Load previous version</Button>}
+              {result?.readOnlyReason && <Button ref={reloadButton} variant="ghost" size="sm" disabled={checking || saving}
+                onClick={() => setReload(value => value + 1)}>Reload file</Button>}
+              {hasDraftActions && <>
+                <Button ref={discardButton} className="files-inline-action" variant="ghost" size="sm" disabled={saving || editingAction !== null}
+                  onClick={requestDiscard}>{discardLabel}</Button>
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <DockButton ref={actionsButton} className="files-actions-menu" label="File actions"><Ellipsis aria-hidden="true" /></DockButton>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" onCloseAutoFocus={event => {
+                    if (discard || focusVisibleControl(comparisonRegion.current)) event.preventDefault();
+                  }}>
+                    {draft && <DropdownMenuItem disabled={!canEdit || saving || editingAction !== null} onSelect={compareDisk}>Compare with disk</DropdownMenuItem>}
+                    <DropdownMenuItem disabled={saving || editingAction !== null} onSelect={requestDiscard}>{discardLabel}</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>}
+            </>}
+            {focusControl}
           </div>}
         </div>
         {result?.readOnlyReason && <p className="files-draft-note" role="status">{result.readOnlyReason}</p>}
@@ -255,6 +306,7 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
             <FileCode key={editorReset} path={entryPath} text={draft?.text ?? record?.text ?? result!.text!}
               label={record ? "Recorded code" : fn ? "Function code" : "Current file code"}
               firstLine={record?.startLine} lastRecordedLine={record?.endLine} locate={invalidLine ? undefined : line} draftView={draftView}
+              searchControl={current ? searchControl : undefined}
               {...(canEdit && comparison === undefined ? { onEdit: changeDraft, onSave: save } : {})} />
           </div>
         </Suspense> : result?.error ? <div role="alert" className="ui-empty"><p>{result.error}</p>
@@ -267,8 +319,7 @@ export default function FilesPane({ scope, scopeKey, target, onBackToArchitectur
     <AlertDialog open={discard} onOpenChange={setDiscard}>
       <AlertDialogContent onCloseAutoFocus={event => {
         event.preventDefault();
-        const control = discardButton.current ?? reloadButton.current ?? fileHeading.current;
-        control?.focus({ preventScroll: true });
+        focusVisibleControl(discardButton.current, actionsButton.current, reloadButton.current, fileHeading.current);
       }}>
         <AlertDialogTitle>Discard this file draft?</AlertDialogTitle>
         <AlertDialogDescription>Unsaved edits will be removed. The current disk file will be reloaded, not changed.</AlertDialogDescription>

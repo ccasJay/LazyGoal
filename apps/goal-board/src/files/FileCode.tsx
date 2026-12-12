@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, type Ref } from "react";
 import { Annotation, Compartment, EditorSelection, EditorState, Transaction } from "@codemirror/state";
 import { Decoration, drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history } from "@codemirror/commands";
@@ -10,18 +10,22 @@ import { fileCodeEditMode, fileCodeNavigation, fileCodeSnapshotFields } from "./
 import { languageFor, syntaxColors } from "./file-code-language";
 import type { FileDraftView } from "./file-editor-drafts";
 import { sourceLineNumber } from "./files-state";
+import { createFileSearchPanel } from "./file-search-panel";
 
 const fromSource = Annotation.define<boolean>();
 
 /** 读取和编辑共用可选取的 CodeMirror；只有提供明确编辑回调的当前文件能改文档。 */
-export default function FileCode({ text, path, label, firstLine = 1, lastRecordedLine, locate, onEdit, onSave, draftView }: {
+export default function FileCode({ text, path, label, firstLine = 1, lastRecordedLine, locate, onEdit, onSave, draftView, searchControl }: {
   text: string; path: string; label: string; firstLine?: number; lastRecordedLine?: number; locate?: number;
   onEdit?: (text: string) => void; onSave?: () => void;
+  searchControl?: Ref<() => void>;
   draftView?: { read: () => FileDraftView | undefined; remember: (text: string, view: FileDraftView) => void };
 }) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const restored = useRef(false);
+  const showSearch = () => { if (editor.current) openSearchPanel(editor.current); };
+  useImperativeHandle(searchControl, () => showSearch, []);
   const latest = useRef({ text, onEdit, onSave, draftView });
   useLayoutEffect(() => { latest.current = { text, onEdit, onSave, draftView }; }, [text, onEdit, onSave, draftView]);
   const mode = useMemo(() => new Compartment(), []);
@@ -38,7 +42,7 @@ export default function FileCode({ text, path, label, firstLine = 1, lastRecorde
         EditorView.contentAttributes.of({ tabindex: "0", role: "textbox", "aria-multiline": "true", "aria-label": label, "data-selection-native": "", spellcheck: "false" }),
         lineNumbers({ formatNumber: number => sourceLineNumber(number, firstLine, lastRecordedLine) }),
         fileCodeNavigation,
-        drawSelection(), history(), search({ top: true }), keymap.of([...searchKeymap, ...defaultKeymap]),
+        drawSelection(), history(), search({ top: true, createPanel: createFileSearchPanel }), keymap.of([...searchKeymap, ...defaultKeymap]),
         language.of([]), lineMarker.of([]), syntaxHighlighting(syntaxColors),
         EditorView.updateListener.of(update => {
           if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(fromSource))) {
@@ -96,7 +100,7 @@ export default function FileCode({ text, path, label, firstLine = 1, lastRecorde
     ] });
   }, [path, label, firstLine, lastRecordedLine, locate, lineMarker]);
   return <div className="files-code-view">
-    <DockButton className="files-find" label="Find in file" onClick={() => { if (editor.current) openSearchPanel(editor.current); }}><Search aria-hidden="true" /></DockButton>
+    {!searchControl && <DockButton className="files-find" label="Find in file" onClick={showSearch}><Search aria-hidden="true" /></DockButton>}
     <div className="files-code-host" ref={host} />
   </div>;
 }

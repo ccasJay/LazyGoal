@@ -149,7 +149,7 @@
 .dock-file-preview .files-document-head h3 { font-size: var(--font-size-xs); }
 .dock-file-preview .files-code-view { position: relative; }
 .dock-file-preview .files-code-view > .files-find { position: absolute; inset-block-start: 2px; inset-inline-end: 7px; z-index: 2; background: var(--surface); }
-.dock-file-preview .cm-panels-top { padding-inline-end: 34px; }
+.dock-file-preview .files-code-view:has(> .files-find) .cm-panels-top { padding-inline-end: 34px; }
 .docked-tree-root { display: flex; gap: 7px; padding: 8px 10px; font-size: var(--font-size-xs); color: var(--muted); border-block-end: var(--border-width) solid var(--line); }
 .docked-tree-root > div { display: grid; min-inline-size: 0; }
 .docked-tree-root span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
