@@ -24,13 +24,14 @@ import { useRunStream } from "./useRunStream";
 import { useWorkspaceContext } from "./useWorkspaceContext";
 import type { GoalView } from "../control/types";
 import type { SessionTab } from "../types";
+import type { TrajectoryTarget } from "../trajectory-page-request";
 
 export function useGoalBoardApp(projectAvailable: boolean) {
   const accessToken = useSyncExternalStore(subscribeAccessToken, readAccessToken, () => "");
   const previousTokenRef = useRef(accessToken);
   const [goalsError, setGoalsError] = useState<string | null>(null);
   const [goalInfoOpen, setGoalInfoOpen] = useState(false);
-  const [trajectoryTarget, setTrajectoryTarget] = useState<{ runId: string; executionUnitId: string; nonce: number } | null>(null);
+  const [trajectoryTarget, setTrajectoryTarget] = useState<TrajectoryTarget | null>(null);
   const [sessionTab, setSessionTab] = useState<SessionTab>("Activity");
   const [draftText, setDraftText] = useState("");
   const [draftSkill, setDraftSkill] = useState<BrowserSkillSelection | null>();

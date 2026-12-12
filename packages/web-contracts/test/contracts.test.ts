@@ -94,7 +94,19 @@ test("generated integer annotations reject fractional known values", () => {
         tokensPerSecond: 1,
     };
     assert.equal(sessionMetricsValuesBinding.read(metrics, "strip").ok, false);
-    assert.equal(sessionMetricsValuesBinding.read({ ...metrics, stepCount: 2 }, "strip").ok, true);
+    const valid = { ...metrics, stepCount: 2 };
+    assert.equal(sessionMetricsValuesBinding.read(valid, "strip").ok, true);
+    assert.equal(sessionMetricsValuesBinding.read({
+        ...valid, cachedInputTokens: null, cacheMeasuredInputTokens: null,
+    }, "strip").ok, true);
+    assert.equal(sessionMetricsValuesBinding.read({
+        ...valid, cachedInputTokens: 0, cacheMeasuredInputTokens: 1,
+    }, "strip").ok, true);
+    assert.equal(sessionMetricsValuesBinding.read({ ...valid, cachedInputTokens: -1 }, "strip").ok, false);
+    assert.equal(sessionMetricsValuesBinding.read({ ...valid, cacheMeasuredInputTokens: 1.5 }, "strip").ok, false);
+    assert.equal(sessionMetricsValuesBinding.read({
+        ...valid, cacheMeasuredInputTokens: Number.MAX_SAFE_INTEGER + 1,
+    }, "strip").ok, false);
 });
 
 test("Provider query and test result bindings preserve credentials and integer bounds", () => {

@@ -302,14 +302,6 @@ export function metricSpeed(value: number | null): string {
   return value === null ? "—" : new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(value);
 }
 
-export function metricCoverage(metrics: Pick<SessionMetricsSnapshot, "coverage" | "missingCalls">): string | null {
-  if (metrics.coverage === "unavailable") return "Usage unavailable";
-  if (metrics.coverage === "partial") return metrics.missingCalls > 0
-    ? `${metrics.missingCalls} call${metrics.missingCalls === 1 ? "" : "s"} unreported`
-    : "Partial coverage";
-  return null;
-}
-
 export function committedStepCount(value: BrowserGoalSession): number {
   return value.runs.reduce((total, run) => total + run.steps.length, 0);
 }

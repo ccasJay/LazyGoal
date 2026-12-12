@@ -2826,7 +2826,22 @@ export type BrowserGoalEvent =
 /** 指标覆盖度分类。 */
 export type MetricsCoverage = "complete" | "partial" | "unavailable";
 
-/** 单个 Run 与全会话共享的模型用量字段。 */
+/**
+ * 缓存汇总的非负安全整数计数；在可空字段中保留整数校验。
+ *
+ * @asType integer
+ * @minimum 0
+ * @maximum 9007199254740991
+ */
+export type CacheTokenCount = number;
+
+/**
+ * 单个 Run 与全会话共享的模型用量字段。
+ *
+ * @remarks
+ * Token 累计只合计已记录、成功返回且供应商上报用量的调用，不代表全部请求或账单。
+ * 缓存命中范围仅覆盖其中提供可用缓存分解的调用，与总体用量覆盖独立。
+ */
 export interface SessionMetricsValues {
     /** @asType integer
      * @maximum 9007199254740991
@@ -2836,11 +2851,14 @@ export interface SessionMetricsValues {
      * @maximum 9007199254740991
      * @minimum 0 */
     readonly reportedCalls: number;
-    /** @asType integer
+    /** 已知但未计入累计的调用数，包括失败、取消、用量不可用及采集缺口。
+     * @asType integer
      * @maximum 9007199254740991
      * @minimum 0 */
     readonly missingCalls: number;
+    /** 已计入调用的累计输入；没有上报样本时为 null。 */
     readonly inputTokens: number | null;
+    /** 已计入调用的累计输出；没有上报样本时为 null。 */
     readonly outputTokens: number | null;
     readonly coverage: MetricsCoverage;
     /** @asType integer
@@ -2851,6 +2869,17 @@ export interface SessionMetricsValues {
      * @maximum 9007199254740991
      * @minimum 0 */
     readonly cacheExcludedCalls: number;
+    /**
+     * 可测调用中命中缓存的输入 Token 总数。上报为零时保留 0；
+     * 无可测样本时为 null，未传输精确缓存计数的快照省略。
+     */
+    readonly cachedInputTokens?: CacheTokenCount | null;
+    /**
+     * 同一批可测调用的总输入 Token，作为命中率分母，不含缓存状况未知的输入。
+     * 与 cachedInputTokens 同时返回；没有可测样本时为 null。
+     */
+    readonly cacheMeasuredInputTokens?: CacheTokenCount | null;
+    /** 命中 Token 总数除以可测输入 Token 总数；不是计费折扣。 */
     readonly cacheHitRate: number | null;
     /** @asType integer
      * @maximum 9007199254740991
@@ -2897,8 +2926,7 @@ export interface SessionMetricsContextCapacity {
  * 当前工作窗口的占用结算。
  *
  * @remarks
- * 仅当当前 Run 最近一次模型调用已成功结算且使用当前模型时提供占用，不回退到
- * 更早调用，也不累加历史调用。`usedPercent` 以 `capacityTokens` 为基数；`source`
+ * 用当前模型在有效工作窗口内最近一次已结算调用估计占用，不累加历史调用。`usedPercent` 以 `capacityTokens` 为基数；`source`
  * 说明基数来自模型标称窗口还是用户配置。无适用结算时，快照仍可单独提供窗口容量。
  *
  * @example
@@ -3512,6 +3540,105 @@ export interface BrowserTrajectoryDetail {
 }
 
 /**
+ * 同一 Run 提交水位下按需读取的只读程序预览。
+ *
+ * @remarks
+ * 不改变程序、权限或回放状态。缺少 `code` 或 `result` 表示未找到可验证的启动或结果事实；
+ * 缺少 `calls` 表示无法确认程序身份，不等同于没有子调用。正文不进入 Activity 页或实时流。
+ *
+ * @example
+ * ```ts
+ * const detail: BrowserProgramActivityDetail = {
+ *     goalId: "goal-1", runId: "run-1", actionId: "action-1", originSequence: 3,
+ *     committedThroughSequence: 9, trajectorySequence: 4,
+ *     code: { text: "return 7;", truncated: false },
+ * };
+ * ```
+ */
+export interface BrowserProgramActivityDetail {
+    /** @pattern \S */
+    readonly goalId: string;
+    /** @pattern \S */
+    readonly runId: string;
+    /** @pattern \S */
+    readonly actionId: string;
+    /** @asType integer
+     * @minimum 1
+     * @maximum 9007199254740991 */
+    readonly originSequence: number;
+    /** @asType integer
+     * @minimum 1
+     * @maximum 9007199254740991 */
+    readonly committedThroughSequence: number;
+    /** 启动事实或同一 Action 的来源事件，用于在轨迹中打开详细记录。
+     * @asType integer
+     * @minimum 1
+     * @maximum 9007199254740991 */
+    readonly trajectorySequence: number;
+    /** 只取实际发起执行时记录的程序文本。 */
+    readonly code?: BrowserProgramActivityPreview;
+    /** 已提交的父 Observation，不使用尚未保存的返回或原始异常。 */
+    readonly result?: { readonly kind: "success"; readonly preview: BrowserProgramActivityPreview }
+        | { readonly kind: "failure" | "rejected"; readonly code?: string; readonly message: string };
+    readonly calls?: {
+        /** 只有同一程序已结算且关联证据完整时为 true。 */
+        readonly complete: boolean;
+        /** 当前水位已验证的调用数，可能大于展示条数。
+         * @asType integer
+         * @minimum 0
+         * @maximum 128 */
+        readonly recordedCount: number;
+        /** @maxItems 8 */
+        readonly entries: readonly BrowserProgramActivityCall[];
+    };
+}
+
+/**
+ * 局部记录的纯文本预览。截断不修改轨迹中的原文。
+ *
+ * @example
+ * ```ts
+ * const preview: BrowserProgramActivityPreview = { text: "return 7;", truncated: false };
+ * ```
+ */
+export interface BrowserProgramActivityPreview {
+    /** @maxLength 2400 */
+    readonly text: string;
+    readonly truncated: boolean;
+}
+
+/**
+ * 由已提交程序身份和调用序号确认的子工具摘要。
+ *
+ * @remarks
+ * 只包含既有白名单字段，不包含子工具原始参数、完整结果或原始异常。
+ *
+ * @example
+ * ```ts
+ * const call: BrowserProgramActivityCall = { callIndex: 0, sequence: 6, toolId: "read_file", status: "completed" };
+ * ```
+ */
+export interface BrowserProgramActivityCall {
+    /** @asType integer
+     * @minimum 0
+     * @maximum 127 */
+    readonly callIndex: number;
+    /** @asType integer
+     * @minimum 1
+     * @maximum 9007199254740991 */
+    readonly sequence: number;
+    /** @pattern \S */
+    readonly toolId: string;
+    readonly status: BrowserActivityToolState["status"] | "waiting" | "outcome-unknown";
+    /** @maxLength 240 */
+    readonly inputSummary?: string;
+    /** @maxLength 500 */
+    readonly summary?: string;
+    /** 该调用存在已提交的失败尝试或额外尝试。 */
+    readonly retried?: true;
+}
+
+/**
  * 同一提交边界的 Browser 控制快照。
  *
  * @remarks
@@ -3809,4 +3936,50 @@ export interface BrowserGoalFileSaveInput {
     readonly version: string;
     /** 要保存的完整正文，服务端验证 256 KiB UTF-8 字节上限。 @maxLength 262144 */
     readonly text: string;
+}
+
+/**
+ * 已结算 Run 的受限文件写入审阅。仅比较有连续证据的文件版本，不等同于仓库差异。
+ * @remarks
+ * complete 仅覆盖本 Run 已确认的工具写入；partial 表示范围有缺口，unavailable 表示
+ * 无法给出可靠比较。后两者即使没有文件也不能解释为没有改动。
+ * @example
+ * ```ts
+ * const review: BrowserRunChanges = {
+ *   goalId: "g", runId: "r", committedThroughSequence: 12, status: "complete", reasons: [], files: [],
+ * };
+ * ```
+ */
+export interface BrowserRunChanges {
+    readonly goalId: string;
+    readonly runId: string;
+    /** @minimum 0 */
+    readonly committedThroughSequence: number;
+    readonly status: "complete" | "partial" | "unavailable";
+    readonly reasons: readonly ("unsupported_tool" | "missing_evidence" | "discontinuous" | "limited" | "unconfirmed")[];
+    /** 执行根内安全的相对路径。不可核实的文件不提供差异正文。 */
+    readonly files: readonly {
+        readonly path: string;
+        readonly kind: "created" | "modified" | "deleted" | "unavailable";
+    }[];
+}
+
+/**
+ * 在同一 Run 水位核验过的单文件写入前后正文。null 表示该侧不存在，空文件用空字符串。
+ * @remarks 只读记录不随磁盘、暂存区或编辑草稿变化；定位当前源码前须复核正文。
+ * @example
+ * ```ts
+ * const file: BrowserRunChangeFile = {
+ *   goalId: "g", runId: "r", committedThroughSequence: 12, path: "sample.ts", before: null, after: "",
+ * };
+ * ```
+ */
+export interface BrowserRunChangeFile {
+    readonly goalId: string;
+    readonly runId: string;
+    /** @minimum 0 */
+    readonly committedThroughSequence: number;
+    readonly path: string;
+    readonly before: string | null;
+    readonly after: string | null;
 }

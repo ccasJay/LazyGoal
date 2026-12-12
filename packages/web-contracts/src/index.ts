@@ -165,6 +165,8 @@ export {
     type BrowserModelRepairAttemptStartedPayload,
     type BrowserTrajectoryEventPayloadWire,
     type BrowserTrajectoryEventWire,
+    type BrowserProgramActivityCall,
+    type BrowserProgramActivityDetail,
     type BrowserTrajectoryDetail,
     type BrowserTrajectoryCorrelation,
     type BrowserTrajectoryPayloadReference,
@@ -275,3 +277,5 @@ export type { BrowserSkillCatalog, BrowserSkillSelection } from "./wire";
 export { browserSkillCatalogBinding } from "./bindings";
 export type { BrowserGoalDirectoryPage, BrowserGoalFileEditor, BrowserGoalFileSaveInput, BrowserGoalFileText, BrowserGoalFunctionSource } from "./wire";
 export { browserGoalDirectoryPageBinding, browserGoalFileEditorBinding, browserGoalFileSaveInputBinding, browserGoalFileTextBinding, browserGoalFunctionSourceBinding } from "./bindings";
+export type { BrowserRunChanges, BrowserRunChangeFile } from "./wire";
+export { browserRunChangesBinding, browserRunChangeFileBinding } from "./bindings";

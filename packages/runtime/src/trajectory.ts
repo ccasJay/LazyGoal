@@ -27,7 +27,7 @@ import type {
     ContextLookupResult,
 } from "./context-retrieval";
 import type { GoalStore } from "./goal-store";
-import type { ToolObservation } from "../../tool-core/src/index";
+import type { FileChangeRef, ToolObservation } from "../../tool-core/src/index";
 import type { EffectiveSandboxScope } from "../../sandbox/src/index";
 
 /** Trajectory 事件允许出现的 Runtime 业务阶段。 */
@@ -572,11 +572,19 @@ interface TrajectoryEventMetadata {
     readonly callIndex?: number;
 }
 
+/** 仅保存在工具返回事件的信封中，不进入模型或检索消费的 payload。 */
+type ToolResultMetadata = {
+    /** 按实际执行的注册项记录；未记录时不能据此推定只读。 */
+    readonly readOnly?: boolean;
+    /** 仅本次尝试已核验的写入；不代表该工具的全部副作用。 */
+    readonly fileChanges?: readonly FileChangeRef[];
+};
+
 type DraftForPayload<P extends TrajectoryEventPayload> =
     TrajectoryEventMetadata & {
         readonly eventType: P["type"];
         readonly payload: P;
-    };
+    } & (P["type"] extends "tool_finished" ? ToolResultMetadata : {});
 
 /**
  * 未分配服务端事件身份的 Domain Event 草稿。
@@ -601,15 +609,12 @@ export type TrajectoryEventDraft = {
     [P in TrajectoryEventPayload as P["type"]]: DraftForPayload<P>
 }[TrajectoryEventType];
 
-interface EventForPayload<P extends TrajectoryEventPayload>
-    extends TrajectoryEventMetadata {
+type EventForPayload<P extends TrajectoryEventPayload> = DraftForPayload<P> & {
     readonly eventSchemaVersion: 1;
     readonly eventId: string;
     readonly sequence: number;
     readonly occurredAt: string;
-    readonly eventType: P["type"];
-    readonly payload: P;
-}
+};
 
 /**
  * 已由 TrajectorySink 分配身份和顺序的不可变 Domain Event。
@@ -1902,6 +1907,39 @@ function assertEpochRange(value: Record<string, unknown>): void {
     }
 }
 
+/** 仅内置文件工具能逐文件报告写入版本；Shell 声明的路径不能代替证据。 */
+export function recordsFileChanges(toolId: unknown): boolean {
+    return toolId === "write_file" || toolId === "edit_file" || toolId === "apply_patch";
+}
+
+function assertToolResultMetadata(event: Record<string, unknown>): void {
+    const { readOnly, fileChanges } = event;
+    if (readOnly === undefined && fileChanges === undefined) return;
+    if (event.eventType !== "tool_finished" || (readOnly !== undefined && typeof readOnly !== "boolean")) {
+        throw new TrajectoryProtocolError("Invalid tool result metadata");
+    }
+    if (fileChanges === undefined) return;
+    if (readOnly || !isRecord(event.payload) || !recordsFileChanges(event.payload.toolId)
+        || !Array.isArray(fileChanges) || fileChanges.length === 0 || fileChanges.length > 100) {
+        throw new TrajectoryProtocolError("Invalid tool_finished file changes");
+    }
+    for (const ref of fileChanges) {
+        if (!isRecord(ref)) throw new TrajectoryProtocolError("Invalid file change reference");
+        assertAllowedKeys(ref, ["path", "before", "after"], "file change");
+        assertNonEmptyString(ref.path, "file change path");
+        if (ref.path.split("/").some(part => !part || part === "." || part === "..")
+            || Buffer.byteLength(ref.path) > 4096 || /[\\:\x00-\x1f\x7f]/u.test(ref.path)) {
+            throw new TrajectoryProtocolError("Invalid file change path");
+        }
+        const invalidHash = [ref.before, ref.after].some(
+            hash => hash !== null && (typeof hash !== "string" || !/^[a-f0-9]{64}$/u.test(hash)),
+        );
+        if (invalidHash || (ref.before === null && ref.after === null)) {
+            throw new TrajectoryProtocolError("Invalid file change digest");
+        }
+    }
+}
+
 function assertMetadata(value: unknown): asserts value is TrajectoryEventMetadata & {
     readonly eventType: TrajectoryEventType;
     readonly payload: TrajectoryEventPayload;
@@ -1935,6 +1973,7 @@ function assertMetadata(value: unknown): asserts value is TrajectoryEventMetadat
         throw new TrajectoryProtocolError("stepIndex must be a non-negative integer");
     }
     assertPayload(value.payload, value.eventType);
+    assertToolResultMetadata(value);
 }
 
 /**

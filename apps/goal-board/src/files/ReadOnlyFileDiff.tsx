@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { defaultKeymap } from "@codemirror/commands";
 import { syntaxHighlighting } from "@codemirror/language";
-import { MergeView, type Chunk } from "@codemirror/merge";
+import { getChunks, MergeView, type Chunk } from "@codemirror/merge";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, type Text } from "@codemirror/state";
 import { Decoration, drawSelection, EditorView, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
@@ -11,16 +11,47 @@ import { Button } from "../components/ui/button";
 import { languageFor, syntaxColors } from "./file-code-language";
 
 const compactContext = { margin: 3, minSize: 8 };
-const sideTitles = { a: "On disk", b: "Your draft" } as const;
-type Side = keyof typeof sideTitles;
+const draftTitles = { a: "On disk", b: "Your draft" } as const;
+const runTitles = { a: "Before", b: "After" } as const;
+type Side = "a" | "b";
+type OpenLine = (side: Side, line: number) => void;
+
+/** 用实际差异块定位这侧的源码行；纯增删的空侧、折叠上下文和末尾虚行不能跳转。 */
+export function changedLineNumber(doc: Text, chunks: readonly Chunk[], side: Side, position: number) {
+  if (position < 0 || position > doc.length) return undefined;
+  const line = doc.lineAt(position);
+  if (line.from === doc.length) return undefined;
+  const changed = chunks.some(chunk => side === "a"
+    ? line.from >= chunk.fromA && line.from < chunk.toA
+    : line.from >= chunk.fromB && line.from < chunk.toB);
+  return changed ? line.number : undefined;
+}
+
+function openChangedLine(view: EditorView, position: number, open: OpenLine) {
+  const comparison = getChunks(view.state);
+  if (!comparison?.side) return false;
+  const line = changedLineNumber(view.state.doc, comparison.chunks, comparison.side, position);
+  if (line === undefined) return false;
+  open(comparison.side, line);
+  return true;
+}
 
 /** 两侧都允许放置光标和查找，但不接受会修改快照的事务。 */
-export function readOnlyDiffExtensions(label: string) {
+export function readOnlyDiffExtensions(label: string, open?: OpenLine) {
   return [
     EditorState.readOnly.of(true), EditorView.editable.of(false),
     EditorState.changeFilter.of(tr => !tr.docChanged),
     EditorView.contentAttributes.of({ tabindex: "0", role: "textbox", "aria-multiline": "true", "aria-readonly": "true", "aria-label": label, "data-selection-native": "" }),
-    lineNumbers(), highlightActiveLineGutter(), drawSelection(), EditorView.lineWrapping,
+    lineNumbers(open && { domEventHandlers: { click: (view, line) => openChangedLine(view, line.from, open) } }),
+    ...(open ? [
+      EditorView.domEventHandlers({ click(event, view) {
+        if (event.detail !== 1 || event.shiftKey || event.metaKey || event.ctrlKey || !view.state.selection.main.empty) return false;
+        const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        return position !== null && openChangedLine(view, position, open);
+      } }),
+      keymap.of([{ key: "Enter", run: view => openChangedLine(view, view.state.selection.main.head, open) }]),
+    ] : []),
+    highlightActiveLineGutter(), drawSelection(), EditorView.lineWrapping,
     search({ top: true }), keymap.of([...searchKeymap, ...defaultKeymap]), syntaxHighlighting(syntaxColors),
   ];
 }
@@ -65,7 +96,10 @@ export function hasReviewContext(chunks: readonly Chunk[], doc: Text, side: Side
 }
 
 /** 用同一组差异块控制高亮和导航；窄工作区仍可在两个可复制的原文之间切换。 */
-export default function ReadOnlyFileDiff({ disk, draft, path }: { disk: string; draft: string; path: string }) {
+export default function ReadOnlyFileDiff({ disk, draft, path, onOpenLine }: {
+  disk: string; draft: string; path: string; onOpenLine?: OpenLine;
+}) {
+  const sideTitles = onOpenLine ? runTitles : draftTitles;
   const host = useRef<HTMLDivElement>(null);
   const [merge, setMerge] = useState<MergeView>();
   const [index, setIndex] = useState(0);
@@ -77,10 +111,10 @@ export default function ReadOnlyFileDiff({ disk, draft, path }: { disk: string; 
     if (!host.current) return;
     const language = new Compartment();
     const side = (doc: string, label: string) => ({
-      doc, extensions: [readOnlyDiffExtensions(label), language.of([]), activeChange.of([])],
+      doc, extensions: [readOnlyDiffExtensions(label, onOpenLine), language.of([]), activeChange.of([])],
     });
     const view = new MergeView({
-      a: side(disk, "On disk code"), b: side(draft, "Your draft code"), parent: host.current,
+      a: side(disk, sideTitles.a + " code"), b: side(draft, sideTitles.b + " code"), parent: host.current,
       collapseUnchanged: compactContext, highlightChanges: true, gutter: true, diffConfig: { scanLimit: 500, timeout: 100 },
     });
     let mounted = true;
@@ -94,7 +128,7 @@ export default function ReadOnlyFileDiff({ disk, draft, path }: { disk: string; 
     const first = view.chunks[0];
     setVisibleSide(first ? changeLocation(first, view.a.state.doc, view.b.state.doc).side : "b");
     return () => { mounted = false; view.destroy(); };
-  }, [disk, draft, path, activeChange]);
+  }, [disk, draft, path, activeChange, sideTitles, onOpenLine]);
 
   const chunk = merge?.chunks[index];
   useLayoutEffect(() => {
@@ -127,14 +161,15 @@ export default function ReadOnlyFileDiff({ disk, draft, path }: { disk: string; 
     setFull(!full);
   };
   const summary = !merge ? "Comparing…" : location ? `Change ${index + 1} of ${count}: ${location.label}`
-    : disk !== draft ? "Only line endings differ." : "Text matches the draft.";
+    : disk !== draft ? "Only line endings differ." : onOpenLine ? "Empty file." : "Text matches the draft.";
 
   return <>
     <div className="files-comparison-bar" aria-label="Comparison controls" role="group">
       <h4 className="files-review-title"><FileDiff size={15} aria-hidden="true" />Changes</h4>
       {totals && count > 0 && <span className="files-review-counts" role="img"
-        aria-label={`${totals.added} draft lines and ${totals.removed} disk lines in changed blocks`}
-        title="Draft and disk lines in changed blocks">
+        aria-label={onOpenLine ? `${totals.added} added lines and ${totals.removed} removed lines`
+          : `${totals.added} draft lines and ${totals.removed} disk lines in changed blocks`}
+        title={onOpenLine ? "Added and removed lines in changed blocks" : "Draft and disk lines in changed blocks"}>
         <span className="files-review-add">+{totals.added}</span><span className="files-review-remove">−{totals.removed}</span>
       </span>}
       {!totals && count > 0 && <span className="files-review-grouped">Approximate</span>}
@@ -167,9 +202,13 @@ export default function ReadOnlyFileDiff({ disk, draft, path }: { disk: string; 
             <span className="files-version-title">{sideTitles[side]}</span>
             <Button size="sm" variant="ghost" className="files-version-switch" aria-pressed={visibleSide === side}
               onClick={() => setVisibleSide(side)}>{sideTitles[side]}</Button>
-            {line !== undefined && <span className="files-version-line" aria-label={`Line ${line}`}>L{line}</span>}
+            {line !== undefined && (onOpenLine
+              ? <Button size="sm" variant="link" className="files-version-line" type="button"
+                  aria-label={`Open ${side === "a" ? "recorded" : "current"} source at line ${line}`}
+                  onClick={() => onOpenLine(side, line)}>L{line}</Button>
+              : <span className="files-version-line" aria-label={`Line ${line}`}>L{line}</span>)}
           </div>
-          <DockButton label={side === "a" ? "Find in disk file" : "Find in draft"} disabled={!merge}
+          <DockButton label={onOpenLine ? `Find in ${sideTitles[side]} code` : side === "a" ? "Find in disk file" : "Find in draft"} disabled={!merge}
             onClick={() => { if (merge) openSearchPanel(merge[side]); }}><Search /></DockButton>
         </div>;
       })}

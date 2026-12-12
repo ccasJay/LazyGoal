@@ -80,11 +80,13 @@ import {
     decodeBoundAgentDecision,
     modelOutputBindings,
     normalizeAskUserRequest,
+    omitOptionalNullPlaceholders,
     validateModelOutputSemantics,
 } from "../../model-contracts/src/index";
 
 import type {
     AnyBoundToolDefinition,
+    FileChangeRef,
     ToolExecutionContext,
     ToolObservation,
     ToolStreamEvent,
@@ -183,6 +185,7 @@ import {
     TrajectoryAppendError,
     TrajectoryCommitMarkerError,
     allocateDiagnosticTraceRecord,
+    recordsFileChanges,
     trajectoryVisibility,
     trajectoryWatermark,
     type DiagnosticTraceSink,
@@ -699,6 +702,7 @@ function toStableExecutionError(error: unknown): RunnerExecutionError | undefine
 
 interface PreparedToolAction {
     readonly registration: ToolRegistration;
+    readonly fileChanges: FileChangeRef[];
     readonly action: ToolCallAction;
     readonly policy: "allow" | "require_approval";
     readonly plan?: SandboxExecutionPlan;
@@ -774,6 +778,7 @@ function prepareToolAction(
     control?: ExecutionControl,
     plan?: SandboxExecutionPlan,
     traceSink?: DiagnosticTraceSink,
+    inputSource: "canonical" | "program" = "canonical",
 ): PreparedToolAction {
     throwIfAborted(control);
 
@@ -834,7 +839,10 @@ function prepareToolAction(
     let prepared: PreparedToolResult;
 
     try {
-        prepared = registration.prepare(action.input, control);
+        const input = inputSource === "program"
+            ? omitOptionalNullPlaceholders(action.input, registration.definition.inputBinding?.schema)
+            : action.input;
+        prepared = registration.prepare(input, control);
         throwIfAborted(control);
     } catch (error) {
         if (isExecutionAbortedError(error)) {
@@ -891,9 +899,13 @@ function prepareToolAction(
         input: prepared.input,
     };
 
+    const fileChanges: FileChangeRef[] = [];
     const executionContext: ToolExecutionContext = {
         goalId: goal.id,
         runId: goal.state.run.id,
+        ...(recordsFileChanges(action.toolId) && !registration.definition.isReadOnly
+            ? { recordFileChange: (ref: FileChangeRef) => { fileChanges.push(ref); } }
+            : {}),
     };
 
     if (evaluatePolicy && prepared.inputDiagnostic !== undefined) {
@@ -903,6 +915,7 @@ function prepareToolAction(
     if (!evaluatePolicy) {
         return {
             registration,
+            fileChanges,
             action: canonicalAction,
             policy: "allow",
             ...(prepared.inputDiagnostic === undefined
@@ -957,6 +970,7 @@ function prepareToolAction(
 
     return {
         registration,
+        fileChanges,
         action: canonicalAction,
         policy: policyResult,
         ...(prepared.inputDiagnostic === undefined
@@ -4952,6 +4966,8 @@ class RunExecutor {
                         }),
                     },
                 }, control);
+                // 重试沿用准备结果，但不能把上次未结算的写入挂到这次 Observation。
+                prepared.fileChanges.length = 0;
                 const rawObservation = prepared.stream === undefined
                     ? await prepared.execute(control, effectivePlan)
                     : await this.consumeToolStream(goal, prepared, executionUnitId, control, effectivePlan);
@@ -5071,6 +5087,8 @@ class RunExecutor {
                     actionId: prepared.action.actionId,
                     ...association,
                     eventType: "tool_finished",
+                    readOnly: prepared.registration.definition.isReadOnly,
+                    ...(prepared.fileChanges.length === 0 ? {} : { fileChanges: prepared.fileChanges }),
                     payload: { type: "tool_finished", actionId: prepared.action.actionId, toolId: prepared.action.toolId, observation },
                 }, control);
                 const observedRun = program === undefined
@@ -7026,6 +7044,7 @@ class RunExecutor {
                             toolControl,
                             undefined,
                             this.traceSink,
+                            "program",
                         );
                     } catch (error) {
                         if (error instanceof RunnerExecutionError && error.code === "INVALID_TOOL_INPUT") {
@@ -7304,6 +7323,7 @@ class RunExecutor {
             executionUnitId: program.executionUnitId,
             actionId: program.action.actionId,
             eventType: "tool_finished",
+            readOnly: false,
             payload: {
                 type: "tool_finished",
                 actionId: program.action.actionId,

@@ -126,8 +126,12 @@ export { createBrowserTrajectoryRoutes, type BrowserTrajectoryRun, type BrowserT
 
 export { createBrowserModelInputRoutes, type BrowserModelInputSummary, type BrowserModelInputDetail } from "./browser-model-input";
 export { createBrowserRunSpecRoutes } from "./browser-run-spec";
+export { createBrowserRunChangeRoutes } from "./browser-run-changes";
 export { createBrowserRunArtifactRoutes } from "./browser-run-artifacts";
 
 export { createBrowserGoalFiles, type GoalFileRoot } from "./browser-goal-files";
-export { protectedFilePath, listBoundedDirectories, readGoalText, type BoundGoalFileRoot } from "./goal-file-reader";
+export {
+    checkRelativePath, decodeGoalText, GoalFileError, GOAL_TEXT_MAX_BYTES, protectedFilePath,
+    listBoundedDirectories, readGoalText, type BoundGoalFileRoot,
+} from "./goal-file-reader";
 export { createBrowserSkillRoutes } from "./browser-skills";

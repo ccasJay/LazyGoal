@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isSeatbeltSupported } from "../../sandbox/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
-import { createExecuteProgramRegistration } from "../../tools/src/index";
+import { createExecuteProgramRegistration, FindFilesTool, ListDirectoryTool, ReadFileTool } from "../../tools/src/index";
+import { createBoundBusinessToolDeclaration, omitOptionalNullPlaceholders } from "../../model-contracts/src/index";
 import { TrajectoryExecutionUnitAdapter } from "../../model-context/src/index";
 import { buildCommittedContextDocuments } from "../../context-retrieval/src/index";
 import {
@@ -29,6 +30,39 @@ import {
 import { bindMessagesToRun, committedToolEvidenceSequence, currentProtocols, InMemoryTrajectoryStore, withBoundaryCrossingTools } from "./current-fixtures";
 import { createTestBinding, objectInputSchema, openObjectSchema, sandboxCommandSchema } from "../../tool-core/test/binding-fixtures";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
+
+test("PTC and native arguments agree on omitted, null and empty file cursors", () => {
+    const cases = [
+        { registration: createToolRegistration(new ReadFileTool(boundaryWorkspaceRoot)), base: { path: "README.md" } },
+        { registration: createToolRegistration(new ListDirectoryTool(boundaryWorkspaceRoot)), base: {} },
+        { registration: createToolRegistration(new FindFilesTool(boundaryWorkspaceRoot)), base: { pattern: "*.md" } },
+    ] as const;
+
+    for (const { registration, base } of cases) {
+        const declaration = createBoundBusinessToolDeclaration(registration.definition);
+        const schema = registration.definition.inputBinding.schema;
+        for (const input of [base, { ...base, cursor: null }, { ...base, cursor: "" }]) {
+            const decision = declaration.decode(input);
+            assert.equal(decision.kind, "tool_call");
+            const direct = registration.prepare(decision.action.input);
+            const child = registration.prepare(omitOptionalNullPlaceholders(input, schema));
+            if ("cursor" in input && input.cursor === "") {
+                assert.equal(direct.ok, false);
+                assert.equal(child.ok, false);
+                assert.deepEqual(child.error, direct.error);
+                assert.equal(child.error.issues?.[0]?.code, "invalid_semantics");
+                assert.deepEqual(child.error.issues?.[0]?.path, ["cursor"]);
+            } else {
+                assert.equal(direct.ok, true);
+                assert.equal(child.ok, true);
+                assert.deepEqual(child.input, base);
+                assert.deepEqual(child.input, direct.input);
+            }
+        }
+        // 普通 prepare 仍只接受本地契约，不能替审批修订或持久化输入纠错。
+        assert.equal(registration.prepare({ ...base, cursor: null }).ok, false);
+    }
+});
 
 test("PTC executes a program and inner tool without an extra model step", {
     skip: !isSeatbeltSupported(),
@@ -76,7 +110,7 @@ test("PTC executes a program and inner tool without an extra model step", {
                 actionId: "parent-1",
                 toolId: "execute_program",
                 input: {
-                    code: "const result = await tools.read_file({path:'README.md'}); return {length:result.observation.output.length, references:result.sourceReferences};",
+                    code: "const result = await tools.read_file({path:'README.md',cursor:null}); return {length:result.observation.output.length, references:result.sourceReferences};",
                 },
             },
         },
@@ -97,7 +131,7 @@ test("PTC executes a program and inner tool without an extra model step", {
         async think() { throw new Error("Unexpected Think"); },
     };
     let readCalls = 0;
-    const ReadInput = objectInputSchema({ path: { type: "string" } });
+    const ReadInput = objectInputSchema({ path: { type: "string" }, cursor: { type: "string" } }, ["path"]);
     const registry = new InMemoryToolRegistry([
         createExecuteProgramRegistration(),
         createTestToolRegistration({
@@ -124,6 +158,9 @@ test("PTC executes a program and inner tool without an extra model step", {
     assert.equal(modelCalls, 2);
     assert.equal(readCalls, 1);
     const events = await trajectoryStore.read({ goalId: goal.id, runId: goal.state.run.id });
+    const child = events.find(event => event.eventType === "action_staged" && event.programId !== undefined);
+    assert.equal(child?.eventType, "action_staged");
+    assert.deepEqual(child.payload.action.input, { path: "README.md" });
     const units = new TrajectoryExecutionUnitAdapter().adapt(events, {
         committedThroughSequence: result.state.committedThroughSequence,
         goalId: goal.id,
@@ -196,7 +233,7 @@ test("PTC rejects a child Tool outside the exposed set before preparation or exe
     const hiddenDecision = { kind: "tool_call" as const, action: {
                 actionId: "hidden-child-parent",
                 toolId: "execute_program",
-                input: { code: "await tools.read_file({path:'README.md'}); return 'done';" },
+                input: { code: "await tools.read_file({path:'README.md',cursor:null}); return 'done';" },
             } };
     const executor: StepExecutor = {
         async execute() { return hiddenDecision; },
@@ -220,6 +257,11 @@ test("PTC rejects a child Tool outside the exposed set before preparation or exe
     assert.equal(result.state.status, "failed");
     assert.equal(prepareCalls, 0);
     assert.equal(readCalls, 0);
+    const rejected = trajectoryStore.events.find(event =>
+        event.eventType === "tool_finished" && event.actionId === "hidden-child-parent");
+    assert.equal(rejected?.eventType, "tool_finished");
+    assert.equal(rejected.payload.observation.kind, "failure");
+    assert.equal(rejected.payload.observation.code, "TOOL_NOT_AUTHORIZED");
 });
 
 test("PTC never automatically replays an unknown write even if the tool says safe", {

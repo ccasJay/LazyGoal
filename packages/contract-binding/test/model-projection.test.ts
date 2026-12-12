@@ -6,6 +6,7 @@ import Ajv from "ajv";
 import {
     ContractProjectionError,
     createContractBinding,
+    omitOptionalNullPlaceholders,
     type ContractBinding,
     type ContractSchemaNode,
     type ContractValidator,
@@ -108,6 +109,55 @@ test("model projection decodes required-nullable wire values into canonical data
     assert.deepEqual(wire, original);
     assert.notEqual(result.data, wire);
     assert.equal(JSON.stringify(result).includes("secret"), false);
+});
+
+test("partial arguments omit only declared optional non-null placeholders", () => {
+    const schema: ContractSchemaNode = {
+        type: "object",
+        required: ["path", "requiredNullable"],
+        properties: {
+            path: { type: "string" },
+            requiredNullable: { type: ["string", "null"] },
+            nullable: { anyOf: [{ type: "string" }, { type: "null" }] },
+            mode: { enum: ["all", null] },
+            untyped: {},
+            ambiguous: { anyOf: [{ type: "null" }, { const: null }] },
+            limit: { type: "integer" },
+            entries: { type: "array", items: { $ref: "#/definitions/Entry" } },
+        },
+        definitions: {
+            Entry: { type: "object", properties: { note: { type: "string" } } },
+        },
+    };
+    const input = {
+        path: null, requiredNullable: null, nullable: null, mode: null, untyped: null,
+        limit: null, ambiguous: null, extra: null, entries: [null, { note: null }, { note: "" }],
+    };
+    const original = structuredClone(input);
+    assert.deepEqual(omitOptionalNullPlaceholders(input, schema), {
+        path: null, requiredNullable: null, nullable: null, mode: null, untyped: null,
+        ambiguous: null, extra: null, entries: [null, {}, { note: "" }],
+    });
+    assert.deepEqual(input, original);
+    assert.deepEqual(omitOptionalNullPlaceholders(input, undefined), original);
+    assert.deepEqual(omitOptionalNullPlaceholders(input, { type: "object", additionalProperties: true }), original);
+});
+
+test("partial arguments retain unknown-field diagnostics and local rejection of invalid values", () => {
+    const input = omitOptionalNullPlaceholders({
+        count: 2, kind: "alpha", nested: { label: "ok", optionalLabel: null }, note: null, extra: null,
+    }, binding.schema);
+    const parsed = binding.read(input, "strip");
+    assert.equal(parsed.ok, true);
+    assert.deepEqual(parsed.data, { count: 2, kind: "alpha", nested: { label: "ok" } });
+    assert.deepEqual(parsed.diagnostic?.paths, ["/*"]);
+    assert.equal(binding.read(input, "reject").ok, false);
+    for (const count of [null, 0]) {
+        const invalid = omitOptionalNullPlaceholders({ ...parsed.data, count, note: null }, binding.schema);
+        const rejected = binding.read(invalid, "strip");
+        assert.equal(rejected.ok, false);
+        assert.equal(rejected.issues[0]?.code, count === null ? "invalid_type" : "number_minimum");
+    }
 });
 
 test("model projection rejects missing wire-required properties and invalid canonical values", () => {

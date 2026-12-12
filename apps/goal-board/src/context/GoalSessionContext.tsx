@@ -14,6 +14,7 @@ import type { StreamRejectionReason } from "../session-stream-recovery";
 import type { ActivityWindowState } from "../activity-page-window";
 import type { ExecutionProgressEntry } from "../execution-progress";
 import type { LiveTextBlock, OrderedGoalEvent } from "../live-timeline";
+import type { TrajectoryTarget } from "../trajectory-page-request";
 
 /**
  * Goal Board 单个会话视图消费的局部状态与只读加载入口。
@@ -60,8 +61,8 @@ export interface GoalSessionContextValue {
   readonly workspaceContextError: boolean;
   readonly sessionTab: SessionTab;
   readonly setSessionTab: (tab: SessionTab) => void;
-  readonly trajectoryTarget: { runId: string; executionUnitId: string; nonce: number } | null;
-  readonly setTrajectoryTarget: (target: { runId: string; executionUnitId: string; nonce: number } | null) => void;
+  readonly trajectoryTarget: TrajectoryTarget | null;
+  readonly setTrajectoryTarget: (target: TrajectoryTarget | null) => void;
   readonly follow: boolean;
   readonly setFollow: (follow: boolean | ((current: boolean) => boolean)) => void;
   readonly exemptions: readonly BrowserPermissionExemptionSummary[];

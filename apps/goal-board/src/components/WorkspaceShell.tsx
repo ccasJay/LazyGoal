@@ -21,6 +21,7 @@ import {
   workspacePreferenceCookieName,
 } from "../workspace-preferences";
 import { FilesContext, type FilesScope } from "../files/files-context";
+import type { TrajectoryJump } from "../trajectory-page-request";
 import { DockButton, DockColumnResize, DockSideResize } from "./DockChrome";
 import { MainTabStrip } from "./MainTabStrip";
 import { Tabs, TabsContent } from "./ui/tabs";
@@ -56,6 +57,7 @@ import { refreshProjectRegistry, useProjectRegistry } from "../hooks/useProjectR
 import { resolveWorkspaceView, viewAfterGoalSelected, type WorkspaceView } from "../workspace-view";
 import { PROJECT_INTENT_EVENT, takeProjectIntent, type ProjectIntent } from "../desktop-selection";
 const FilesPane = lazy(() => import("../files/FilesPane"));
+const RunChanges = lazy(() => import("../files/RunChanges"));
 const FileTreePane = lazy(() => import("../files/FileTreePane"));
 
 type FocusViewport = { element: HTMLElement; left: number; top: number };
@@ -441,8 +443,10 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
   const [discardingFile, setDiscardingFile] = useState<{ scope: string; id: MainTab["id"]; path: string; restore: boolean } | null>(null);
   const discardFileReturn = useRef<HTMLElement | null>(null);
   const graphReturns = useRef(new Map<MainTab["id"], { scope: string; opener: HTMLElement; scroll?: { left: number; top: number } }>());
+  const reviewReturns = useRef(new Map<MainTab["id"], { opener: HTMLElement; top: number }>());
   useLayoutEffect(() => {
     graphReturns.current.clear();
+    reviewReturns.current.clear();
     setSourceIntent(null);
     setDiscardingFile(null);
   }, [filesScopeKey]);
@@ -689,8 +693,11 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
         scroll: saved ? { left: saved.left, top: saved.top } : canvas ? { left: canvas.scrollLeft, top: canvas.scrollTop } : undefined });
       setSourceIntent({ scope: filesScopeKey, tabId: next.active });
     } else setSourceIntent(null);
+    if (target.kind === "changes") {
+      reviewReturns.current.set(next.active, { opener: trigger, top: trigger.getBoundingClientRect().top });
+    }
     revealMain();
-    if (mobile && target.kind !== "function") focusMainTab(next.active);
+    if (target.kind === "changes" || (mobile && target.kind !== "function")) focusMainTab(next.active);
   }
 
   function backToArchitecture(id: MainTab["id"]) {
@@ -729,6 +736,26 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
   function finishCloseTab(id: MainTab["id"], restoreFocus: boolean) {
     const next = changeMain(previous => closeMainTab(previous, id));
     if (next === null) return;
+    graphReturns.current.delete(id);
+    const origin = reviewReturns.current.get(id);
+    reviewReturns.current.delete(id);
+    if (filesScopeKey !== null) visitedDocuments.current.get(filesScopeKey)?.delete(id);
+    if (activeTab?.id === id && activeTab.kind === "document" && activeTab.target.kind === "changes") {
+      const { runId } = activeTab.target;
+      activateDock("chat");
+      requestAnimationFrame(() => {
+        if (filesScopeKey !== currentScope.current) return;
+        if (origin?.opener.isConnected && origin.opener.getClientRects().length) {
+          // 窄窗会隐藏 Chat；用入口的相对位移补偿换行，而不是回到最新一条消息。
+          origin.opener.closest(".timeline")?.scrollBy({ top: origin.opener.getBoundingClientRect().top - origin.top });
+          origin.opener.focus({ preventScroll: true });
+        } else {
+          const run = document.getElementById(`timeline-run-${encodeURIComponent(runId)}`);
+          (run?.querySelector("button") ?? focusDock("chat"))?.focus();
+        }
+      });
+      return;
+    }
     const showChat = next.active === null && dockPreference.open.includes("chat");
     if (tabs.active === id) {
       if (showChat) {
@@ -736,15 +763,13 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
         setFocusedDock("chat");
       } else revealMain();
     }
-    graphReturns.current.delete(id);
-    if (filesScopeKey !== null) visitedDocuments.current.get(filesScopeKey)?.delete(id);
     if (restoreFocus) {
       if (showChat) requestAnimationFrame(() => focusDock("chat")?.focus({ preventScroll: true }));
       else focusMainTab(next.active);
     }
   }
 
-  function openInspection(tab: "Plan" | "Trajectory", target?: { runId: string; executionUnitId: string }) {
+  function openInspection(tab: "Plan" | "Trajectory", target?: TrajectoryJump) {
     if (target) setTrajectoryTarget({ ...target, nonce: Date.now() });
     openTool(tab === "Plan" ? "plan" : "trajectory");
     if (target) requestAnimationFrame(() => trajectoryMount?.parentElement?.focus({ preventScroll: true }));
@@ -994,13 +1019,16 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                           const visited = filesScopeKey !== null && visitedDocuments.current.get(filesScopeKey)?.has(tab.id);
                           return <TabsContent value={tab.id} key={tab.id} forceMount data-main-panel inert={!active}>
                             {(active && previewVisible || visited) && <Suspense fallback={<p role="status">Opening File Preview…</p>}>
-                              <FilesPane key={filesScopeKey!} scope={filesScope} scopeKey={filesScopeKey!}
-                                target={tab.kind === "files" ? { kind: "browse" } : tab.target} editorDrafts={fileEditorDrafts}
-                                onPinDraft={() => changeMain(previous => pinMainTab(previous, tab.id))}
-                                focusControl={focusControl("main", "File Preview")}
-                                focusBack={active && mobile && sourceIntent?.scope === filesScopeKey && sourceIntent?.tabId === tab.id}
-                                onBackToArchitecture={tab.kind === "document" && tab.target.kind === "function" ? () => backToArchitecture(tab.id) : undefined}
-                                onTree={() => activateDock("tree")} />
+                              {tab.kind === "document" && tab.target.kind === "changes" ?
+                                <RunChanges key={filesScopeKey!} scope={filesScope} target={tab.target}
+                                  onClose={() => closeTab(tab.id, true)} focusControl={focusControl("main", "Run changes")} /> :
+                                <FilesPane key={filesScopeKey!} scope={filesScope} scopeKey={filesScopeKey!}
+                                  target={tab.kind === "files" ? { kind: "browse" } : tab.target} editorDrafts={fileEditorDrafts}
+                                  onPinDraft={() => changeMain(previous => pinMainTab(previous, tab.id))}
+                                  focusControl={focusControl("main", "File Preview")}
+                                  focusBack={active && mobile && sourceIntent?.scope === filesScopeKey && sourceIntent?.tabId === tab.id}
+                                  onBackToArchitecture={tab.kind === "document" && tab.target.kind === "function" ? () => backToArchitecture(tab.id) : undefined}
+                                  onTree={() => activateDock("tree")} />}
                             </Suspense>}
                           </TabsContent>;
                         })}

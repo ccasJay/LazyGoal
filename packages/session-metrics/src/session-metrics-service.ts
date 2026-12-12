@@ -73,8 +73,6 @@ interface RunProjection {
     readonly metrics: RunSessionMetrics;
     readonly strictContextUsage: SettledContextUsageRecord | null;
     readonly settledContextUsage: RunContextUsageOutcome;
-    readonly cachedInputTokens: number;
-    readonly cacheInputTokens: number;
     readonly throughputOutputTokens: number;
     readonly requestDurationMs: number;
 }
@@ -367,14 +365,13 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
         const totalCalls = sumSafe(runMetrics.map((run) => run.reportedCalls + run.missingCalls), "callCount");
         const cacheCandidates = sumSafe(runMetrics.map((run) => run.cacheMeasuredCalls), "cacheMeasuredCalls");
         const throughputCandidates = sumSafe(runMetrics.map((run) => run.throughputMeasuredCalls), "throughputMeasuredCalls");
-        const cacheInputTokens = sumOptional(projections.map((projection) => projection.cacheInputTokens));
-        const cachedInputTokens = sumOptional(projections.map((projection) => projection.cachedInputTokens));
-        const cacheAggregateValid = cacheInputTokens !== undefined && cachedInputTokens !== undefined;
-        const cacheMeasuredCalls = cacheAggregateValid ? cacheCandidates : 0;
-        const cacheExcludedCalls = cacheAggregateValid ? totalCalls - cacheCandidates : totalCalls;
-        const cacheHitRate = !cacheAggregateValid || cacheCandidates === 0
-            ? null
-            : safeRatio(cachedInputTokens, cacheInputTokens);
+        const cacheMeasuredInputTokens = sumOptional(runMetrics.map((run) => run.cacheMeasuredInputTokens ?? 0));
+        const cachedInputTokens = sumOptional(runMetrics.map((run) => run.cachedInputTokens ?? 0));
+        const hasCacheMeasurement = cacheCandidates > 0
+            && cacheMeasuredInputTokens !== undefined && cachedInputTokens !== undefined;
+        const cacheMeasuredCalls = hasCacheMeasurement ? cacheCandidates : 0;
+        const cacheExcludedCalls = totalCalls - cacheMeasuredCalls;
+        const cacheHitRate = hasCacheMeasurement ? safeRatio(cachedInputTokens, cacheMeasuredInputTokens) : null;
         const throughputOutputTokens = sumOptional(projections.map((projection) => projection.throughputOutputTokens));
         const requestDurationMs = sumFinite(projections.map((projection) => projection.requestDurationMs));
         const throughputAggregateValid = throughputOutputTokens !== undefined && requestDurationMs !== undefined;
@@ -421,6 +418,8 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
             coverage: coverageOf(reportedCalls, missingCalls, coverage?.historyCovered ?? false, allGaps.size > 0),
             cacheMeasuredCalls,
             cacheExcludedCalls,
+            cachedInputTokens: hasCacheMeasurement ? cachedInputTokens : null,
+            cacheMeasuredInputTokens: hasCacheMeasurement ? cacheMeasuredInputTokens : null,
             cacheHitRate,
             throughputMeasuredCalls,
             throughputExcludedCalls,
@@ -670,13 +669,12 @@ function projectRunMetrics(
             if (!activeCallIds.has(callKey(goalId, runId, callId))) missingCalls += 1;
         }
     }
-    const summedCacheInputs = sumOptional(cacheValues.map(({ inputTokens }) => inputTokens));
-    const summedCachedInputs = sumOptional(cacheValues.map(({ cachedInputTokens }) => cachedInputTokens));
-    const cacheAggregateValid = summedCacheInputs !== undefined && summedCachedInputs !== undefined;
-    const cacheMeasuredCalls = cacheAggregateValid ? cacheValues.length : 0;
-    const cacheHitRate = !cacheAggregateValid || cacheMeasuredCalls === 0
-        ? null
-        : safeRatio(summedCachedInputs, summedCacheInputs);
+    const cacheMeasuredInputTokens = sumOptional(cacheValues.map(({ inputTokens }) => inputTokens));
+    const cachedInputTokens = sumOptional(cacheValues.map((usage) => usage.cachedInputTokens));
+    const hasCacheMeasurement = cacheValues.length > 0
+        && cacheMeasuredInputTokens !== undefined && cachedInputTokens !== undefined;
+    const cacheMeasuredCalls = hasCacheMeasurement ? cacheValues.length : 0;
+    const cacheHitRate = hasCacheMeasurement ? safeRatio(cachedInputTokens, cacheMeasuredInputTokens) : null;
     const summedThroughputOutputs = sumOptional(throughputValues.map(({ outputTokens }) => outputTokens));
     const summedRequestDurations = sumFinite(throughputValues.map(({ requestDurationMs }) => requestDurationMs));
     const throughputAggregateValid = summedThroughputOutputs !== undefined && summedRequestDurations !== undefined;
@@ -700,6 +698,8 @@ function projectRunMetrics(
             coverage: coverageOf(reportedCalls, missingCalls, historyCovered, gaps.length > 0),
             cacheMeasuredCalls,
             cacheExcludedCalls: callCount - cacheMeasuredCalls,
+            cachedInputTokens: hasCacheMeasurement ? cachedInputTokens : null,
+            cacheMeasuredInputTokens: hasCacheMeasurement ? cacheMeasuredInputTokens : null,
             cacheHitRate,
             throughputMeasuredCalls,
             throughputExcludedCalls: throughputCallCount - throughputMeasuredCalls,
@@ -707,8 +707,6 @@ function projectRunMetrics(
         }),
         strictContextUsage,
         settledContextUsage,
-        cacheInputTokens: cacheAggregateValid ? summedCacheInputs : 0,
-        cachedInputTokens: cacheAggregateValid ? summedCachedInputs : 0,
         throughputOutputTokens: throughputAggregateValid ? summedThroughputOutputs : 0,
         requestDurationMs: throughputAggregateValid ? summedRequestDurations : 0,
     });

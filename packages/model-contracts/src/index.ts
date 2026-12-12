@@ -19,6 +19,8 @@
  * @packageDocumentation
  */
 
+export { omitOptionalNullPlaceholders } from "../../contract-binding/src/index";
+
 export type * from "./model-output/schema-types";
 
 export type {

@@ -9,6 +9,7 @@ import {
     createBrowserGoalFiles,
     createBrowserModelInputRoutes,
     createBrowserRunArtifactRoutes,
+    createBrowserRunChangeRoutes,
     createBrowserRunSpecRoutes,
     createBrowserTrajectoryRoutes,
     createBrowserWorkspaceRoutes,
@@ -18,6 +19,7 @@ import {
 } from "../../../packages/browser/src/index";
 import { createSessionMetricsRoutes } from "../../../packages/session-metrics/src/index";
 import { atomicWriteJson } from "../../../packages/storage/src/json-file-write";
+import { readRunFileVersion } from "./run-change-recorder";
 import type { ProjectReadApiDependencies } from "./project-instance";
 const execute = promisify(execFile);
 
@@ -79,6 +81,17 @@ export function createDesktopProjectReadRoutes(
     });
     return [
         { prefix: "/api", routes: files.routes },
+        {
+            prefix: "/",
+            routes: createBrowserRunChangeRoutes(
+                dependencies.workspaceGoalStore,
+                dependencies.workspaceTrajectoryStore,
+                dependencies.goalFileRoot,
+                (goalId, runId, path, digest) => readRunFileVersion(
+                    join(dependencies.workspaceDataDirectory, "goals"), goalId, runId, path, digest,
+                ),
+            ),
+        },
         { prefix: "/api", routes: createBrowserSkillRoutes(async goalId => {
             if (goalId === undefined) {
                 return { skills: await listRuntimeSkills(homeDirectory, await (dependencies.skillProjectRoot ?? dependencies.mainFolderRoot)()), active: null };

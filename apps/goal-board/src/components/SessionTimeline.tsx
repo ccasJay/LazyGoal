@@ -7,6 +7,8 @@ import type {
 } from "../../../../packages/web-contracts/src/index";
 import { readLifecycle } from "../files/recorded-code";
 import { RecordedReadCard } from "../files/RecordedReadCard";
+import { RecordedProgramDetails } from "./RecordedProgramDetails";
+import type { TrajectoryJump } from "../trajectory-page-request";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { RunStatusIcon } from "./RunStatusIcon";
 import { RunArtifacts } from "./RunArtifacts";
@@ -18,6 +20,7 @@ import { cn } from "../ui-utils";
 import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollapsible, TraceCollapsibleTrigger, TraceCollapsibleContent } from "./ui/trace";
 
 import { runStatusChip } from "../run-status-chip";
+import { isTerminalRun } from "../types";
 import type { ExecutionProgressEntry } from "../execution-progress";
 
 type MessageEntry = Extract<SessionTimelineEntry, { kind: "message" }>;
@@ -208,8 +211,8 @@ export interface SessionTimelineProps {
   readonly onRetryRun?: (runId: string) => void;
   /** 正在重试的 Run 身份；按钮据此显示进行中状态。 */
   readonly retryingRunId?: string | null;
-  /** 打开 Trajectory 并定位到成员的真实执行单元。 */
-  readonly onOpenTrajectory?: (target: { readonly runId: string; readonly executionUnitId: string }) => void;
+  /** 打开 Trajectory，定位到成员的真实执行单元或已验证的事件。 */
+  readonly onOpenTrajectory?: (target: TrajectoryJump) => void;
   /** 读取更早一页；只读，不恢复执行。 */
   readonly onLoadEarlier?: () => void;
   /** 读取更新一页；只读，不恢复执行。 */
@@ -596,8 +599,8 @@ export function SessionTimeline({
         if (expanded && run.runId === currentRunId) rows.push(...renderLiveTail(visible, pendingSteps, tailLive, runOptions));
         const content = <>
           {rows}
-          {expanded && artifactGoalId !== undefined && run.artifactPaths !== undefined && (
-            <RunArtifacts goalId={artifactGoalId} runId={run.runId} paths={run.artifactPaths} />
+          {expanded && artifactGoalId !== undefined && isTerminalRun(run.status) && (
+            <RunArtifacts goalId={artifactGoalId} runId={run.runId} runNumber={run.position.runOrder + 1} paths={run.artifactPaths} />
           )}
         </>;
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
@@ -1349,7 +1352,8 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
   if (item.kind === "activity") {
     const attention = item.group.members.some(member => needsAttentionStatus(member.status));
     const expanded = options.expandedGroups.get(item.group.id)
-      ?? (item.group.category === "think" || (item.group.status !== "partial-failure" && attention));
+      ?? (item.group.category === "think" || (item.group.status !== "partial-failure" && attention
+        && item.group.members.some(member => member.toolId !== "execute_program")));
     const effectiveStageMembers = item.group.category === "think" ? undefined : stageMembers;
     const showsMemberRows = effectiveStageMembers !== undefined || item.group.members.length > 1;
     const preceding = showsMemberRows
@@ -1469,8 +1473,8 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
  *
  * @remarks
  * 调用方可按组和调用身份保存展开状态；多调用组中的每条调用独立展开。运行图标遵循系统减少动态效果设置；重试、待保存、审批和失败各有独立图标。
- * 显式 Think 展示已提交的公开摘要，工具图标按操作区分。成员只显示既有安全摘要与真实来源身份，原始
- * 参数与 Observation 不进入此处。同一 Action 的授权、执行、重试与结果记录只在展开
+ * 显式 Think 展示已提交的公开摘要，工具图标按操作区分。Activity 成员只携带安全摘要与来源身份；
+ * 程序详情仅在用户展开后按固定水位读取。同一 Action 的授权、执行、重试与结果记录只在展开
  * 详情中显示；历史组保持折叠，等待审批的组保留醒目的 `Awaiting approval` 状态。
  *
  * @param props - 活动组身份、展开状态、可选的同组实时进度、连接状态与 Trajectory 定位回调。
@@ -1542,8 +1546,11 @@ export function ActivityGroupRow({
       {visibleMembers.map((member) => {
         const memberProgress = showMemberRows ? progress?.filter(entry => entry.actionId === undefined
           ? entry.executionUnitId === member.executionUnitId : entry.actionId === member.actionId) : undefined;
+        const program = member.toolId === "execute_program";
         const renderLifecycle = (verified: boolean) => {
-          const entries = readLifecycle(member.lifecycle ?? [], verified);
+          const entries = program ? (member.lifecycle ?? []).filter(entry => entry.detail !== undefined
+            || !["Action approved", "Tool started", "Result saved"].includes(entry.title))
+            : readLifecycle(member.lifecycle ?? [], verified);
           return entries.length > 0 && <ol className="timeline-activity-member-lifecycle" aria-label="Execution details">
             {entries.map((entry, index) => <li key={index} data-kind={entry.kind}>
               <span>{entry.title}</span>{entry.detail !== undefined && <small>{entry.detail}</small>}
@@ -1556,7 +1563,8 @@ export function ActivityGroupRow({
               active={progressActive && memberProgress.at(-1)?.id === progress?.at(-1)?.id}
               streamConnected={streamConnected} onOpenTrajectory={onOpenTrajectory} />
           )}
-          {!thinking && <div className="timeline-activity-member-copy" data-selection-content tabIndex={-1}>
+          {program && <RecordedProgramDetails member={member} onOpenTrajectory={onOpenTrajectory} />}
+          {!thinking && !program && <div className="timeline-activity-member-copy" data-selection-content tabIndex={-1}>
             {member.inputSummary !== undefined && (member.toolId === "bash" || member.inputSummary !== member.label) && (
               <code className="timeline-activity-member-command">{member.inputSummary}</code>
             )}
@@ -1586,7 +1594,7 @@ export function ActivityGroupRow({
           {member.lifecycle === undefined && member.attempts.map((attempt) => (
             <small className="timeline-activity-member-attempt" key={attempt}>{attempt}</small>
           ))}
-          {onOpenTrajectory !== undefined && member.executionUnitId !== undefined && (
+          {!program && onOpenTrajectory !== undefined && member.executionUnitId !== undefined && (
             <Button variant="ghost" size="sm"
               type="button"
               className="timeline-activity-trajectory"
@@ -1599,7 +1607,7 @@ export function ActivityGroupRow({
           )}
         </>;
         const memberKey = `member:${member.id}`;
-        const memberExpanded = expandedMembers?.get(memberKey) ?? (stageMembers !== undefined && needsAttentionStatus(member.status));
+        const memberExpanded = expandedMembers?.get(memberKey) ?? (!program && stageMembers !== undefined && needsAttentionStatus(member.status));
         const commandPreview = member.label === "Run shell commands" ? member.inputSummary?.split("\n", 1)[0] : undefined;
         const precedingReasoning = showMemberRows ? renderPrecedingReasoning?.(member.executionUnitId) : null;
         return (
@@ -1663,7 +1671,7 @@ export function ActivityGroupRow({
           {group.live === true && <span>Live</span>}
         </p>}
         {!showMemberRows && progress !== undefined && <StepProgressDetails entries={progress} active={progressActive} streamConnected={streamConnected} onOpenTrajectory={onOpenTrajectory} />}
-        {!showMemberRows && group.members.some(member => member.toolId !== "read_file" && member.lifecycle !== undefined && member.lifecycle.length > 0) && (
+        {!showMemberRows && group.members.some(member => member.toolId !== "read_file" && member.toolId !== "execute_program" && member.lifecycle !== undefined && member.lifecycle.length > 0) && (
           <p className="timeline-activity-details-heading">Execution details</p>
         )}
         {members}

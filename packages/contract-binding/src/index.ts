@@ -27,6 +27,7 @@ export {
     ContractProjectionError,
     createModelProjection,
     deriveModelWireSchema,
+    omitOptionalNullPlaceholders,
 } from "./projection";
 export type {
     ModelLocalConstraint,

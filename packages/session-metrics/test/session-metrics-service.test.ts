@@ -235,7 +235,57 @@ test("SessionMetricsService derives cache hit rate and end-to-end output rate fr
     assert.equal(run.throughputMeasuredCalls, 5);
     assert.equal(run.throughputExcludedCalls, 2);
     assert.equal(snapshot.cacheHitRate, 0.4);
+    assert.equal(snapshot.cachedInputTokens, 40);
+    assert.equal(snapshot.cacheMeasuredInputTokens, 100);
     assert.equal(snapshot.tokensPerSecond, 90 / 5.5);
+});
+
+test("cache token counts cover only measured input across Runs without counting replayed facts twice", async () => {
+    const goalId = "goal-projection";
+    const measured = [
+        start(goalId, "run-history", "measured"),
+        finish(goalId, "run-history", "measured", {
+            source: "provider_reported", inputTokens: 100, outputTokens: 10, cachedInputTokens: 40,
+        }),
+    ];
+    const current = [
+        start(goalId, "run-current", "without-cache"),
+        finish(goalId, "run-current", "without-cache", {
+            source: "provider_reported", inputTokens: 900, outputTokens: 10,
+        }),
+    ];
+    const service = serviceFor(new Map([
+        ["run-history", [...measured, ...measured]],
+        ["run-current", current],
+    ]));
+
+    const partialCache = await service.read(goalId);
+    assert.ok(partialCache);
+    assert.equal(partialCache.coverage, "complete");
+    assert.equal(partialCache.reportedCalls, 2);
+    assert.equal(partialCache.inputTokens, 1_000);
+    assert.equal(partialCache.outputTokens, 20);
+    assert.equal(partialCache.cachedInputTokens, 40);
+    assert.equal(partialCache.cacheMeasuredInputTokens, 100);
+    assert.equal(partialCache.cacheMeasuredCalls, 1);
+    assert.equal(partialCache.cacheHitRate, 0.4);
+    assert.equal(partialCache.runs.at(-1)?.cachedInputTokens, null);
+    assert.equal(partialCache.runs.at(-1)?.cacheMeasuredInputTokens, null);
+
+    current.push(
+        start(goalId, "run-current", "zero-cache"),
+        finish(goalId, "run-current", "zero-cache", {
+            source: "provider_reported", inputTokens: 100, outputTokens: 0, cachedInputTokens: 0,
+        }),
+    );
+    const withZero = await service.read(goalId);
+    assert.ok(withZero);
+    assert.equal(withZero.runs.at(-1)?.cachedInputTokens, 0);
+    assert.equal(withZero.runs.at(-1)?.cacheHitRate, 0);
+    assert.equal(withZero.cachedInputTokens, 40);
+    assert.equal(withZero.cacheMeasuredInputTokens, 200);
+    assert.equal(withZero.cacheMeasuredCalls, 2);
+    assert.equal(withZero.cacheHitRate, 0.2);
 });
 
 test("SessionMetricsService reports context capacity independently from settled model usage", async () => {
@@ -577,6 +627,8 @@ test("SessionMetricsService returns unavailable efficiency values when no call q
 
     assert.ok(snapshot);
     assert.equal(snapshot.cacheHitRate, null);
+    assert.equal(snapshot.cachedInputTokens, null);
+    assert.equal(snapshot.cacheMeasuredInputTokens, null);
     assert.equal(snapshot.cacheMeasuredCalls, 0);
     assert.equal(snapshot.cacheExcludedCalls, 1);
     assert.equal(snapshot.tokensPerSecond, null);

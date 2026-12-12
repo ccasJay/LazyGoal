@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { SessionMetricsSnapshot } from "../../../packages/web-contracts/src/index";
 
 (globalThis as any).React = React;
 
@@ -13,9 +14,7 @@ if (typeof globalThis.window === "undefined") {
   };
 }
 
-const snapshot = {
-  goalId: "goal-1",
-  roundCount: 1,
+const runMetrics = {
   stepCount: 2,
   reportedCalls: 1,
   missingCalls: 0,
@@ -28,10 +27,15 @@ const snapshot = {
   throughputMeasuredCalls: 1,
   throughputExcludedCalls: 0,
   tokensPerSecond: 25,
+} as const;
+const snapshot = {
+  ...runMetrics,
+  goalId: "goal-1",
+  roundCount: 1,
   contextCapacity: { capacityTokens: 200, source: "model" },
   contextUsage: { usedPercent: 0.4, capacityTokens: 200, source: "model", estimated: false },
-  runs: [{ runId: "run-1", stepCount: 2 }],
-} as const;
+  runs: [{ runId: "run-1", ...runMetrics }],
+} satisfies SessionMetricsSnapshot;
 
 async function renderBar(state: unknown): Promise<string> {
   const { SessionMetricsBar } = await import("../src/components/SessionMetricsBar");
@@ -77,4 +81,62 @@ test("首步提交前按已记录的 Run 计数，而非按完成首步的轮数
   const html = await renderBar({ kind: "ready", value: { ...snapshot, roundCount: 0, stepCount: 0, runs: [{ runId: "current", stepCount: 0 }] } });
   assert.match(html, /1 run, 0 steps/);
   assert.doesNotMatch(html, /0 runs, 0 steps/);
+});
+
+async function renderDetails(metrics: SessionMetricsSnapshot): Promise<string> {
+  const { SessionMetricsDetails } = await import("../src/components/SessionMetricsBar");
+  const html = renderToStaticMarkup(<SessionMetricsDetails metrics={metrics} />);
+  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+}
+
+test("底栏标明 Goal 累计并保留缩写，详情分开显示精确累计和最近上下文", async () => {
+  const metrics = {
+    ...snapshot,
+    reportedCalls: 7,
+    inputTokens: 109_366,
+    outputTokens: 964,
+    cacheMeasuredCalls: 7,
+    cachedInputTokens: 68_864,
+    cacheMeasuredInputTokens: 109_366,
+    cacheHitRate: 68_864 / 109_366,
+  };
+  const bar = (await renderBar({ kind: "ready", value: metrics })).replace(/<[^>]+>/g, " ");
+  assert.match(bar, /Goal total +109\.4K in \/ 964 out/);
+  const detail = await renderDetails(metrics);
+  assert.match(detail, /completed model calls with reported usage across this Goal’s Runs/);
+  assert.match(detail, /109,366 in \/ 964 out/);
+  assert.match(detail, /Calls: 7 counted, 0 not counted/);
+  assert.match(detail, /68,864 \/ 109,366 measured tokens \(63%\)/);
+  assert.match(detail, /Latest context +40% +200 token model window/);
+});
+
+test("详情区分部分缓存覆盖中的上报零值、不适用与旧快照缺少精确计数", async () => {
+  const partial = {
+    ...snapshot,
+    coverage: "partial" as const,
+    reportedCalls: 2,
+    missingCalls: 1,
+    inputTokens: 1_000,
+    cacheMeasuredCalls: 1,
+    cachedInputTokens: 0,
+    cacheMeasuredInputTokens: 100,
+    cacheHitRate: 0,
+  };
+  const bar = (await renderBar({ kind: "ready", value: partial })).replace(/<[^>]+>/g, " ");
+  assert.match(bar, /Goal subtotal +1K in/);
+  const measured = await renderDetails(partial);
+  assert.match(measured, /Partial coverage +Calls: 2 counted, 1 not counted/);
+  assert.match(measured, /0 \/ 100 measured tokens \(0%\)/);
+  assert.match(measured, /1 of 2 counted calls measured. Covers 100 of 1,000 reported input tokens/);
+
+  const unavailable = await renderDetails({
+    ...partial, cacheMeasuredCalls: 0, cachedInputTokens: null, cacheMeasuredInputTokens: null, cacheHitRate: null,
+  });
+  assert.match(unavailable, /Cached input +Unavailable +No usable cache data/);
+  assert.doesNotMatch(unavailable, /Cached input +0%|measured tokens/);
+
+  const old = await renderDetails(snapshot);
+  assert.match(old, /Cached input +50% of measured input/);
+  assert.match(old, /Exact cache token counts unavailable/);
+  assert.doesNotMatch(old, /\/ 120 measured tokens/);
 });

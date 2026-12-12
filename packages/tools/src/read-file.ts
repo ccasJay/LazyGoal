@@ -305,7 +305,14 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
                 READ_FILE_TOOL_ID,
                 queryDigest,
             );
-            if (decoded === undefined) {
+            if (
+                decoded === undefined
+                || !Number.isSafeInteger(decoded.nextLine)
+                || decoded.nextLine < startLine
+                || (targetEndLine !== undefined && decoded.nextLine > targetEndLine)
+                || !Number.isSafeInteger(decoded.charOffsetInLine)
+                || decoded.charOffsetInLine < 0
+            ) {
                 cursorDegraded = true;
             } else {
                 startLine = decoded.nextLine;
@@ -398,8 +405,10 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
                             let textToTake = lineText.slice(charOffsetInLine);
                             if (collectedText.length + textToTake.length > maxChars) {
                                 const allowedChars = maxChars - collectedText.length;
-                                collectedText += textToTake.slice(0, allowedChars);
-                                actualEndLine = currentLineNumber;
+                                if (allowedChars > 0) {
+                                    collectedText += textToTake.slice(0, allowedChars);
+                                    actualEndLine = currentLineNumber;
+                                }
                                 truncated = true;
                                 nextCursor = encodeCursor<ReadFileCursorPayload>({
                                     toolId: READ_FILE_TOOL_ID,
@@ -453,34 +462,25 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
                                 actualStartLine = currentLineNumber;
                             }
                             const lineWithNewline = lineText.slice(charOffsetInLine) + "\n";
-                            charOffsetInLine = 0; // 仅对首个行内偏移生效
 
                             if (collectedText.length + lineWithNewline.length > maxChars) {
                                 const allowed = maxChars - collectedText.length;
                                 if (allowed > 0) {
                                     collectedText += lineWithNewline.slice(0, allowed);
                                     actualEndLine = currentLineNumber;
-                                    truncated = true;
-                                    nextCursor = encodeCursor<ReadFileCursorPayload>({
-                                        toolId: READ_FILE_TOOL_ID,
-                                        queryDigest,
-                                        nextLine: currentLineNumber,
-                                        charOffsetInLine: allowed,
-                                    });
-                                } else {
-                                    actualEndLine = hasEmittedContent ? currentLineNumber - 1 : currentLineNumber;
-                                    truncated = true;
-                                    nextCursor = encodeCursor<ReadFileCursorPayload>({
-                                        toolId: READ_FILE_TOOL_ID,
-                                        queryDigest,
-                                        nextLine: currentLineNumber,
-                                        charOffsetInLine: 0,
-                                    });
                                 }
+                                truncated = true;
+                                nextCursor = encodeCursor<ReadFileCursorPayload>({
+                                    toolId: READ_FILE_TOOL_ID,
+                                    queryDigest,
+                                    nextLine: currentLineNumber,
+                                    charOffsetInLine: charOffsetInLine + allowed,
+                                });
                                 break readLoop;
                             }
 
                             collectedText += lineWithNewline;
+                            charOffsetInLine = 0;
                             actualEndLine = currentLineNumber;
                             hasEmittedContent = true;
 

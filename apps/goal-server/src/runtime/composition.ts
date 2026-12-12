@@ -145,6 +145,7 @@ import {
 } from "../../../../packages/execution-stream/src/index";
 import { createRuntimeSkillAccess } from "./skill-access";
 import { readProjectGoalFileRoot } from "../project-file-root";
+import { createRunChangeRecorder } from "../run-change-recorder";
 import { ProjectRegistry } from "../project-registry";
 import { isFolderMounted } from "../project-folders";
 import { NotifyingGoalStore } from "../notifying-goal-store";
@@ -968,14 +969,15 @@ async function assembleRuntimeComposition(
 
     const desktopProject = dirname(dataDirectory) === homePaths.projectsDir;
     const skillProjectRegistry = desktopProject ? new ProjectRegistry(env) : undefined;
+    const resolveFileRoot = (goalId: string) => readProjectGoalFileRoot(goalId, checkpointStore, dataDirectory, async path =>
+        skillProjectRegistry ? isFolderMounted(await skillProjectRegistry.findById(basename(dataDirectory)), path)
+            : path === workspaceRoot || path === workspaceIdentityRoot);
     const skillAccess = createRuntimeSkillAccess(homePaths.homeDirectory, async goal => {
         const workspace = goal.definition.triggerContext?.authorization.workspace;
         // 未分配工作树的桌面 Goal 不回退到主目录；单工作区宿主只能使用自身执行根。
         if (!workspace) return desktopProject || env[DESKTOP_PROJECT_RUNTIME_ENV] === "1" ? null : workspaceRoot;
         if (workspace.executionRoot !== workspaceRoot) return null;
-        const root = await readProjectGoalFileRoot(goal.id, checkpointStore, dataDirectory, async path =>
-            skillProjectRegistry ? isFolderMounted(await skillProjectRegistry.findById(basename(dataDirectory)), path)
-                : path === workspaceRoot || path === workspaceIdentityRoot);
+        const root = await resolveFileRoot(goal.id);
         return root.ok ? root.root : null;
     });
 
@@ -987,6 +989,7 @@ async function assembleRuntimeComposition(
     } else {
         readFileTool = new ReadFileTool(workspaceRoot);
         toolRegistry = new InMemoryToolRegistry(createDefaultToolRegistrations(workspaceRoot, {
+            ...(desktopProject ? { beginFileChange: createRunChangeRecorder(goalsDirectory, workspaceRoot, resolveFileRoot) } : {}),
             processManager,
             processSessionStore,
             skillAvailable: async (id, selection) => {

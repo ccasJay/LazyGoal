@@ -60,4 +60,5 @@
 | 固定上游草案校验 | 随源码提供的 LazySpec plan 检查器；启动前可用性检查与提交期正文校验使用同一份资产。打包产物不包含该脚本，缺失时报告为不可用。 | [Goal Server](../README.md) | [校验适配](../src/runtime/spec-writing-service.ts)、[固定资产](../../../packages/spec-writing/notes/overview.md) |
 | Spec 续接 Trigger | `instruction.continue` 的 `purpose: "spec"` 让下一 Run 以写作目的开始；只接受 web-manual Goal。 | [Goal Server](../README.md) | [浏览器端口](../src/browser-session-port.ts)、[Worker 调度](../src/runtime/worker-scheduler.ts) |
 | ChatGPT 套餐连接 | Desktop 宿主拥有授权尝试、账户令牌、模型目录刷新与断开。项目按连接选模，并根据该模型目录校验推理档位。 | [Goal Server](../README.md) | [套餐连接](../src/chatgpt-plan.ts) |
+| Run 文件取证 | Desktop 在授权执行根内核验写入前后文本，保存有限的 Run 私有版本；归属以轨迹正式提交为准。 | [Goal Server](../README.md) | [版本采集](../src/run-change-recorder.ts)、[项目查询](./desktop-api.md) |
 | Files 执行根 | 由当前项目登记及指定 Goal 的工作区授权共同确认；不回退当前主目录。 | [Goal 服务](../README.md) | [项目文件根](../src/project-file-root.ts) |

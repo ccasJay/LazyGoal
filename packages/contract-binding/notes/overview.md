@@ -29,6 +29,8 @@
 - 数值类型（`number`/`integer`）与 `minimum`/`maximum` 保留；数组 `items`、`minItems`/`maxItems` 与可表达的元素约束保留。字符串 `pattern`、`minLength`、`maxLength` 从 wire Schema 省略，并记录在 `localConstraints`（JSON Pointer 与关键字列表）中，由 `decode` 使用同源本地 Schema 强制验证，不会静默放宽。
 - `decode` 要求 wire 必填属性存在，按唯一合法联合分支处理，将可选 `null` 转为 canonical 省略，再复用绑定的本地校验与 `strip` 未知字段策略；失败不返回部分数据。
 
+允许省略参数的调用方可在读取前使用 [`omitOptionalNullPlaceholders`](../src/projection.ts)。它只还原本地 Schema 明确声明为可选且不接受 `null` 的属性，保留必填值、可空值、未知字段和数组位置。没有 Schema 或联合分支无法确定时保留原值。调用方仍须按原策略读取并校验，普通 `read` 和严格 wire 解码不变。
+
 模型投影只负责数据形状；阶段、授权和工具可见性仍由模型执行链的现有所有者执行。无法安全转换时直接失败，不回退旧 Contract AST。
 
 ## 边界与限制

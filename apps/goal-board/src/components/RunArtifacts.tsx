@@ -1,10 +1,15 @@
-import { useState } from "react";
-import { FileText } from "lucide-react";
+import React, { useContext, useState } from "react";
+import { FileDiff, FileText } from "lucide-react";
+import { FilesContext } from "../files/files-context";
 import { actOnRunArtifact } from "../api";
 import { Button } from "./ui/button";
 
-/** 按 Run 显示已提交工具产物并转发用户选择的本机操作。 */
-export function RunArtifacts({ goalId, runId, paths }: { goalId: string; runId: string; paths: readonly string[] }) {
+/** 产物只包含适合在本机打开的文件；审阅不以产物非空为前提，例如只删除文件的 Run。 */
+export function RunArtifacts({ goalId, runId, runNumber, paths }: {
+  goalId: string; runId: string; runNumber: number; paths?: readonly string[];
+}) {
+  const files = useContext(FilesContext);
+  const through = files?.watermarks.find(entry => entry.runId === runId)?.committedThroughSequence;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -22,9 +27,16 @@ export function RunArtifacts({ goalId, runId, paths }: { goalId: string; runId: 
     }
   }
 
+  const review = files && files.scope.goalId === goalId && through !== undefined
+    ? <Button variant="ghost" size="sm" type="button" aria-label={`Review changes for Run ${runNumber}`}
+        onClick={event => files.open({ kind: "changes", runId, runNumber, through }, event.currentTarget)}>
+        <FileDiff aria-hidden="true" />Review changes
+      </Button>
+    : null;
+  if (!paths?.length) return review;
   return (
     <section aria-label="Run files" className="run-artifacts">
-      <strong>Files</strong>
+      <div className="flex flex-wrap items-center justify-between"><strong>Files</strong>{review}</div>
       <ul>
         {paths.map(path => (
           <li key={path}>

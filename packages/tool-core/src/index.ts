@@ -25,6 +25,7 @@ export type {
     AnyBoundToolDefinition,
     BoundTool,
     BoundToolDefinition,
+    FileChangeRef,
     PreparedToolAction,
     Tool,
     ToolDefinition,
