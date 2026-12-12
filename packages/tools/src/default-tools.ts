@@ -1,3 +1,4 @@
+import type { BeginFileChange } from "./internal/file-change";
 import { LOAD_SKILL_TOOL_ID, LoadSkillTool, type LoadSkillInput } from "./load-skill";
 import type { ProcessSessionStore } from "../../runtime/src/index";
 import type { AdditionalWorkspaceRoots } from "../../sandbox/src/index";
@@ -112,6 +113,8 @@ export const DEFAULT_TOOL_IDS: readonly string[] = Object.freeze([
  * ```
  */
 export interface DefaultToolOptions extends AdditionalWorkspaceRoots {
+    /** 宿主提供的写前与写后核验入口，仅传入三个文件写入工具。 */
+    readonly beginFileChange?: BeginFileChange | undefined;
     /** 按当前 Goal 的授权目录重新验证 Skill 身份，不提供模型指定路径的能力。 */
     readonly skillAvailable?: (goalId: string, selection: LoadSkillInput) => Promise<boolean>;
     /** 长进程生命周期管理器。 */
@@ -127,7 +130,7 @@ export interface DefaultToolOptions extends AdditionalWorkspaceRoots {
  * 为指定的 `workspaceRoot` 实例化所有默认工具并封装为 `ToolRegistration`。
  *
  * @param workspaceRoot - 当前工作区主根目录。
- * @param options - 可选的长进程管理器、持久化存储与附加工作区根目录。
+ * @param options - 可选的长进程管理器、持久化存储、附加工作区根目录与文件写入核验入口。
  * @returns 包含默认工具绑定的 ToolRegistration 数组。
  * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
  *
@@ -145,14 +148,15 @@ export function createDefaultToolRegistrations(
         additionalRoots: options?.additionalRoots,
     };
 
+    const writeOptions = { ...workspaceOptions, beginFileChange: options?.beginFileChange };
     const registrations: ToolRegistration[] = [
         createToolRegistration(new LoadSkillTool(options?.skillAvailable)),
         createToolRegistration(new ListDirectoryTool(workspaceRoot, workspaceOptions)),
         createToolRegistration(new FindFilesTool(workspaceRoot, workspaceOptions)),
         createToolRegistration(new ReadFileTool(workspaceRoot, workspaceOptions)),
-        createToolRegistration(new WriteFileTool(workspaceRoot, workspaceOptions)),
-        createToolRegistration(new EditFileTool(workspaceRoot, workspaceOptions)),
-        createToolRegistration(new ApplyPatchTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new WriteFileTool(workspaceRoot, writeOptions)),
+        createToolRegistration(new EditFileTool(workspaceRoot, writeOptions)),
+        createToolRegistration(new ApplyPatchTool(workspaceRoot, writeOptions)),
         createToolRegistration(new WebSearchTool()),
         createToolRegistration(new WebFetchTool()),
         createToolRegistration(new BashTool(workspaceRoot, workspaceOptions)),

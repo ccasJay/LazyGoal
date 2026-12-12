@@ -205,6 +205,7 @@ export {
     type GitWorktreeRemoveOutput,
     type BaseGitWorktreeToolOptions,
 } from "./git-worktree-tools";
+export type { BeginFileChange } from "./internal/file-change";
 export {
     DEFAULT_TOOL_IDS,
     createDefaultToolRegistrations,

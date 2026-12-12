@@ -264,3 +264,14 @@ export function runTracePath(
 ): string {
     return join(runDirectory(goalsRoot, goalId, runId), "trace.jsonl");
 }
+
+/**
+ * 文件审阅专用的 Run 私有目录，随 Goal 一同清理；不与模型输入共用正文。
+ * @example
+ * ```ts
+ * const directory = runFileVersionsDirectory("/workspace/goals", "goal-1", "run-1");
+ * ```
+ */
+export function runFileVersionsDirectory(goalsRoot: string, goalId: string, runId: string): string {
+    return join(runDirectory(goalsRoot, goalId, runId), "file-versions");
+}

@@ -18,6 +18,7 @@ import { cn } from "../ui-utils";
 import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollapsible, TraceCollapsibleTrigger, TraceCollapsibleContent } from "./ui/trace";
 
 import { runStatusChip } from "../run-status-chip";
+import { isTerminalRun } from "../types";
 import type { ExecutionProgressEntry } from "../execution-progress";
 
 type MessageEntry = Extract<SessionTimelineEntry, { kind: "message" }>;
@@ -596,8 +597,8 @@ export function SessionTimeline({
         if (expanded && run.runId === currentRunId) rows.push(...renderLiveTail(visible, pendingSteps, tailLive, runOptions));
         const content = <>
           {rows}
-          {expanded && artifactGoalId !== undefined && run.artifactPaths !== undefined && (
-            <RunArtifacts goalId={artifactGoalId} runId={run.runId} paths={run.artifactPaths} />
+          {expanded && artifactGoalId !== undefined && isTerminalRun(run.status) && (
+            <RunArtifacts goalId={artifactGoalId} runId={run.runId} runNumber={run.position.runOrder + 1} paths={run.artifactPaths} />
           )}
         </>;
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>

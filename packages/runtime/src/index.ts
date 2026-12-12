@@ -9,6 +9,7 @@ export {
     isModelContextProtocol,
     isContextRetrievalProtocol,
 } from "./domain";
+export type { FileChangeRef } from "../../tool-core/src/index";
 export type { Trigger, TriggerActor, TriggerTarget } from "./trigger";
 export {
     createInitialRunStage,

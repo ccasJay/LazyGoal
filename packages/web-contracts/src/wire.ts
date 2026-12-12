@@ -3810,3 +3810,49 @@ export interface BrowserGoalFileSaveInput {
     /** 要保存的完整正文，服务端验证 256 KiB UTF-8 字节上限。 @maxLength 262144 */
     readonly text: string;
 }
+
+/**
+ * 已结算 Run 的受限文件写入审阅。仅比较有连续证据的文件版本，不等同于仓库差异。
+ * @remarks
+ * complete 仅覆盖本 Run 已确认的工具写入；partial 表示范围有缺口，unavailable 表示
+ * 无法给出可靠比较。后两者即使没有文件也不能解释为没有改动。
+ * @example
+ * ```ts
+ * const review: BrowserRunChanges = {
+ *   goalId: "g", runId: "r", committedThroughSequence: 12, status: "complete", reasons: [], files: [],
+ * };
+ * ```
+ */
+export interface BrowserRunChanges {
+    readonly goalId: string;
+    readonly runId: string;
+    /** @minimum 0 */
+    readonly committedThroughSequence: number;
+    readonly status: "complete" | "partial" | "unavailable";
+    readonly reasons: readonly ("unsupported_tool" | "missing_evidence" | "discontinuous" | "limited" | "unconfirmed")[];
+    /** 执行根内安全的相对路径。不可核实的文件不提供差异正文。 */
+    readonly files: readonly {
+        readonly path: string;
+        readonly kind: "created" | "modified" | "deleted" | "unavailable";
+    }[];
+}
+
+/**
+ * 在同一 Run 水位核验过的单文件写入前后正文。null 表示该侧不存在，空文件用空字符串。
+ * @remarks 只读记录不随磁盘、暂存区或编辑草稿变化；定位当前源码前须复核正文。
+ * @example
+ * ```ts
+ * const file: BrowserRunChangeFile = {
+ *   goalId: "g", runId: "r", committedThroughSequence: 12, path: "sample.ts", before: null, after: "",
+ * };
+ * ```
+ */
+export interface BrowserRunChangeFile {
+    readonly goalId: string;
+    readonly runId: string;
+    /** @minimum 0 */
+    readonly committedThroughSequence: number;
+    readonly path: string;
+    readonly before: string | null;
+    readonly after: string | null;
+}

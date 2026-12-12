@@ -1,3 +1,5 @@
+import type { BrowserRunChanges } from "../../../../packages/web-contracts/src";
+
 /** 文件布局只依赖 Goal 内容区宽度，不以原生窗口宽度代替。 */
 export function fileLayoutForWidth(width: number): "wide" | "medium" | "narrow" {
   return width >= 1050 ? "wide" : width >= 700 ? "medium" : "narrow";
@@ -12,6 +14,7 @@ export type RecordedCode = {
 
 export type FileTarget =
   | { kind: "browse" }
+  | { kind: "changes"; runId: string; runNumber: number; through: number }
   | { kind: "current"; path: string; line?: number; record?: RecordedCode }
   | { kind: "function"; path: string; anchor: string; title: string }
   | { kind: "record"; record: RecordedCode };
@@ -29,4 +32,19 @@ export function currentRelativePath(path: string, root: string | undefined): str
 export function sourceLineNumber(editorLine: number, firstLine: number, lastRecordedLine?: number): string {
   const original = firstLine + editorLine - 1;
   return lastRecordedLine !== undefined && original > lastRecordedLine ? "" : String(original);
+}
+
+const limitations = {
+  unsupported_tool: "Shell commands or other tools may have changed files.",
+  missing_evidence: "Some file versions were not recorded.",
+  discontinuous: "A file changed between recorded writes.",
+  limited: "Some files exceeded the review limits.",
+  unconfirmed: "Some writes could not be confirmed.",
+};
+
+/** 只有完整且为空的审阅可以报告无变化。 */
+export function reviewNotice(review: BrowserRunChanges): string | undefined {
+  if (review.status === "complete") return review.files.length ? undefined : "No net file changes in this Run’s recorded writes.";
+  const title = review.status === "partial" ? "Incomplete scope." : "Diff unavailable.";
+  return [title, ...review.reasons.map(reason => limitations[reason])].join(" ");
 }

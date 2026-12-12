@@ -16,12 +16,12 @@ import {
 } from "../../execution-control/src/index";
 import { writeFileInputBinding } from "./generated/write-file/binding";
 export { writeFileInputBinding };
+import { beginWrite, type BeginFileChange, type FileWriteOptions } from "./internal/file-change";
 import { invalidInput } from "./internal/invalid-input";
 import { markWorkspaceModified } from "./internal/workspace-version";
 import {
     createWorkspaceSandbox,
     normalizeToWorkspaceRelative,
-    type AdditionalWorkspaceRoots,
     type DomainFailureMessages,
     type WorkspaceSandbox,
 } from "../../sandbox/src/index";
@@ -99,13 +99,15 @@ export class WriteFileTool implements BoundTool<WriteFileInput> {
     readonly replayPolicy = "safe" as const;
 
     private readonly sandbox: WorkspaceSandbox;
+    private readonly beginFileChange: BeginFileChange | undefined;
 
     /**
      * @param workspaceRoot - 允许写入的主工作区根目录，可为相对或绝对路径。
-     * @param options - 可选的附加工作区根目录；落在其中的目标同样可写。
+     * @param options - 可选的写入核验入口与附加工作区根目录；落在其中的目标同样可写。
      * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
      */
-    constructor(workspaceRoot: string, options?: AdditionalWorkspaceRoots) {
+    constructor(workspaceRoot: string, options?: FileWriteOptions) {
+        this.beginFileChange = options?.beginFileChange;
         this.sandbox = createWorkspaceSandbox(workspaceRoot, options);
     }
 
@@ -135,7 +137,6 @@ export class WriteFileTool implements BoundTool<WriteFileInput> {
     ): Promise<ToolObservation> {
         throwIfAborted(control);
         const requestedPath = normalizeToWorkspaceRelative(request.input.path, this.sandbox.root);
-        const content = request.input.content;
 
         let targetPath: string;
 
@@ -163,7 +164,7 @@ export class WriteFileTool implements BoundTool<WriteFileInput> {
             if (isNodeError(error) && error.code === "ENOENT") {
                 return this.resolveParentTarget(
                     requestedPath,
-                    content,
+                    request,
                     control,
                 );
             }
@@ -181,21 +182,21 @@ export class WriteFileTool implements BoundTool<WriteFileInput> {
             throw error;
         }
 
-        return this.writeTarget(targetPath, requestedPath, content, control);
+        return this.writeTarget(targetPath, requestedPath, request, control);
     }
 
     /**
      * 目标不存在时解析已存在的父目录并确定最终写入路径。
      *
      * @param requestedPath - 原始相对路径，用于错误消息。
-     * @param content - 要写入的完整文本内容。
+     * @param request - 实际执行的写入请求及可信调用身份。
      * @param control - 共享中止控制。
      * @returns 父目录越界或写入产生的领域失败；成功时为写入成功 Observation。
      * @throws 父目录解析发生未分类异常或中止时抛出。
      */
     private async resolveParentTarget(
         requestedPath: string,
-        content: string,
+        request: ToolExecutionRequest<WriteFileInput>,
         control: ExecutionControl | undefined,
     ): Promise<ToolObservation> {
         const parentRequestedPath = dirname(requestedPath);
@@ -238,7 +239,7 @@ export class WriteFileTool implements BoundTool<WriteFileInput> {
 
         const targetPath = join(resolvedParent, basename(requestedPath));
 
-        return this.writeTarget(targetPath, requestedPath, content, control);
+        return this.writeTarget(targetPath, requestedPath, request, control);
     }
 
     /**
@@ -246,7 +247,7 @@ export class WriteFileTool implements BoundTool<WriteFileInput> {
      *
      * @param targetPath - 已通过沙箱校验的绝对写入路径。
      * @param requestedPath - 原始相对路径，用于输出与错误消息。
-     * @param content - 要写入的完整文本内容。
+     * @param request - 实际执行的写入请求及可信调用身份。
      * @param control - 共享中止控制。
      * @returns 写入成功或文件领域失败 Observation。
      * @throws 未分类文件系统异常；中止时抛出 `ExecutionAbortedError`。
@@ -254,13 +255,17 @@ export class WriteFileTool implements BoundTool<WriteFileInput> {
     private async writeTarget(
         targetPath: string,
         requestedPath: string,
-        content: string,
+        request: ToolExecutionRequest<WriteFileInput>,
         control: ExecutionControl | undefined,
     ): Promise<ToolObservation> {
+        const { content } = request.input;
+        const finish = await beginWrite(this.beginFileChange, request, requestedPath, content);
+        throwIfAborted(control);
         try {
             await this.sandbox.writeTextFile(targetPath, content, control);
             throwIfAborted(control);
             markWorkspaceModified(this.sandbox.root);
+            await finish?.();
 
             return {
                 kind: "success",

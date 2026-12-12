@@ -137,3 +137,23 @@
   .files-merge-host[data-side="a"] .cm-mergeViewEditor:last-child,
   .files-merge-host[data-side="b"] .cm-mergeViewEditor:first-child { visibility: hidden; pointer-events: none; }
 }
+
+.run-changes-bar { flex: none; padding-inline: var(--space-1); color: var(--text-secondary); gap: var(--space-2); }
+.run-changes-bar > span { flex: 1; min-inline-size: 0; line-height: 1.4; }
+.run-changes-bar > button { padding-inline: var(--space-2); color: var(--text); }
+.run-changes-list {
+  list-style: none; margin: 0; padding: var(--space-1); max-block-size: 25%; overflow: auto;
+  border-block-end: var(--border-width) solid var(--line);
+}
+.run-changes-list button {
+  display: flex; justify-content: space-between; inline-size: 100%; padding-inline: var(--space-2);
+  font-size: var(--font-size-xs); min-block-size: 28px; block-size: auto; text-align: start;
+}
+.run-changes-list button > span:first-child { font-family: var(--font-mono); white-space: normal; overflow-wrap: anywhere; }
+.run-changes-list button > span:last-child { color: var(--text-secondary); }
+.run-changes-list button[aria-pressed="true"] { background: var(--accent-selected); color: var(--accent-selected-ink); }
+.run-changes-list button:disabled { color: var(--muted); opacity: 1; }
+.run-changes .files-draft-comparison[hidden] { display: none; }
+.run-changes .files-version-line { height: 26px; padding-inline: var(--space-1); color: var(--accent-ink); text-decoration: underline; }
+.run-changes .cm-changedLine { cursor: pointer; }
+.run-changes .cm-changedLine:hover { text-decoration: underline; }

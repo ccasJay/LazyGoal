@@ -11,3 +11,5 @@
 `ToolDefinition.discoveryAliases` 是可选的工具发现名称，注册时复制保存；它不进入模型 Schema，也不改变 Tool 授权或执行权限。
 
 `ToolDefinition.isReadOnly` 是实现者声明的副作用分类，不授予 Profile 权限，也不是授权阶段的前置门。业务 Tool 能否执行仍由 Profile、Tool Policy、Action 审批和沙箱规则决定；Runtime 在程序内子调用的自动重放与未知结果判定中读取该声明。
+
+[ToolExecutionContext](../src/types.ts) 由 Runner 注入可信的 Goal、Run 身份。文件工具可以通过 `recordFileChange` 提交单次写入的相对路径和前后版本摘要。引用不含正文，不是工具参数或 Observation，也不授予读取或写入权限。
