@@ -7,6 +7,24 @@ import type { ExecutionControl } from "../../execution-control/src/index";
 import type { DerivedSandboxAccess, SandboxExecutionPlan } from "../../sandbox/src/index";
 
 /**
+ * 宿主按 Goal 和 Run 保存的文件写入证据。路径相对执行根；摘要指向核验过的 UTF-8 正文。
+ *
+ * @remarks
+ * 单侧为 `null` 表示这一侧文件不存在。两侧摘要相同表示写回相同内容。
+ * 无法核验时省略整条引用，不能用空文件代替。
+ *
+ * @example
+ * ```ts
+ * const created: FileChangeRef = { path: "main.ts", before: null, after: digest };
+ * ```
+ */
+export type FileChangeRef = {
+    readonly path: string;
+    readonly before: string | null;
+    readonly after: string | null;
+};
+
+/**
  * Tool 执行期接收到的可信上下文身份。
  *
  * @remarks
@@ -26,6 +44,8 @@ export interface ToolExecutionContext {
     readonly goalId: string;
     /** 当前执行所属的 Run 唯一标识。 */
     readonly runId: string;
+    /** 仅将本次工具尝试已核实的写入引用交给 Runner；不向模型返回正文或摘要。 */
+    readonly recordFileChange?: (ref: FileChangeRef) => void;
 }
 
 /**

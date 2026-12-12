@@ -10,6 +10,8 @@
 
 文件工具的路径须通过 [Workspace Sandbox](../../sandbox/README.md) 限定，Shell 执行受超时与输出上限控制；Bash 只移除 macOS 系统 Git 启动器在 Seatbelt 下固定出现的 xcrun 缓存写入噪声，其余 stderr 原样保留。Tool 的 Observation 是执行结果，只有 Runtime 成功提交后才能成为当前 Run 的证据。权限授予和恢复重放由 [Runtime](../../runtime/README.md) 管理，不由工具实现决定。
 
+宿主可通过 [beginFileChange](../src/internal/file-change.ts) 在 `write_file`、`edit_file` 和 `apply_patch` 真实写入前采集旧版本，落盘后核验新版本。精确与容错编辑都使用本次读取的原文摘要和实际替换结果；已应用的重放不写入。补丁逐文件报告，后续操作失败不抹去已经写入的文件。采集缺失或失败不改变工具结果，也不触发重试。
+
 绑定到同一主根的工具可以共享一组附加工作区根目录：文件类工具把它并入沙箱越界判定，Bash 与长进程工具把它并入 Seatbelt 读写范围、`.git` 保护范围与已核准计划的根目录匹配，`createDefaultToolRegistrations` 的 `additionalRoots` 负责统一透传。多根只扩大合法路径集合，权限与审批裁决不变。文件类工具的输入路径可以相对主根，也可以是指向主根或附加工作区根目录的绝对路径：静态校验按根目录集合做词法判定，解析后的真实路径仍须落在集合内，因此符号链接逃逸在解析阶段被拒绝。`apply_patch` 的补丁头路径遵循同一规则。
 
 搜索命令的工作目录固定为 workspaceRoot；Bash 环境优先使用 `LAZYGOAL_RG_PATH` 指定的 `rg`，否则使用随依赖包分发的 bundled `rg`，解析出的路径会进入 `PATH` 并通过同名变量供子命令诊断。搜索 Prompt 要求先输出 backend 诊断标记，再使用有界、只读的 `rg` 命令；`rg` 无匹配的退出码 1 表示空结果，不是基础设施失败。Bash 仍保留既有超时、输出上限和 Seatbelt 边界，不限制命令内容本身。

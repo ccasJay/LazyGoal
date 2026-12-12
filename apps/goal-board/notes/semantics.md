@@ -93,6 +93,7 @@
 | 设置页 | 设置弹窗内的 AI 供应商预设与连接列表、就地编辑页，按字段路径提交设置文件修改并呈现冲突与结构诊断；预设模型清单包含已保存、待保存和不可用状态，凭据触发自动发现，保存时批量添加可运行的模型；自定义连接可手动添加或浏览模型。已保存密钥仅显示掩码。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx) |
 | Desktop 消息队列 | 服务端持有待处理项、修订与暂停状态。会话输入框可提交下一轮消息，工具栏浮层只提供查看和管理。由队列启动的 Run 在标题处显示来源。 | [Goal Board](../README.md) | [会话队列](../src/components/GoalMessageQueue.tsx)、[时间线](../src/components/SessionTimeline.tsx) |
 | Desktop Run 产物 | 已结算 Run 的文件列表来自已提交的写入结果，打开和定位由本机项目服务复核。 | [Goal Board](../README.md) | [文件列表](../src/components/RunArtifacts.tsx)、[Desktop API](../../goal-server/notes/desktop-api.md#项目请求) |
+| Desktop Run 改动审阅 | 按 Run 展示有前后版本证据的只读文件差异。范围缺失不同于无净变化。定位当前源码须与写入后正文一致。 | [Goal Board](../README.md) | [审阅](../src/files/RunChanges.tsx)、[差异行定位](../src/files/ReadOnlyFileDiff.tsx) |
 | 问卷显示 | 当前待答问卷仅在输入区完整展示。答复后，时间线保留可读的问题和用户答复。 | [Goal Board](../README.md) | [时间线投影](../src/session-timeline.ts) |
 | 来源分组选模 | 按草稿代次或 Goal/Run 预加载目录，弹窗开关和搜索复用页面数据。设置写入和手动刷新更新目录，选型按服务端确认的连接与模型身份更新；桌面 blocked 或问答等待可在提交决定前换模，草稿选择只用于当前新 Goal，终态 Goal 可为下一轮选型。结果不明时禁用重复选模并提供当前 Goal 状态核验。 | [Goal Board](../README.md) | [ModelPicker](../src/components/ModelPicker.tsx) |
 | Provider 动作端点 | 查询未保存或已保存连接的在线模型与测试已保存连接；设置页复用该查询自动发现或浏览模型，绑定剥离未声明字段并记录不含值的诊断，不写入设置文件。 | [Goal Board](../README.md) | [浏览器 API](../src/api.ts)、[Provider 模型绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts) |

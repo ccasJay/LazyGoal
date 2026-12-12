@@ -39,6 +39,7 @@ export function openMainFiles(state: MainTabs): MainTabs {
 function sameDocument(a: DocumentTarget, b: DocumentTarget): boolean {
   if (a.kind === "current" && b.kind === "current") return a.path === b.path;
   if (a.kind === "function" && b.kind === "function") return a.path === b.path && a.anchor === b.anchor;
+  if (a.kind === "changes" && b.kind === "changes") return a.runId === b.runId && a.through === b.through;
   if (a.kind === "record" && b.kind === "record") {
     return a.record.runId === b.record.runId && a.record.actionId === b.record.actionId
       && a.record.sequence === b.record.sequence;
@@ -123,6 +124,10 @@ export function mainTabTitle(tab: MainTab) {
   if (tab.kind === "plan") return { title: "Plan", label: "Plan", path: undefined };
   if (tab.kind === "files") return { title: "Files", label: "Files", path: undefined };
   if (tab.kind !== "document") throw new Error("Unknown Main tab");
+  if (tab.target.kind === "changes") {
+    const title = `Run ${tab.target.runNumber} changes`;
+    return { title, label: title, path: undefined };
+  }
   if (tab.target.kind === "function") return { title: tab.target.title, label: `Function: ${tab.target.title}`, path: tab.target.path };
   const path = tab.target.kind === "record" ? tab.target.record.path : tab.target.path;
   const leaf = path.split("/").at(-1) ?? path;

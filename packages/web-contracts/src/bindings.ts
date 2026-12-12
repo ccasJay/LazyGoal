@@ -76,3 +76,5 @@ export { browserGoalFileTextBinding } from "./generated/goal-file-text-binding";
 export { browserGoalFileEditorBinding } from "./generated/goal-file-editor-binding";
 export { browserGoalFileSaveInputBinding } from "./generated/goal-file-save-input-binding";
 export { browserGoalFunctionSourceBinding } from "./generated/goal-function-source-binding";
+export { browserRunChangesBinding } from "./generated/run-changes-binding";
+export { browserRunChangeFileBinding } from "./generated/run-change-file-binding";

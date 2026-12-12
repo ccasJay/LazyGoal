@@ -77,6 +77,8 @@ Provider 动作端点使用 [`BrowserProviderModelQuery`、`BrowserProviderModel
 Activity 页的 `stages` 按 Run 与阶段身份提供已提交声明的有界 `target`（最多 1,000 个 UTF-16 代码单元）；声明缺失时省略。阶段与 Action 上下文的 `completeWithinPage` 描述当前页来源完整性，与执行是否成功或完成独立。前端消费和分页合并见 [Goal Board](../../../apps/goal-board/notes/overview.md)。
 
 
+`BrowserRunChanges` 限定已结算 Run 记录的文件写入，显式区分完整、不完整和无法核验。单文件 `BrowserRunChangeFile` 使用同一水位，仅返回路径与两侧文本，不传宿主根或私有版本地址。
+
 Spec 会话在完整会话与窄状态中携带可选的 `specDrafts` 摘要；`BrowserRunSpecContent` 是已提交草案正文的只读响应。两者都只描述已提交引用，不携带 Run 的待发布状态。
 
 ## Goal 当前文件

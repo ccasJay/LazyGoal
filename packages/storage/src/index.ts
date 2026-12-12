@@ -125,6 +125,7 @@ export {
     goalSnapshotPath,
     retrievalIndexPath,
     runDirectory,
+    runFileVersionsDirectory,
     runMetricsPath,
     runModelInputsPath,
     runSpecPath,

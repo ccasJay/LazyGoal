@@ -19,11 +19,11 @@ import {
 } from "../../execution-control/src/index";
 import { applyPatchInputBinding } from "./generated/apply-patch/binding";
 export { applyPatchInputBinding };
+import { beginWrite, type BeginFileChange, type FileWriteOptions } from "./internal/file-change";
 import { invalidInput } from "./internal/invalid-input";
 import { markWorkspaceModified } from "./internal/workspace-version";
 import {
     createWorkspaceSandbox,
-    type AdditionalWorkspaceRoots,
     type WorkspaceSandbox,
 } from "../../sandbox/src/index";
 
@@ -153,13 +153,15 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
 
     private readonly workspaceRoot: string;
     private readonly sandbox: WorkspaceSandbox;
+    private readonly beginFileChange: BeginFileChange | undefined;
 
     /**
      * @param workspaceRoot - 允许打补丁的主工作区根目录，可为相对或绝对路径。
-     * @param options - 可选的附加工作区根目录；落在其中的目标同样可打补丁。
+     * @param options - 可选的写入核验入口与附加工作区根目录；落在其中的目标同样可打补丁。
      * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
      */
-    constructor(workspaceRoot: string, options?: AdditionalWorkspaceRoots) {
+    constructor(workspaceRoot: string, options?: FileWriteOptions) {
+        this.beginFileChange = options?.beginFileChange;
         if (workspaceRoot.trim() === "") {
             throw new Error("workspaceRoot must be non-empty");
         }
@@ -561,6 +563,11 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
         for (const op of plannedOperations) {
             throwIfAborted(control);
             pending.shift();
+            // 旧版本采集可能等待磁盘；原有写前并发校验必须在它之后执行。
+            const finish = await beginWrite(
+                this.beginFileChange, request, op.path, op.content ?? null, op.expectedDigest ?? null,
+            );
+            throwIfAborted(control);
 
             try {
                 if (op.type === "create") {
@@ -620,6 +627,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                 }
 
                 applied.push(op.path);
+                await finish?.();
             } catch (error) {
                 if (isExecutionAbortedError(error)) throw error;
                 const reason = error instanceof Error ? error.message : String(error);

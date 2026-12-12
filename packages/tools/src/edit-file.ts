@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
     BoundTool,
     Tool,
@@ -14,12 +15,12 @@ import {
 } from "../../execution-control/src/index";
 import { editFileInputBinding } from "./generated/edit-file/binding";
 export { editFileInputBinding };
+import { beginWrite, type BeginFileChange, type FileWriteOptions } from "./internal/file-change";
 import { invalidInput } from "./internal/invalid-input";
 import { getWorkspaceVersion, markWorkspaceModified } from "./internal/workspace-version";
 import {
     createWorkspaceSandbox,
     normalizeToWorkspaceRelative,
-    type AdditionalWorkspaceRoots,
     type DomainFailureMessages,
     type WorkspaceSandbox,
 } from "../../sandbox/src/index";
@@ -100,14 +101,16 @@ export class EditFileTool implements BoundTool<EditFileInput> {
     readonly replayPolicy = "safe" as const;
 
     private readonly sandbox: WorkspaceSandbox;
+    private readonly beginFileChange: BeginFileChange | undefined;
     private readonly failedOldStrings = new Map<string, number>();
 
     /**
      * @param workspaceRoot - 允许编辑的主工作区根目录，可为相对或绝对路径。
-     * @param options - 可选的附加工作区根目录；落在其中的目标同样可编辑。
+     * @param options - 可选的写入核验入口与附加工作区根目录；落在其中的目标同样可编辑。
      * @throws workspaceRoot 为空字符串，或附加根目录不是绝对路径时抛出 Error。
      */
-    constructor(workspaceRoot: string, options?: AdditionalWorkspaceRoots) {
+    constructor(workspaceRoot: string, options?: FileWriteOptions) {
+        this.beginFileChange = options?.beginFileChange;
         this.sandbox = createWorkspaceSandbox(workspaceRoot, options);
     }
 
@@ -195,46 +198,9 @@ export class EditFileTool implements BoundTool<EditFileInput> {
         if (occurrences === 0) {
             const fuzzyResult = tryFuzzyMatchAndReplace(content, oldString, newString);
             if (fuzzyResult.kind === "matched" && fuzzyResult.updatedContent !== undefined) {
-                try {
-                    await this.sandbox.writeTextFile(
-                        resolved.path,
-                        fuzzyResult.updatedContent,
-                        control,
-                    );
-                    throwIfAborted(control);
-                    markWorkspaceModified(this.sandbox.root);
-                    this.failedOldStrings.clear();
-                } catch (error) {
-                    if (isExecutionAbortedError(error)) {
-                        throw error;
-                    }
-
-                    if (control?.signal?.aborted) {
-                        throw new ExecutionAbortedError();
-                    }
-
-                    const failure = this.sandbox.toDomainFailure(
-                        error as NodeJS.ErrnoException,
-                        EDIT_FILE_DOMAIN_FAILURES,
-                        requestedPath,
-                    );
-
-                    if (failure !== undefined) {
-                        return failure;
-                    }
-
-                    throw error;
-                }
-
-                return {
-                    kind: "success",
-                    output: {
-                        path: requestedPath,
-                        replacements: 1,
-                        alreadyApplied: false,
-                    },
-                    summary: `Edited ${requestedPath} using whitespace-tolerant matching`,
-                };
+                return this.writeReplacement(
+                    request, requestedPath, resolved.path, content, fuzzyResult.updatedContent, true, control,
+                );
             }
 
             if (fuzzyResult.kind === "ambiguous") {
@@ -283,16 +249,28 @@ export class EditFileTool implements BoundTool<EditFileInput> {
         }
 
         const updatedContent = content.replace(oldString, newString);
+        return this.writeReplacement(request, requestedPath, resolved.path, content, updatedContent, false, control);
+    }
 
+    private async writeReplacement(
+        request: ToolExecutionRequest<EditFileInput>,
+        requestedPath: string,
+        targetPath: string,
+        content: string,
+        updatedContent: string,
+        fuzzy: boolean,
+        control?: ExecutionControl,
+    ): Promise<ToolObservation> {
+        const finish = this.beginFileChange && await beginWrite(
+            this.beginFileChange, request, requestedPath, updatedContent, createHash("sha256").update(content).digest("hex"),
+        );
+        throwIfAborted(control);
         try {
-            await this.sandbox.writeTextFile(
-                resolved.path,
-                updatedContent,
-                control,
-            );
+            await this.sandbox.writeTextFile(targetPath, updatedContent, control);
             throwIfAborted(control);
             markWorkspaceModified(this.sandbox.root);
             this.failedOldStrings.clear();
+            await finish?.();
         } catch (error) {
             if (isExecutionAbortedError(error)) {
                 throw error;
@@ -322,7 +300,7 @@ export class EditFileTool implements BoundTool<EditFileInput> {
                 replacements: 1,
                 alreadyApplied: false,
             },
-            summary: `Edited ${requestedPath}`,
+            summary: fuzzy ? `Edited ${requestedPath} using whitespace-tolerant matching` : `Edited ${requestedPath}`,
         };
     }
 

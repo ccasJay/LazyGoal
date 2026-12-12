@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
-import { Code2, File, FolderTree, History, ListChecks, ListTree, Network, Pin, X } from "lucide-react";
+import { Code2, File, FileDiff, FolderTree, History, ListChecks, ListTree, Network, Pin, X } from "lucide-react";
 import { TabsList, TabsTrigger } from "./ui/tabs";
 import { DockButton } from "./DockChrome";
 import { mainTabTitle, type MainTab, type MainTabs } from "../main-work-area";
@@ -10,6 +10,7 @@ function TabIcon({ tab }: { tab: MainTab }) {
   if (tab.kind === "trajectory") return <ListTree aria-hidden="true" />;
   if (tab.kind === "plan") return <ListChecks aria-hidden="true" />;
   if (tab.kind === "files") return <FolderTree aria-hidden="true" />;
+  if (tab.kind === "document" && tab.target.kind === "changes") return <FileDiff aria-hidden="true" />;
   if (tab.kind === "document" && tab.target.kind === "function") return <Code2 aria-hidden="true" />;
   if (tab.kind === "document" && tab.target.kind === "record") return <History aria-hidden="true" />;
   return <File aria-hidden="true" />;
