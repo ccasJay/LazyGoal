@@ -3512,6 +3512,105 @@ export interface BrowserTrajectoryDetail {
 }
 
 /**
+ * 同一 Run 提交水位下按需读取的只读程序预览。
+ *
+ * @remarks
+ * 不改变程序、权限或回放状态。缺少 `code` 或 `result` 表示未找到可验证的启动或结果事实；
+ * 缺少 `calls` 表示无法确认程序身份，不等同于没有子调用。正文不进入 Activity 页或实时流。
+ *
+ * @example
+ * ```ts
+ * const detail: BrowserProgramActivityDetail = {
+ *     goalId: "goal-1", runId: "run-1", actionId: "action-1", originSequence: 3,
+ *     committedThroughSequence: 9, trajectorySequence: 4,
+ *     code: { text: "return 7;", truncated: false },
+ * };
+ * ```
+ */
+export interface BrowserProgramActivityDetail {
+    /** @pattern \S */
+    readonly goalId: string;
+    /** @pattern \S */
+    readonly runId: string;
+    /** @pattern \S */
+    readonly actionId: string;
+    /** @asType integer
+     * @minimum 1
+     * @maximum 9007199254740991 */
+    readonly originSequence: number;
+    /** @asType integer
+     * @minimum 1
+     * @maximum 9007199254740991 */
+    readonly committedThroughSequence: number;
+    /** 启动事实或同一 Action 的来源事件，用于在轨迹中打开详细记录。
+     * @asType integer
+     * @minimum 1
+     * @maximum 9007199254740991 */
+    readonly trajectorySequence: number;
+    /** 只取实际发起执行时记录的程序文本。 */
+    readonly code?: BrowserProgramActivityPreview;
+    /** 已提交的父 Observation，不使用尚未保存的返回或原始异常。 */
+    readonly result?: { readonly kind: "success"; readonly preview: BrowserProgramActivityPreview }
+        | { readonly kind: "failure" | "rejected"; readonly code?: string; readonly message: string };
+    readonly calls?: {
+        /** 只有同一程序已结算且关联证据完整时为 true。 */
+        readonly complete: boolean;
+        /** 当前水位已验证的调用数，可能大于展示条数。
+         * @asType integer
+         * @minimum 0
+         * @maximum 128 */
+        readonly recordedCount: number;
+        /** @maxItems 8 */
+        readonly entries: readonly BrowserProgramActivityCall[];
+    };
+}
+
+/**
+ * 局部记录的纯文本预览。截断不修改轨迹中的原文。
+ *
+ * @example
+ * ```ts
+ * const preview: BrowserProgramActivityPreview = { text: "return 7;", truncated: false };
+ * ```
+ */
+export interface BrowserProgramActivityPreview {
+    /** @maxLength 2400 */
+    readonly text: string;
+    readonly truncated: boolean;
+}
+
+/**
+ * 由已提交程序身份和调用序号确认的子工具摘要。
+ *
+ * @remarks
+ * 只包含既有白名单字段，不包含子工具原始参数、完整结果或原始异常。
+ *
+ * @example
+ * ```ts
+ * const call: BrowserProgramActivityCall = { callIndex: 0, sequence: 6, toolId: "read_file", status: "completed" };
+ * ```
+ */
+export interface BrowserProgramActivityCall {
+    /** @asType integer
+     * @minimum 0
+     * @maximum 127 */
+    readonly callIndex: number;
+    /** @asType integer
+     * @minimum 1
+     * @maximum 9007199254740991 */
+    readonly sequence: number;
+    /** @pattern \S */
+    readonly toolId: string;
+    readonly status: BrowserActivityToolState["status"] | "waiting" | "outcome-unknown";
+    /** @maxLength 240 */
+    readonly inputSummary?: string;
+    /** @maxLength 500 */
+    readonly summary?: string;
+    /** 该调用存在已提交的失败尝试或额外尝试。 */
+    readonly retried?: true;
+}
+
+/**
  * 同一提交边界的 Browser 控制快照。
  *
  * @remarks

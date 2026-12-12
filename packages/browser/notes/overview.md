@@ -90,6 +90,8 @@ PTC 子操作沿用普通 Action 的审批入口；待审视图额外展示父�
 
 [`browser-trajectory`](../src/browser-trajectory.ts) 使用正式工作区快照与可重建索引，提供同一访问控制下的只读 Run 目录、轨迹摘要分页和按需事件详情。Run 目录独立分页，不受 Activity 的历史数量限制。每个查询必须携带首次读取的 `committedThroughSequence`，服务端同时按 Snapshot 的 `excludedFactSequences` 排除被放弃事实后再分页与计数；分页游标是不透明字符串并绑定 Run、水位与过滤条件，跨水位或跨过滤复用返回 400，不静默改写可见边界。分类、序列范围、执行单元、Action 与模型调用筛选只匹配显式归属的已提交事件，正文全文搜索已移除。执行单元定位只返回首条已提交序号，精确查询只返回显式携带该单元身份的事件，不混入上下文邻居。读取时额外限定到本次 Snapshot 边界，不返回未提交 tail；未知 Run、事件或执行单元明确返回不存在，索引或 JSONL 读取失败返回稳定错误码。
 
+展开程序活动按 `GET /api/goals/:goalId/trajectory/events/:sequence/program?runId=…&watermark=…` 读取单个父 Action 的只读预览。入口沿用 Trajectory 的项目、Goal、Run 和访问权限，仅返回固定 Activity 水位内且未被放弃的记录。父程序由 `program_started` 的 `programId` / `parentActionId` 确认，子调用按 `programId` 和 `callIndex` 对应并按 Action 聚合。代码来自 `tool_started`，返回值只取提交的 `observation_recorded`。源代码和父返回分别限 2,400 和 1,200 个 UTF-16 代码单元，至多返回八条子调用摘要；子工具原始内容和异常不进入预览。未知关联或未结算、截断和已确认空列表分开表示。预览不缓存，文件 Trajectory 读取仍可能扫描完整 Run。
+
 详情保留原始事件信封与载荷，并按同一 Run/Action 关联输入、工具结束记录及已提交 Observation。工具结束与观察确认分别表示；工具耗时只取真实起止时间，缺失、无效或负值不可用，模型耗时不估算。列表明确标记预览截断，完整详情超过 256 KiB 时拒绝，不把截断载荷当作完整 Raw。接口不附带 Diagnostic Trace 或领域事件以外的配置。
 
 页面以 Trajectory 替换 Details 标签，概览明确仅覆盖当前事件页。轨道支持按指针位置缩放、横向平移和恢复全范围；视觉缩放不改变事件查询，普通拖动框选仍按序列筛选。切换 Run、事件页或时间/序列轴时重置视窗。紧凑列表每条记录占一行，轮次与请求入口位于左侧；工具输入和结果并排预览，完整内容按需读取。缺少执行单元或 Step 身份的记录保留在 Run 层级；列表保持真实序列顺序。Activity 展开 Step 底部的按钮按 Run 与执行单元定位首条已提交记录，跨页读取、选中并打开详情。Goal info 面板保留信息和授权操作。页面复用已提交会话刷新通知更新轨迹，保留历史 Run 选择、筛选、已选事件及阅读位置；末页跟随与 Latest 入口用于查看新增事实。切换 Run 或关闭视图取消在途读取，迟到响应不能覆盖当前视图。

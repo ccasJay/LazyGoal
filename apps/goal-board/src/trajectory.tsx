@@ -22,7 +22,7 @@ import { ModelInputInspector, type ModelInputSelection } from "./model-input-ins
 import { viewedThrough } from "./trajectory-page-window";
 import { errorText } from "./trajectory-failure";
 import { useTrajectoryPages } from "./hooks/useTrajectoryPages";
-import type { TrajectoryPageArrival, TrajectoryPageRequest } from "./trajectory-page-request";
+import type { TrajectoryPageArrival, TrajectoryPageRequest, TrajectoryTarget } from "./trajectory-page-request";
 import { isEventMatched } from "./trajectory-event-filter";
 import { useInspectorFocus } from "./use-inspector-focus";
 import { TrajectoryTimeline } from "./trajectory-timeline";
@@ -30,7 +30,6 @@ import { TrajectoryEventInspector } from "./trajectory-event-inspector";
 import { useTrajectoryEventDetail } from "./hooks/useTrajectoryEventDetail";
 import { primaryTimelineEntries, timelineTimesValid, type TrajectoryTimelineMode, type TrajectoryTimelineRange } from "./trajectory-timeline-model";
 
-type Target = { runId: string; executionUnitId: string; nonce: number };
 function mergeTrajectoryRuns(previous: readonly BrowserTrajectoryRun[], page: readonly BrowserTrajectoryRun[]): BrowserTrajectoryRun[] {
   return [...new Map([...previous, ...page].map(run => [run.runId, run])).values()];
 }
@@ -38,7 +37,7 @@ function mergeTrajectoryRuns(previous: readonly BrowserTrajectoryRun[], page: re
 type Inspection = { kind: "event"; sequence: number } | { kind: "input"; input: ModelInputSelection; nonce: number };
 const categoryLabels = ["All events", "lifecycle", "decision", "memory", "action", "tool", "observation", "terminal", "commit"];
 const json = (value: unknown) => JSON.stringify(value, null, 2);
-export function Trajectory({ session, target, currentRun }: { session: BrowserGoalSession; target: Target | null; currentRun: CurrentRunChipState }) {
+export function Trajectory({ session, target, currentRun }: { session: BrowserGoalSession; target: TrajectoryTarget | null; currentRun: CurrentRunChipState }) {
   const [inputCalls, setInputCalls] = useState<BrowserModelInputSummary[]>([]);
   const [showSteps, setShowSteps] = useState(true);
   const [inspection, setInspection] = useState<Inspection | null>(null);
@@ -55,9 +54,13 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
   const [overview, setOverview] = useState<BrowserTrajectoryTimeline | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [category, setCategory] = useState("All events");
-  const [executionUnitId, setExecutionUnitId] = useState(target?.executionUnitId);
+  const eventTarget = target !== null && "sequence" in target ? target : undefined;
+  const [executionUnitId, setExecutionUnitId] = useState(target !== null && "executionUnitId" in target ? target.executionUnitId : undefined);
   const [request, setRequest] = useState<TrajectoryPageRequest>({ kind: "replace" });
-  const [range, setRange] = useState<[number, number] | null>(null);
+  const [range, setRange] = useState<[number, number] | null>(() => eventTarget === undefined ? null : [eventTarget.sequence, eventTarget.sequence]);
+  const fixedWatermark = eventTarget?.runId === runId ? eventTarget.watermark : undefined;
+  const focusedSequence = eventTarget?.runId === runId && range?.[0] === eventTarget.sequence && range[1] === eventTarget.sequence
+    ? eventTarget.sequence : undefined;
   const [timelineMode, setTimelineMode] = useState<TrajectoryTimelineMode>("sequence");
   const [timelineCompact, setTimelineCompact] = useState(false);
   const [timelineZoom, setTimelineZoom] = useState(1);
@@ -85,7 +88,7 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
   const pageFocusCandidates = useRef<number[] | null>(null);
   inspectionRef.current = inspection;
   const pages = useTrajectoryPages({
-    scope: { goalId: session.goalId, runId, category, range, executionUnitId, refresh },
+    scope: { goalId: session.goalId, runId, category, range, executionUnitId, watermark: fixedWatermark, refresh },
     request,
     onReset: clearPageFocus,
     onArrive: applyPageArrival,
@@ -271,10 +274,11 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
   }
   function applyPageArrival({ page: next, navigation }: TrajectoryPageArrival) {
     if (navigation !== "replace") pageFocusCandidates.current = next.entries.map(entry => entry.sequence);
-    if (next.locatedSequence === null || inspectionRef.current !== null) return;
-    focusTarget.current = next.locatedSequence;
+    const sequence = next.locatedSequence ?? focusedSequence;
+    if (sequence === undefined || inspectionRef.current !== null || !next.entries.some(entry => entry.sequence === sequence)) return;
+    focusTarget.current = sequence;
     detailsPanel.current?.expand();
-    setInspection({ kind: "event", sequence: next.locatedSequence });
+    setInspection({ kind: "event", sequence });
   }
   async function loadMoreRuns() {
     const offset = catalogCursor.current;
@@ -341,6 +345,8 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
     )}<span className="tr-event-count">{overview?.eventCount ?? page?.committedCount ?? "—"} committed events</span></div>
     {moreRunsFailed && <p className="tr-feedback" role="alert">Could not load more runs. The runs already shown are still available.</p>}
     {(error || catalogError) && <Alert variant="destructive" className="tr-feedback rounded-none border-x-0 border-t-0">{error ?? catalogError}{page && " Displayed data has not been updated."}<Button variant="ghost" size="sm" onClick={() => setRefresh(value => value + 1)}>Retry</Button></Alert>}
+    {focusedSequence !== undefined && !loading && page?.entries.length === 0
+      && <p className="tr-feedback" role="status">This recorded event is unavailable.</p>}
     <TrajectoryTimeline
       entries={entries}
       mode={timelineMode}
@@ -355,6 +361,8 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
     />
       <div className="ui-toolbar tr-toolbar">
       <NativeSelect id="trajectory-category-select" name="category" aria-label="Filter trajectory events" value={category} onChange={event => { setCategory(event.target.value); setInspection(null); resetWindow(); }}>{categoryLabels.map(label => <option key={label}>{label}</option>)}</NativeSelect>
+      {focusedSequence !== undefined && <Button variant="ghost" size="sm" type="button"
+        onClick={() => { setRange(null); resetWindow(); }}>Show full Run</Button>}
       <Button variant="ghost" size="sm" className="tr-steps-toggle" aria-pressed={showSteps} onClick={() => setShowSteps(!showSteps)}><ListTree size={14} aria-hidden="true"/>Steps</Button>
       <div className="tr-timeline-controls" role="group" aria-label="Timeline projection">
         <div className="ui-segmented tr-segmented">

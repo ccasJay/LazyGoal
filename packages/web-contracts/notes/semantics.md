@@ -52,6 +52,7 @@
 | 中断收据 | `pending` 为持久受理，`applied` 为 Runtime 保存，`rejected` 带明确拒绝原因；都不代替 Run 终态。 | [Web 传输契约](../README.md) | [收据 DTO](../src/wire.ts) |
 | 用户中断状态 | 已受理到取消结算的两阶段记录及未知工具效果，不含模型收尾。 | [Goal Runtime](../../runtime/README.md) | [Runtime 中断语义](../../runtime/notes/overview.md) |
 | BrowserActivityStageContext / BrowserActivityActionContext | 阶段的有界目标及阶段／Action 的本页来源完整性；阶段以过程消息结束时保留其精确位置。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
+| BrowserProgramActivityDetail | 按需查询的程序活动预览；关联与码值来自同一 Run 固定提交水位。缺失并不等同于成功或零调用。有界预览及轨迹定位不承载子工具正文或异常。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserTrajectoryPage | 固定水位的轨迹摘要页：`committedThroughSequence`、不透明双向游标与有界条目。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserExecutionUnitPage | 执行单元精确查询页：只含显式归属该单元的事件及本次水位。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserTrajectoryTimeline | 固定水位的事件总数、时间范围与分桶类型分布；不携带事件正文。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |

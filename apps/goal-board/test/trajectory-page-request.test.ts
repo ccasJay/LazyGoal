@@ -52,6 +52,14 @@ test("a replace request carries only the window identity", () => {
   );
 });
 
+test("an event jump starts its first request at the recorded watermark", () => {
+  const params = trajectoryPageSearch({
+    goalId: "g", runId: "r", category: "All events", range: [17, 17], executionUnitId: undefined,
+    watermark: 32, refresh: 0,
+  }, { kind: "replace" }, undefined);
+  assert.deepEqual(Object.fromEntries(params), { runId: "r", fromSequence: "17", toSequence: "17", watermark: "32" });
+});
+
 test("a cursor request pins the cursor, direction and displayed commit watermark", () => {
   const earlier = trajectoryPageSearch(scope(), { kind: "prepend", cursor: "cursor-before" }, 42);
   assert.equal(earlier.get("cursor"), "cursor-before");

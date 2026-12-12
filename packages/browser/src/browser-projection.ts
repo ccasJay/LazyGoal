@@ -43,6 +43,8 @@ import type {
     BrowserActivityThinkItem,
     BrowserActivityToolLifecycleEntry,
     BrowserActivityToolState,
+    BrowserProgramActivityCall,
+    BrowserProgramActivityDetail,
     BrowserInteractionView,
     BrowserPendingAction,
     BrowserSessionMessage,
@@ -907,7 +909,8 @@ function projectActivityToolStates(
                 action.summary = boundedText(payload.observation.summary, MAX_STEP_SUMMARY_LENGTH);
             } else if (payload.observation.kind === "failure") {
                 action.status = "failed";
-                action.summary = boundedText(payload.observation.message, MAX_STEP_SUMMARY_LENGTH);
+                action.summary = action.toolId === "execute_program" ? explainProgramFailure(payload.observation.code).message
+                    : boundedText(payload.observation.message, MAX_STEP_SUMMARY_LENGTH);
             } else {
                 action.status = "rejected";
             }
@@ -1825,6 +1828,188 @@ function trajectoryActionId(event: TrajectoryEvent): string | undefined {
         return payload.actionId;
     }
     return undefined;
+}
+
+const PROGRAM_FAILURES = new Map([
+    ["PTC_SANDBOX_UNAVAILABLE", "The program sandbox is unavailable."],
+    ["PTC_UNAWAITED_CALL", "The program returned before a tool call finished."],
+    ["PTC_INVALID_RETURN", "The program did not return a JSON-safe value."],
+    ["PTC_CALL_LIMIT", "The program reached the tool call limit."],
+    ["PTC_INVALID_TOOL_CALL", "The program requested an unsupported tool call."],
+    ["PTC_REPLAY_MISMATCH", "The recorded program could not be resumed safely."],
+    ["PTC_PROTOCOL_ERROR", "The program could not communicate with its sandbox."],
+    ["PTC_TIME_LIMIT", "The program reached its time limit."],
+    ["PTC_MEMORY_LIMIT", "The program reached its memory limit."],
+    ["PTC_FRAME_LIMIT", "A program tool call exceeded its size limit."],
+    ["PTC_LOG_LIMIT", "The program exceeded its recorded tool result limit."],
+    ["PTC_RETURN_LIMIT", "The value returned by the program was too large."],
+    ["PTC_DIAGNOSTIC_LIMIT", "The program exceeded its diagnostic output limit."],
+    ["PTC_CODE_LIMIT", "The program source exceeded its size limit."],
+    ["PTC_CANCELLED", "The program was cancelled."],
+    ["INVALID_TOOL_INPUT", "A child tool received invalid input."],
+    ["PTC_INVALID_TOOL_INPUT", "A child tool received invalid input."],
+    ["TOOL_NOT_AUTHORIZED", "The program was not authorized to run."],
+    ["PTC_EXECUTION_ERROR", "The program failed without a recorded explanation."],
+]);
+
+/**
+ * 以 Activity 来源事件定位一次程序，在同一提交水位内投影可见详情。
+ *
+ * @remarks
+ * 不信任相邻位置或 Action ID 的拼写；只有程序启动事实、子调用标识及相同 Action
+ * 的事实可以建立关联。只复制有界父代码/返回值和白名单子调用摘要。
+ *
+ * @param committed - 同一 Goal/Run 水位内的已提交且未放弃事实。
+ * @param originSequence - 用户展开的 Activity 来源序号；不是执行入口。
+ * @param watermark - Activity 分页固定的 Run 提交水位。
+ * @returns 可见的程序预览，或该序号未能证明是父程序 Action。
+ * @example
+ * ```ts
+ * const detail = projectProgramActivityDetail(committed, 7, 18);
+ * ```
+ */
+export function projectProgramActivityDetail(
+    committed: readonly TrajectoryEvent[],
+    originSequence: number,
+    watermark: number,
+): BrowserProgramActivityDetail | undefined {
+    const origin = committed.find(event => event.sequence === originSequence);
+    const actionId = origin === undefined ? undefined : trajectoryActionId(origin);
+    if (origin === undefined || origin.programId !== undefined || actionId === undefined) return undefined;
+
+    const facts = committed.filter(event => event.programId === undefined && trajectoryActionId(event) === actionId);
+    const launches = facts.filter(event => event.eventType === "tool_started" && event.payload.toolId === "execute_program");
+    const hasProgram = launches.length > 0 || facts.some(event =>
+        (event.eventType === "action_staged" && event.payload.action.toolId === "execute_program")
+        || (event.eventType === "decision_received" && event.payload.decision.kind === "tool_call"
+            && event.payload.decision.action.toolId === "execute_program"));
+    if (!hasProgram) return undefined;
+
+    const launch = launches.length === 1 ? launches[0] : undefined;
+    const code = launch?.eventType === "tool_started" && isJsonObject(launch.payload.input)
+        && typeof launch.payload.input.code === "string" ? launch.payload.input.code : undefined;
+    const observations = facts.filter(event => event.eventType === "observation_recorded");
+    const observation = observations.length === 1 ? observations[0]?.payload.observation : undefined;
+    const starts = facts.filter(event => event.eventType === "program_started");
+    const candidate = starts.length === 1 && starts[0]?.payload.parentActionId === actionId ? starts[0] : undefined;
+    const start = candidate !== undefined && committed.filter(event => event.eventType === "program_started"
+        && event.payload.programId === candidate.payload.programId).length === 1 ? candidate : undefined;
+    const settlements = facts.filter(event => event.eventType === "program_settled");
+    const settled = start !== undefined && settlements.length === 1 && settlements[0]?.payload.parentActionId === actionId
+        && settlements[0].payload.programId === start.payload.programId && settlements[0].payload.outcome === observation?.kind
+        ? settlements[0] : undefined;
+
+    const result = projectProgramResult(observation);
+    return {
+        goalId: origin.goalId,
+        runId: origin.runId,
+        actionId,
+        originSequence,
+        committedThroughSequence: watermark,
+        trajectorySequence: launch?.sequence ?? origin.sequence,
+        ...(code === undefined ? {} : { code: programPreview(code, 2_400) }),
+        ...(result === undefined ? {} : { result }),
+        ...(start === undefined ? {} : {
+            calls: projectProgramCalls(committed, start.payload.programId, start.sequence, settled?.sequence),
+        }),
+    };
+}
+
+function programPreview(value: string, limit: number): { readonly text: string; readonly truncated: boolean } {
+    const { content, truncated } = boundedActivityMessage(value, limit);
+    return { text: content, truncated };
+}
+
+function projectProgramResult(observation: Observation | undefined): BrowserProgramActivityDetail["result"] {
+    if (observation?.kind === "success") {
+        return { kind: "success", preview: programPreview(JSON.stringify(observation.output, null, 2), 1_200) };
+    }
+    if (observation?.kind === "rejected") return { kind: "rejected", message: "Permission to run this program was denied." };
+    return observation?.kind === "failure" ? explainProgramFailure(observation.code) : undefined;
+}
+
+function explainProgramFailure(code: string) {
+    const message = PROGRAM_FAILURES.get(code);
+    return message === undefined
+        ? { kind: "failure" as const, message: "No specific failure reason was recorded." }
+        : { kind: "failure" as const, code, message };
+}
+
+function projectProgramCalls(
+    committed: readonly TrajectoryEvent[],
+    programId: string,
+    startSequence: number,
+    settledSequence: number | undefined,
+): NonNullable<BrowserProgramActivityDetail["calls"]> {
+    const childByIndex = new Map<number, string>();
+    const indexByChild = new Map<string, number>();
+    const ambiguous = new Set<string>();
+    let complete = settledSequence !== undefined;
+    for (const event of committed) {
+        if (event.programId !== programId) continue;
+        const actionId = trajectoryActionId(event);
+        const index = event.callIndex;
+        if (actionId === undefined || index === undefined || index < 0 || index > 127
+            || event.sequence <= startSequence || (settledSequence !== undefined && event.sequence >= settledSequence)) {
+            complete = false;
+            continue;
+        }
+        const competingChild = childByIndex.get(index);
+        if (competingChild !== undefined && competingChild !== actionId) {
+            ambiguous.add(competingChild);
+            ambiguous.add(actionId);
+        }
+        const competingIndex = indexByChild.get(actionId);
+        if (competingIndex !== undefined && competingIndex !== index) ambiguous.add(actionId);
+        childByIndex.set(index, actionId);
+        indexByChild.set(actionId, index);
+    }
+
+    const factsByChild = new Map<string, TrajectoryEvent[]>();
+    for (const event of committed) {
+        const child = trajectoryActionId(event);
+        if (child === undefined || !indexByChild.has(child)) continue;
+        if (event.programId !== programId && (event.programId !== undefined
+            || (event.eventType !== "action_approved" && event.eventType !== "action_reexecution_authorized"))) {
+            ambiguous.add(child);
+            continue;
+        }
+        const facts = factsByChild.get(child) ?? [];
+        facts.push(event);
+        factsByChild.set(child, facts);
+    }
+
+    const entries: BrowserProgramActivityCall[] = [];
+    for (const [index, child] of [...childByIndex].sort(([left], [right]) => left - right)) {
+        if (ambiguous.has(child)) continue;
+        const facts = factsByChild.get(child) ?? [];
+        const launch = facts.findLast(event => event.eventType === "tool_started");
+        const source = launch ?? facts.find(event => event.eventType === "action_staged");
+        const state = source === undefined ? undefined : projectActivityToolStates(facts).get(source.eventId)?.state;
+        if (source === undefined || state === undefined) continue;
+        const latestAttempt = facts.findLast(event => event.eventType === "tool_attempt_started" || event.eventType === "tool_attempt_failed");
+        const isRead = state.toolId === "read_file";
+        entries.push({
+            callIndex: index,
+            sequence: source.sequence,
+            toolId: state.toolId,
+            status: state.status === "recorded" && state.actionStatus === "awaiting_approval" ? "waiting"
+                : state.status === "recorded" && latestAttempt?.eventType === "tool_attempt_failed"
+                    && latestAttempt.payload.reason === "outcome_unknown" ? "outcome-unknown" : state.status,
+            ...(isRead && state.inputSummary !== undefined ? { inputSummary: state.inputSummary } : {}),
+            ...(isRead && state.status === "completed" && state.summary !== undefined
+                ? { summary: programPreview(state.summary, 240).text } : {}),
+            ...(facts.some(event => (event.eventType === "tool_attempt_started" && event.payload.attempt > 1)
+                || (event.eventType === "tool_attempt_failed" && event.payload.reason !== "outcome_unknown"))
+                ? { retried: true as const } : {}),
+        });
+    }
+    return {
+        complete: complete && ambiguous.size === 0 && entries.length === childByIndex.size
+            && entries.every((entry, index) => entry.callIndex === index),
+        recordedCount: entries.length,
+        entries: entries.slice(0, 8),
+    };
 }
 
 function projectToolInputSummary(toolId: string, input: JsonValue): string | undefined {
