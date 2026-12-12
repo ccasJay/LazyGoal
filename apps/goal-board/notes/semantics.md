@@ -112,6 +112,7 @@
 | 执行过程回看 | 终态保留本次连接日志；刷新从 Activity 恢复已提交的诊断、工具生命周期和审批记录。 | [Goal Board](../README.md) | [时间线](../src/components/SessionTimeline.tsx) |
 | 跨页活动上下文 | 按 Run 及阶段恢复标题，阶段／Action 来源未全部加载时保留完整性提示；相邻页合并后更新。 | [Goal Board](../README.md) | [时间线投影](../src/session-timeline.ts)、[Activity 窗口](../src/activity-page-window.ts) |
 | Bash 活动标题 | 简单命令按确定性规则显示 Git 或测试操作；复杂／未知调用显示通用 Shell 标题。归组组合不同操作，命令摘要与结果留在展开详情。 | [Goal Board](../README.md) | [ActivityProjector](../src/activity-projector.ts)、[SessionTimeline](../src/components/SessionTimeline.tsx) |
+| 程序活动详情 | 手动展开才读取同一 Activity 水位的程序、调用和返回预览；只淡出普通成功过程，保留等待与异常；以 Run、事件序号和原水位定位完整轨迹。 | [Goal Board](../README.md) | [程序详情](../src/components/RecordedProgramDetails.tsx) |
 | Activity 技术详情筛选 | 工具／检索摘要、公开 Think 摘要及重要状态始终可见；独立授权／执行等技术事实受开关控制。活动详情可独立展开。 | [Goal Board](../README.md) | [SessionTimeline](../src/components/SessionTimeline.tsx) |
 | supervisor 标识 | 会话输入区在 Goal 持有身份时显示 Supervisor 标识；悬停或键盘聚焦显露卸任按钮，按钮在命令进行中禁用。 | [Goal Board](../README.md) | [输入区](../src/components/MessageComposer.tsx)、[会话](../src/components/GoalSession.tsx) |
 | Spec 草案列表 | 详情面板按 Run 列出已提交草案；正文按需只读加载，不缓存第二份正文。 | [Goal Board](../README.md) | [草案面板](../src/spec-drafts.tsx)、[详情面板](../src/panels.tsx) |

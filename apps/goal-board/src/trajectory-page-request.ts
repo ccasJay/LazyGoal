@@ -1,6 +1,23 @@
 import type { BrowserTrajectoryPage } from "../../../packages/web-contracts/src/index";
 
 /**
+ * 从 Activity 打开同一 Run 的执行单元或固定水位内的确切事件。
+ *
+ * @remarks
+ * 程序子调用定位到记录序号，而不是从子执行单元的名称推断关系。
+ *
+ * @example
+ * ```ts
+ * const target: TrajectoryJump = { runId: "run-1", sequence: 7, watermark: 18 };
+ * ```
+ */
+export type TrajectoryJump = { readonly runId: string } & (
+  | { readonly executionUnitId: string }
+  | { readonly sequence: number; readonly watermark: number }
+);
+export type TrajectoryTarget = TrajectoryJump & { readonly nonce: number };
+
+/**
  * 轨迹浏览窗口的身份。
  *
  * @remarks
@@ -22,6 +39,8 @@ export type TrajectoryPageScope = {
   readonly range: readonly [number, number] | null;
   /** 执行单元筛选；只在从执行单元跳入时存在。 */
   readonly executionUnitId: string | undefined;
+  /** 从已提交活动定位时，沿用该预览的可见水位。 */
+  readonly watermark?: number;
   /** 刷新代次；重试时递增以重新读取同一窗口。 */
   readonly refresh: number;
 };
@@ -74,6 +93,7 @@ export function trajectoryPageScopeKey(scope: TrajectoryPageScope): string {
     scope.category,
     scope.range,
     scope.executionUnitId,
+    scope.watermark,
     scope.refresh,
   ]);
 }
@@ -120,7 +140,10 @@ export function trajectoryPageSearch(
     params.set("toSequence", String(scope.range[1]));
   }
   if (scope.executionUnitId !== undefined) params.set("executionUnitId", scope.executionUnitId);
-  if (request.kind === "replace") return params;
+  if (request.kind === "replace") {
+    if (scope.watermark !== undefined) params.set("watermark", String(scope.watermark));
+    return params;
+  }
   params.set("cursor", request.cursor);
   params.set("direction", request.kind === "prepend" ? "backward" : "forward");
   if (watermark !== undefined) params.set("watermark", String(watermark));

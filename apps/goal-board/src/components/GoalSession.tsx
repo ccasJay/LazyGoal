@@ -29,6 +29,7 @@ import { GoalDetails, WaitingInteraction } from "../panels";
 import type { AcceptedDecisionSummary } from "../interaction-panel";
 import brandMark from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import { Trajectory } from "../trajectory";
+import type { TrajectoryJump } from "../trajectory-page-request";
 import {
   selectCurrentStopIntent,
   selectStopFacts,
@@ -123,7 +124,7 @@ export function GoalSession({
   /** 当前 Goal 的计划标签内容容器。 */
   planMount: HTMLElement | null;
   /** 显示已定位实际事件的轨迹区。 */
-  onOpenTrajectory: (target: { runId: string; executionUnitId: string }) => void;
+  onOpenTrajectory: (target: TrajectoryJump) => void;
   /** 在独立检查区显示当前 Goal 的计划。 */
   onOpenPlan: () => void;
   /** 草稿以登记项目的身份区分，不以目录路径或运行身份区分。 */

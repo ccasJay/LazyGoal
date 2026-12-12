@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { projectProgramActivityDetail } from "./browser-projection";
 import {
     TrajectoryProtocolError,
     trajectoryVisibility,
@@ -7,6 +8,7 @@ import {
     type GoalStore,
     type TrajectoryEventSummary,
     type TrajectoryQueryPort,
+    type TrajectoryStore,
 } from "../../runtime/src/index";
 import type {
     BrowserExecutionUnitPage,
@@ -38,9 +40,9 @@ const categories = ["lifecycle", "decision", "memory", "action", "tool", "observ
  * 挂载正式工作区的只读 Run、轨迹分页、执行单元、时间线与事件详情路由。
  *
  * @param store - 正式工作区 Snapshot 端口，禁止使用 Benchmark 聚合 Store。
- * @param query - 固定 Snapshot 水位的轨迹查询端口；所有结果只能来自该水位以内。
+ * @param query - 固定 Snapshot 水位的轨迹查询端口及程序预览使用的已提交事实读取端口。
  * @returns 须由 BrowserSessionAccess 保护的 Hono 路由；不修改 Snapshot 或 Trajectory。
- * @remarks 列表查询不读取 payload；详情与 payload 只按索引位置读取目标事件及有限关联事件。
+ * @remarks 列表查询不读取 payload；事件详情按索引读取。程序预览单独按固定水位读取已提交事实，不进入列表。
  * @throws 创建路由不执行 I/O；请求中的存储错误转换为稳定错误码。
  * @example
  * ```ts
@@ -49,7 +51,7 @@ const categories = ["lifecycle", "decision", "memory", "action", "tool", "observ
  */
 export function createBrowserTrajectoryRoutes(
     store: Pick<GoalStore, "restore">,
-    query: TrajectoryQueryPort,
+    query: TrajectoryQueryPort & Pick<TrajectoryStore, "readWithBoundary">,
 ): Hono {
     const routes = new Hono();
 
@@ -339,6 +341,33 @@ export function createBrowserTrajectoryRoutes(
                 ...(detail.payloadRef === undefined ? {} : { payloadRef: detail.payloadRef }),
             };
             return context.json(response);
+        } catch (error) {
+            return failure(context, error);
+        }
+    });
+
+    routes.get("/api/goals/:goalId/trajectory/events/:sequence/program", async (context) => {
+        const goalId = context.req.param("goalId");
+        const sequence = Number(context.req.param("sequence"));
+        const params = new URL(context.req.url).searchParams;
+        const runId = params.get("runId");
+        if (!validId(goalId) || !validId(runId) || !validQuery(params, ["runId", "watermark"])
+            || !validNumber(context.req.param("sequence"), false) || sequence < 1
+            || !validNumber(params.get("watermark"), false)) {
+            return context.json({ error: "invalid_trajectory_query" }, 400);
+        }
+        try {
+            const goal = await store.restore(goalId);
+            if (!goal) return context.json({ error: "goal_not_found" }, 404);
+            if (!findRun(goal, runId)) return context.json({ error: "run_not_found" }, 404);
+            const watermark = resolveWatermark(goal, runId, params.get("watermark"));
+            if (watermark === undefined) return context.json({ error: "invalid_trajectory_query" }, 400);
+            if (sequence > watermark) return context.json({ error: "event_not_found" }, 404);
+            const { excludedSequences } = trajectoryVisibility(goal, runId);
+            const { committed } = await query.readWithBoundary({ goalId, runId, toSequence: watermark, excludedSequences }, watermark);
+            const detail = projectProgramActivityDetail(committed, sequence, watermark);
+            if (detail === undefined) return context.json({ error: "event_not_found" }, 404);
+            return context.json(detail, 200, { "Cache-Control": "no-store" });
         } catch (error) {
             return failure(context, error);
         }

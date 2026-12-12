@@ -65,6 +65,7 @@ export { browserTrajectoryPageBinding } from "./generated/trajectory-page-bindin
 export { browserExecutionUnitPageBinding } from "./generated/trajectory-unit-page-binding";
 export { browserTrajectoryTimelineBinding } from "./generated/trajectory-timeline-binding";
 export { browserTrajectoryDetailBinding } from "./generated/trajectory-detail-binding";
+export { browserProgramActivityDetailBinding } from "./generated/program-activity-detail-binding";
 export { browserGoalEventBinding } from "./generated/goal-event-binding";
 export { browserControlIntentCommandBinding } from "./generated/control-intent-command-binding";
 export { browserControlReceiptBinding } from "./generated/control-receipt-binding";

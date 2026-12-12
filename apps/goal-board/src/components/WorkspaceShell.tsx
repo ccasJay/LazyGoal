@@ -21,6 +21,7 @@ import {
   workspacePreferenceCookieName,
 } from "../workspace-preferences";
 import { FilesContext, type FilesScope } from "../files/files-context";
+import type { TrajectoryJump } from "../trajectory-page-request";
 import { DockButton, DockColumnResize, DockSideResize } from "./DockChrome";
 import { MainTabStrip } from "./MainTabStrip";
 import { Tabs, TabsContent } from "./ui/tabs";
@@ -768,7 +769,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
     }
   }
 
-  function openInspection(tab: "Plan" | "Trajectory", target?: { runId: string; executionUnitId: string }) {
+  function openInspection(tab: "Plan" | "Trajectory", target?: TrajectoryJump) {
     if (target) setTrajectoryTarget({ ...target, nonce: Date.now() });
     openTool(tab === "Plan" ? "plan" : "trajectory");
     if (target) requestAnimationFrame(() => trajectoryMount?.parentElement?.focus({ preventScroll: true }));

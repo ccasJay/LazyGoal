@@ -30,6 +30,7 @@ import {
   browserSkillCatalogBinding,
   browserSessionInputQueryResultBinding,
   browserSessionInputResultBinding,
+  browserProgramActivityDetailBinding,
   browserTrajectoryDetailBinding,
   browserTrajectoryPageBinding,
   browserTrajectoryRunsBinding,
@@ -338,6 +339,12 @@ export const browserApi = {
     const params = new URLSearchParams({ runId, bucketSize: String(bucketSize) });
     if (watermark !== undefined) params.set("watermark", String(watermark));
     return requestContract(`/api/goals/${encodeURIComponent(goalId)}/trajectory/timeline?${params}`, browserTrajectoryTimelineBinding, signal);
+  },
+
+  programActivityDetail(projectId: string, goalId: string, runId: string, sequence: number, watermark: number, signal?: AbortSignal) {
+    const query = new URLSearchParams({ runId, watermark: String(watermark) });
+    const path = `/api/goals/${encodeURIComponent(goalId)}/trajectory/events/${sequence}/program?${query}`;
+    return requestContract(projectApiPath(projectId, path), browserProgramActivityDetailBinding, signal, { cache: "no-store" });
   },
 
   trajectoryDetail(goalId: string, runId: string, sequence: number, watermark?: number, signal?: AbortSignal, projectId?: string): Promise<BrowserTrajectoryDetail> {

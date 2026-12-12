@@ -165,6 +165,8 @@ export {
     type BrowserModelRepairAttemptStartedPayload,
     type BrowserTrajectoryEventPayloadWire,
     type BrowserTrajectoryEventWire,
+    type BrowserProgramActivityCall,
+    type BrowserProgramActivityDetail,
     type BrowserTrajectoryDetail,
     type BrowserTrajectoryCorrelation,
     type BrowserTrajectoryPayloadReference,
