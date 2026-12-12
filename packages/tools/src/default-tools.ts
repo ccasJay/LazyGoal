@@ -1,3 +1,4 @@
+import { SearchCodeTool, SEARCH_CODE_TOOL_ID } from "./search-code";
 import { LOAD_SKILL_TOOL_ID, LoadSkillTool, type LoadSkillInput } from "./load-skill";
 import type { ProcessSessionStore } from "../../runtime/src/index";
 import type { AdditionalWorkspaceRoots } from "../../sandbox/src/index";
@@ -71,6 +72,7 @@ export const DEFAULT_TOOL_IDS: readonly string[] = Object.freeze([
     LOAD_SKILL_TOOL_ID,
     LIST_DIRECTORY_TOOL_ID,
     FIND_FILES_TOOL_ID,
+    SEARCH_CODE_TOOL_ID,
     READ_FILE_TOOL_ID,
     WRITE_FILE_TOOL_ID,
     EDIT_FILE_TOOL_ID,
@@ -149,6 +151,7 @@ export function createDefaultToolRegistrations(
         createToolRegistration(new LoadSkillTool(options?.skillAvailable)),
         createToolRegistration(new ListDirectoryTool(workspaceRoot, workspaceOptions)),
         createToolRegistration(new FindFilesTool(workspaceRoot, workspaceOptions)),
+        createToolRegistration(new SearchCodeTool(workspaceRoot)),
         createToolRegistration(new ReadFileTool(workspaceRoot, workspaceOptions)),
         createToolRegistration(new WriteFileTool(workspaceRoot, workspaceOptions)),
         createToolRegistration(new EditFileTool(workspaceRoot, workspaceOptions)),

@@ -130,6 +130,8 @@ export class WebSearchTool implements BoundTool<WebSearchInput> {
     readonly definition: BoundToolDefinition<WebSearchInput> = {
         id: WEB_SEARCH_TOOL_ID,
         description: "Search information online and return bounded title, URL, and snippet lists.",
+        discoveryAliases: ["web search", "search web", "search the web", "online search", "search online",
+            "internet search", "search the internet", "网页搜索", "搜索网页", "网上搜索", "联网搜索"],
         inputBinding: webSearchInputBinding,
         isReadOnly: true,
     };

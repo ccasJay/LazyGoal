@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { createBoundBusinessToolDeclaration } from "../../model-contracts/src/index";
+import { InMemoryGoalStore } from "../../storage/src/index";
+import { InMemoryToolRegistry } from "../../tool-core/src/index";
+import { createDefaultToolRegistrations, DEFAULT_TOOL_IDS } from "../../tools/src/index";
+import { createGoal, createStepExecutor, DEFAULT_GOAL_MODEL_SELECTION, Runner, type Goal } from "../src/index";
+import { resolveAuthorizedToolDefinitions } from "../src/tool";
+import { findTools } from "../src/tool-discovery";
+import { committedToolEvidenceSequence, currentProtocols, InMemoryTrajectoryStore } from "./current-fixtures";
+
+const mixedQuery = "read file, list directory, search code, execute_program ptc";
+const registry = (root: string) => new InMemoryToolRegistry(createDefaultToolRegistrations(root));
+function makeGoal(root: string, ids?: readonly string[]): Goal {
+    const goal = createGoal({
+        ...currentProtocols,
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
+        promptBundleVersion: 1,
+        id: "source-discovery",
+        runId: "source-discovery-run",
+        intent: "Find a committed source declaration",
+        profile: { id: "default", systemPrompt: "Inspect files", instructions: [], toolIds: [...DEFAULT_TOOL_IDS] },
+        maxSteps: 4,
+    });
+    if (ids === undefined) return goal;
+    return {
+        ...goal,
+        definition: {
+            ...goal.definition,
+            triggerContext: {
+                triggerId: "frozen-test",
+                authorization: {
+                    workspace: { mode: "shared", projectRoot: root, executionRoot: root },
+                    toolIds: ids,
+                },
+            },
+        },
+    };
+}
+
+test("default discovery separates code, names, and web across punctuation, aliases and exact IDs", () => {
+    const root = process.cwd();
+    const tools = resolveAuthorizedToolDefinitions(makeGoal(root), registry(root));
+    const find = (query: string) => findTools(query, tools).tools.map(tool => tool.id);
+    assert.deepEqual(find(mixedQuery), ["execute_program", "list_directory", "search_code", "read_file"]);
+    assert.deepEqual(find("SEARCH CODE!"), ["search_code"]);
+    assert.deepEqual(find("请搜索代码"), ["search_code"]);
+    assert.deepEqual(find("search filenames"), ["find_files"]);
+    assert.deepEqual(find("搜索文件名"), ["find_files"]);
+    assert.deepEqual(find("search_code, read_file; find_files"), ["find_files", "search_code", "read_file"]);
+    assert.deepEqual(find("search the web"), ["web_search"]);
+    assert.deepEqual(find("搜索网页"), ["web_search"]);
+    assert.deepEqual(find("search"), ["web_search"]);
+    assert.deepEqual(find("search code, web_search"), ["web_search", "search_code"]);
+    assert.deepEqual(find("bash"), ["bash"]);
+});
+
+async function workspace(t: TestContext): Promise<string> {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "lg-discovery-")));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await writeFile(join(root, "quality.ts"), "export const attachArchitectureQuality = true;\n");
+    return root;
+}
+
+test("Runner discovers and exposes the new binding in one decision, then commits real search evidence", async t => {
+    const root = await workspace(t);
+    const goal = makeGoal(root);
+    const store = new InMemoryGoalStore();
+    const trajectoryStore = new InMemoryTrajectoryStore();
+    await store.save(goal);
+
+    let calls = 0;
+    const executor = createStepExecutor(async (input) => {
+        calls += 1;
+        if (calls === 1) {
+            assert.deepEqual(input.exposedToolIds, []);
+            return { kind: "tool_discovery", query: mixedQuery };
+        }
+        if (calls === 2) {
+            assert.deepEqual(input.toolDiscoveryResult?.tools.map(tool => tool.id),
+                ["execute_program", "list_directory", "search_code", "read_file"]);
+            assert.ok(!input.exposedToolIds?.some(id => id === "web_search" || id === "bash"));
+            const tool = input.authorizedTools.find(tool => tool.id === "search_code")!;
+            return createBoundBusinessToolDeclaration(tool).decode({ query: "attachArchitectureQuality" });
+        }
+        assert.equal(calls, 3);
+        const evidenceSequence = committedToolEvidenceSequence(trajectoryStore, input.goal.state.run.committedThroughSequence);
+        return { kind: "complete", summary: "Located the declaration.", evidenceSequences: [evidenceSequence] };
+    });
+    const runner = new Runner({ workspaceRoot: root, store, trajectoryStore, executor, toolRegistry: registry(root) });
+    const result = await runner.run({ goalId: goal.id, runId: goal.state.run.id });
+    assert.equal(result.ok, true);
+    assert.equal(result.state.status, "completed");
+    assert.equal(calls, 3);
+    const event = (await trajectoryStore.read({ goalId: goal.id, runId: goal.state.run.id }))
+        .find(event => event.eventType === "tool_finished" && event.payload.toolId === "search_code");
+    assert.equal(event?.eventType, "tool_finished");
+    const observation = event.payload.observation;
+    assert.equal(observation.kind, "success");
+    assert.deepEqual(observation.output, {
+        matches: [{ path: "quality.ts", line: 1, text: "export const attachArchitectureQuality = true;" }],
+        scannedEntries: 1, scannedFiles: 1, truncated: false,
+    });
+});
+
+test("a frozen Goal cannot discover or execute a tool outside its authorization", async t => {
+    const root = await workspace(t);
+    const goal = makeGoal(root, ["read_file", "find_files", "web_search"]);
+    const toolRegistry = registry(root);
+    const defs = resolveAuthorizedToolDefinitions(goal, toolRegistry);
+    const ids = defs.map(tool => tool.id);
+    assert.deepEqual(ids, ["find_files", "read_file", "web_search"]);
+    assert.deepEqual(findTools("搜索代码", defs).tools, []);
+    assert.deepEqual(findTools("search code", defs).tools, []);
+    assert.deepEqual(findTools("search_code", defs).tools, []);
+    assert.deepEqual(findTools("web search", defs).tools.map(tool => tool.id), ["web_search"]);
+
+    const store = new InMemoryGoalStore();
+    const trajectoryStore = new InMemoryTrajectoryStore();
+    await store.save(goal);
+    let calls = 0;
+    const executor = createStepExecutor(async (input) => {
+        if (++calls === 1) return { kind: "tool_discovery", query: "search_code" };
+        assert.deepEqual(input.exposedToolIds, []);
+        return { kind: "tool_call", action: { actionId: "blocked", toolId: "search_code", input: { query: "attachArchitectureQuality" } } };
+    });
+    const result = await new Runner({ workspaceRoot: root, store, trajectoryStore, executor, toolRegistry })
+        .run({ goalId: goal.id, runId: goal.state.run.id });
+    assert.equal(result.ok, true);
+    assert.equal(result.state.status, "failed");
+    const events = await trajectoryStore.read({ goalId: goal.id, runId: goal.state.run.id });
+    assert.ok(!events.some(event => event.eventType === "tool_started" && event.payload.toolId === "search_code"));
+});

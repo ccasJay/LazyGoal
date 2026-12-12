@@ -149,6 +149,7 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
     readonly definition: BoundToolDefinition<ReadFileInput> = {
         id: READ_FILE_TOOL_ID,
         description: "Read UTF-8 text from a file in workspaceRoot with line range and pagination support.",
+        discoveryAliases: ["read file", "read files", "读取文件", "读文件"],
         inputBinding: readFileInputBinding,
         isReadOnly: true,
     };
@@ -207,7 +208,7 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
             return {
                 kind: "failure",
                 code: "REPEATED_FILE_NOT_FOUND",
-                message: `Do not re-read a file path already confirmed missing: ${requestedPath}. Use bash with rg (or a shell fallback) to search for symbols or filenames instead of guessing paths.`,
+                message: `Do not re-read a file path already confirmed missing: ${requestedPath}. Use a declared source-content or filename search instead of guessing paths.`,
                 retryable: false,
             };
         }
@@ -269,7 +270,7 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
                 }
 
                 const hint = alternativePathHint || (suggestions.length > 0
-                    ? `. Candidates in parent directory: [${suggestions.join(", ")}]. Use bash with rg (or its shell fallback) to locate the correct file; do not re-request this exact path.`
+                    ? `. Candidates in parent directory: [${suggestions.join(", ")}]. Use a declared source-content or filename search to locate the correct file; do not re-request this exact path.`
                     : "");
                 return {
                     ...resolved.failure,
@@ -323,7 +324,7 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
                 return {
                     kind: "failure",
                     code: "TARGET_IS_DIRECTORY",
-                    message: `Target is a directory: ${requestedPath}. Use bash with rg or list files to choose a specific text file. Entries: [${entries.join(", ")}]`,
+                    message: `Target is a directory: ${requestedPath}. Use a declared directory listing or filename search to choose a specific text file. Entries: [${entries.join(", ")}]`,
                     retryable: true,
                 };
             }
@@ -346,7 +347,7 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
                     suggestions = (matched.length > 0 ? matched : entries).slice(0, 10);
                 } catch {}
                 const hint = suggestions.length > 0
-                    ? `. Candidates in parent directory: [${suggestions.join(", ")}]. Use bash with rg (or its shell fallback) to locate the correct file; do not re-request this exact path.`
+                    ? `. Candidates in parent directory: [${suggestions.join(", ")}]. Use a declared source-content or filename search to locate the correct file; do not re-request this exact path.`
                     : "";
                 return {
                     kind: "failure",

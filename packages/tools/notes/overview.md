@@ -1,6 +1,6 @@
 # 内置工具
 
-本包实现文件、Shell、编辑和网页等可供 Agent 调用的工具。[公开入口](../src/index.ts) 导出具体实现及其 Input Contract；通用注册和单次校验边界由 [Tool Core](../../tool-core/README.md) 拥有。仓库文本搜索由 Bash Tool 执行，优先使用随项目分发的 `rg`，并在运行时诊断后降级到系统 `grep` 或 `find`/`awk`。进程工具（`process_start`/`process_read`/`process_stop`）同样属于本包，但它们调用 [进程会话运行时](../../process-runtime/README.md) 的共享管理器；会话归属、额度与自有句柄结算不由工具实现决定。
+本包实现文件、Shell、编辑和网页等可供 Agent 调用的工具。[公开入口](../src/index.ts) 导出具体实现及其 Input Contract；通用注册和单次校验边界由 [Tool Core](../../tool-core/README.md) 拥有。文件名发现由 `find_files` 提供，正文定位由 `search_code` 提供。进程工具（`process_start`/`process_read`/`process_stop`）同样属于本包，但它们调用 [进程会话运行时](../../process-runtime/README.md) 的共享管理器；会话归属、额度与自有句柄结算不由工具实现决定。
 
 ## 输入契约
 
@@ -10,9 +10,11 @@
 
 文件工具的路径须通过 [Workspace Sandbox](../../sandbox/README.md) 限定，Shell 执行受超时与输出上限控制；Bash 只移除 macOS 系统 Git 启动器在 Seatbelt 下固定出现的 xcrun 缓存写入噪声，其余 stderr 原样保留。Tool 的 Observation 是执行结果，只有 Runtime 成功提交后才能成为当前 Run 的证据。权限授予和恢复重放由 [Runtime](../../runtime/README.md) 管理，不由工具实现决定。
 
-绑定到同一主根的工具可以共享一组附加工作区根目录：文件类工具把它并入沙箱越界判定，Bash 与长进程工具把它并入 Seatbelt 读写范围、`.git` 保护范围与已核准计划的根目录匹配，`createDefaultToolRegistrations` 的 `additionalRoots` 负责统一透传。多根只扩大合法路径集合，权限与审批裁决不变。文件类工具的输入路径可以相对主根，也可以是指向主根或附加工作区根目录的绝对路径：静态校验按根目录集合做词法判定，解析后的真实路径仍须落在集合内，因此符号链接逃逸在解析阶段被拒绝。`apply_patch` 的补丁头路径遵循同一规则。
+支持多根的工具可以共享一组附加工作区根目录：文件类工具把它并入沙箱越界判定，Bash 与长进程工具把它并入 Seatbelt 读写范围、`.git` 保护范围与已核准计划的根目录匹配，`createDefaultToolRegistrations` 的 `additionalRoots` 负责统一透传。多根只扩大合法路径集合，权限与审批裁决不变。这些文件类工具的输入路径可以相对主根，也可以是指向主根或附加工作区根目录的绝对路径：静态校验按根目录集合做词法判定，解析后的真实路径仍须落在集合内，因此符号链接逃逸在解析阶段被拒绝。`apply_patch` 的补丁头路径遵循同一规则。
 
-搜索命令的工作目录固定为 workspaceRoot；Bash 环境优先使用 `LAZYGOAL_RG_PATH` 指定的 `rg`，否则使用随依赖包分发的 bundled `rg`，解析出的路径会进入 `PATH` 并通过同名变量供子命令诊断。搜索 Prompt 要求先输出 backend 诊断标记，再使用有界、只读的 `rg` 命令；`rg` 无匹配的退出码 1 表示空结果，不是基础设施失败。Bash 仍保留既有超时、输出上限和 Seatbelt 边界，不限制命令内容本身。
+[`search_code`](../src/search-code.ts) 是默认 Profile 的可发现只读能力，不改变已有 Goal 或显式 Profile 的授权。它只遍历宿主绑定的单个执行根（包括已选 worktree），不遍历附加根，也不启用 Shell、子进程或网络。优先遍历常见源码目录，按单行、区分大小写的字面量定位源码及文档，返回相对路径、1 起始行号和有界片段。相对子目录仅缩小范围；不接受绝对路径、URL、includes、正则或扩大访问的参数。忽略隐藏、依赖、构建和生成目录，使用共享文件边界跳过已知凭据路径、符号链接、文件硬链接、私钥块与非 UTF-8 文件。命中数、输出字节、递归深度、目录项、候选文件、读取字节和耗时均有限；额度达到或候选文件无法完整读取时报告部分结果。部分结果没有游标，应缩小范围或查询，不把空结果当作全库无匹配。
+
+Bash 仍保留原有工作目录、输出、超时、Seatbelt 边界和 bundled `rg` 解析，正文搜索无需先运行 Shell 诊断。
 
 ## 网页工具
 

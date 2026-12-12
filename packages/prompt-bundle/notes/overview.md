@@ -14,6 +14,8 @@ Decide 与 Think 共用的 [Global Overview](../src/global-system-prompt/global-
 
 [`createDefaultDynamicSectionRegistry`](../src/default-dynamic-sections.ts) 定义默认 Bundle v1 的五个动态 section：`run_mode`、`goal_plan`、`authorized_tools`、`working_memory`、`goal_context_navigation`，分别投影 Goal 意图与当前阶段状态及本次请求允许的系统工具、GoalPlan、授权工具、Working Memory 与目标工作导航。注册表与渲染入口按定义遍历，不按 section ID 分支；新增 section 只需增加定义与模板资产。
 
+[授权工具提示](../src/prompting/authorized-tools@1.njk) 只解释本次已暴露的业务工具。正文定位用 `search_code`，文件名用 `find_files`，不提示通过 PTC 调用未暴露的读取、搜索或 Shell 工具。
+
 ## 协议适配与限制
 
 `createDefaultPromptBundleProtocolValidator` 只接受 `structured@1 + trajectory-layered@1 + bm25-lite@1 + Prompt Bundle v1`，不提供默认值、迁移或回退。本包不读取历史 frame、不组装请求、不调用模型；Section 差异计算与请求组装由 Agent 侧消费者完成。当前支持范围不因拆包扩展。

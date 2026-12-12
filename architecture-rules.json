@@ -251,6 +251,7 @@
     ],
     "browser": [
       "http",
+      "sandbox",
       "runtime",
       "permission",
       "web-contracts",

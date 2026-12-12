@@ -109,11 +109,11 @@ export interface ToolPolicy {
  * 解析当前 Goal 实际可见的 Tool 描述。
  *
  * @remarks
- * 结果只包含冻结 Profile 白名单与 Registry 已注册 Tool 的交集。每个
+ * 结果只包含冻结 Profile、Goal 授权（如有）与 Registry 已注册 Tool 的交集。每个
  * `id` 和 `description` 都会被复制；权威输入绑定与注册项共享引用。本函数不判断
  * Prompt 版本、准备或执行 Tool，也不修改 Goal。
  *
- * @param goal - 提供冻结 Profile Tool 白名单的完整 Goal。
+ * @param goal - 提供冻结 Profile 与可选冻结触发授权的完整 Goal。
  * @param registry - 当前 Runtime 已注册的 Tool 查找边界。
  * @returns 按 Profile `toolIds` 顺序排列的独立 ToolDefinition 副本。
  * @throws Registry 查找或 ToolDefinition 复制失败时原样传播异常。
@@ -128,8 +128,10 @@ export function resolveAuthorizedToolDefinitions(
     registry: ToolRegistry,
 ): readonly AnyBoundToolDefinition[] {
     const definitions: AnyBoundToolDefinition[] = [];
+    const goalToolIds = goal.definition.triggerContext?.authorization.toolIds;
 
     for (const toolId of goal.definition.profile.toolIds) {
+        if (goalToolIds !== undefined && !goalToolIds.includes(toolId)) continue;
         const registration = registry.get(toolId);
 
         if (registration !== undefined) {

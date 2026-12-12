@@ -24,3 +24,7 @@
 PTC 由 [ProgramSandbox](../src/program-sandbox.ts) 启动固定 [worker](../src/program-worker.cjs)：每次程序创建新进程与私有临时目录，继承清洁环境，使用 [专用 Seatbelt 策略](../src/macos-seatbelt.ts) 拒绝宿主文件、网络和进程派生。JavaScript 在无宿主模块、动态代码和计时器的 VM Context 内执行，时间与随机数使用持久化固定值；程序结束只接受显式、可 JSON 序列化的返回值。Seatbelt、Node.js 依赖或资源监控不可用时拒绝启动；非 macOS 平台不执行该功能。
 
 宿主限制源码、管道帧、返回和诊断字节，设置 Node old-space、RSS 采样和独立 watchdog。每一秒活动额度先由 Runtime 写入持久化预留事件，再继续 worker；进程退出后关闭管道并回收私有目录。业务工具仍由 Runtime 逐次授权和提交，worker 不持有工作区能力。
+
+## 已授权工作区的普通文件句柄
+
+[句柄校验](../src/verified-workspace-entry.ts) 由工作区文件读取和正文搜索共用。调用方提供已确认的根路径和节点身份，不能从模型填写根。保护路径的所有层级，拒绝链接与非普通文件，读前读后复核节点身份；只读入口不创建文件、不提升访问权限。Linux 从已打开目录逐段解析，macOS 在打开时拒绝路径中任一符号链接。
