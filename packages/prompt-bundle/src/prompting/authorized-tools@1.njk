@@ -1,5 +1,8 @@
 {% for tool in section.projection %}{% if tool.id == "search_code" %}
-Use search_code with a query and an optional path to find a literal in workspace source or documents. Use a directory path to narrow a partial result. A partial or excluded search does not establish that the text is absent.
+Use search_code with a literal query and an optional directory path to search source or documents. An empty result does not rule out matches in excluded or unscanned files. If truncated, check partialReasons. Narrow the directory for scan limits, not for file_too_large.
+{% for reader in section.projection %}{% if reader.id == "read_file" %}
+For file_too_large, use read_file with startLine and endLine on known, authorized candidates.
+{% endif %}{% endfor %}
 {% endif %}{% if tool.id == "find_files" %}
 Use find_files for file names and paths, not their contents.
 {% endif %}{% endfor %}
@@ -12,6 +15,6 @@ For a finite read-only audit, return concise {rows, unresolved}, not full files 
 {% for child in section.projection %}{% if child.id == "read_file" %}
 When calling the declared read_file from a program, a successful result has observation.output.text, startLine, endLine, and eof. Lines are 1-based; a truncated response does not contain the whole file.
 {% endif %}{% if child.id == "search_code" %}
-A successful call to the declared search_code returns observation.output.matches with workspace-relative paths and 1-based lines. Inspect observation.output.truncated before claiming the search was complete.
+A successful call to the declared search_code returns observation.output.matches with workspace-relative paths and 1-based lines. If observation.output.truncated, include observation.output.partialReasons in unresolved findings.
 {% endif %}{% endfor %}
 {% endif %}{% endfor %}
