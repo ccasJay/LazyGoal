@@ -12,7 +12,7 @@ var require_ContextLookupRequest_validator = __commonJS({
   "ContextLookupRequest-validator.cjs"(exports, module) {
     module.exports = validate10;
     module.exports.default = validate10;
-    var schema12 = { "type": "object", "properties": { "kind": { "type": "string", "const": "context_lookup", "description": "\u51B3\u7B56\u5224\u522B\u503C\u3002" }, "operation": { "$ref": "#/definitions/ContextLookupOperation", "description": "\u64CD\u4F5C\u7C7B\u522B\u3002" }, "need": { "$ref": "#/definitions/ContextLookupNeed", "description": "\u5386\u53F2\u67E5\u8BE2\u9700\u6C42\u7C7B\u522B\u3002" }, "question": { "type": "string", "description": "\u5386\u53F2\u67E5\u8BE2\u95EE\u9898\u3002" }, "filters": { "$ref": "#/definitions/ContextLookupFilters", "description": "\u7ED3\u6784\u5316\u8FC7\u6EE4\u5668\u3002" }, "query": { "type": "string", "description": "\u76EE\u5F55\u641C\u7D22\u67E5\u8BE2\u3002" }, "cursor": { "type": "string", "description": "\u76EE\u5F55\u6E38\u6807\u3002" }, "limit": { "$ref": "#/definitions/ContextLookupPageSize", "description": "\u8FD4\u56DE\u6570\u91CF\u4E0A\u9650\u3002" }, "category": { "type": "string", "description": "\u76EE\u5F55\u7C7B\u522B\u3002" }, "sourceRef": { "type": "string", "description": "\u76F4\u63A5\u5C55\u5F00\u7684\u6765\u6E90\u5F15\u7528\u3002" }, "offset": { "$ref": "#/definitions/NonNegativeInteger", "description": "\u5C55\u5F00\u504F\u79FB\u3002" } }, "required": ["kind"], "additionalProperties": false, "description": "Context Lookup \u8BF7\u6C42\u3002" };
+    var schema12 = { "type": "object", "properties": { "kind": { "type": "string", "const": "context_lookup", "description": "\u51B3\u7B56\u5224\u522B\u503C\u3002" }, "operation": { "$ref": "#/definitions/ContextLookupOperation", "description": "\u64CD\u4F5C\u7C7B\u522B\u3002" }, "need": { "$ref": "#/definitions/ContextLookupNeed", "description": "\u5386\u53F2\u67E5\u8BE2\u9700\u6C42\u7C7B\u522B\u3002" }, "question": { "type": "string", "description": "\u5386\u53F2\u67E5\u8BE2\u95EE\u9898\u3002" }, "filters": { "$ref": "#/definitions/ContextLookupFilters", "description": "\u7ED3\u6784\u5316\u8FC7\u6EE4\u5668\u3002" }, "query": { "type": "string", "description": "\u76EE\u5F55\u641C\u7D22\u67E5\u8BE2\u3002" }, "cursor": { "type": "string", "description": "\u76EE\u5F55\u6E38\u6807\u3002" }, "limit": { "$ref": "#/definitions/ContextLookupExpandSize", "description": "\u6309\u64CD\u4F5C\u89E3\u91CA\uFF1A\u76EE\u5F55\u64CD\u4F5C\u4E3A\u6761\u76EE\u6570\uFF08\u81F3\u591A 50\uFF09\uFF1B\u5C55\u5F00\u6765\u6E90\u4E3A UTF-16 code unit\uFF08\u81F3\u591A 8192\uFF09\u3002 \u5F52\u4E00\u5316\u5668\u6821\u9A8C\u672C\u6B21\u64CD\u4F5C\u4E0E\u5B57\u6BB5\u7EC4\u5408\u3002" }, "category": { "type": "string", "description": "\u76EE\u5F55\u7C7B\u522B\u3002" }, "sourceRef": { "type": "string", "description": "\u76F4\u63A5\u5C55\u5F00\u7684\u6765\u6E90\u5F15\u7528\u3002" }, "offset": { "$ref": "#/definitions/NonNegativeInteger", "description": "\u5C55\u5F00\u504F\u79FB\u3002" } }, "required": ["kind"], "additionalProperties": false, "description": "Context Lookup \u8BF7\u6C42\u3002" };
     var schema13 = { "type": "string", "enum": ["history_search", "directory_browse", "directory_search", "source_expand"], "description": "Context Lookup \u64CD\u4F5C\u7C7B\u522B\u3002" };
     var schema14 = { "type": "string", "enum": ["conversation_history", "historical_execution", "decision_rationale"], "description": "Context Lookup \u652F\u6301\u7684\u5386\u53F2\u9700\u6C42\u7C7B\u522B\u3002" };
     var func2 = Object.prototype.hasOwnProperty;
@@ -497,7 +497,7 @@ var require_ContextLookupRequest_validator = __commonJS({
         if (data.limit !== void 0) {
           let data7 = data.limit;
           if (!(typeof data7 == "number" && (!(data7 % 1) && !isNaN(data7)) && isFinite(data7))) {
-            const err11 = { instancePath: instancePath + "/limit", schemaPath: "#/definitions/ContextLookupPageSize/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+            const err11 = { instancePath: instancePath + "/limit", schemaPath: "#/definitions/ContextLookupExpandSize/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
             if (vErrors === null) {
               vErrors = [err11];
             } else {
@@ -506,8 +506,8 @@ var require_ContextLookupRequest_validator = __commonJS({
             errors++;
           }
           if (typeof data7 == "number" && isFinite(data7)) {
-            if (data7 > 50 || isNaN(data7)) {
-              const err12 = { instancePath: instancePath + "/limit", schemaPath: "#/definitions/ContextLookupPageSize/maximum", keyword: "maximum", params: { comparison: "<=", limit: 50 }, message: "must be <= 50" };
+            if (data7 > 8192 || isNaN(data7)) {
+              const err12 = { instancePath: instancePath + "/limit", schemaPath: "#/definitions/ContextLookupExpandSize/maximum", keyword: "maximum", params: { comparison: "<=", limit: 8192 }, message: "must be <= 8192" };
               if (vErrors === null) {
                 vErrors = [err12];
               } else {
@@ -516,7 +516,7 @@ var require_ContextLookupRequest_validator = __commonJS({
               errors++;
             }
             if (data7 < 1 || isNaN(data7)) {
-              const err13 = { instancePath: instancePath + "/limit", schemaPath: "#/definitions/ContextLookupPageSize/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+              const err13 = { instancePath: instancePath + "/limit", schemaPath: "#/definitions/ContextLookupExpandSize/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
               if (vErrors === null) {
                 vErrors = [err13];
               } else {

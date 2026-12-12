@@ -73,7 +73,12 @@ test("scoped search does not return protected paths, links, binary or private-ke
     await symlink(join(root, "src", "credentials.json"), join(root, "src", "linked-file.ts"));
     await link(join(home, "neighbor", "external.ts"), join(root, "src", "hard-file.ts"));
 
-    assert.deepEqual((await search({ query, include: "**/*" })).matches.map(hit => hit.path), ["src/visible.ts"]);
+    const result = await search({ query, include: "**/*" });
+    assert.deepEqual(result.matches.map(hit => hit.path), ["src/visible.ts"]);
+    assert.equal(result.truncated, true);
+    assert.deepEqual(result.partialReasons, ["entry_unavailable"]);
+    assert.equal(result.oversizedFiles, 0);
+    assert.doesNotMatch(JSON.stringify(result), /hard-file|linked-file|credentials|ordinary-name|external\.ts/);
     for (const path of [
         home, "../", "src/../docs", "https://example.invalid/repo", "/src", "src\\docs",
         ".lazygoal", "src/.git", "src/BUILD", "node_modules", "src/generated",
@@ -87,6 +92,37 @@ test("scoped search does not return protected paths, links, binary or private-ke
     }
 });
 
+test("an empty search distinguishes a complete miss from files over the per-file limit", async t => {
+    const { root, write, run } = await fixture(t);
+    const path = "src/large.ts";
+    const query = "class Example";
+    const atLimit = ("x".repeat(511) + "\n").repeat(512);
+    await write(path, atLimit);
+    await write("src/.hidden.ts", atLimit + query);
+    const complete = await run({ query, path: "src" });
+    assert.equal(complete.kind, "success");
+    assert.deepEqual(complete.output, { matches: [], scannedEntries: 2, scannedFiles: 1, truncated: false });
+    assert.match(complete.summary ?? "", /no matches/i);
+
+    await write(path, atLimit + query);
+    const partial = await run({ query, path: "src" });
+    assert.equal(partial.kind, "success");
+    assert.deepEqual(partial.output, {
+        matches: [], scannedEntries: 2, scannedFiles: 1, truncated: true,
+        partialReasons: ["file_too_large"], oversizedFiles: 1,
+    });
+    assert.match(partial.summary ?? "", /256 KiB/);
+    assert.match(partial.summary ?? "", /line range/);
+    assert.doesNotMatch(JSON.stringify(partial), /large\.ts|hidden\.ts|class Example/);
+
+    const reader = createDefaultToolRegistrations(root).find(({ definition }) => definition.id === "read_file")!;
+    const prepared = reader.prepare({ path, startLine: 513, endLine: 513 });
+    assert.equal(prepared.ok, true);
+    const read = await prepared.execute("read-test", { goalId: "goal", runId: "run" });
+    assert.equal(read.kind, "success");
+    assert.equal((read.output as { text: string }).text, query);
+});
+
 test("bounds results and declares oversized and result-limited scans partial", async t => {
     const { write, search } = await fixture(t);
     await write("a.ts", "X".repeat(300 * 1024) + "needle");
@@ -95,12 +131,17 @@ test("bounds results and declares oversized and result-limited scans partial", a
     assert.deepEqual(limited.matches.map(hit => hit.line), [1, 2]);
     assert.equal(limited.truncated, true);
     assert.equal(limited.scannedFiles, 2);
+    assert.deepEqual(limited.partialReasons, ["file_too_large", "result_limit"]);
+    assert.equal(limited.oversizedFiles, 1);
+    await write("a2.ts", "X".repeat(300 * 1024));
     await write("c.ts", ("prefix.".repeat(100) + "marker" + "suffix.".repeat(100) + "\n").repeat(100));
     const result = await search({ query: "marker", maxResults: 100 });
     assert.ok(result.matches.length > 0 && result.matches.length < 100);
     assert.ok(result.matches.every(hit => hit.text.startsWith("…") && hit.text.endsWith("…") && hit.text.includes("marker")));
     assert.ok(Buffer.byteLength(JSON.stringify(result)) < 8400);
     assert.equal(result.truncated, true);
+    assert.deepEqual(result.partialReasons, ["file_too_large", "result_byte_limit"]);
+    assert.equal(result.oversizedFiles, 2);
 });
 
 test("file-count limit returns a partial result even when there are no matches", async t => {
@@ -112,6 +153,7 @@ test("file-count limit returns a partial result even when there are no matches",
     assert.equal(result.scannedFiles, 1400);
     assert.equal(result.scannedEntries, 1402);
     assert.equal(result.truncated, true);
+    assert.deepEqual(result.partialReasons, ["file_limit"]);
     assert.deepEqual(result.matches, []);
 });
 
@@ -123,6 +165,7 @@ test("elapsed budget is explicit and caller cancellation is not a successful obs
     try {
         const result = await search({ query: "needle" });
         assert.equal(result.truncated, true);
+        assert.deepEqual(result.partialReasons, ["time_limit"]);
         assert.deepEqual(result.matches, []);
     } finally {
         clock.mock.restore();

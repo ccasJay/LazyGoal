@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { throwIfAborted } from "../../execution-control/src/index";
+import { readExpandableContextObservation } from "./context-observation-source";
 import type { Goal } from "./domain";
 import { trajectoryVisibility, type TrajectoryEvent } from "./trajectory";
 import type {
@@ -21,6 +23,7 @@ import {
     executeDirectoryBrowse,
     executeDirectorySearch,
     executeSourceExpand,
+    parseContextSourceRef,
 } from "../../context-retrieval/src/index";
 
 /**
@@ -38,7 +41,7 @@ export interface RuntimeContextLookupAdapterOptions {
     /** Trajectory 存储实例；省略时视为空历史。 */
     readonly trajectoryStore?: {
         readWithBoundary(
-            query: { readonly goalId: string; readonly runId: string },
+            query: { readonly goalId: string; readonly runId: string; readonly excludedSequences?: readonly number[] },
             boundary: number,
         ): Promise<Readonly<{ readonly committed: readonly TrajectoryEvent[] }>>;
     };
@@ -75,9 +78,18 @@ export class RuntimeContextLookupAdapter implements ContextLookupPort {
         const runBoundaries = getCommittedRunBoundaries(input.goal);
         const boundary = input.committedThroughSequence;
 
+        const op = input.request.operation;
+        const ref = op === "source_expand" && input.request.sourceRef !== undefined
+            ? parseContextSourceRef(input.request.sourceRef)
+            : undefined;
+        const requiredRuns = ref?.kind === "message" ? []
+            : ref !== undefined && "runId" in ref && ref.runId !== undefined
+                ? runBoundaries.filter(run => run.runId === ref.runId)
+                : runBoundaries;
         const events: TrajectoryEvent[] = [];
         if (this.options.trajectoryStore !== undefined) {
-            for (const source of runBoundaries) {
+            for (const source of requiredRuns) {
+                throwIfAborted(input.control);
                 const { excludedSequences } = trajectoryVisibility(input.goal, source.runId);
                 const raw = await this.options.trajectoryStore.readWithBoundary(
                     {
@@ -87,11 +99,20 @@ export class RuntimeContextLookupAdapter implements ContextLookupPort {
                     },
                     source.committedThroughSequence,
                 );
-                events.push(...raw.committed);
+                if (op === "directory_browse" || op === "directory_search" || op === "source_expand") {
+                    const excluded = new Set(excludedSequences);
+                    for (const event of raw.committed) {
+                        if (event.goalId === input.goal.id && event.runId === source.runId && event.sequence > 0
+                            && event.sequence <= source.committedThroughSequence && !excluded.has(event.sequence)) {
+                            events.push(event);
+                        }
+                    }
+                } else {
+                    events.push(...raw.committed);
+                }
             }
         }
-
-        const op = input.request.operation;
+        throwIfAborted(input.control);
         if (op === "directory_browse" || op === "directory_search" || op === "source_expand") {
             const eventsByRun = new Map<string, TrajectoryEvent[]>();
             for (const event of events) {
@@ -105,73 +126,65 @@ export class RuntimeContextLookupAdapter implements ContextLookupPort {
 
             const envelope: GoalSourceEnvelope = {
                 goalId: input.goal.id,
-                runs: runBoundaries,
-                messages: (input.goal.state.messages ?? []).map((msg, index) => ({
-                    messageIndex: index,
-                    role: msg.role,
-                    contentHash: createHash("sha256").update(msg.content, "utf8").digest("hex"),
-                    content: msg.content,
-                })),
+                runs: requiredRuns,
+                messages: ref?.kind === "message"
+                    ? input.goal.state.messages.flatMap((msg, messageIndex) =>
+                        messageIndex === ref.messageIndex
+                            ? [{ messageIndex, role: msg.role, contentHash: createHash("sha256").update(msg.content, "utf8").digest("hex"),
+                                content: msg.content }]
+                            : [])
+                    : [],
                 eventsByRun,
+                readObservation: (runId, sequence) => {
+                    const history = eventsByRun.get(runId);
+                    if (history === undefined) return undefined;
+                    const source = history.find(event => event.sequence === sequence);
+                    return source === undefined ? undefined : readExpandableContextObservation(history, source);
+                },
             };
 
             const goalIndex = buildGoalContextIndex(envelope);
-
-            if (op === "directory_browse") {
-                const browseResult = executeDirectoryBrowse(goalIndex, {
-                    ...(input.request.cursor !== undefined ? { cursor: input.request.cursor } : {}),
-                    ...(input.request.limit !== undefined ? { limit: input.request.limit } : {}),
-                    ...(input.request.category !== undefined ? { category: input.request.category } : {}),
-                });
-                return {
-                    status: "found",
-                    lookupId: input.lookupId,
-                    committedThroughSequence: boundary,
-                    matches: [],
-                    truncated: false,
-                    sourceRunBoundaries: runBoundaries,
-                    operation: "directory_browse",
-                    directoryEntries: browseResult.entries,
-                    ...(browseResult.nextCursor !== undefined ? { nextCursor: browseResult.nextCursor } : {}),
-                    hasMore: browseResult.hasMore,
-                };
-            }
-
-            if (op === "directory_search") {
-                const searchResult = executeDirectorySearch(goalIndex, {
-                    query: input.request.query ?? "",
-                    ...(input.request.cursor !== undefined ? { cursor: input.request.cursor } : {}),
-                    ...(input.request.limit !== undefined ? { limit: input.request.limit } : {}),
-                    ...(input.request.category !== undefined ? { category: input.request.category } : {}),
-                });
-                return {
-                    status: "found",
-                    lookupId: input.lookupId,
-                    committedThroughSequence: boundary,
-                    matches: [],
-                    truncated: false,
-                    sourceRunBoundaries: runBoundaries,
-                    operation: "directory_search",
-                    directoryEntries: searchResult.entries,
-                    ...(searchResult.nextCursor !== undefined ? { nextCursor: searchResult.nextCursor } : {}),
-                    hasMore: searchResult.hasMore,
-                };
-            }
-
-            const expandResult = executeSourceExpand(goalIndex, envelope, {
-                sourceRef: input.request.sourceRef ?? "",
-                ...(input.request.offset !== undefined ? { offset: input.request.offset } : {}),
-                ...(input.request.limit !== undefined ? { limit: input.request.limit } : {}),
-            });
-            return {
-                status: "found",
+            const common = {
+                status: "found" as const,
                 lookupId: input.lookupId,
                 committedThroughSequence: boundary,
                 matches: [],
-                truncated: expandResult.truncated,
-                sourceRunBoundaries: runBoundaries,
+            };
+            const pageOptions = {
+                ...(input.request.cursor === undefined ? {} : { cursor: input.request.cursor }),
+                ...(input.request.limit === undefined ? {} : { limit: input.request.limit }),
+                ...(input.request.category === undefined ? {} : { category: input.request.category }),
+            };
+
+            if (op === "directory_browse" || op === "directory_search") {
+                const page = op === "directory_browse"
+                    ? executeDirectoryBrowse(goalIndex, pageOptions)
+                    : executeDirectorySearch(goalIndex, { ...pageOptions, query: input.request.query ?? "" });
+                const owners = new Set(page.entries.map(entry => entry.runId));
+                return {
+                    ...common,
+                    truncated: false,
+                    ...(owners.size === 0 ? {} : { sourceRunBoundaries: runBoundaries.filter(run => owners.has(run.runId)) }),
+                    operation: op,
+                    directoryEntries: page.entries,
+                    ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
+                    hasMore: page.hasMore,
+                };
+            }
+
+            const expandedSource = executeSourceExpand(goalIndex, envelope, {
+                sourceRef: input.request.sourceRef ?? "",
+                ...(input.request.offset === undefined ? {} : { offset: input.request.offset }),
+                ...(input.request.limit === undefined ? {} : { limit: input.request.limit }),
+            });
+            return {
+                ...common,
+                truncated: expandedSource.truncated,
+                ...(expandedSource.runId === undefined ? {} : {
+                    sourceRunBoundaries: runBoundaries.filter(run => run.runId === expandedSource.runId),
+                }),
                 operation: "source_expand",
-                expandedSource: expandResult,
+                expandedSource,
             };
         }
 
@@ -201,7 +214,7 @@ export class RuntimeContextLookupAdapter implements ContextLookupPort {
 export interface IndexedContextLookupServiceOptions {
     readonly trajectoryStore?: {
         readWithBoundary(
-            query: { readonly goalId: string; readonly runId: string },
+            query: { readonly goalId: string; readonly runId: string; readonly excludedSequences?: readonly number[] },
             boundary: number,
         ): Promise<Readonly<{ readonly committed: readonly TrajectoryEvent[] }>>;
     };

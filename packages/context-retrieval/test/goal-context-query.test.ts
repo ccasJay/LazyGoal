@@ -267,7 +267,7 @@ test("非法引用与越界访问明确失败，不执行文件与越权操作",
         () => executeSourceExpand(index, envelope, { sourceRef: "stage:unknown-run:stage-1" }),
         (err: unknown) => {
             assert.ok(err instanceof ContextLookupProtocolError);
-            assert.match(err.message, /runId not in source boundaries/i);
+            assert.match(err.message, /run id not in source boundaries/i);
             return true;
         },
     );
@@ -292,6 +292,7 @@ test("大正文截断标记与按 offset 完整继续读取", () => {
         runs: [{ runId, committedThroughSequence: 2 }],
         messages: [],
         eventsByRun: new Map([[runId, events]]),
+        readObservation: (run, sequence) => run === runId && sequence === 2 ? longPayloadText : undefined,
     };
     const index = buildGoalContextIndex(envelope);
 
@@ -395,4 +396,38 @@ test("source_expand 展开真实消息正文并支持准确切片与原文核对
     assert.equal(expanded.truncated, true);
     assert.equal(expanded.totalLength, rawMessageContent.length);
     assert.equal(expanded.content, rawMessageContent.slice(0, 30), "必须切片返回真实消息正文，而非伪哈希正文");
+});
+
+test("来源正文按 UTF-16 偏移继续并受 JSON 字节预算约束", () => {
+    const fullContent = "段".repeat(9_000);
+    const envelope: GoalSourceEnvelope = {
+        goalId: "goal-multibyte",
+        runs: [],
+        messages: [{ messageIndex: 0, role: "user", contentHash: "message-hash", content: fullContent }],
+        eventsByRun: new Map(),
+    };
+    const index = buildGoalContextIndex(envelope);
+    const page = executeSourceExpand(index, envelope, { sourceRef: "message:0", limit: 8192 });
+    assert.ok(page.content.length < 8192 && page.nextOffset !== undefined);
+    assert.ok(Buffer.byteLength(JSON.stringify(page), "utf8") < 24 * 1024);
+    const end = executeSourceExpand(index, envelope, { sourceRef: "message:0", offset: page.nextOffset });
+    assert.equal(page.content + end.content, fullContent);
+    assert.equal(end.truncated, false);
+});
+
+test("非观察的已提交事件不会作为任意正文展开", () => {
+    const goalId = "goal-event-scope";
+    const runId = "run-1";
+    const envelope: GoalSourceEnvelope = {
+        goalId,
+        runs: [{ runId, committedThroughSequence: 1 }],
+        messages: [],
+        eventsByRun: new Map([[runId, [
+            createDummyEvent(goalId, runId, 1, "run_started", { type: "run_started" }),
+        ]]]),
+    };
+    assert.throws(
+        () => executeSourceExpand(buildGoalContextIndex(envelope), envelope, { sourceRef: "event:run-1:1" }),
+        /No recoverable observation/,
+    );
 });

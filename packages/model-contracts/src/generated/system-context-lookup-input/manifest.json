@@ -3,8 +3,8 @@
   "version": 1,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
-    "path": "packages/model-contracts/src/model-output/schema-types.ts#SystemContextLookupInput,ContextLookupDirectoryBrowseInput,ContextLookupDirectorySearchInput,ContextLookupFilters,ContextLookupHistorySearchInput,ContextLookupNeed,ContextLookupOperationInput,ContextLookupPageSize,ContextLookupSequenceRange,ContextLookupSourceExpandInput,JsonInteger,NonNegativeInteger,PositiveInteger",
-    "sha256": "28e6b87bf3b1e7c954bf68eb5f765a1e4190b2b041278f0df1b7fe1469d25513"
+    "path": "packages/model-contracts/src/model-output/schema-types.ts#SystemContextLookupInput,ContextLookupDirectoryBrowseInput,ContextLookupDirectorySearchInput,ContextLookupFilters,ContextLookupHistorySearchInput,ContextLookupNeed,ContextLookupOperationInput,ContextLookupPageSize,ContextLookupExpandSize,ContextLookupSequenceRange,ContextLookupSourceExpandInput,JsonInteger,NonNegativeInteger",
+    "sha256": "0c48fc79a0c19044cde485d0a8d9e003f09f1277f15ae3b7ac5cd5896c55483a"
   },
   "generator": {
     "name": "ts-json-schema-generator",

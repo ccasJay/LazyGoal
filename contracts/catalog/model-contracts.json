@@ -38,7 +38,7 @@
           "ContextLookupFilters",
           "ContextLookupNeed",
           "ContextLookupOperation",
-          "ContextLookupPageSize",
+          "ContextLookupExpandSize",
           "ContextLookupSequenceRange",
           "JsonInteger",
           "NonNegativeInteger"
@@ -1132,11 +1132,11 @@
           "ContextLookupNeed",
           "ContextLookupOperationInput",
           "ContextLookupPageSize",
+          "ContextLookupExpandSize",
           "ContextLookupSequenceRange",
           "ContextLookupSourceExpandInput",
           "JsonInteger",
-          "NonNegativeInteger",
-          "PositiveInteger"
+          "NonNegativeInteger"
         ],
         "outputDirectory": "packages/model-contracts/src/generated/system-context-lookup-input",
         "artifacts": {

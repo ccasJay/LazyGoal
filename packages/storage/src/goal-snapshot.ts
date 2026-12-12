@@ -1,3 +1,5 @@
+import { ContextLookupProtocolError, normalizeContextLookupRequest } from "../../context-retrieval/src/context-protocol";
+
 type SnapshotContextLookupNeed =
     | "conversation_history"
     | "historical_execution"
@@ -1149,22 +1151,6 @@ const snapshotRules: readonly SnapshotRule[] = [
     stringRule(["state", "run", "lastStep", "result", "error"], { minLength: 1 }),
     integerRule(["state", "run", "lastStep", "result", "criterionIndex"], { min: 0 }),
     arrayRule(["state", "run", "lastStep", "result", "evidenceSequences"], { items: "non-negative-integer" }),
-    stringRule(["state", "run", "lastStep", "result", "question"], { minLength: 1, maxLength: 1024 }),
-    stringRule(["state", "run", "lastStep", "result", "query"], { minLength: 1, maxLength: 512 }),
-    stringRule(["state", "run", "lastStep", "result", "cursor"], { minLength: 1, maxLength: 512 }),
-    stringRule(["state", "run", "lastStep", "result", "category"], { minLength: 1, maxLength: 64 }),
-    stringRule(["state", "run", "lastStep", "result", "sourceRef"], { minLength: 1, maxLength: 512 }),
-    integerRule(["state", "run", "lastStep", "result", "limit"], { min: 1, max: 50 }),
-    integerRule(["state", "run", "lastStep", "result", "offset"], { min: 0 }),
-    arrayRule(["state", "run", "lastStep", "result", "filters", "eventTypes"], { maxLength: 16, items: "non-empty-string" }),
-    arrayRule(["state", "run", "lastStep", "result", "filters", "toolIds"], { maxLength: 16, items: "non-empty-string" }),
-    arrayRule(["state", "run", "lastStep", "result", "filters", "actionIds"], { maxLength: 16, items: "non-empty-string" }),
-    arrayRule(["state", "run", "lastStep", "result", "filters", "stepIndexes"], { maxLength: 16, items: "non-negative-integer" }),
-    arrayRule(["state", "run", "lastStep", "result", "filters", "paths"], { maxLength: 16, items: "non-empty-string" }),
-    arrayRule(["state", "run", "lastStep", "result", "filters", "errorCodes"], { maxLength: 16, items: "non-empty-string" }),
-    arrayRule(["state", "run", "lastStep", "result", "filters", "objectIds"], { maxLength: 16, items: "non-empty-string" }),
-    integerRule(["state", "run", "lastStep", "result", "filters", "sequenceRange", "from"], { min: 0, safe: true }),
-    integerRule(["state", "run", "lastStep", "result", "filters", "sequenceRange", "to"], { min: 0, safe: true }),
     integerRule(["state", "run", "lastStep", "result", "baseRevision"], { min: 0 }),
     arrayRule(["state", "run", "lastStep", "result", "operations"], { minLength: 1 }),
     stringRule(["state", "run", "lastStep", "result", "operations", "*", "content"], { minLength: 1 }),
@@ -1784,13 +1770,18 @@ function validateSnapshotFieldRefinements(
         ? goal.state.run.lastStep.result
         : undefined;
 
-    const filters = result?.kind === "context_lookup" ? result.filters : undefined;
-    if (filters?.sequenceRange !== undefined && filters.sequenceRange.to < filters.sequenceRange.from) {
-        addInvariantIssue(
-            context,
-            "sequenceRange must not be inverted",
-            ["state", "run", "lastStep", "result", "filters", "sequenceRange"],
-        );
+    if (result?.kind === "context_lookup") {
+        // 持久化恢复与 Runtime 使用相同的操作字段和单位，不再维护第二份范围表。
+        try {
+            normalizeContextLookupRequest(result);
+        } catch (error) {
+            if (!(error instanceof ContextLookupProtocolError)) throw error;
+            addInvariantIssue(context, error.message, ["state", "run", "lastStep", "result"]);
+        }
+    }
+
+    if (result?.kind === "tool_discovery" && (result.query.length === 0 || result.query.length > 512)) {
+        addInvariantIssue(context, "Tool discovery query length is invalid", ["state", "run", "lastStep", "result", "query"]);
     }
 
     if (result?.kind === "goal_plan_update") {

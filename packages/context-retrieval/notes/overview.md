@@ -18,6 +18,12 @@
 5. **检索器抽象（ContextRetriever）**：定义无领域绑定的标准检索接口 `ContextRetriever.retrieve(input: ContextRetrieverInput)`。`IndexedContextRetriever` 为默认 BM25-lite 实现。
 6. **Runtime 适配层**：Runtime 通过 `RuntimeContextLookupAdapter` 将 Goal/Trajectory 投影后委托给 `ContextRetriever`，并在 `IndexedContextLookupService` 中默认组装。所有检索结果在被接纳前均通过 Runtime Evidence Gate 边界校验。
 
+## 目录与来源回读
+
+同一 [Context Lookup 协议](../src/context-protocol.ts) 校验历史搜索、目录浏览／搜索和来源展开的互斥结果，再由 Runtime 核验 Goal、Run 和提交水位。目录条目数与来源正文的 UTF-16 偏移是两种单位，所有结果同时受 UTF-8 JSON 字节预算。目录游标绑定筛选条件和有序目录，不受检索自身追加的事实影响；目录内容或查询变动会使旧游标失效。
+
+来源展开可按引用回读已提交的阶段、重要信息、对话消息和宿主明确提供的观察正文，而不是任意轨迹载荷。分段读取使用返回的 nextOffset；展开结果仍是历史信息，不验证当前工作区。
+
 ## 固定语料评测
 
 评测套件位于 `test/evaluation-corpus.ts` 与 `test/retrieval-evaluation.test.ts`，支持通过 `npm run benchmark:context-retrieval` 独立执行：

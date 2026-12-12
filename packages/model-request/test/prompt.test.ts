@@ -453,7 +453,12 @@ test("repository and PTC guidance follows only the tools exposed in the current 
     const programOnly = await contentFor(["execute_program"]);
     assert.match(programOnly, /tools\[toolId\]\(input\)/);
     assert.doesNotMatch(programOnly, /search_code|read_file|tools\.bash/);
+    const searchOnly = await contentFor(["search_code"]);
+    assert.match(searchOnly, /partialReasons/);
+    assert.doesNotMatch(searchOnly, /read_file|tools\.bash/);
     const declared = await contentFor(["execute_program", "read_file", "search_code"]);
+    assert.match(declared, /file_too_large.*read_file.*startLine.*endLine/);
+    assert.match(declared, /observation\.output\.partialReasons/);
     assert.match(declared, /declared search_code returns observation.output.matches/);
     assert.match(declared, /declared read_file from a program/);
     assert.doesNotMatch(declared, /tools\.bash|LAZYGOAL_SEARCH_BACKEND/);
