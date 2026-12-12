@@ -202,7 +202,10 @@ test("Session metrics SSE sends initial and updated snapshots, then releases on 
 
         const first = parseLastSseData(new TextDecoder().decode((await reader.read()).value));
         assert.equal(first.event, "snapshot");
-        assert.equal(JSON.parse(first.data).goalId, "goal-http-metrics");
+        const initial = JSON.parse(first.data);
+        assert.equal(initial.goalId, "goal-http-metrics");
+        assert.equal(initial.cachedInputTokens, null);
+        assert.equal(initial.cacheMeasuredInputTokens, null);
 
         const started: ModelCallMetricRecord = {
             recordType: "call_started",
@@ -221,10 +224,18 @@ test("Session metrics SSE sends initial and updated snapshots, then releases on 
             recordType: "call_finished",
             occurredAt: new Date().toISOString(),
             outcome: "completed",
-            usage: { source: "provider_reported", inputTokens: 18, outputTokens: 6 },
+            usage: { source: "provider_reported", inputTokens: 18, outputTokens: 6, cachedInputTokens: 0 },
         });
         const complete = parseLastSseData(new TextDecoder().decode((await reader.read()).value));
-        assert.equal(JSON.parse(complete.data).inputTokens, 18);
+        const settled = JSON.parse(complete.data);
+        assert.equal(settled.inputTokens, 18);
+        assert.equal(settled.cachedInputTokens, 0);
+        assert.equal(settled.cacheMeasuredInputTokens, 18);
+        assert.equal(settled.cacheHitRate, 0);
+        assert.equal(settled.runs[0].cachedInputTokens, 0);
+        const jsonResponse = await fetch(`${origin}/goals/goal-http-metrics/metrics`);
+        assert.equal(jsonResponse.status, 200);
+        assert.deepEqual(await jsonResponse.json(), settled);
 
         harness.setStepCount(1);
         harness.service.notifyGoalSaved("goal-http-metrics");

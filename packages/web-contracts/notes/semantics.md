@@ -34,7 +34,7 @@
 | BrowserControlScope | 投影失效分类：`session`、`activity`、`trajectory`、`metrics`、`goals`、`grants`、`permission`、`model`。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserControlSnapshot | `state_sync` 携带的权威控制快照：同一 Run 的 Goal 控制投影与窄会话状态。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserControlEvent / BrowserContentEvent | 控制事实与内容事实的判别子集；`state_sync`、`input_result` 属于控制事实。 | [Web 传输契约](../README.md) | [Event DTO](../src/events.ts)、[Wire 类型](../src/wire.ts) |
-| SessionMetricsSnapshot | 会话指标响应 DTO；Context 容量与已结算用量分开表达，端到端计时语义归属指标投影模块。 | [Web 传输契约](../README.md) | [指标 DTO](../src/metrics.ts)、[指标投影模块](../../session-metrics/notes/overview.md) |
+| SessionMetricsSnapshot | 会话指标响应；提供 Goal 与 Run 累计用量、缓存命中量与可测分母，Context 容量和已结算用量独立表达。 | [Web 传输契约](../README.md) | [指标 DTO](../src/metrics.ts)、[指标投影模块](../../session-metrics/notes/overview.md) |
 | HealthzResponse | Goal Server `/healthz` 的固定存活响应 DTO，不包含业务或诊断状态。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserCreateSessionCommand | 创建 Goal 的命令，可用连接名与模型 ID 绑定本次选择。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserCreateGoalCommand | 创建 Goal 的 Web 命令。 | [Web 传输契约](../README.md) | [模块说明](./overview.md) |

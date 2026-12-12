@@ -61,9 +61,7 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   }
 }
 
-const snapshot = {
-  goalId: "goal-1",
-  roundCount: 1,
+const metricValues = {
   stepCount: 2,
   reportedCalls: 1,
   missingCalls: 0,
@@ -76,6 +74,11 @@ const snapshot = {
   throughputMeasuredCalls: 1,
   throughputExcludedCalls: 0,
   tokensPerSecond: 25,
+} as const;
+const snapshot = {
+  ...metricValues,
+  goalId: "goal-1",
+  roundCount: 1,
   contextCapacity: { capacityTokens: 200, source: "model" },
   contextUsage: { usedPercent: 0.4, capacityTokens: 200, source: "model", estimated: false },
   runs: [],
@@ -185,6 +188,25 @@ test("metrics 映射只接受 snapshot 与 error，并区分无效数据与传�
     () => collect(browserApi.metrics("goal-1", new AbortController().signal)),
     /metrics_stream_missing_body/,
   );
+});
+
+test("metrics 的 JSON 与 SSE 保留缓存零值和可测输入，不从旧快照推算计数", async (t) => {
+  const cache = { cacheHitRate: 0, cachedInputTokens: 0, cacheMeasuredInputTokens: 120 };
+  const measured = {
+    ...snapshot,
+    ...cache,
+    runs: [{ ...metricValues, ...cache, runId: "run-1" }],
+  };
+  t.mock.method(globalThis, "fetch", async () => Response.json(measured));
+  assert.deepEqual(await browserApi.readMetrics("goal-1"), measured);
+
+  t.mock.method(globalThis, "fetch", async () => eventStream(
+    "event: snapshot\ndata: " + JSON.stringify(snapshot) + "\n\n"
+    + "event: snapshot\ndata: " + JSON.stringify(measured) + "\n\n",
+  ));
+  const values = [];
+  for await (const value of browserApi.metrics("goal-1", new AbortController().signal)) values.push(value);
+  assert.deepEqual(values, [snapshot, measured]);
 });
 
 test("Goal events 映射接受 update 与未命名事件，忽略未知事件并拒绝无效数据", async (t) => {

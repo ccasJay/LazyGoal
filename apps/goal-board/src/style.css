@@ -833,16 +833,16 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .trajectory-message-link { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; color: var(--muted); font-size: var(--font-size-xs); }
 .metrics-dialog { width: min(520px, calc(100% - 32px)); max-height: 85dvh; padding: 0; border: var(--border-width) solid var(--line); border-radius: var(--radius-overlay); background: var(--surface); color: inherit; }
 .metrics-dialog h2 { margin: 0; font-size: var(--font-size-title); }
-.metrics-details { display: grid; grid-template-columns: 1fr 1.3fr; gap: 20px; padding: 12px 22px; font-size: var(--font-size-base); }
+.metrics-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px 16px; padding: 12px 0; font-size: var(--font-size-base); }
 .metrics-details dt { color: var(--muted); }
 .metrics-details dd { margin: 0; font-variant-numeric: tabular-nums; }
 .metrics-details small { display: block; margin-top: 5px; color: var(--muted); line-height: 1.5; }
 .metrics-note { padding: 0 22px 16px; color: var(--muted); font-size: var(--font-size-xs); line-height: 1.5; }
 @media (max-width: 960px) { .composer .current-model-control { max-width: 170px; } }
-@media (max-width: 560px) { .session-state { gap: 6px; } .task-state { font-size: var(--font-size-xs); } .current-model-control { max-width: 200px; } .metrics-details { gap: 16px; } }
+@media (max-width: 560px) { .session-state { gap: 6px; } .task-state { font-size: var(--font-size-xs); } .current-model-control { max-width: 200px; } }
 
 .session-metrics-details-trigger { flex-shrink: 0; height: auto; padding: 3px 0; font-size: var(--font-size-xs); color: var(--muted); }
-.metrics-popover { width: min(540px, calc(100vw - 24px)); max-height: min(480px, 60vh); overflow-y: auto; }
+.metrics-popover { width: min(480px, calc(100vw - 24px)); max-height: min(480px, 60vh); overflow-y: auto; }
 @media (max-width: 760px) { .session-metrics { justify-content: flex-start; gap: 14px; } }
 
 .primary:hover:not(:disabled), .approval-primary:hover:not(:disabled) { background: var(--accent-hover); }
