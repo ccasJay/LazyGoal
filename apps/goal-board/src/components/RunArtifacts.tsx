@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import React, { useContext, useState } from "react";
 import { FileDiff, FileText } from "lucide-react";
 import { FilesContext } from "../files/files-context";
 import { actOnRunArtifact } from "../api";
