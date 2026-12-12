@@ -8,7 +8,7 @@ import type { LLMAdapter, LLMRequest } from "../../llm-core/src/index";
 import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
 import { ExecutionAbortedError } from "../../execution-control/src/index";
 import {
-    createGoal, DEFAULT_GOAL_MODEL_SELECTION, IndexedContextLookupService, Runner,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION, GoalCoordinator, IndexedContextLookupService, InlineScheduler, Runner,
     type ContextLookupPort, type ContextLookupResult,
 } from "../../runtime/src/index";
 import { JsonFileGoalStore, JsonFileTrajectoryStore } from "../../storage/src/index";
@@ -202,6 +202,108 @@ test("Decide browses the next directory page after its own lookup commit, then s
     const outcome = await runner.runUntilBlocked(ref);
     assert.equal(outcome.ok && outcome.state.status, "completed", JSON.stringify(outcome));
     assert.equal(call, 7);
+});
+
+test("Decide separates same-named stages across committed Runs and verifies edited files with a fresh read", async t => {
+    const { root, openStores, newRunner } = await fixture(t);
+    const stores = openStores();
+    const path = join(root, "notes.txt");
+    const previousValue = "Initial configuration value";
+    const currentValue = "Edited configuration value";
+    const previousCriterion = "Read the initial configuration";
+    const currentCriterion = "Read the edited configuration";
+    const nextRunId = "history-next";
+    const target = "Verify the configuration";
+    await writeFile(path, previousValue + "\n");
+
+    let archivedReadRef = "";
+    let firstCall = 0;
+    const first = newRunner(stores, async request => {
+        switch (++firstCall) {
+            case 1: return tool("original-stage", "system_start_run_stage", {
+                target, acceptanceCriteria: [previousCriterion],
+            });
+            case 2: return tool("original-read", "read_file", { path: "notes.txt" });
+            case 3: {
+                const receipt = resultMessage(request, "original-read");
+                assert.match(JSON.stringify(receipt.observation.output), new RegExp(previousValue));
+                archivedReadRef = receipt.sourceRef;
+                return tool("original-stage-complete", "system_complete_run_stage", {
+                    summary: "Read the original value", evidenceSequences: [receipt.sourceSequence],
+                });
+            }
+            case 4: return textResponse("The original run has a committed read.");
+            default: throw new Error("unexpected model call in the original Run");
+        }
+    });
+    const initial = await first.runUntilBlocked(ref);
+    assert.equal(initial.ok && initial.state.status, "completed", JSON.stringify(initial));
+    assert.equal(firstCall, 4);
+
+    await writeFile(path, currentValue + "\n");
+    let nextCall = 0;
+    const next = newRunner(stores, async request => {
+        switch (++nextCall) {
+            case 1: return tool("current-stage", "system_start_run_stage", {
+                target, acceptanceCriteria: [currentCriterion],
+            });
+            case 2: return lookup("stages-across-runs", { operation: "directory_browse", category: "stage" });
+            case 3: {
+                const entries: readonly {
+                    readonly runId: string; readonly stageId: string; readonly sourceRef: string;
+                    readonly title: string; readonly status: string;
+                }[] = resultMessage(request, "stages-across-runs").result.directoryEntries;
+                assert.equal(entries.length, 2);
+                const archived = entries.find(entry => entry.runId === ref.runId);
+                const current = entries.find(entry => entry.runId === nextRunId);
+                assert.ok(archived && current);
+                assert.equal(archived.stageId, current.stageId);
+                assert.equal(archived.title, target);
+                assert.equal(current.title, target);
+                assert.equal(archived.status, "accepted");
+                assert.equal(current.status, "executing");
+                assert.notEqual(archived.sourceRef, current.sourceRef);
+                return lookup("archived-stage", { operation: "source_expand", sourceRef: archived.sourceRef });
+            }
+            case 4: {
+                const { expandedSource } = resultMessage(request, "archived-stage").result;
+                assert.equal(expandedSource.runId, ref.runId);
+                assert.match(expandedSource.content, new RegExp(previousCriterion));
+                assert.doesNotMatch(expandedSource.content, new RegExp(currentCriterion));
+                return lookup("archived-read", { operation: "source_expand", sourceRef: archivedReadRef });
+            }
+            case 5: {
+                const { expandedSource } = resultMessage(request, "archived-read").result;
+                assert.equal(expandedSource.runId, ref.runId);
+                assert.equal(expandedSource.content, previousValue + "\n");
+                return tool("current-read", "read_file", { path: "notes.txt" });
+            }
+            case 6: {
+                const receipt = resultMessage(request, "current-read");
+                const output = JSON.stringify(receipt.observation.output);
+                assert.match(output, new RegExp(currentValue));
+                assert.doesNotMatch(output, new RegExp(previousValue));
+                assert.equal(receipt.sourceRef, `event:${nextRunId}:${receipt.sourceSequence}`);
+                return tool("current-stage-complete", "system_complete_run_stage", {
+                    summary: "Re-read the edited file", evidenceSequences: [receipt.sourceSequence],
+                });
+            }
+            case 7: return textResponse("Verified the current value with a fresh read.");
+            default: throw new Error("unexpected model call in the continued Run");
+        }
+    });
+    const coordinator = new GoalCoordinator({
+        ...stores,
+        scheduler: new InlineScheduler(next),
+        runIdGenerator: () => nextRunId,
+    });
+    const continued = await coordinator.continue(ref, "Read the configuration again after it changed.");
+    assert.ok(continued.ok, JSON.stringify(continued));
+    assert.equal(nextCall, 7);
+    const goal = await stores.store.restore(ref.goalId);
+    assert.equal(goal?.state.run.id, nextRunId);
+    assert.equal(goal?.state.run.status, "completed");
+    assert.deepEqual(goal?.state.completedRuns?.map(run => run.runId), [ref.runId]);
 });
 
 test("a malformed source page becomes a stable failed lookup without leaking its content to Decide", async t => {

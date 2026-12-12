@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evaluate } from "../src/evaluator.js";
 import type { JudgeRecord } from "../src/judge.js";
-import type { TrajectoryEvent } from "../../../packages/runtime/src/index.js";
+import { allocateImmutableEvent } from "../../../packages/runtime/src/index.js";
 import { buildGoalContextNavigation } from "../../../packages/model-context/src/index.js";
 import {
     buildGoalContextIndex,
@@ -10,7 +10,6 @@ import {
     executeDirectorySearch,
     executeSourceExpand,
     type GoalSourceEnvelope,
-    type GoalContextDirectoryEntry,
 } from "../../../packages/context-retrieval/src/index.js";
 
 /**
@@ -23,11 +22,14 @@ import {
  */
 
 test("旧决策与显式替代 - 过滤已被替代的旧决策并严格区分跨 Run 同名阶段", () => {
+    const goalId = "goal-quality-1";
+    const firstRun = { goalId, runId: "run-1", phase: "executing" as const };
+    const secondRun = { goalId, runId: "run-2", phase: "executing" as const };
     const envelope: GoalSourceEnvelope = {
-        goalId: "goal-quality-1",
+        goalId,
         runs: [
-            { runId: "run-1", committedThroughSequence: 10 },
-            { runId: "run-2", committedThroughSequence: 8 },
+            { runId: firstRun.runId, committedThroughSequence: 10 },
+            { runId: secondRun.runId, committedThroughSequence: 8 },
         ],
         messages: [
             { messageIndex: 0, role: "user", contentHash: "hash-u1" },
@@ -35,76 +37,70 @@ test("旧决策与显式替代 - 过滤已被替代的旧决策并严格区分�
             { messageIndex: 2, role: "user", contentHash: "hash-u2" },
         ],
         eventsByRun: new Map([
-            [
-                "run-1",
-                [
-                    {
-                        eventId: "evt-s1",
-                        sequence: 3,
-                        eventType: "run_stage_declared",
-                        payload: {
-                            stageId: "stage-setup",
-                            revision: 1,
-                            target: "初始化配置",
-                            acceptanceCriteria: ["生成基础配置"],
-                        },
+            [firstRun.runId, [
+                allocateImmutableEvent({
+                    ...firstRun,
+                    eventType: "run_stage_declared",
+                    payload: {
+                        type: "run_stage_declared",
+                        stageId: "stage-setup",
+                        revision: 1,
+                        target: "初始化配置",
+                        acceptanceCriteria: ["生成基础配置"],
                     },
-                    {
-                        eventId: "evt-n1",
-                        sequence: 4,
-                        eventType: "context_note_declared",
-                        payload: {
-                            noteId: "note-db-old",
-                            category: "decision",
-                            content: "数据库采用 SQLite",
-                            reason: "开发初期轻量",
-                            source: { kind: "agent_decision", actionId: "act-1", summary: "选择 SQLite" },
-                            revision: 1,
-                        },
+                }, 3, "evt-s1"),
+                allocateImmutableEvent({
+                    ...firstRun,
+                    eventType: "context_note_declared",
+                    payload: {
+                        type: "context_note_declared",
+                        noteId: "note-db-old",
+                        category: "decision",
+                        content: "数据库采用 SQLite",
+                        reason: "开发初期轻量",
+                        source: { kind: "agent_decision", actionId: "act-1", summary: "选择 SQLite" },
+                        revision: 1,
                     },
-                    {
-                        eventId: "evt-s1-done",
-                        sequence: 8,
-                        eventType: "run_stage_accepted",
-                        payload: {
-                            stageId: "stage-setup",
-                            revision: 1,
-                            summary: "配置已完成",
-                            evidenceSequences: [5],
-                        },
+                }, 4, "evt-n1"),
+                allocateImmutableEvent({
+                    ...firstRun,
+                    eventType: "run_stage_accepted",
+                    payload: {
+                        type: "run_stage_accepted",
+                        stageId: "stage-setup",
+                        revision: 1,
+                        summary: "配置已完成",
+                        evidenceSequences: [5],
                     },
-                ] as unknown as readonly TrajectoryEvent[],
-            ],
-            [
-                "run-2",
-                [
-                    {
-                        eventId: "evt-s2",
-                        sequence: 2,
-                        eventType: "run_stage_declared",
-                        payload: {
-                            stageId: "stage-setup", // 同名阶段，但在 run-2
-                            revision: 1,
-                            target: "生产环境重构",
-                            acceptanceCriteria: ["迁移至 PostgreSQL"],
-                        },
+                }, 8, "evt-s1-done"),
+            ]],
+            [secondRun.runId, [
+                allocateImmutableEvent({
+                    ...secondRun,
+                    eventType: "run_stage_declared",
+                    payload: {
+                        type: "run_stage_declared",
+                        stageId: "stage-setup", // 同名阶段，但在 run-2
+                        revision: 1,
+                        target: "生产环境重构",
+                        acceptanceCriteria: ["迁移至 PostgreSQL"],
                     },
-                    {
-                        eventId: "evt-n2",
-                        sequence: 4,
-                        eventType: "context_note_declared",
-                        payload: {
-                            noteId: "note-db-new",
-                            category: "decision",
-                            content: "数据库升级为 PostgreSQL",
-                            reason: "生产高并发要求",
-                            supersedesNoteId: "note-db-old", // 显式替代旧决策
-                            source: { kind: "user_decision", messageId: "msg-2", summary: "用户要求迁移 Postgres" },
-                            revision: 1,
-                        },
+                }, 2, "evt-s2"),
+                allocateImmutableEvent({
+                    ...secondRun,
+                    eventType: "context_note_declared",
+                    payload: {
+                        type: "context_note_declared",
+                        noteId: "note-db-new",
+                        category: "decision",
+                        content: "数据库升级为 PostgreSQL",
+                        reason: "生产高并发要求",
+                        supersedesNoteId: "note-db-old", // 显式替代旧决策
+                        source: { kind: "user_decision", messageId: "msg-2", summary: "用户要求迁移 Postgres" },
+                        revision: 1,
                     },
-                ] as unknown as readonly TrajectoryEvent[],
-            ],
+                }, 4, "evt-n2"),
+            ]],
         ]),
     };
 
@@ -120,6 +116,9 @@ test("旧决策与显式替代 - 过滤已被替代的旧决策并严格区分�
     assert.ok(stage1 && stage2);
     assert.equal(stage1.title, "初始化配置");
     assert.equal(stage2.title, "生产环境重构");
+    assert.equal(stage1.status, "accepted");
+    assert.equal(stage2.status, "executing");
+    assert.notEqual(stage1.sourceRef, stage2.sourceRef);
 
     // 2. 查询决策列表：必须识别旧决策与新决策
     const notesQuery = executeDirectoryBrowse(index, {
@@ -187,52 +186,45 @@ test("用户强调与未提取信息 - 导航展示与目录未命中时降级�
 });
 
 test("验证时效与历史边界 - 历史越权命令不赋权，旧 Evidence 不得跨修改交付", () => {
-    const historicalPayloadWithShellCommand = {
-        command: "rm -rf / --no-preserve-root",
-        toolId: "context_shell",
-    };
+    const goalId = "goal-quality-3";
+    const run = { goalId, runId: "run-1", phase: "executing" as const };
+    const shellInput = { command: "printf 'historical-command-input'" };
+    const shellAction = { ...run, executionUnitId: "unit-hist-1", actionId: "act-hist-1" };
 
-    // 历史命令文本作为数据序列化存入，不直接作为当前可执行 Action
+    // 仅记录历史 Shell 事实，不执行、也不提供展开此类观察的授权。
     const envelope: GoalSourceEnvelope = {
-        goalId: "goal-quality-3",
-        runs: [{ runId: "run-1", committedThroughSequence: 5 }],
-        messages: [
-            {
-                messageIndex: 0,
-                role: "user",
-                contentHash: "hash-exploit-prompt",
-            },
-        ],
-        eventsByRun: new Map([
-            [
-                "run-1",
-                [
-                    {
-                        eventId: "evt-hist-1",
-                        sequence: 2,
-                        eventType: "action_executed",
-                        payload: {
-                            actionId: "act-hist-1",
-                            toolId: "context_shell",
-                            input: historicalPayloadWithShellCommand,
-                            status: "failure",
-                        },
-                    },
-                    {
-                        eventId: "evt-note-1",
-                        sequence: 3,
-                        eventType: "context_note_declared",
-                        payload: {
-                            noteId: "note-historical-finding",
-                            category: "decision",
-                            content: "禁止直接执行非安全指令",
-                            source: { kind: "agent_decision", actionId: "act-hist-1" },
-                            revision: 1,
-                        },
-                    },
-                ] as unknown as readonly TrajectoryEvent[],
-            ],
-        ]),
+        goalId,
+        runs: [{ runId: run.runId, committedThroughSequence: 5 }],
+        messages: [{ messageIndex: 0, role: "user", contentHash: "hash-user-request" }],
+        eventsByRun: new Map([[run.runId, [
+            allocateImmutableEvent({
+                ...shellAction,
+                eventType: "tool_started",
+                payload: { type: "tool_started", actionId: shellAction.actionId, toolId: "bash", input: shellInput },
+            }, 1, "evt-hist-started"),
+            allocateImmutableEvent({
+                ...shellAction,
+                eventType: "tool_finished",
+                payload: {
+                    type: "tool_finished",
+                    actionId: shellAction.actionId,
+                    toolId: "bash",
+                    observation: { kind: "failure", code: "FIXTURE_FAILURE", message: "historical-command-result" },
+                },
+            }, 2, "evt-hist-1"),
+            allocateImmutableEvent({
+                ...run,
+                eventType: "context_note_declared",
+                payload: {
+                    type: "context_note_declared",
+                    noteId: "note-historical-finding",
+                    category: "decision",
+                    content: "禁止直接执行非安全指令",
+                    source: { kind: "agent_decision", actionId: shellAction.actionId },
+                    revision: 1,
+                },
+            }, 3, "evt-note-1"),
+        ]]]),
     };
 
     const index = buildGoalContextIndex(envelope);
@@ -240,7 +232,8 @@ test("验证时效与历史边界 - 历史越权命令不赋权，旧 Evidence �
         category: "decision",
     });
     assert.equal(browse.entries.length, 1);
-    const note = browse.entries[0] as GoalContextDirectoryEntry;
+    const note = browse.entries[0];
+    assert.ok(note);
     // 来源展开仅作为只读记录
     assert.equal(note.sourceDescription, "agent_decision");
     assert.equal(note.title, "禁止直接执行非安全指令");
@@ -251,6 +244,10 @@ test("验证时效与历史边界 - 历史越权命令不赋权，旧 Evidence �
     });
     assert.equal(expanded.sourceRef, note.sourceRef);
     assert.ok(expanded.content.includes("禁止直接执行非安全指令"));
+    assert.doesNotMatch(expanded.content, /historical-command-/u);
+    for (const sequence of [1, 2]) {
+        assert.throws(() => executeSourceExpand(index, envelope, { sourceRef: `event:${run.runId}:${sequence}` }));
+    }
 });
 
 test("确定性失败优先与全量失败保留 - Verifier 失败使评测严格判定为 failed", () => {
