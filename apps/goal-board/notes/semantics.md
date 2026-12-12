@@ -16,6 +16,7 @@
 | 模型无响应提示 | 模型六十秒无新公开响应时提示；显示来源时长与最近观察时间，不自动取消或重试。 | [Goal Board](../README.md) | [执行进度](../src/execution-progress.ts) |
 | Workspace shell | 项目导航、Chat、Main 标签和文件树可并排显示；宽窗没有 Main 标签且 Chat 可见时由 Chat 占据主区空间。可见外层边界支持拖动和键盘调整；显隐和偏好宽度按项目保存，Chat 与 Main 普通态按 280/400px 下限互让；跨越普通边界后的收纳预览和整宽专注不写回偏好或显隐状态。反拉、Esc 或恢复按钮回到原分栏。切换区域或打开架构不清除 Goal。 | [Goal Board](../README.md) | [WorkspaceShell](../src/components/WorkspaceShell.tsx)、[停靠布局](../src/dock-layout.ts)、[工作区偏好](../src/workspace-preferences.ts) |
 | 当前文件草稿 | 可写版本确认后可直接修改，第一次实际修改才标记；正文、编辑现场与回执按原作用域留在窗口，只有明确的保存才写盘。对比按差异块显示磁盘与草稿；两侧及历史代码都可选取、复制和搜索，但不能修改。 | [Goal Board](../README.md) | [FilesPane](../src/files/FilesPane.tsx)、[草稿](../src/files/file-editor-drafts.ts)、[比较](../src/files/FileComparison.tsx) |
+| Markdown 文件预览 | 当前文件在原标签中切换；预览只派生自草稿或已打开的文本，不写盘、不读取链接目标或图片，原始 HTML 不渲染。历史 Run、签名源码和对比不切入预览。 | [Goal Board](../README.md) | [文件面板](../src/files/FilesPane.tsx)、[Markdown 渲染](../src/components/AssistantMarkdown.tsx) |
 | Goal 信息栏 | 宽屏 Activity 的非模态右栏或按需打开的模态抽屉。宽屏布局按工作区保存，和 Goal、审批及会话连接状态分开。 | [Goal Board](../README.md) | [Goal 信息](./overview.md#goal-信息)、[工作区偏好](../src/workspace-preferences.ts) |
 | 项目概览 | 项目名称进入概览，独立箭头只展开或折叠 Goal；已到达的顶部概览入口禁用。侧栏与概览的添加目录共用选择器，按服务端回执报告新增或已存在并将焦点移至结果。Folders 段显示每个登记目录的路径、Git 分支与 `Main` 标签，非主目录提供 `Set as main`，每个目录可移除并在移除前说明 Goal 历史保留、重新挂载后可继续；没有目录时提示先添加目录，没有主目录时提示设置主目录。Goals 段列出该项目的 Goal、执行位置与目录脱离挂载或缺失的提示。 | [Goal Board](../README.md) | [项目概览](../src/components/ProjectOverview.tsx)、[展示判定](../src/desktop-project-presentation.ts) |
 | Architecture 层级投影 | 从文件边和当前层级派生可见节点、同层箭头与跨层入口；按组件 `sourceRoot` 计算目录，根 `src` 组件与分组同级，概览端点沿父链聚合；两端在层内画箭头，仅一端在层内进入入口，同一节点内部留待下钻，原始文件对不丢失。 | [Goal Board](../README.md) | [层级投影](../src/archviewer/architecture-graph.ts)、[模块说明](./overview.md#页面交互) |
@@ -94,6 +95,7 @@
 | 设置页 | 设置弹窗内的 AI 供应商预设与连接列表、就地编辑页，按字段路径提交设置文件修改并呈现冲突与结构诊断；预设模型清单包含已保存、待保存和不可用状态，凭据触发自动发现，保存时批量添加可运行的模型；自定义连接可手动添加或浏览模型。已保存密钥仅显示掩码。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx) |
 | Desktop 消息队列 | 服务端持有待处理项、修订与暂停状态。会话输入框可提交下一轮消息，工具栏浮层只提供查看和管理。由队列启动的 Run 在标题处显示来源。 | [Goal Board](../README.md) | [会话队列](../src/components/GoalMessageQueue.tsx)、[时间线](../src/components/SessionTimeline.tsx) |
 | Desktop Run 产物 | 已结算 Run 的文件列表来自已提交的写入结果，打开和定位由本机项目服务复核。 | [Goal Board](../README.md) | [文件列表](../src/components/RunArtifacts.tsx)、[Desktop API](../../goal-server/notes/desktop-api.md#项目请求) |
+| Desktop Run 改动审阅 | 按 Run 展示有前后版本证据的只读文件差异。范围缺失不同于无净变化。定位当前源码须与写入后正文一致。 | [Goal Board](../README.md) | [审阅](../src/files/RunChanges.tsx)、[差异行定位](../src/files/ReadOnlyFileDiff.tsx) |
 | 问卷显示 | 当前待答问卷仅在输入区完整展示。答复后，时间线保留可读的问题和用户答复。 | [Goal Board](../README.md) | [时间线投影](../src/session-timeline.ts) |
 | 来源分组选模 | 按草稿代次或 Goal/Run 预加载目录，弹窗开关和搜索复用页面数据。设置写入和手动刷新更新目录，选型按服务端确认的连接与模型身份更新；桌面 blocked 或问答等待可在提交决定前换模，草稿选择只用于当前新 Goal，终态 Goal 可为下一轮选型。结果不明时禁用重复选模并提供当前 Goal 状态核验。 | [Goal Board](../README.md) | [ModelPicker](../src/components/ModelPicker.tsx) |
 | Provider 动作端点 | 查询未保存或已保存连接的在线模型与测试已保存连接；设置页复用该查询自动发现或浏览模型，绑定剥离未声明字段并记录不含值的诊断，不写入设置文件。 | [Goal Board](../README.md) | [浏览器 API](../src/api.ts)、[Provider 模型绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts) |
@@ -111,6 +113,7 @@
 | 执行过程回看 | 终态保留本次连接日志；刷新从 Activity 恢复已提交的诊断、工具生命周期和审批记录。 | [Goal Board](../README.md) | [时间线](../src/components/SessionTimeline.tsx) |
 | 跨页活动上下文 | 按 Run 及阶段恢复标题，阶段／Action 来源未全部加载时保留完整性提示；相邻页合并后更新。 | [Goal Board](../README.md) | [时间线投影](../src/session-timeline.ts)、[Activity 窗口](../src/activity-page-window.ts) |
 | Bash 活动标题 | 简单命令按确定性规则显示 Git 或测试操作；复杂／未知调用显示通用 Shell 标题。归组组合不同操作，命令摘要与结果留在展开详情。 | [Goal Board](../README.md) | [ActivityProjector](../src/activity-projector.ts)、[SessionTimeline](../src/components/SessionTimeline.tsx) |
+| 程序活动详情 | 手动展开才读取同一 Activity 水位的程序、调用和返回预览；只淡出普通成功过程，保留等待与异常；以 Run、事件序号和原水位定位完整轨迹。 | [Goal Board](../README.md) | [程序详情](../src/components/RecordedProgramDetails.tsx) |
 | Activity 技术详情筛选 | 工具／检索摘要、公开 Think 摘要及重要状态始终可见；独立授权／执行等技术事实受开关控制。活动详情可独立展开。 | [Goal Board](../README.md) | [SessionTimeline](../src/components/SessionTimeline.tsx) |
 | supervisor 标识 | 会话输入区在 Goal 持有身份时显示 Supervisor 标识；悬停或键盘聚焦显露卸任按钮，按钮在命令进行中禁用。 | [Goal Board](../README.md) | [输入区](../src/components/MessageComposer.tsx)、[会话](../src/components/GoalSession.tsx) |
 | Spec 草案列表 | 详情面板按 Run 列出已提交草案；正文按需只读加载，不缓存第二份正文。 | [Goal Board](../README.md) | [草案面板](../src/spec-drafts.tsx)、[详情面板](../src/panels.tsx) |

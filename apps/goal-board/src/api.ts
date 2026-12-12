@@ -18,6 +18,7 @@ import {
   browserModelSourcesBinding,
   browserModelInputDetailBinding,
   browserRunSpecContentBinding,
+  browserRunChangesBinding, browserRunChangeFileBinding,
   browserModelInputsBinding,
   browserModelPreferenceResultBinding,
   browserPermissionExemptionResultBinding,
@@ -29,6 +30,7 @@ import {
   browserSkillCatalogBinding,
   browserSessionInputQueryResultBinding,
   browserSessionInputResultBinding,
+  browserProgramActivityDetailBinding,
   browserTrajectoryDetailBinding,
   browserTrajectoryPageBinding,
   browserTrajectoryRunsBinding,
@@ -292,6 +294,18 @@ export const browserApi = {
     if (cursor !== undefined) params.set("cursor", cursor);
     return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/directory?${params}`), browserGoalDirectoryPageBinding, signal, { cache: "no-store" });
   },
+  /** 仅按打开审阅时的项目、Goal、Run 与提交水位取证；不从当前文件推断历史。 */
+  runChanges(projectId: string, goalId: string, runId: string, through: number, signal?: AbortSignal) {
+    const url = `/api/goals/${encodeURIComponent(goalId)}/runs/${encodeURIComponent(runId)}/changes?through=${through}`;
+    return requestContract(projectApiPath(projectId, url), browserRunChangesBinding, signal, { cache: "no-store" }, undefined,
+      data => data.goalId === goalId && data.runId === runId && data.committedThroughSequence === through);
+  },
+  runChangeFile(projectId: string, goalId: string, runId: string, through: number, path: string, signal?: AbortSignal) {
+    const params = new URLSearchParams({ through: String(through), path });
+    const url = `/api/goals/${encodeURIComponent(goalId)}/runs/${encodeURIComponent(runId)}/changes/file?${params}`;
+    return requestContract(projectApiPath(projectId, url), browserRunChangeFileBinding, signal, { cache: "no-store" }, undefined,
+      data => data.goalId === goalId && data.runId === runId && data.committedThroughSequence === through && data.path === path);
+  },
   goalFileText(projectId: string, goalId: string, path: string, signal?: AbortSignal) {
     return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/text?${new URLSearchParams({ path })}`), browserGoalFileTextBinding, signal, { cache: "no-store" });
   },
@@ -325,6 +339,12 @@ export const browserApi = {
     const params = new URLSearchParams({ runId, bucketSize: String(bucketSize) });
     if (watermark !== undefined) params.set("watermark", String(watermark));
     return requestContract(`/api/goals/${encodeURIComponent(goalId)}/trajectory/timeline?${params}`, browserTrajectoryTimelineBinding, signal);
+  },
+
+  programActivityDetail(projectId: string, goalId: string, runId: string, sequence: number, watermark: number, signal?: AbortSignal) {
+    const query = new URLSearchParams({ runId, watermark: String(watermark) });
+    const path = `/api/goals/${encodeURIComponent(goalId)}/trajectory/events/${sequence}/program?${query}`;
+    return requestContract(projectApiPath(projectId, path), browserProgramActivityDetailBinding, signal, { cache: "no-store" });
   },
 
   trajectoryDetail(goalId: string, runId: string, sequence: number, watermark?: number, signal?: AbortSignal, projectId?: string): Promise<BrowserTrajectoryDetail> {

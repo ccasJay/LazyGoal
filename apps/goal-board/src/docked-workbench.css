@@ -98,6 +98,9 @@
 .docked-app .main-tab-trigger:focus-visible { outline: var(--border-width) solid var(--focus-ring); outline-offset: -2px; box-shadow: none; }
 .docked-app .main-tab .main-tab-action { inline-size: 26px; block-size: 26px; }
 .docked-app .main-tab .main-tab-action > svg { inline-size: 13px; block-size: 13px; }
+.docked-app .main-tab .main-tab-keep {
+  inline-size: auto; gap: var(--space-1); padding-inline: var(--space-1); font-size: var(--font-size-xs);
+}
 .docked-app .dock-button[data-main-current] { color: var(--accent-selected-ink); background: var(--accent-selected); }
 .docked-app .dock-button.dock-waiting { box-shadow: inset 0 0 0 var(--border-width) var(--warning-border); }
 .main-empty { flex: 1; place-content: center; text-align: center; }

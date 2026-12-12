@@ -52,6 +52,7 @@
 | 中断收据 | `pending` 为持久受理，`applied` 为 Runtime 保存，`rejected` 带明确拒绝原因；都不代替 Run 终态。 | [Web 传输契约](../README.md) | [收据 DTO](../src/wire.ts) |
 | 用户中断状态 | 已受理到取消结算的两阶段记录及未知工具效果，不含模型收尾。 | [Goal Runtime](../../runtime/README.md) | [Runtime 中断语义](../../runtime/notes/overview.md) |
 | BrowserActivityStageContext / BrowserActivityActionContext | 阶段的有界目标及阶段／Action 的本页来源完整性；阶段以过程消息结束时保留其精确位置。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
+| BrowserProgramActivityDetail | 按需查询的程序活动预览；关联与码值来自同一 Run 固定提交水位。缺失并不等同于成功或零调用。有界预览及轨迹定位不承载子工具正文或异常。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserTrajectoryPage | 固定水位的轨迹摘要页：`committedThroughSequence`、不透明双向游标与有界条目。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserExecutionUnitPage | 执行单元精确查询页：只含显式归属该单元的事件及本次水位。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserTrajectoryTimeline | 固定水位的事件总数、时间范围与分桶类型分布；不携带事件正文。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
@@ -59,6 +60,7 @@
 | supervisor 会话标记 | 会话与会话状态投影用 `supervisor` 布尔字段表示当前 Goal 是否持有 supervisor 身份。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserGoalSupervisorCommand | 提升与卸任共用 `runId`；提升走 `POST /api/goals/:goalId/supervisor`，卸任走 `DELETE`。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserRunSpecDraft | 已提交草案的 Run、feature 与字节数摘要；嵌入会话与窄状态。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
+| BrowserRunChanges / BrowserRunChangeFile | 同一 Goal、Run 与提交水位的审阅范围和双侧只读正文。不存在的一侧用 null 区别于空文本。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[审阅路由](../../browser/src/browser-run-changes.ts) |
 | BrowserRunSpecContent | 已提交草案的只读正文响应；服务端核对摘要与字节数。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[草案路由](../../browser/src/browser-run-spec.ts) |
 | BrowserArchitectureGraph | 当前工作区源码组件、可采集标记、文件归属与文件级依赖；组件级连线由 Goal Board 聚合。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |
 | BrowserArchitectureMetricsRefreshRequest | 网页启动指标采集的请求；只含可采集组件范围。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |

@@ -20,7 +20,7 @@ import {
 } from "../src/index";
 import {
     InMemoryToolRegistry,
-    type Tool,
+    type BoundTool,
     type BoundToolDefinition,
 } from "../../tool-core/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
@@ -42,31 +42,26 @@ const profile: AgentProfile = {
     toolIds: ["read_file", "write_file"],
 };
 
-const WRITE_FILE_DEFINITION: BoundToolDefinition = {
+type WriteFixtureInput = { path: string; content: string };
+
+const WRITE_FILE_DEFINITION: BoundToolDefinition<WriteFixtureInput> = {
     id: "write_file",
     description: "Write file content",
     inputBinding: createTestBinding("test.tool", objectInputSchema({ path: { type: "string" }, content: { type: "string" } })),
     isReadOnly: false,
 };
 
-function createMockTool(
-    definition: BoundToolDefinition,
-    impl?: {
-        execute?: (input: unknown) => Promise<any>;
-    },
-): Tool {
+function createMockWriteTool(onWrite?: () => void): BoundTool<WriteFixtureInput> {
     return {
-        definition,
+        definition: WRITE_FILE_DEFINITION,
         replayPolicy: "safe",
         validate: () => ({ ok: true }),
-        async execute(input) {
-            if (impl?.execute) {
-                return impl.execute(input);
-            }
+        async execute({ input: { path, content } }) {
+            onWrite?.();
             return {
                 kind: "success",
-                output: { executed: true, input },
-                summary: `Executed ${definition.id}`,
+                output: { path, bytes: Buffer.byteLength(content, "utf8") },
+                summary: `Wrote ${path}`,
             };
         },
     };
@@ -131,12 +126,7 @@ test("普通 Run 直接调用已授权写工具并用当前 Run Observation 完�
         store,
         executor,
         toolRegistry: new InMemoryToolRegistry([
-            createTestToolRegistration(createMockTool(WRITE_FILE_DEFINITION, {
-                async execute(input) {
-                    writeExecuted = true;
-                    return { kind: "success", output: input, summary: "wrote file" };
-                },
-            })),
+            createTestToolRegistration(createMockWriteTool(() => { writeExecuted = true; })),
         ]),
         toolPolicy: {
             evaluate: () => {
@@ -163,7 +153,9 @@ test("普通 Run 直接调用已授权写工具并用当前 Run Observation 完�
 
     assert.equal(result.ok, true);
     assert.equal(result.kind, "terminal");
-    if (result.kind === "terminal") assert.equal(result.goal.state.run.status, "completed");
+    if (result.kind === "terminal") {
+        assert.equal(result.goal.state.run.status, "completed", JSON.stringify(result.goal.state.run.stopReason));
+    }
     assert.equal(writeExecuted, true);
     assert.equal(policyEvaluated, true);
     const persisted = await store.restore(goal.id);
@@ -220,7 +212,7 @@ test("普通 Run 允许空证据回答，有业务 Observation 时引用证据�
         store: observedStore,
         executor: observedExecutor,
         toolRegistry: new InMemoryToolRegistry([
-            createTestToolRegistration(createMockTool(WRITE_FILE_DEFINITION)),
+            createTestToolRegistration(createMockWriteTool()),
         ]),
         toolPolicy: { evaluate: () => "allow" },
         trajectoryStore: observedTrajectory,
@@ -245,14 +237,19 @@ test("普通 Run 允许空证据回答，有业务 Observation 时引用证据�
     assert.equal(observedResult.ok, true);
     assert.equal(observedResult.kind, "terminal");
     if (observedResult.kind === "terminal") {
-        assert.equal(observedResult.goal.state.run.status, "completed");
+        assert.equal(observedResult.goal.state.run.status, "completed", JSON.stringify(observedResult.goal.state.run.stopReason));
         assert.equal(observedResult.goal.state.run.stopReason, undefined);
     }
     // 越界引用被纠正一次，随后空证据回答通过并成为唯一答复。
     assert.equal(observedTrajectory.events.filter(event => event.eventType === "model_repair_feedback_recorded"
         && event.payload.feedback.origin === "completion_evidence").length, 1);
     assert.equal(observedTrajectory.events.filter(event => event.eventType === "run_completed").length, 1);
-    assert.equal(observedTrajectory.events.some(event => event.eventType === "observation_recorded"), true);
+    const observation = observedTrajectory.events.find(event => event.eventType === "observation_recorded");
+    assert.deepEqual(observation?.payload.observation, {
+        kind: "success",
+        output: { path: "observed.txt", bytes: 7 },
+        summary: "Wrote observed.txt",
+    });
     const observedSaved = await observedStore.restore(observedGoal.id);
     assert.ok(observedSaved !== undefined);
     assert.deepEqual(

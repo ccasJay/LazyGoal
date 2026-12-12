@@ -11,6 +11,8 @@ export type {
     BrowserModelRepairAttemptStartedPayload,
     BrowserModelRepairFeedbackRecordedPayload,
     BrowserTrajectoryCorrelation,
+    BrowserProgramActivityCall,
+    BrowserProgramActivityDetail,
     BrowserTrajectoryDetail,
     BrowserTrajectoryEntry,
     BrowserTrajectoryEventTypeCount,

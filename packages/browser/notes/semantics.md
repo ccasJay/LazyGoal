@@ -10,6 +10,7 @@
 | 项目登记表路由 | 六条路由只映射宿主端口：读取登记项、创建项目、增删目录、设置主目录与按标识打开。登记项携带 `projectId`、`name`、`mainFolderId`、`folders[]`（`branch`／`missing`）与 `opened`／`closed`／`failed`／`unavailable` 及稳定原因；未登记返回 `404 project_not_registered`，项目内无该目录返回 `404 project_folder_not_found`，磁盘无该目录返回 `400 project_not_found`，没有主目录返回 `409 project_main_folder_required`，请求无效返回 `400 invalid_project_request`，登记表损坏返回 `500 project_registry_invalid`。 | [浏览器服务边界](../README.md) | [登记表路由](../src/browser-project-registry-routes.ts)、[模块说明](./overview.md#项目作用域路由) |
 | 项目作用域 Goal 路由 | 按路径 `projectId` 解析 Goal API 端口；项目段后的 `/api/...` 原样复用，`/goals/...` 简写补上 `/api`；未打开或正在关闭返回 `project_not_open`，解析、投影与 SSE 编码不另建实现。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts)、[模块说明](./overview.md#项目作用域路由) |
 | 项目附加路由 | `createExtraRoutes(projectId)` 返回带前缀的路由组，追加到同一项目子应用；用于接入 workspace、轨迹、模型输入、Spec 草案与指标等只读路由。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts) |
+| Run 写入审阅 | 在同一提交水位配对文件工具和 Observation；同路径版本必须首尾连续，缺口不冒充零改动。 | [浏览器服务边界](../README.md) | [审阅路由](../src/browser-run-changes.ts) |
 | Goal 当前文件编辑 | 仅在 Desktop 为冻结执行根内的已有文本签发保存版本。失效版本拒绝；上一版来自项目私有恢复副本，不当作 Run 证据。 | [浏览器服务边界](../README.md) | [文件路由](../src/browser-goal-files.ts)、[提交和恢复](../src/goal-file-editor.ts) |
 | Goal 列表响应 | 可读取的 Goal 摘要与因本地快照不兼容而无法读取的历史 Goal 数量；单条不可读快照不使整份列表失败。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |
 | 共享命令合同解析 | JSON 请求体经 web-contracts 严格命令合同解析，route 只保留 wire ID、路径身份、跨字段关系与 HTTP 错误映射。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |
@@ -49,6 +50,7 @@
 | Activity 文件产物 | 在已结算 Run 的固定提交水位内汇总成功文件工具写入的相对路径，补丁删除移除条目。本机操作复核当前文件。 | [Browser](../README.md) | [产物来源和操作](../src/browser-run-artifacts.ts) |
 | 用户中断状态 | 已受理到取消结算的两阶段记录及未知工具效果，不含模型收尾。 | [Goal Runtime](../../runtime/README.md) | [Runtime 中断语义](../../runtime/notes/overview.md) |
 | Activity grouping context | 从已提交声明提取有界阶段目标，按 Run 及阶段／Action 提供本页完整性。 | [浏览器服务边界](../README.md) | [Session Projection](../src/browser-projection.ts) |
+| 程序活动预览 | 同一项目、Goal、Run 的 Activity 水位内，由已提交程序身份和调用序号关联。仅按需返回有界父程序源码、已提交返回或白名单错误说明及子工具摘要，不修改执行状态。 | [浏览器服务边界](../README.md) | [预览路由](../src/browser-trajectory.ts)、[程序投影](../src/browser-projection.ts) |
 | 轨迹查询水位 | 轨迹首屏固定 `committedThroughSequence` 与被放弃事实序号并随请求传递；后续页、详情、单元与时间线在同一可见边界内解释。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |
 | 轨迹不透明游标 | 绑定 Run、水位与过滤条件；跨水位或跨过滤复用返回 `invalid_trajectory_cursor`，不静默改写可见边界。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |
 | 轨迹执行单元查询 | 定位只返回首条已提交序号；单元分页只返回显式携带该 `executionUnitId` 的事件，不混入上下文邻居。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |

@@ -15,6 +15,20 @@ export type GoalFileRoot = { readonly ok: true; readonly root: string }
 
 const statusByRootError = { goal_not_found: 404, goal_root_unmounted: 403, goal_root_unassigned: 503, goal_root_missing: 503, file_access_denied: 403 } as const;
 
+/** 重验已授权执行根，文件浏览与 Run 审阅使用相同的节点身份。 */
+export async function resolveGoalFileScope(resolveRoot: (goalId: string) => Promise<GoalFileRoot>, goalId: string) {
+    const source = await resolveRoot(goalId);
+    if (!source.ok) throw new GoalFileError(source.error, statusByRootError[source.error]);
+    const root = source.root;
+    if (root.split("/").some(part => part.normalize("NFKC").toLowerCase() === GOAL_FILE_RECOVERY_DIRECTORY)) {
+        throw new GoalFileError("file_access_denied", 403);
+    }
+    const info = await lstat(root, { bigint: true }).catch(() => undefined);
+    if (info === undefined || !info.isDirectory()) throw new GoalFileError("goal_root_missing", 503);
+    if (await realpath(root) !== root) throw new GoalFileError("file_access_denied", 403);
+    return { root: { path: root, dev: info.dev, ino: info.ino }, scope: JSON.stringify([goalId, root, String(info.dev), String(info.ino)]) };
+}
+
 /**
  * 为一个已打开 Desktop 项目构建 Goal 文件查询和可选的显式编辑入口，并向同一实例的架构扫描提供签发器。
  * @remarks 不挂载到通用 Web；宿主的 bearer 校验与项目所有权检查先于此入口。凭据不保存正文或宿主绝对路径，
@@ -29,18 +43,7 @@ const statusByRootError = { goal_not_found: 404, goal_root_unmounted: 403, goal_
 export function createBrowserGoalFiles(resolveRoot: (goalId: string) => Promise<GoalFileRoot>, editorStorage?: GoalFileEditorStorage) {
     const key = randomBytes(32);
     const editor = editorStorage === undefined ? undefined : createGoalFileRecovery(editorStorage);
-    const scopeFor = async (goalId: string) => {
-        const source = await resolveRoot(goalId);
-        if (!source.ok) throw new GoalFileError(source.error, statusByRootError[source.error]);
-        const root = source.root;
-        if (root.split("/").some(part => part.normalize("NFKC").toLowerCase() === GOAL_FILE_RECOVERY_DIRECTORY)) {
-            throw new GoalFileError("file_access_denied", 403);
-        }
-        const info = await lstat(root, { bigint: true }).catch(() => undefined);
-        if (info === undefined || !info.isDirectory()) throw new GoalFileError("goal_root_missing", 503);
-        if (await realpath(root) !== root) throw new GoalFileError("file_access_denied", 403);
-        return { root: { path: root, dev: info.dev, ino: info.ino }, scope: JSON.stringify([goalId, root, String(info.dev), String(info.ino)]) };
-    };
+    const scopeFor = (goalId: string) => resolveGoalFileScope(resolveRoot, goalId);
     const signature = (scope: string, kind: string, path: string, body: string) =>
         createHmac("sha256", key).update(JSON.stringify([scope, kind, path, body])).digest("base64url");
     const pack = (scope: string, kind: string, path: string, value: unknown) => {
