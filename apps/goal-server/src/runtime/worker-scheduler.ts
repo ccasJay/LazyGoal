@@ -126,6 +126,7 @@ type WorkerLifecycleEvent =
 
 /** 最终答复推送正文上限；与 Activity 消息投影共享同一上限。 */
 const MAX_COMMITTED_ANSWER_LENGTH = 64_000;
+const BLOCKED_RESUME_HANDOFF_TIMEOUT_MS = 2_000;
 
 type WorkerResponseTrigger = Extract<Trigger, { readonly type: "response" }>;
 type WorkerRunResponsePayload = Exclude<WorkerResponseTrigger["payload"], { readonly action: "goal_created" }>;
@@ -229,6 +230,10 @@ export class WorkerScheduler {
     /** 每个 Goal 最近推送过的最终答复身份；只用于重复保存时的去重。 */
     private readonly notifiedAnswers = new Map<string, string>();
     private readonly progressTasks = new Set<Promise<void>>();
+    private readonly advancingGoals = new Map<string, {
+        readonly slot: WorkerSlot;
+        readonly settled: Promise<WorkerProgress>;
+    }>();
     private readonly cancellationTasks = new Map<string, Promise<WorkerProgress>>();
     /** 本次启动被隔离的 Goal；其快照不可读，不参与自动派发。 */
     private readonly isolatedGoals = new Set<string>();
@@ -459,9 +464,7 @@ export class WorkerScheduler {
     async advanceGoal(goalId: string): Promise<WorkerProgress> {
         const slot = [...this.workers.values()].find((candidate) => candidate.process.assignedGoalId === goalId);
         if (slot === undefined) throw new Error("Goal has no active Worker");
-        const progress = await slot.process.advance(goalId);
-        await this.reportProgress(slot, goalId, progress);
-        return progress;
+        return this.advanceAndSettle(slot, goalId);
     }
 
     /**
@@ -671,9 +674,10 @@ export class WorkerScheduler {
      * 用显式用户文本解除当前 Worker 所持 Goal 的 blocked 等待。
      *
      * @remarks
-     * 只在目标 Goal 存在已确认且仍活跃的同代 Worker 绑定时派发；不在缺少 Worker 时
-     * 自动启动或重派进程。输入收据与等待转换一次提交后返回受理。原 Run 在 Worker 内
-     * 继续推进，Supervisor 独立结算后续进度。受理结果不明时可按原输入身份查询收据。
+     * 只向仍持有 Goal 的同代 Worker 派发，不自动启动或重派进程。若 blocked 快照
+     * 已可读但这次推进尚未结算，先有界等待同一 Worker 的进度落定，再复核绑定、Run
+     * 与修订。输入收据与等待转换一次提交后返回受理；原 Run 在 Worker 内继续推进。
+     * 受理结果不明时可按原输入身份查询收据。
      *
      * @param goalId - 目标 Goal 稳定标识。
      * @param runId - 调用方预期仍是当前的 Run 标识。
@@ -696,6 +700,38 @@ export class WorkerScheduler {
         const queue = this.options.triggers.queueRecord(goalId);
         const slot = this.cancellationWorker(queue);
         if (slot === undefined) return { ok: false, error: "RUN_NOT_RUNNING" };
+        const advance = this.advancingGoals.get(goalId);
+        if (advance?.slot === slot) {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+                const progress = await Promise.race([
+                    advance.settled,
+                    new Promise<undefined>((resolve) => {
+                        timer = setTimeout(() => resolve(undefined), BLOCKED_RESUME_HANDOFF_TIMEOUT_MS);
+                    }),
+                ]);
+                if (progress === undefined || progress.kind === "rejected") {
+                    return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+                }
+            } catch {
+                return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+            } finally {
+                clearTimeout(timer);
+            }
+
+            const goal = await this.options.goals.restore(goalId);
+            if (this.cancellationWorker(this.options.triggers.queueRecord(goalId)) !== slot) {
+                return { ok: false, error: "RUN_NOT_RUNNING" };
+            }
+            if (goal?.state.run.id !== runId) return { ok: false, error: "RUN_NOT_FOUND" };
+            if ((goal.state.commitRevision ?? 0) !== commitRevision) return { ok: false, error: "STALE_REVISION" };
+            const run = goal.state.run;
+            if (run.status !== "waiting") return { ok: false, error: "RUN_NOT_RESUMABLE" };
+            if (run.pendingInteraction !== undefined || run.pendingAction !== undefined) {
+                return { ok: false, error: "INTERACTION_REQUIRED" };
+            }
+        }
+        if (this.detached) return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
         return new Promise((resolve) => {
             void slot.process.resumeBlocked(goalId, runId, inputId, commitRevision, content, () => resolve({ ok: true }))
                 .then((progress) => {
@@ -1267,9 +1303,7 @@ export class WorkerScheduler {
             const claimed = await this.options.triggers.claimNextGoal(this.options.owner, slot.workerId, slot.generation, nextGoalId);
             if (claimed === undefined) continue;
             if (claimed !== nextGoalId) throw new Error("Goal queue identity changed before dispatch");
-            void slot.process.advance(nextGoalId)
-                .then((progress) => this.reportProgress(slot, nextGoalId, progress))
-                .catch(() => undefined);
+            void this.advanceAndSettle(slot, nextGoalId).catch(() => undefined);
         }
     }
 
@@ -1663,8 +1697,7 @@ export class WorkerScheduler {
         const goal = await this.options.goals.restore(goalId);
         if (goal === undefined) return;
         if (goal.state.run.status === "created") {
-            const progress = await slot.process.advance(goalId);
-            await this.recordProgress(slot, goalId, progress);
+            await this.advanceAndSettle(slot, goalId);
             return;
         }
         if (goal.state.run.status === "waiting") {
@@ -1677,6 +1710,18 @@ export class WorkerScheduler {
         if (goal.state.run.status === "completed" || goal.state.run.status === "failed" || goal.state.run.status === "cancelled") {
             await this.recordProgress(slot, goalId, { kind: "terminal", status: goal.state.run.status });
         }
+    }
+
+    private async advanceAndSettle(slot: WorkerSlot, goalId: string): Promise<WorkerProgress> {
+        if (this.advancingGoals.get(goalId)?.slot === slot) throw new Error("Worker advance is already settling");
+        const settled = slot.process.advance(goalId).then(async (progress) => {
+            await this.reportProgress(slot, goalId, progress);
+            return progress;
+        }).finally(() => {
+            if (this.advancingGoals.get(goalId)?.settled === settled) this.advancingGoals.delete(goalId);
+        });
+        this.advancingGoals.set(goalId, { slot, settled });
+        return settled;
     }
 
     private reportProgress(slot: WorkerSlot, goalId: string, progress: WorkerProgress, runId?: string): Promise<void> {

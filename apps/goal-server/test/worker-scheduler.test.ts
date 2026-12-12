@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { fork } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
@@ -11,7 +12,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, type GoalModelSelection } from "../../../packages/runtime/src/domain";
 import { transition } from "../../../packages/runtime/src/transition";
-import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
+import { computeSessionInputDigest, findSessionInputRecord, GoalCoordinator } from "../../../packages/runtime/src/index";
+import { createBrowserGoalRoutes, type BrowserGoalApiPort } from "../../../packages/browser/src/browser-goal-routes";
+import type { BrowserControlReceipt } from "../../../packages/web-contracts/src/index";
+import { currentProtocols, trajectoryStoreFor } from "../../../packages/runtime/test/current-fixtures";
 import { PERMISSION_PRESETS } from "../../../packages/permission/src/index";
 import { cancelTrigger, resumeTrigger, workTrigger } from "../../../packages/runtime/test/trigger-fixtures";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
@@ -21,7 +25,10 @@ import { receiveAuthorizedTrigger } from "../../../packages/storage/src/trigger-
 import { admitTrigger } from "../src/runtime/trigger-admission";
 import { createWorkerProcessRegistration, listWorkerProcessRegistrations } from "../src/runtime/worker-process-registry";
 import { WorkerScheduler } from "../src/runtime/worker-scheduler";
-import { SupervisorWorkerProcess, type WorkerProgress } from "../src/runtime/worker-process";
+import { SupervisorWorkerProcess, type SupervisorWorkerProcessOptions, type WorkerProgress } from "../src/runtime/worker-process";
+import { createTriggerBrowserSessionPort } from "../src/browser-session-port";
+import type { ProjectInstance, ResumeBlockedGoalRequest } from "../src/project-instance";
+import type { RuntimeComposition } from "../src/runtime";
 import { unexpectedModelStageRetry } from "./support/unexpected-model-stage-retry";
 import { TOOL_WORKFLOW_WINDOW_TOKENS } from "./support/tool-workflow-window";
 
@@ -177,6 +184,177 @@ test("无模型和已隔离的队首不挡健康 Goal，调度器仅派发可运
         await rm(f.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
 });
+
+for (const scenario of ["applied", "stale", "disconnected", "timed out"] as const) {
+    test(`blocked resume HTTP respects the current advance handoff: ${scenario}`, { timeout: 10_000 }, async (context) => {
+        const f = await createTerminationFixture();
+        const goalId = "goal-blocked-handoff";
+        const runId = `run-${goalId}`;
+        const beganAdvance = Promise.withResolvers<string>();
+        const beganResume = Promise.withResolvers<void>();
+        const beganSettling = Promise.withResolvers<void>();
+        const releaseSettlement = Promise.withResolvers<void>();
+        const progressAck = Promise.withResolvers<void>();
+        let resumeCommands = 0;
+        let resumeCommit: Promise<void> | undefined;
+        const coordinator = new GoalCoordinator({
+            store: f.goals,
+            trajectoryStore: trajectoryStoreFor(f.goals),
+            scheduler: { async schedule() { throw new Error("The fixture only commits the resume input"); } },
+        });
+
+        const child = Object.assign(new EventEmitter(), {
+            pid: 42,
+            connected: true,
+            send(command: ResumeBlockedGoalRequest & { kind: string; requestId: string }, done: (error: null) => void): boolean {
+                switch (command.kind) {
+                    case "probe":
+                        child.emit("message", { kind: "probe-result", requestId: command.requestId, pid: child.pid, ...identity });
+                        break;
+                    case "advance":
+                        beganAdvance.resolve(command.requestId);
+                        break;
+                    case "resume-session": {
+                        resumeCommands += 1;
+                        const { inputId, commitRevision, content } = command;
+                        resumeCommit = coordinator.resumeForSession({
+                            ref: { goalId: command.goalId, runId: command.runId },
+                            action: { kind: "message", inputId, content },
+                        }, {
+                            kind: "resume", inputId, expectedRevision: commitRevision,
+                            digest: computeSessionInputDigest({ kind: "resume", inputId, runId: command.runId, commitRevision, content }),
+                        }).then((result) => {
+                            assert.ok(result.ok, JSON.stringify(result));
+                            child.emit("message", { kind: "resume-committed", requestId: command.requestId });
+                        });
+                        void resumeCommit.catch(() => child.disconnect());
+                        break;
+                    }
+                    case "worker-ack":
+                        progressAck.resolve();
+                        break;
+                    case "detach":
+                        child.emit("message", { kind: "detached", requestId: command.requestId });
+                        break;
+                }
+                done(null);
+                return true;
+            },
+            disconnect() {
+                child.connected = false;
+                child.emit("disconnect");
+            },
+        });
+        let identity: { workerId: string; generation: string };
+        context.mock.method(SupervisorWorkerProcess, "start", async (options: SupervisorWorkerProcessOptions) => {
+            identity = { workerId: options.workerId, generation: options.generation };
+            const worker = Reflect.construct(SupervisorWorkerProcess, [options, child, false]) as SupervisorWorkerProcess;
+            child.emit("message", { kind: "ready", pid: child.pid, ...identity });
+            return worker;
+        });
+        const markWorkerGoalStatus = f.triggers.markWorkerGoalStatus.bind(f.triggers);
+        context.mock.method(f.triggers, "markWorkerGoalStatus", async (...args: Parameters<typeof markWorkerGoalStatus>) => {
+            beganSettling.resolve();
+            await releaseSettlement.promise;
+            await markWorkerGoalStatus(...args);
+        });
+        const project = {
+            isClosing: false,
+            resumeBlocked(request: ResumeBlockedGoalRequest) {
+                const result = f.scheduler.resumeBlockedGoal(request.goalId, request.runId, request.inputId, request.commitRevision, request.content);
+                beganResume.resolve();
+                return result.then((outcome) => outcome.ok ? { ok: true, ...request } : outcome);
+            },
+        } as unknown as ProjectInstance;
+        const session = createTriggerBrowserSessionPort({
+            project, externalId: principal.externalId, goals: f.goals, triggers: f.triggers, scheduler: f.scheduler,
+            root: { abortController: new AbortController() } as RuntimeComposition,
+            async resolveModelSelection() { throw new Error("The fixture does not select a model"); },
+        });
+        const routes = createBrowserGoalRoutes({ session } as unknown as BrowserGoalApiPort);
+        const input = { kind: "resume", inputId: "resume-handoff", runId, commitRevision: 7, content: "Continue the fixture." };
+        const resume = () => routes.request("/api/control", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ kind: "session_input", intentId: input.inputId, goalId, input }),
+        });
+
+        try {
+            const candidate = createWaitingGoal(goalId, "Wait for the operator.", f.workspace);
+            const admission = await admitTrigger(f.owner, f.triggers, f.goals, never,
+                workTrigger("blocked-handoff", "Wait for the operator."), principal, async () => candidate);
+            assert.equal(acceptedGoalId(admission), goalId);
+            await f.scheduler.pump();
+            const requestId = await beganAdvance.promise;
+            const goal = await f.goals.restore(goalId);
+            assert.ok(goal);
+            const blocked = { ...goal, state: { ...goal.state, commitRevision: input.commitRevision } };
+            await f.goals.save(blocked);
+            assert.equal(f.triggers.queueRecord(goalId)?.status, "claimed");
+
+            if (scenario === "timed out") context.mock.timers.enable({ apis: ["setTimeout"] });
+            const response = resume();
+            await beganResume.promise;
+            if (scenario === "disconnected") {
+                child.disconnect();
+            } else {
+                if (scenario === "stale") {
+                    await f.goals.save({ ...blocked, state: { ...blocked.state, commitRevision: input.commitRevision + 1 } });
+                }
+                child.emit("message", { kind: "advance-result", requestId, goalId, result: { kind: "waiting", waitingFor: "blocked" } });
+                await beganSettling.promise;
+                assert.equal(resumeCommands, 0, "Resume must not overtake settlement of the previous progress");
+                if (scenario === "timed out") {
+                    context.mock.timers.tick(5_000);
+                    const timedOut = await response;
+                    assert.equal(timedOut.status, 409);
+                    const receipt = await timedOut.json() as BrowserControlReceipt;
+                    assert.equal(receipt.status, "rejected");
+                    assert.equal(receipt.error, "RUN_CONTROL_UNAVAILABLE");
+                }
+                releaseSettlement.resolve();
+                await progressAck.promise;
+                assert.equal(f.triggers.queueRecord(goalId)?.status, "waiting");
+            }
+
+            if (scenario === "applied") {
+                const accepted = await response;
+                const body = await accepted.json() as BrowserControlReceipt;
+                assert.equal(accepted.status, 202, JSON.stringify(body));
+                assert.equal(body.status, "accepted");
+                await resumeCommit;
+                const saved = await f.goals.restore(goalId);
+                assert.ok(saved);
+                const receipt = findSessionInputRecord(saved, input.inputId);
+                assert.equal(receipt?.status, "applied");
+                assert.equal(receipt?.appliedRunId, runId);
+                assert.equal(saved.state.run.status, "running");
+                const replay = await resume();
+                assert.equal(replay.status, 200, "Same input must recover its receipt");
+                assert.equal((await replay.json() as BrowserControlReceipt).status, "existing");
+                assert.equal(resumeCommands, 1);
+            } else {
+                if (scenario !== "timed out") {
+                    const rejected = await response;
+                    assert.equal(rejected.status, 409);
+                    const receipt = await rejected.json() as BrowserControlReceipt;
+                    assert.equal(receipt.status, "rejected");
+                    assert.equal(receipt.error, scenario === "stale" ? "STALE_REVISION" : "RUN_CONTROL_UNAVAILABLE");
+                }
+                const current = await f.goals.restore(goalId);
+                assert.ok(current);
+                assert.equal(findSessionInputRecord(current, input.inputId), undefined);
+                assert.equal(current.state.run.status, "waiting");
+                assert.equal(resumeCommands, 0);
+            }
+        } finally {
+            releaseSettlement.resolve();
+            await f.scheduler.detachAll().catch(() => undefined);
+            f.triggers.close();
+            await f.owner.close();
+            await rm(f.root, { recursive: true, force: true });
+        }
+    });
+}
 
 test("没有活跃 Worker 时拒绝 blocked 换模且不启动新进程", async () => {
     const fixture = await createTerminationFixture();
