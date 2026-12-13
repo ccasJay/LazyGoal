@@ -9,11 +9,13 @@ import { dispatchSessionAction } from "../session/actions.mjs";
 import { actionFor } from "../session/commands.mjs";
 
 import { required } from "../support/env.mjs";
+import modelScenario from "../support/model-scenario.cjs";
 import { portClosed, waitFor, waitForProcessesGone } from "../support/processes.mjs";
 import * as ui from "../support/ui.mjs";
 
 const scenario = JSON.parse(await readFile(required("UI_HARNESS_SCENARIO"), "utf8"));
 const [goalA, goalB, goalC, goalD, goalSteer, goalModelA, goalQuestion] = scenario.goals;
+const steerModel = modelScenario.createSteerModelScenario(goalSteer);
 const artifacts = required("UI_HARNESS_ARTIFACTS");
 const appBinary = required("UI_HARNESS_APP_BINARY");
 const sidecarDirectory = required("UI_HARNESS_SIDECAR_DIRECTORY");
@@ -320,6 +322,10 @@ async function configureFirstModel() {
     const nextModelRow = await ui.waitForDisplayed('[data-testid="settings-model-1"]');
     await (await nextModelRow.$('input[placeholder="Model ID"]')).setValue("harness-model-next");
     await (await nextModelRow.$('input[placeholder="Tokens"]')).setValue("200000");
+    await ui.click('//button[normalize-space(.)="Add model"]');
+    const steerModelRow = await ui.waitForDisplayed('[data-testid="settings-model-2"]');
+    await (await steerModelRow.$('input[placeholder="Model ID"]')).setValue(goalSteer.model);
+    await (await steerModelRow.$('input[placeholder="Tokens"]')).setValue("200000");
     await ui.click('[data-testid="settings-save"]');
     await ui.waitForDisplayed('button[aria-label="Set up connection primary"]');
     assert.equal(await ui.hasText(".settings-dialog", "Default model"), false);
@@ -781,18 +787,21 @@ describe("desktop project flow", () => {
     await ui.click(ui.NEW_GOAL_BUTTON);
     await (await ui.waitForDisplayed(ui.COMPOSER_TEXTAREA)).setValue(goalSteer.intent);
     await ui.click(".desktop-model-slot .current-model-control");
-    await ui.chooseModel("harness-model");
+    await ui.chooseModel(goalSteer.model);
     const draftSpacing = await composerBottomSpacing();
     assert.equal(draftSpacing.metrics, null, "a new Goal has no metrics placeholder");
     assert.ok(Math.abs(draftSpacing.gap - (draftSpacing.narrow ? 12 : 16)) <= 1, JSON.stringify(draftSpacing));
     await ui.saveViewportScreenshot(join(artifacts, "06-desktop-before-start.png"));
     await ui.click(ui.SEND_BUTTON);
+    await waitFor(() => {
+      steerModel.assertHealthy();
+      return steerModel.accepted("initial");
+    }, { timeoutMs: 30_000, message: "The initial Steer fixture request did not start." });
     await ui.waitForText(ui.USER_MESSAGE, goalSteer.intent);
+    const steerRow = await ui.waitForDisplayed(ui.goalRowSelector(goalSteer.intent));
+    assert.notEqual(goalSteer.title, goalSteer.intent);
+    assert.equal(await (await steerRow.$(".recent-title")).getText(), goalSteer.title);
     await ui.waitForAttribute(ui.SESSION_STREAM_STATE, "data-dock-connection", "linked");
-    await waitFor(() => fileExists(goalSteer.waitingMarker), {
-      timeoutMs: 30_000,
-      message: "project B's Steer model request did not start",
-    });
     await writeFile(goalSteer.startMarker, "start");
     await ui.waitForText(".message.assistant.transient-message .message-body", goalSteer.partial);
     const steerComposer = await ui.waitForDisplayed('textarea[aria-label="Steer this Run"]');
@@ -876,13 +885,23 @@ describe("desktop project flow", () => {
     await ui.saveViewportScreenshot(join(artifacts, "06d-desktop-narrow-composer.png"));
     await browser.setWindowSize(width, height);
     await writeFile(goalSteer.releaseMarker, "release");
-    await waitFor(() => fileExists(goalSteer.appliedModelMarker), {
-      timeoutMs: 30_000,
-      message: "the later model request did not receive the Steer message",
-    });
+    await waitFor(() => {
+      steerModel.assertHealthy();
+      return steerModel.outcome("continuation") === "sent";
+    }, { timeoutMs: 30_000, message: "The continuation did not receive the Steer message." });
     await ui.waitForText(ui.USER_MESSAGE, goalSteer.steerText);
-    await ui.waitForText(ui.TIMELINE, goalSteer.steerResponse);
+    await ui.waitForText(ui.COMMITTED_ASSISTANT, goalSteer.steerResponse);
     await ui.waitForText(ui.SESSION_STATUS, "Finished");
+    const goalId = (await steerRow.getAttribute("data-nav-key"))?.split("/")[1];
+    assert.ok(goalId, "The Steer Goal row did not expose a Goal identity.");
+    const goalRoot = join(await projectDataDirectory("project-b"), "goals", Buffer.from(goalId).toString("base64url"));
+    const snapshot = JSON.parse(await readFile(join(goalRoot, "snapshot.json"), "utf8"));
+    assert.equal(snapshot.definition.title, goalSteer.title);
+    assert.equal(snapshot.state.run.status, "completed");
+    assert.deepEqual(snapshot.state.messages.filter(message =>
+      message.runId === snapshot.state.run.id && message.role === "assistant" && message.purpose === "answer",
+    ).map(message => message.content), [goalSteer.steerResponse]);
+    steerModel.assertComplete();
     await ui.saveViewportScreenshot(join(artifacts, "06-project-b-steer-complete.png"));
 
     await openProject("project-a", projectA);
@@ -1045,5 +1064,6 @@ describe("desktop project flow", () => {
       timeoutMs: 10_000,
       message: `The WebDriver port ${port} stayed open after the app quit`,
     });
+    steerModel.assertComplete();
   });
 });

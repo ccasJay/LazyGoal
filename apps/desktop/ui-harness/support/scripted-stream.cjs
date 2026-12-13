@@ -9,11 +9,14 @@
  */
 
 const fs = require("node:fs");
+const { STEER_MODEL, createSteerModelScenario } = require("./model-scenario.cjs");
 
 const RELEASE_POLL_MS = 100;
 const KEEP_ALIVE_MS = 5000;
 
 const scenario = loadScenario();
+const steerGoal = scenario.goals.find(goal => goal.model === STEER_MODEL);
+const steerScenario = steerGoal && createSteerModelScenario(steerGoal);
 let questionArtifactStep = 0;
 
 function loadScenario() {
@@ -122,18 +125,8 @@ function heldResponse(goal) {
     }), { status: 200, headers: { "content-type": "text/event-stream" } });
 }
 
-function immediateResponse(goal, body) {
+function immediateResponse(goal) {
     finished(goal);
-    const messages = JSON.stringify(body.messages ?? []);
-    if (typeof goal.steerText === "string" && messages.includes(goal.steerText)) {
-        if (typeof goal.appliedModelMarker === "string" && goal.appliedModelMarker.length > 0) {
-            fs.writeFileSync(goal.appliedModelMarker, "seen");
-        }
-        return new Response(
-            answerFrames(goal.steerResponse),
-            { status: 200, headers: { "content-type": "text/event-stream" } },
-        );
-    }
     return new Response(
         contentFrame(goal.partial) + answerFrames(goal.rest),
         { status: 200, headers: { "content-type": "text/event-stream" } },
@@ -174,8 +167,8 @@ function handle(body) {
             status: 200, headers: { "content-type": "text/event-stream" },
         });
     }
-    const goal = scenario.goals.find((candidate) => messages.includes(candidate.intent)
-        || (typeof candidate.queuedMessage === "string" && messages.includes(candidate.queuedMessage)));
+    const goal = scenario.goals.find((candidate) => candidate !== steerGoal && (messages.includes(candidate.intent)
+        || (typeof candidate.queuedMessage === "string" && messages.includes(candidate.queuedMessage))));
     if (toolNames.length === 0) {
         if (goal !== undefined) {
             return summaryResponse(goal.summary);
@@ -199,7 +192,7 @@ function handle(body) {
     }
     if (typeof goal.answer === "string") {
         if (messages.includes(goal.queuedMessage)) {
-            return immediateResponse({ ...goal, partial: goal.queuedResponse, rest: "", summary: goal.queuedResponse }, body);
+            return immediateResponse({ ...goal, partial: goal.queuedResponse, rest: "", summary: goal.queuedResponse });
         }
         if (!messages.includes(goal.answer)) {
             return new Response(toolFrames("ask_user", {
@@ -237,15 +230,12 @@ function handle(body) {
                 });
             }
         }
-        return immediateResponse(goal, body);
-    }
-    if (typeof goal.steerText === "string" && messages.includes(goal.steerText)) {
-        return immediateResponse(goal, body);
+        return immediateResponse(goal);
     }
     if (typeof goal.releaseMarker === "string" && goal.releaseMarker.length > 0) {
         return heldResponse(goal);
     }
-    return immediateResponse(goal, body);
+    return immediateResponse(goal);
 }
 
 function install() {
@@ -263,13 +253,14 @@ function install() {
             })) });
         }
         if (url === "http://127.0.0.1:9/v1/models") {
-            return Response.json({ data: ["harness-model", "harness-model-next"].map(id => ({
+            return Response.json({ data: ["harness-model", "harness-model-next", ...(steerScenario ? [STEER_MODEL] : [])].map(id => ({
                 id,
                 max_context_length: 200_000,
                 capabilities: { completion_chat: true, function_calling: true },
             })) });
         }
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        if (steerScenario?.owns(body)) return steerScenario.respond(url, init, body);
         if (typeof body?.model !== "string") return originalFetch(input, init);
         return handle(body);
     };

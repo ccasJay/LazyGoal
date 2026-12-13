@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import modelScenario from "./model-scenario.cjs";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -125,6 +126,8 @@ export async function createWorkspace(artifacts, { linkDependencies = true } = {
   ];
   literalLines[9] += " This local draft must not send until asked.".repeat(30)
     .slice(0, 1184 - literalLines.join("\n").length);
+  const steerEvidenceDirectory = join(root, "steer-model-evidence");
+  await mkdir(steerEvidenceDirectory, { mode: 0o700 });
   const scenario = {
     composer: {
       literal: {
@@ -178,16 +181,16 @@ export async function createWorkspace(artifacts, { linkDependencies = true } = {
       },
       {
         intent: "Harness project B Steer goal",
+        model: modelScenario.STEER_MODEL,
+        evidenceDirectory: steerEvidenceDirectory,
+        title: "Apply the Steer instruction",
         partial: "The first response is still in flight.",
         rest: " The first completion yields to the pending Steer.",
         summary: "The Run applied the pending Steer.",
         steerText: "Prioritize the acceptance criteria and preserve the public API.",
         steerResponse: "The next model request used the Steer instruction.",
         startMarker: join(root, "start-steer"),
-        waitingMarker: join(root, "waiting-steer"),
         releaseMarker: join(root, "release-steer"),
-        appliedModelMarker: join(root, "steer-seen-by-model"),
-        doneMarker: join(root, "done-steer"),
       },
       {
         intent: "Harness project A blocked model selection goal",
