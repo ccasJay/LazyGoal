@@ -768,6 +768,17 @@ describe("desktop project flow", () => {
     assert.ok(savedSpacing.metrics?.height >= 26, JSON.stringify(savedSpacing));
     const expectedGap = savedSpacing.padding + savedSpacing.metrics.height + savedSpacing.metrics.margin;
     assert.ok(Math.abs(savedSpacing.gap - expectedGap) <= 1, "only the real metrics and composer padding separate the input from the status bar");
+    const runMetrics = 'button[aria-label="Run statistics"]';
+    const contextMetrics = 'button[aria-label="Context window"]';
+    await ui.click(runMetrics);
+    await ui.waitForDisplayed('[role="dialog"][aria-label="Run statistics"]');
+    await ui.click(contextMetrics);
+    await ui.waitForDisplayed('[role="dialog"][aria-label="Context window"]');
+    assert.equal(await browser.execute(() => document.querySelectorAll('.metrics-popover').length), 1);
+    await browser.keys("Escape");
+    await ui.waitForAttribute(contextMetrics, "aria-expanded", "false");
+    await browser.waitUntil(() => browser.execute(() => document.activeElement === document.querySelector('button[aria-label="Context window"]')));
+    assert.equal(await browser.execute(() => document.querySelectorAll('.desktop-composer').length), 1);
     const runningLayout = await composerLayout();
     await steerComposer.setValue("Review the release notes in the next Run.");
     const selectDelivery = async (label) => {
