@@ -93,7 +93,6 @@ export function SessionMetricsDetails({ metrics, section, runStatus }: {
         </dd>
       </>}
     </dl>
-    <p className="metrics-note">Cumulative across this Goal’s recorded runs. Cache hit rate uses only measured input.</p>
   </>;
 }
 
