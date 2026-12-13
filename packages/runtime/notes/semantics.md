@@ -69,6 +69,7 @@
 | Run 阶段 | Run 内模型自主组织的阶段说明与完成条件；业务执行需活动阶段，新阶段只能在前序阶段已接受后开始。 | [Goal Runtime](../README.md) | [阶段规则](../src/run-stage.ts) |
 | PTC 子调用参数 | 仅程序传来的可选非空字段接受 `null` 占位；审批与回放使用工具准备后的规范输入。 | [Goal Runtime](../README.md) | [模块说明](./overview.md#恢复与持久化)、[Runner](../src/runner.ts) |
 | PTC 回放不匹配 | 恢复时程序身份或轨迹不符合回放契约会明确失败当前 Run；PTC 子调用的修订元数据按最后已提交批准决定重建，延迟停止重试沿用获批参数与停止原因。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts) |
+| 写前解析失败复核 | 新 Action 获批后，只有本 Run 最近一次实际补丁调用的已提交写前失败、最终输入及目标版本与执行范围均匹配时才跳过调度，返回失败收据。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[Runner](../src/runner.ts) |
 | 工具写入证据 | `tool_finished` 事件可记录当次尝试的文件版本引用，须与已提交 Observation 配对；不是 Run 达标判据。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[Runner](../src/runner.ts) |
 | 轨迹查询上下文 | 浏览器查询固定首次读取的 `committedThroughSequence`，列表、详情、执行单元与时间线在同一可见边界内解释。 | [Goal Runtime](../README.md) | [轨迹查询契约](../src/trajectory-query.ts) |
 | 轨迹执行单元范围 | 只有显式携带 `executionUnitId` 的事件属于该单元；未归属事件与上下文邻居不进入单元结果集。 | [Goal Runtime](../README.md) | [轨迹查询契约](../src/trajectory-query.ts) |

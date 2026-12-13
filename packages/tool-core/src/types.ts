@@ -314,6 +314,23 @@ export interface Tool<Input = JsonValue> {
         control?: ExecutionControl,
     ): Promise<DerivedSandboxAccess | undefined> | DerivedSandboxAccess | undefined;
     /**
+     * 在授权后核验不可重试的写前失败是否仍适用于相同输入。
+     *
+     * @remarks
+     * 首次失败和后续同一输入均用已准备的参数，只读检查本工具实际绑定的目标。
+     * 仅能为确实未写入的失败返回可比较版本；无法核验、可能写入或结果未知时
+     * 返回 `undefined`。不得执行工具、返回文件正文或自行缓存跨 Run 结果。
+     * @param input - 已通过绑定和语义校验的规范化输入。
+     * @param failure - 实际执行产生的失败，或同一 Run 已提交的上次失败。
+     * @param control - 当前调用的中止控制。
+     * @returns 目标版本；未提供时 Runner 按原授权流程执行新 Action。
+     */
+    prewriteFailureVersion?(
+        input: Input,
+        failure: Extract<ToolObservation, { kind: "failure" }>,
+        control?: ExecutionControl,
+    ): Promise<string | undefined>;
+    /**
      * 执行一次已经通过输入校验的 Tool 调用。
      *
      * @param request - Action ID 与已解析的结构化输入。
@@ -404,6 +421,11 @@ export type PreparedToolAction =
         resolveSandboxAccess?(
             control?: ExecutionControl,
         ): Promise<DerivedSandboxAccess | undefined> | DerivedSandboxAccess | undefined;
+        /** 授权后用已准备的规范化输入只读核验写前失败的目标版本；无法核验时返回 undefined。 */
+        prewriteFailureVersion?(
+            failure: Extract<ToolObservation, { kind: "failure" }>,
+            control?: ExecutionControl,
+        ): Promise<string | undefined>;
         /** 使用已准备输入执行一次 Tool；不再接收原始 input。 */
         execute(
             actionId: string,

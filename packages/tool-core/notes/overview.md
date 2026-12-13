@@ -12,4 +12,6 @@
 
 `ToolDefinition.isReadOnly` 是实现者声明的副作用分类，不授予 Profile 权限，也不是授权阶段的前置门。业务 Tool 能否执行仍由 Profile、Tool Policy、Action 审批和沙箱规则决定；Runtime 在程序内子调用的自动重放与未知结果判定中读取该声明。
 
+[prewriteFailureVersion](../src/types.ts) 是可选的写前失败核验入口。注册项用同一次准备的规范化输入绑定闭包，供 Runner 在授权后只读核验目标版本。不能确认写入前失败或无法核验时返回 `undefined`；版本不替代审批，不进入模型工具声明或 Observation。
+
 [ToolExecutionContext](../src/types.ts) 由 Runner 注入可信的 Goal、Run 身份。文件工具可以通过 `recordFileChange` 提交单次写入的相对路径和前后版本摘要。引用不含正文，不是工具参数或 Observation，也不授予读取或写入权限。
