@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { timingSummary, validateSample } from "../benchmarks/board-sse-reconnect/src/report.mjs";
-import { runBoardReconnectBenchmark } from "../benchmarks/board-sse-reconnect/src/run.mjs";
+import { timingSummary, validateSample } from "../benchmarks/board-sse-reconnect/board-sse.report.mjs";
+import { runBoardReconnectBenchmark } from "../benchmarks/board-sse-reconnect/board-sse.run.mjs";
 
 const build = { headSha: "dev-fixture", builtAt: "date-fixture", workingTreeDirty: false };
 function attempt(value) {

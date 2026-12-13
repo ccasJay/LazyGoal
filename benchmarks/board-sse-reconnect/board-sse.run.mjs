@@ -3,9 +3,9 @@ import { release } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { runHarness } from "../../../apps/desktop/ui-harness/run.mjs";
-import { harnessRoot } from "../../../apps/desktop/ui-harness/support/workspace.mjs";
-import { timingSummary, validateSample } from "./report.mjs";
+import { runHarness } from "../../apps/desktop/ui-harness/run.mjs";
+import { harnessRoot } from "../../apps/desktop/ui-harness/support/workspace.mjs";
+import { timingSummary, validateSample } from "./board-sse.report.mjs";
 
 const sampleFile = "board-sse-reconnect.json";
 const evidenceFile = "board-sse-reconnect-evidence.json";
