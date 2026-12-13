@@ -429,6 +429,18 @@ test("assertPayload: 轻量自定义事件校验范围与条件约束", () => {
         ["program_time_reserved", { type: "program_time_reserved", programId: "p1", sliceIndex: 0, milliseconds: 500 }],
         ["model_repair_attempt_started", { type: "model_repair_attempt_started", stage: "other", attempt: 1, inputBoundary: validHash }],
         ["model_repair_attempt_started", { type: "model_repair_attempt_started", stage: "decide", attempt: 1, inputBoundary: "bad" }],
+        ["model_repair_attempt_started", {
+            type: "model_repair_attempt_started", stage: "decide", attempt: 1, inputBoundary: validHash,
+            outputRetry: { feedbackEventId: "event-1", code: "INVALID_JSON" },
+        }],
+        ["model_repair_attempt_started", {
+            type: "model_repair_attempt_started", stage: "decide", attempt: 2, inputBoundary: validHash,
+            outputRetry: { feedbackEventId: "event-1", code: "NO_USABLE_RESULT" },
+        }],
+        ["model_repair_attempt_started", {
+            type: "model_repair_attempt_started", stage: "decide", attempt: 2, inputBoundary: validHash,
+            outputRetry: { feedbackEventId: " ", code: "INVALID_JSON" },
+        }],
         ["model_request_retry_recorded", { type: "model_request_retry_recorded", stage: "decide", attempt: 1, reason: "other" }],
         ["model_request_retry_recorded", { type: "model_request_retry_recorded", stage: "decide", attempt: 7, reason: "timeout" }],
         ["run_retry_requested", { type: "run_retry_requested", inputId: "" }],

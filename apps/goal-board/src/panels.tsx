@@ -113,7 +113,11 @@ export function GoalDetails({
         )}
         <div>
           <dt>Current Run</dt>
-          <dd>{session.currentRunId}</dd>
+          <dd>Run {session.earlierRunCount + 1}</dd>
+        </div>
+        <div>
+          <dt>Run ID</dt>
+          <dd data-selection-content tabIndex={0}>{session.currentRunId}</dd>
         </div>
         <div>
           <dt>Runtime steps</dt>

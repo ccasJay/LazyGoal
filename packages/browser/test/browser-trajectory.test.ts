@@ -7,22 +7,56 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createBrowserSessionAccess, createBrowserTrajectoryRoutes } from "../src/index";
-import type { BrowserExecutionUnitPage, BrowserTrajectoryPage, BrowserTrajectoryTimeline } from "../src/index";
+import type { BrowserExecutionUnitPage, BrowserTrajectoryDetail, BrowserTrajectoryPage, BrowserTrajectoryRun, BrowserTrajectoryTimeline } from "../src/index";
 import { createHttpService } from "../../http/src/index";
 import { JsonFileTrajectoryStore } from "../../storage/src/index";
 import { encodePathSegment } from "../../storage/src/path-segment";
 import { fact, goal, goalId, runId, withTrajectory, writeTrajectory } from "./trajectory-fixtures";
 
-test("trajectory labels the initial model call separately from an output retry", async () => {
-    const attempts = [1, 2].map((attempt) => fact(attempt, {
-        goalId, runId, phase: "executing", executionUnitId: "unit-1", stepIndex: 1,
-        eventType: "model_repair_attempt_started",
-        payload: { type: "model_repair_attempt_started", stage: "decide", attempt, inputBoundary: `sha256:${"a".repeat(64)}` },
-    }));
-    await withTrajectory(goal(2), { [runId]: attempts }, async ({ app }) => {
+test("trajectory only calls a request an output retry with an explicit rejection reference", async () => {
+    const identity = { goalId, runId, phase: "executing", executionUnitId: "unit-1", stepIndex: 1 } as const;
+    const rejected = fact(2, {
+        ...identity, eventType: "model_repair_feedback_recorded",
+        payload: {
+            type: "model_repair_feedback_recorded", stage: "decide", attempt: 1,
+            feedback: {
+                goalId, runId, executionUnitId: identity.executionUnitId, stepOrdinal: 1,
+                stage: "decide", origin: "tool_input", code: "INVALID_TOOL_INPUT", attempt: 1,
+                issues: [{ code: "missing_field", path: ["path"], message: "A path is required." }],
+            },
+        },
+    });
+    const outputRetry = { feedbackEventId: rejected.eventId, code: "INVALID_TOOL_INPUT" };
+    const request = (sequence: number, attempt: number, retry?: typeof outputRetry) => fact(sequence, {
+        ...identity, eventType: "model_repair_attempt_started",
+        payload: {
+            type: "model_repair_attempt_started", stage: "decide", attempt, inputBoundary: `sha256:${"a".repeat(64)}`,
+            ...(retry && { outputRetry: retry }),
+        },
+    });
+    const events = [request(1, 1), rejected, request(3, 2, outputRetry), request(4, 3)];
+    await withTrajectory(goal(4), { [runId]: events }, async ({ app, store }) => {
         const page = await (await app.request("/api/goals/goal-1/trajectory?runId=run-1")).json() as BrowserTrajectoryPage;
-        assert.equal(page.committedThroughSequence, 2);
-        assert.deepEqual(page.entries.map((entry) => entry.preview), ["decide, Model request 1", "decide, Output retry 2"]);
+        assert.deepEqual(page.entries.map((entry) => entry.title), ["Model request", "Output rejected", "Output retry", "Model request"]);
+        assert.match(page.entries[1]!.preview, /path is required/);
+        assert.match(page.entries[2]!.preview, /Attempt 2.*INVALID_TOOL_INPUT/);
+        assert.doesNotMatch(page.entries[3]!.preview, /retry|INVALID/i);
+        const detail = await (await app.request("/api/goals/goal-1/trajectory/events/3?runId=run-1")).json() as BrowserTrajectoryDetail;
+        assert.deepEqual(detail.event.payload.outputRetry, outputRetry);
+
+        // 已有索引可能只有原始事件名和基于旧计数器的预览；不读取详情反推或据此补造失败。
+        const query = store.queryPage.bind(store);
+        store.queryPage = async (...args) => {
+            const result = await query(...args);
+            return { ...result, entries: result.entries.map((entry) => ({
+                ...entry, title: entry.eventType, preview: "decide, Output retry 2",
+            })) };
+        };
+        const historical = await (await app.request("/api/goals/goal-1/trajectory?runId=run-1")).json() as BrowserTrajectoryPage;
+        assert.deepEqual(historical.entries.map((entry) => entry.title), [
+            "Model request", "Model response feedback", "Model request", "Model request",
+        ]);
+        assert.ok(historical.entries.every((entry) => !/retry|rejected/i.test(entry.preview)));
     });
 });
 
@@ -71,15 +105,20 @@ test("Run directory includes old Runs beyond Activity limits and applies their i
         [runId]: [1, 2, 3].map((sequence) => fact(sequence)),
         "old-0": oldEvents,
     }, async ({ app }) => {
-        const first = await (await app.request("/api/goals/goal-1/trajectory/runs")).json() as { runs: { runId: string }[]; nextOffset: number };
+        const first = await (await app.request("/api/goals/goal-1/trajectory/runs")).json() as { runs: BrowserTrajectoryRun[]; nextOffset: number };
         assert.equal(first.runs.length, 100);
         assert.equal(first.runs[0]?.runId, "run-1");
         assert.equal(first.nextOffset, 100);
-        const next = await (await app.request("/api/goals/goal-1/trajectory/runs?offset=100")).json() as { runs: { runId: string }[]; nextOffset: null };
+        assert.equal(first.runs[0]?.runOrder, 120);
+        assert.equal(first.runs.at(-1)?.runOrder, 21);
+        const page = await (await app.request("/api/goals/goal-1/trajectory?runId=old-0")).json() as BrowserTrajectoryPage;
+        assert.equal(page.run.runOrder, 0);
+        const next = await (await app.request("/api/goals/goal-1/trajectory/runs?offset=100")).json() as { runs: BrowserTrajectoryRun[]; nextOffset: null };
         assert.equal(next.runs.length, 21);
         assert.equal(next.runs.at(-1)?.runId, "old-0");
         assert.equal(next.nextOffset, null);
-        const page = await (await app.request("/api/goals/goal-1/trajectory?runId=old-0")).json() as BrowserTrajectoryPage;
+        assert.equal(next.runs[0]?.runOrder, 20);
+        assert.deepEqual(next.runs.at(-1), page.run);
         assert.equal(page.run.status, "failed");
         assert.equal(page.run.current, false);
         assert.deepEqual(page.entries.map((entry) => entry.sequence), [1, 2]);

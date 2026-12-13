@@ -2,7 +2,7 @@ import { Alert } from "./components/ui/alert";
 import { Button } from "./components/ui/button";
 import { NativeSelect } from "./components/ui/native-select";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./components/ui/resizable";
-import { requestResult } from "./trajectory-presentation";
+import { outputRetrySource, requestResult, trajectoryRunOptions } from "./trajectory-presentation";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, FileText, ListTree, PanelRightClose, PanelRightOpen } from "lucide-react";
 import type { ImperativePanelHandle } from "react-resizable-panels";
@@ -44,7 +44,7 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
   const inputNonce = useRef(0);
   const selected = inspection?.kind === "event" ? inspection.sequence : null;
   const selectedInput = inspection?.kind === "input" ? inspection.input : null;
-  const [runId, setRunId] = useState(target?.runId ?? session.currentRunId);
+  const [runId, setRunId] = useState(target?.runId ?? currentRun.id);
   const [runs, setRuns] = useState<BrowserTrajectoryRun[]>([]);
   const [nextRunOffset, setNextRunOffset] = useState<number | null>(null);
   const catalogCursor = useRef<number | null>(null);
@@ -128,7 +128,7 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
       inFlightCatalogPage.current?.abort();
       inFlightCatalogPage.current = null;
     };
-  }, [session.goalId, session.currentRunId, refresh]);
+  }, [session.goalId, currentRun.id, refresh]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -206,6 +206,7 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
   const currentPosition = viewedThrough(pageWindow);
   const selectedIndex = selected === null ? -1 : entries.findIndex(entry => entry.sequence === selected);
   const selectedEntry = selectedIndex < 0 ? undefined : entries[selectedIndex];
+  const retrySource = detailState.status === "loaded" ? outputRetrySource(detailState.detail.event, entries) : undefined;
   const inspectedCall = inputCalls.find(call => call.callId === selectedInput?.callId);
   const inspectedResult = inspectedCall ? requestResult(inspectedCall, inputCalls, entries, category === "All events") : undefined;
   const selectedModelCallId = selectedEntry?.modelCallId ?? inputCalls.find(call => requestResult(call, inputCalls, entries, category === "All events").entry?.sequence === selectedEntry?.sequence)?.callId;
@@ -336,8 +337,9 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
   const detailsToggleLabel = hideDetails ? "Expand trajectory details" : "Collapse trajectory details";
   return <div ref={root} className="trajectory-view compact-real trace-workbench" aria-label="Run trajectory" aria-busy={loading}>
     <div className="tr-runbar"><div className="tr-page-title"><h2>Execution trajectory</h2><span>Inspect what the agent saw and called</span></div><NativeSelect id="trajectory-run-select" name="runId" aria-label="Select trajectory run" value={runId} onChange={event => switchRun(event.target.value)}>
-      {runs.length === 0 && <option value={runId}>{runId.slice(0, 12)}</option>}
-      {runs.map((run, index) => <option key={run.runId} value={run.runId}>{run.current ? "Current Run" : `Earlier Run ${runs.length - index}`}, {run.runId.slice(0, 8)}</option>)}
+      {trajectoryRunOptions(runs, runId, page?.run, currentRun.id).map(option => (
+        <option key={option.runId} value={option.runId} title={option.runId}>{option.label}</option>
+      ))}
     </NativeSelect><span className={`tr-status ui-chip ${chip.tone}`}>{chip.label}</span>{nextRunOffset !== null && (
       <Button variant="ghost" size="sm" type="button" disabled={loadingMoreRuns} onClick={() => void loadMoreRuns()}>
         {loadingMoreRuns ? "Loading more runs…" : moreRunsFailed ? "Retry more runs" : "More runs"}
@@ -431,6 +433,7 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
         onPrevious={() => navigateAdjacent(entries[selectedIndex - 1]!)}
         onNext={() => navigateAdjacent(entries[selectedIndex + 1]!)}
         onInspectInput={inspectInput}
+        onViewRejection={retrySource && (() => select(retrySource))}
         onClose={() => setInspection(null)}
         onCopy={() => void copy()}
       />

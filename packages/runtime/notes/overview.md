@@ -152,6 +152,7 @@ Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓�
 ## 关键错误边界
 
 - Agent 解析/输出契约与 Runner 的决策、Tool 选择/输入、Evidence 校验会生成类型化 `RuntimeFeedback`，只包含有界路径和安全提示，不包含原始模型输出；错误在 Action 副作用前被发现。Runner 提交反馈后在原阶段重试，单条纠错链最多三次阶段尝试（含首次）；失败耗尽后以稳定错误结束 Run。
+- `model_repair_attempt_started` 也用于首次阶段请求。仅当已提交协议反馈匹配同一阶段的上一次尝试时，事件才带 `outputRetry`（反馈事件 ID 和有界原因码）。续写和中断恢复可能分别复用或增加序号，不据此推断再次纠错。
 - Tool 未授权、未注册、输入不合法或 Policy 拒绝时，不调用 Tool，并追加相应稳定结果。工作区权限档位拒绝越界 Action 时也不调用 Tool、不终结 Run：Runner 提交 `TOOL_NOT_AUTHORIZED` 失败 Observation 后让模型继续决策。
 - Snapshot、Trajectory 或协议校验失败时，不继续模型/Tool 调用；保存失败保留最近已成功快照。
 - 模型调用的限流、暂时性服务、连接与超时故障由 Runner 在同一阶段内最多调用六次（首次调用加五次自动重试）；每次类型化暂时失败先以 `model_request_retry_recorded` 提交到 Trajectory，再退避或结束。退避响应中止信号。鉴权、配置、协议、存储和未知错误不重试；耗尽时稳定原因写入 Run 终态，正文只含最后一次暂时故障的可读原因与脱敏细节，逐次尝试由事件保留。适配边界确认的 `ModelRequestFailure` 直接以 `MODEL_REQUEST_FAILED` 结束，不进入协议纠错或暂时故障重试。

@@ -19,6 +19,7 @@ import {
     createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     createRuntimeFeedback,
     ModelStageFeedbackError,
+    projectTrajectoryEventSummary,
     Runner,
 } from "../src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
@@ -206,10 +207,50 @@ test("Decide 阶段反馈先提交再重试，恢复链记录尝试且不推进 
         { goalId: initial.id, runId: "run-1" },
         persisted?.state.run.committedThroughSequence ?? 0,
     );
-    assert.equal(events.committed.filter((event) => event.eventType === "model_repair_attempt_started").length, 2);
+    const attempts = events.committed.filter((event) => event.eventType === "model_repair_attempt_started");
+    assert.equal(attempts.length, 2);
     assert.equal(events.committed.filter((event) => event.eventType === "model_repair_feedback_recorded").length, 1);
     const feedback = events.committed.find((event) => event.eventType === "model_repair_feedback_recorded");
     assert.equal(feedback?.eventType === "model_repair_feedback_recorded" ? feedback.payload.feedback.attempt : -1, 1);
+    assert.deepEqual(attempts.map((event) => event.payload.outputRetry), [
+        undefined, { feedbackEventId: feedback?.eventId, code: "INVALID_LLM_RESPONSE" },
+    ]);
+});
+
+test("纠错后返回纯文本触发续写，复用序号不代表再次拒绝输出", async () => {
+    const store = new InMemoryGoalStore();
+    const trajectory = new InMemoryTrajectoryStore();
+    const initial = createExecutingGoal("decide-repair-then-continue");
+    await store.save(initial);
+    const executor = new ScriptedExecutor(
+        async (input, call) => {
+            if (call === 1) {
+                throw new ModelStageFeedbackError(createRuntimeFeedback({
+                    goalId: input.goal.id, runId: input.goal.state.run.id,
+                    executionUnitId: input.executionUnitId ?? "unbound", stepOrdinal: 1,
+                    stage: "decide", origin: "output_contract", code: "INVALID_LLM_RESPONSE", attempt: 1,
+                    issues: [{ code: "missing_field", path: ["result"], message: "Return the required result." }],
+                }), "invalid Decide output");
+            }
+            if (call === 2) return { kind: "assistant_message", text: "I'll check the saved values." };
+            assert.equal(input.runtimeFeedback?.code, "NO_USABLE_RESULT");
+            return waitDecision(input);
+        },
+        async () => { throw new Error("Unexpected Think"); },
+    );
+    const result = await new Runner({ store, executor, trajectoryStore: trajectory })
+        .run({ goalId: initial.id, runId: "run-1" });
+    assert.ok(result.ok);
+    assert.equal(result.state.status, "waiting");
+    const events = await trajectory.readWithBoundary(
+        { goalId: initial.id, runId: "run-1" }, result.state.committedThroughSequence,
+    );
+    const attempts = events.committed.filter((event) => event.eventType === "model_repair_attempt_started");
+    assert.deepEqual(attempts.map((event) => event.payload.attempt), [1, 2, 2]);
+    assert.deepEqual(attempts.map((event) => event.payload.outputRetry?.code), [undefined, "INVALID_LLM_RESPONSE", undefined]);
+    assert.deepEqual(attempts.map((event) => projectTrajectoryEventSummary(event).title), ["Model request", "Output retry", "Model request"]);
+    const feedback = events.committed.filter((event) => event.eventType === "model_repair_feedback_recorded");
+    assert.deepEqual(feedback.map((event) => projectTrajectoryEventSummary(event).title), ["Output rejected", "Continuation needed"]);
 });
 
 test("已提交阶段反馈后中止，恢复时重用反馈并继续同一 Decide 链", async () => {
@@ -272,7 +313,9 @@ test("已提交阶段反馈后中止，恢复时重用反馈并继续同一 Deci
         { goalId: initial.id, runId: "run-1" },
         persisted?.state.run.committedThroughSequence ?? 0,
     );
-    assert.equal(events.committed.filter((event) => event.eventType === "model_repair_attempt_started").length, 3);
+    const attempts = events.committed.filter((event) => event.eventType === "model_repair_attempt_started");
+    assert.deepEqual(attempts.map((event) => event.payload.attempt), [1, 2, 3]);
+    assert.deepEqual(attempts.map((event) => event.payload.outputRetry?.code), [undefined, "INVALID_LLM_RESPONSE", undefined]);
     assert.equal(events.committed.filter((event) => event.eventType === "model_repair_feedback_recorded").length, 1);
 });
 

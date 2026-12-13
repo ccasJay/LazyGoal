@@ -3250,8 +3250,19 @@ export interface BrowserModelInputs {
     readonly committedThroughSequence: number;
 }
 
-/** 轨迹 Run 状态投影。 */
+/**
+ * 轨迹目录和事件页共用的 Run 投影。顺序来自同一 Goal 的快照，与目录分页无关。
+ * @example
+ * ```ts
+ * const label = `Run ${run.runOrder + 1}`;
+ * ```
+ */
 export interface BrowserTrajectoryRun {
+    /** 与 Activity 一致的零基顺序；先前的 Run 从 0 起，当前 Run 排在最后。
+     * @asType integer
+     * @maximum 9007199254740991
+     * @minimum 0 */
+    readonly runOrder: number;
     /** @pattern \S */
     readonly runId: string;
     readonly status: BrowserRunStatus;
@@ -3475,8 +3486,18 @@ export interface BrowserExecutionErrorPayload {
     readonly message: string;
 }
 
-/** 模型重试开始负载。 */
+/**
+ * 模型阶段请求开始。尝试序号也会出现在恢复或续写中，不能单独证明输出重试。
+ * @example
+ * ```ts
+ * const initial: BrowserModelRepairAttemptStartedPayload = {
+ *     type: "model_repair_attempt_started", stage: "decide", attempt: 1,
+ * };
+ * ```
+ */
 export interface BrowserModelRepairAttemptStartedPayload {
+    /** 仅在前次输出有对应的已记录纠错反馈时提供；不携带模型原始响应。 */
+    readonly outputRetry?: { readonly feedbackEventId: string; readonly code: string };
     readonly type: "model_repair_attempt_started";
     readonly stage?: string;
     /** @asType integer

@@ -234,6 +234,8 @@ export type TrajectoryEventPayload =
         readonly type: "model_repair_attempt_started";
         readonly stage: ModelContextStage;
         readonly attempt: number;
+        /** 本次调用直接针对前一次输出拒绝时，引用已提交的反馈事件和有界原因码。 */
+        readonly outputRetry?: { readonly feedbackEventId: string; readonly code: string };
         readonly inputBoundary: string;
         readonly thinkRequestId?: string;
     }
@@ -1706,9 +1708,21 @@ function assertProgramTimeReservedPayload(payload: Record<string, unknown>): voi
 }
 
 function assertModelRepairAttemptStartedPayload(payload: Record<string, unknown>): void {
-    assertAllowedKeys(payload, ["type", "stage", "attempt", "inputBoundary", "thinkRequestId"], "model_repair_attempt_started");
+    assertAllowedKeys(payload, ["type", "stage", "attempt", "inputBoundary", "thinkRequestId", "outputRetry"], "model_repair_attempt_started");
     assertOneOf(payload.stage, MODEL_STAGES, "model_repair_attempt_started stage is invalid");
     assertPositiveInteger(payload.attempt, "model_repair_attempt_started.attempt");
+    const retry = payload.outputRetry;
+    if (retry !== undefined) {
+        if (payload.attempt === 1 || !isRecord(retry)) {
+            throw new TrajectoryProtocolError("Output correction requires a previous model attempt and its feedback");
+        }
+        assertAllowedKeys(retry, ["feedbackEventId", "code"], "model_repair_attempt_started.outputRetry");
+        assertNonBlankString(retry.feedbackEventId, "model_repair_attempt_started.outputRetry.feedbackEventId");
+        assertNonBlankString(retry.code, "model_repair_attempt_started.outputRetry.code");
+        if (retry.code.length > 80 || retry.code === "NO_USABLE_RESULT") {
+            throw new TrajectoryProtocolError("Invalid output correction code");
+        }
+    }
     if (typeof payload.inputBoundary !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(payload.inputBoundary)) {
         throw new TrajectoryProtocolError("model_repair_attempt_started inputBoundary is invalid");
     }

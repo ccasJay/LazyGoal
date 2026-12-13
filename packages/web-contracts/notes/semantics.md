@@ -53,10 +53,11 @@
 | 用户中断状态 | 已受理到取消结算的两阶段记录及未知工具效果，不含模型收尾。 | [Goal Runtime](../../runtime/README.md) | [Runtime 中断语义](../../runtime/notes/overview.md) |
 | BrowserActivityStageContext / BrowserActivityActionContext | 阶段的有界目标及阶段／Action 的本页来源完整性；阶段以过程消息结束时保留其精确位置。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserProgramActivityDetail | 按需查询的程序活动预览；关联与码值来自同一 Run 固定提交水位。缺失并不等同于成功或零调用。有界预览及轨迹定位不承载子工具正文或异常。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
+| BrowserTrajectoryRun | `runOrder` 为服务端提供的零基安全整数，目录和事件页共用同一轮次身份。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserTrajectoryPage | 固定水位的轨迹摘要页：`committedThroughSequence`、不透明双向游标与有界条目。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserExecutionUnitPage | 执行单元精确查询页：只含显式归属该单元的事件及本次水位。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserTrajectoryTimeline | 固定水位的事件总数、时间范围与分桶类型分布；不携带事件正文。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
-| BrowserTrajectoryDetail 关联 | 主事件之外的 Action／Observation／模型调用关联序号及 payload 引用；可见性仍由水位决定。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
+| BrowserTrajectoryDetail 关联 | 主事件之外的 Action／Observation／模型调用关联序号及 payload 引用；可见性仍由水位决定。输出纠错需非首次尝试、反馈事件 ID 和有界原因码。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | supervisor 会话标记 | 会话与会话状态投影用 `supervisor` 布尔字段表示当前 Goal 是否持有 supervisor 身份。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserGoalSupervisorCommand | 提升与卸任共用 `runId`；提升走 `POST /api/goals/:goalId/supervisor`，卸任走 `DELETE`。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |
 | BrowserRunSpecDraft | 已提交草案的 Run、feature 与字节数摘要；嵌入会话与窄状态。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts) |

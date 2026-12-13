@@ -88,7 +88,7 @@ Activity 按已提交来源关联问卷与队列。问卷通知投影为可读�
 
 PTC 子操作沿用普通 Action 的审批入口；待审视图额外展示父程序 Action 和调用序号。会话步骤只计父 `execute_program`，内部调用保留在原始轨迹，轨迹摘要可通过 `programId` 与 `program_started` 反查父 Action。资源预留事件不产生会话步骤。
 
-[`browser-trajectory`](../src/browser-trajectory.ts) 使用正式工作区快照与可重建索引，提供同一访问控制下的只读 Run 目录、轨迹摘要分页和按需事件详情。Run 目录独立分页，不受 Activity 的历史数量限制。每个查询必须携带首次读取的 `committedThroughSequence`，服务端同时按 Snapshot 的 `excludedFactSequences` 排除被放弃事实后再分页与计数；分页游标是不透明字符串并绑定 Run、水位与过滤条件，跨水位或跨过滤复用返回 400，不静默改写可见边界。分类、序列范围、执行单元、Action 与模型调用筛选只匹配显式归属的已提交事件，正文全文搜索已移除。执行单元定位只返回首条已提交序号，精确查询只返回显式携带该单元身份的事件，不混入上下文邻居。读取时额外限定到本次 Snapshot 边界，不返回未提交 tail；未知 Run、事件或执行单元明确返回不存在，索引或 JSONL 读取失败返回稳定错误码。
+[`browser-trajectory`](../src/browser-trajectory.ts) 使用正式工作区快照与可重建索引，提供同一访问控制下的只读 Run 目录、轨迹摘要分页和按需事件详情。Run 目录独立分页，不受 Activity 的历史数量限制。目录、事件页和执行单元页从同一 Goal 的归档顺序投影零基 `runOrder`，当前 Run 排在全部已归档 Run 之后。模型请求与反馈采用已保存的语义摘要；若索引只存了原始事件名，列表保留中性标题和阶段，不按预览或计数推断纠错，也不预读事件详情。每个查询必须携带首次读取的 `committedThroughSequence`，服务端同时按 Snapshot 的 `excludedFactSequences` 排除被放弃事实后再分页与计数；分页游标是不透明字符串并绑定 Run、水位与过滤条件，跨水位或跨过滤复用返回 400，不静默改写可见边界。分类、序列范围、执行单元、Action 与模型调用筛选只匹配显式归属的已提交事件，正文全文搜索已移除。执行单元定位只返回首条已提交序号，精确查询只返回显式携带该单元身份的事件，不混入上下文邻居。读取时额外限定到本次 Snapshot 边界，不返回未提交 tail；未知 Run、事件或执行单元明确返回不存在，索引或 JSONL 读取失败返回稳定错误码。
 
 展开程序活动按 `GET /api/goals/:goalId/trajectory/events/:sequence/program?runId=…&watermark=…` 读取单个父 Action 的只读预览。入口沿用 Trajectory 的项目、Goal、Run 和访问权限，仅返回固定 Activity 水位内且未被放弃的记录。父程序由 `program_started` 的 `programId` / `parentActionId` 确认，子调用按 `programId` 和 `callIndex` 对应并按 Action 聚合。代码来自 `tool_started`，返回值只取提交的 `observation_recorded`。源代码和父返回分别限 2,400 和 1,200 个 UTF-16 代码单元，至多返回八条子调用摘要；子工具原始内容和异常不进入预览。未知关联或未结算、截断和已确认空列表分开表示。预览不缓存，文件 Trajectory 读取仍可能扫描完整 Run。
 

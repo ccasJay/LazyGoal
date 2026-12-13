@@ -514,11 +514,15 @@ test("isModelCatalog validates catalog schema", () => {
 test("isTrajectoryPage and isTrajectoryDetail validate trajectory wire DTOs", () => {
     const validRun = {
         runId: "run-1",
+        runOrder: 0,
         status: "completed" as const,
         current: true,
         committedThroughSequence: 1,
     };
     assert.equal(isTrajectoryRun(validRun), true);
+    for (const runOrder of [undefined, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+        assert.equal(isTrajectoryRun({ ...validRun, runOrder }), false);
+    }
     assert.equal(isTrajectoryRuns({ runs: [validRun], nextOffset: null }), true);
     assert.equal(isTrajectoryRuns({ runs: [validRun], nextOffset: 1.5 }), false);
 
@@ -955,6 +959,20 @@ test("Trajectory、Model Input 与 Metrics 合同保留开放 JSON 与数值边�
         payloadBytes: 0,
     };
     assert.equal(isTrajectoryDetail(detail), true);
+    const attemptDetail = (attempt: number, outputRetry?: Record<string, unknown>) => ({
+        ...detail,
+        event: {
+            ...detail.event, eventType: "model_repair_attempt_started",
+            payload: { type: "model_repair_attempt_started", attempt, ...(outputRetry && { outputRetry }) },
+        },
+    });
+    const retry = { feedbackEventId: "event-1", code: "INVALID_JSON" };
+    assert.equal(isTrajectoryDetail(attemptDetail(2)), true);
+    assert.equal(isTrajectoryDetail(attemptDetail(2, retry)), true);
+    assert.equal(isTrajectoryDetail(attemptDetail(1, retry)), false);
+    assert.equal(isTrajectoryDetail(attemptDetail(2, { ...retry, feedbackEventId: " " })), false);
+    assert.equal(isTrajectoryDetail(attemptDetail(2, { ...retry, code: "NO_USABLE_RESULT" })), false);
+    assert.equal(isTrajectoryDetail(attemptDetail(2, { ...retry, code: "A".repeat(81) })), false);
     assert.equal(isTrajectoryDetail({ ...detail, event: { ...detail.event, payload: { type: "other" } } }), false);
     assert.equal(isTrajectoryDetail({ ...detail, event: { ...detail.event, phase: "waiting" } }), false);
     assert.equal(isTrajectoryDetail({ ...detail, event: { ...detail.event, eventSchemaVersion: 2 } }), false);
