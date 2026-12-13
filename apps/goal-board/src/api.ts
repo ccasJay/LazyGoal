@@ -1,7 +1,7 @@
 import {
   acceptedCommandBinding,
   browserArchitectureGraphBinding,
-  browserGoalDirectoryPageBinding, browserGoalFileEditorBinding, browserGoalFileTextBinding, browserGoalFunctionSourceBinding,
+  browserGoalDirectoryPageBinding, browserGoalFileInvalidationBinding, browserGoalFileEditorBinding, browserGoalFileTextBinding, browserGoalFunctionSourceBinding,
   browserArchitectureMetricsRefreshStatusBinding,
   browserArchitectureReferencePreviewBinding,
   browserArchitectureSourceRevisionBinding,
@@ -59,6 +59,7 @@ import {
   type BrowserGoalListItem,
   type BrowserGoalEvent,
   type BrowserGoalFileSaveInput,
+  type BrowserGoalFileInvalidation,
   type BrowserGoalSupervisorCommand,
   type BrowserGoalSession,
   type BrowserGoalSessionState,
@@ -297,6 +298,20 @@ export const browserApi = {
     if (cursor !== undefined) params.set("cursor", cursor);
     return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/directory?${params}`), browserGoalDirectoryPageBinding, signal, { cache: "no-store" });
   },
+  async *goalFileChanges(projectId: string, goalId: string, query: URLSearchParams, signal: AbortSignal): AsyncGenerator<BrowserGoalFileInvalidation> {
+    const response = await fetch(apiUrl(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/changes?${query}`)), {
+      headers: authorizedHeaders({ accept: "text/event-stream" }), cache: "no-store", signal,
+    });
+    if (!response.ok) throw await responseError(response);
+    if (response.body === null) throw new Error("file_changes_missing_body");
+    for await (const message of readSseMessages(response.body, signal)) {
+      if (message.event !== "invalidate") continue;
+      const result = browserGoalFileInvalidationBinding.read(parseSseJson(message.data, "invalid_file_change"), "reject");
+      if (!result.ok) throw new Error("invalid_file_change");
+      yield result.data;
+    }
+  },
+
   /** 仅按打开审阅时的项目、Goal、Run 与提交水位取证；不从当前文件推断历史。 */
   runChanges(projectId: string, goalId: string, runId: string, through: number, signal?: AbortSignal) {
     const url = `/api/goals/${encodeURIComponent(goalId)}/runs/${encodeURIComponent(runId)}/changes?through=${through}`;

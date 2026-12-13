@@ -1032,7 +1032,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                               {tab.kind === "document" && tab.target.kind === "changes" ?
                                 <RunChanges key={filesScopeKey!} scope={filesScope} target={tab.target}
                                   onClose={() => closeTab(tab.id, true)} focusControl={focusControl("main", "Run changes")} /> :
-                                <FilesPane key={filesScopeKey!} scope={filesScope} scopeKey={filesScopeKey!}
+                                <FilesPane key={filesScopeKey!} scope={filesScope} scopeKey={filesScopeKey!} visible={active && previewVisible}
                                   target={tab.kind === "files" ? { kind: "browse" } : tab.target} editorDrafts={fileEditorDrafts}
                                   onPinDraft={() => changeMain(previous => pinMainTab(previous, tab.id))}
                                   focusControl={focusControl("main", "File Preview")}

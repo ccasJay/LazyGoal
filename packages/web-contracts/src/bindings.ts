@@ -73,6 +73,7 @@ export { browserSettingsReadResultBinding } from "./generated/settings-read-resu
 export { browserSettingsWriteResultBinding } from "./generated/settings-write-result-binding";
 export { browserSettingsWriteInputBinding } from "./generated/settings-write-input-binding";
 export { browserGoalDirectoryPageBinding } from "./generated/goal-directory-page-binding";
+export { browserGoalFileInvalidationBinding } from "./generated/goal-file-invalidation-binding";
 export { browserGoalFileTextBinding } from "./generated/goal-file-text-binding";
 export { browserGoalFileEditorBinding } from "./generated/goal-file-editor-binding";
 export { browserGoalFileSaveInputBinding } from "./generated/goal-file-save-input-binding";

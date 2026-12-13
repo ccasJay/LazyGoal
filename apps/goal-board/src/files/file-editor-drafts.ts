@@ -84,6 +84,19 @@ export function createFileEditorDrafts() {
       const draft = pendingSave(id, submitted);
       if (draft) keep(id, { ...draft, save: { kind: "failed", message } });
     },
+    /** 仅在没有未保存改动时接受磁盘基线，不把外部文本记成一次本地编辑。 */
+    adoptCleanDisk(scope: string, path: string, source: Source | undefined) {
+      const id = key(scope, path);
+      const draft = drafts.get(id);
+      if (!draft || isDirtyFileDraft(draft) || draft.save?.kind === "saving" || draft.save?.kind === "failed") return;
+      if (source === undefined) {
+        views.delete(id);
+        drafts.delete(id);
+        notify();
+      } else if (draft.version !== source.version) {
+        keep(id, fromSource(source, draft.generation));
+      }
+    },
     confirmDisk(scope: string, path: string, version: string, viewGeneration: number) {
       const id = key(scope, path);
       const draft = drafts.get(id);

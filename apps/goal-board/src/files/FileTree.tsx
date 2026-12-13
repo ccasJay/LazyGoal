@@ -6,41 +6,77 @@ import { BrowserApiError, browserApi } from "../api";
 import type { FilesScope } from "./files-context";
 import { type DirectoryState, receiveDirectory } from "./directory-state";
 import { fileError } from "./file-errors";
+import { useGoalFileChanges } from "./file-changes";
 
 export function useFileTree(scope: FilesScope, visible: boolean) {
   const [pages, setPages] = useState<ReadonlyMap<string, DirectoryState>>(() => new Map());
   const [expanded, setExpanded] = useState<Set<Key>>(() => new Set());
   const requests = useRef(new Map<string, AbortController>());
+  const pendingRefresh = useRef(new Set<string>());
   const pagesRef = useRef(pages);
   const update = (path: string, entry: DirectoryState) => {
     const changed = new Map(pagesRef.current).set(path, entry);
     pagesRef.current = changed;
     setPages(changed);
   };
-  const load = useCallback(async (path: string, cursor?: string) => {
-    if (requests.current.has(path)) return;
+  const load = useCallback(async function loadDirectory(path: string, cursor?: string, refresh = false) {
+    if (requests.current.has(path)) {
+      if (refresh) pendingRefresh.current.add(path);
+      return;
+    }
     const controller = new AbortController();
     const previous = pagesRef.current.get(path);
     requests.current.set(path, controller);
     update(path, { ...(previous ?? { entries: [] }), error: undefined, loading: true });
     try {
-      const response = await browserApi.goalDirectory(scope.projectId, scope.goalId, path, cursor, controller.signal);
-      if (!controller.signal.aborted) update(path, receiveDirectory(path, previous, cursor, response));
+      const page = async (after?: string) => browserApi.goalDirectory(scope.projectId, scope.goalId, path, after, controller.signal);
+      let next = receiveDirectory(path, previous, cursor, await page(cursor));
+      // 重新列出原来加载的范围，不把旧页的游标拼接到新版。
+      while (refresh && next.nextCursor !== undefined && next.entries.length < (previous?.entries.length ?? 0)) {
+        const after = next.nextCursor;
+        next = receiveDirectory(path, next, after, await page(after));
+      }
+      if (!controller.signal.aborted) update(path, next);
     } catch (e) {
       if (controller.signal.aborted) return;
-      const stale = (e instanceof BrowserApiError && e.code === "directory_cursor_stale") ||
-        (e instanceof Error && e.message === "directory_cursor_stale");
-      update(path, { ...(previous ?? { entries: [] }), loading: false, stale,
+      const code = e instanceof BrowserApiError ? e.code : e instanceof Error ? e.message : undefined;
+      const stale = code === "directory_cursor_stale";
+      const invalid = code === "file_not_found" || code === "file_not_regular"
+        || code === "file_access_denied" || code?.startsWith("goal_root_");
+      update(path, { ...(invalid ? { entries: [] } : previous ?? { entries: [] }), loading: false, stale,
         error: stale ? "This folder changed. Reload it from the first page." : fileError(e) });
-    } finally { if (requests.current.get(path) === controller) requests.current.delete(path); }
+    } finally {
+      if (requests.current.get(path) === controller) {
+        requests.current.delete(path);
+        if (!controller.signal.aborted && pendingRefresh.current.delete(path)) void loadDirectory(path, undefined, true);
+      }
+    }
   }, [scope.projectId, scope.goalId]);
-  useEffect(() => () => { for (const ctl of requests.current.values()) ctl.abort(); requests.current.clear(); }, []);
-  useEffect(() => { if (visible && (!pagesRef.current.has("") || pagesRef.current.get("")?.loading && !requests.current.has(""))) void load(""); }, [visible, load]);
+  useEffect(() => () => {
+    for (const ctl of requests.current.values()) ctl.abort();
+    requests.current.clear();
+    pendingRefresh.current.clear();
+  }, []);
+  const directories = [""];
+  const visibleChildren = (parent: string) => {
+    for (const child of pages.get(parent)?.entries ?? []) {
+      if (child.kind === "directory" && expanded.has(child.path)) {
+        directories.push(child.path);
+        visibleChildren(child.path);
+      }
+    }
+  };
+  if (visible) visibleChildren("");
+  const refresh = (paths: readonly string[]) => {
+    for (const path of paths) void load(path, undefined, true);
+  };
+  useGoalFileChanges(scope, visible, directories, undefined, changes => refresh(changes.directories));
+  useEffect(() => { if (visible) void load("", undefined, pagesRef.current.has("")); }, [visible, load]);
   const expand = (keys: Set<Key>) => {
     setExpanded(keys);
     for (const key of keys) if (typeof key === "string" && !pagesRef.current.has(key)) void load(key);
   };
-  return { pages, expanded, expand, load };
+  return { pages, expanded, expand, load, refresh: () => refresh(directories) };
 }
 
 export function FileTree({ tree, selected, onChoose }: {
@@ -48,11 +84,11 @@ export function FileTree({ tree, selected, onChoose }: {
 }) {
   const { pages, expanded, expand, load } = tree;
   const footer = (path: string, state?: DirectoryState) => {
-    if (!state || state.loading) return <span role="status">Loading folder…</span>;
+    if (!state || (state.loading && !state.loaded)) return <span role="status">Loading folder…</span>;
     if (state.error) return <><span role="alert">{state.error}</span>
       <Button variant="ghost" size="sm" onClick={() => void load(path, state.stale ? undefined : state.nextCursor)}>
         {state.stale ? "Reload folder" : "Retry folder"}</Button></>;
-    if (state.nextCursor) return <Button variant="ghost" size="sm" onClick={() => void load(path, state.nextCursor)}>Load more files</Button>;
+    if (state.nextCursor) return <Button variant="ghost" size="sm" disabled={state.loading} onClick={() => void load(path, state.nextCursor)}>Load more files</Button>;
     if (!state.entries.length) return <span>Empty folder</span>;
     return null;
   };

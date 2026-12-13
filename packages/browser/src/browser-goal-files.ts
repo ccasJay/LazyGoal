@@ -1,12 +1,14 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import { Hono, type Context } from "hono";
+import { streamSSE } from "hono/streaming";
+import { posix } from "node:path";
 import { bodyLimit } from "hono/body-limit";
 import { browserGoalFileSaveInputBinding, type BrowserGoalDirectoryPage, type BrowserGoalFileEditor,
-    type BrowserGoalFileText, type BrowserGoalFunctionSource } from "../../web-contracts/src/index";
+    type BrowserGoalFileText, type BrowserGoalFunctionSource, type BrowserGoalFileInvalidation } from "../../web-contracts/src/index";
 import { hashSource } from "./archviewer/source-fingerprint";
 import { checkRelativePath, GoalFileError, GOAL_FILE_RECOVERY_DIRECTORY, GOAL_TEXT_MAX_BYTES,
-    listGoalDirectory, readGoalText, readWritableGoalText } from "./goal-file-reader";
+    listGoalDirectory, readGoalText, readWritableGoalText, watchGoalDirectory } from "./goal-file-reader";
 import { createGoalFileRecovery, serializeGoalFileEdit, type GoalFileEditorStorage } from "./goal-file-editor";
 
 /** 由宿主重新核对项目登记与 Goal 冻结执行根；绝对根仅留在服务端。 */
@@ -121,6 +123,100 @@ export function createBrowserGoalFiles(resolveRoot: (goalId: string) => Promise<
     };
     for (const kind of ["directory", "text", "function"] as const) routes.get(base + kind, context => read(context, kind));
     if (editor !== undefined) {
+        // 文件系统事件是短暂的重读提示，不进入 Goal 的持久事件流。
+        let fileSubscriptions = 0;
+        routes.get(base + "changes", async (context) => {
+            const goalId = context.req.param("goalId");
+            const query = new URL(context.req.url).searchParams;
+            const directories = query.getAll("directory");
+            const file = query.get("file") ?? undefined;
+            if (!goalId || !/^[A-Za-z0-9_-]{1,128}$/.test(goalId) || query.getAll("file").length > 1
+                || [...query.keys()].some(name => name !== "directory" && name !== "file")
+                || directories.length > 32 || new Set(directories).size !== directories.length
+                || (file === undefined && directories.length === 0)) {
+                return context.json({ error: "invalid_file_request" }, 400);
+            }
+            try {
+                for (const directory of directories) checkRelativePath(directory, true);
+                if (file !== undefined) checkRelativePath(file, false);
+                const source = await scopeFor(goalId);
+                if (fileSubscriptions >= 8) return context.json({ error: "file_read_unavailable" }, 503);
+                fileSubscriptions++;
+                const response = streamSSE(context, async (stream) => {
+                    const added = new Set<string>(directories);
+                    let refreshFile = file !== undefined;
+                    const parent = file === undefined ? undefined : posix.dirname(file) === "." ? "" : posix.dirname(file);
+                    const name = file === undefined ? undefined : posix.basename(file);
+                    const watches: Awaited<ReturnType<typeof watchGoalDirectory>>[] = [];
+                    let done = false;
+                    let wake: () => void = () => {};
+                    let debounce: ReturnType<typeof setTimeout> | undefined;
+                    let heartbeat: ReturnType<typeof setTimeout> | undefined;
+                    const release = () => {
+                        if (done) return;
+                        done = true;
+                        clearTimeout(debounce);
+                        clearTimeout(heartbeat);
+                        for (const watch of watches.splice(0)) watch.close();
+                        fileSubscriptions--;
+                        wake();
+                    };
+                    stream.onAbort(release);
+                    if (stream.aborted || context.req.raw.signal.aborted) { release(); return; }
+                    try {
+                        for (const directory of new Set([...directories, ...(parent === undefined ? [] : [parent])])) {
+                            if (done) return;
+                            const stop = await watchGoalDirectory(source.root, directory, (event, changed) => {
+                                if (done) return;
+                                if (changed !== null) {
+                                    if (changed.includes("/")) return;
+                                    try { checkRelativePath(changed, false); } catch { return; }
+                                }
+                                if (directories.includes(directory)) added.add(directory);
+                                // 有的平台用被移动目录的名称报告自身的变化。
+                                const directoryMoved = event === "rename" && changed === posix.basename(directory || source.root.path);
+                                if (directory === parent && (changed === name || changed === null || directoryMoved)) refreshFile = true;
+                                if (debounce === undefined && (added.size > 0 || refreshFile)) {
+                                    debounce = setTimeout(() => wake(), 150);
+                                }
+                            }, release);
+                            if (done) { stop.close(); return; }
+                            watches.push(stop);
+                        }
+                        while (!done) {
+                            clearTimeout(debounce);
+                            clearTimeout(heartbeat);
+                            debounce = undefined;
+                            const pending = new Promise<void>(resolve => { wake = resolve; });
+                            // 发布前重新确认仍是原 Goal 的执行目录。
+                            if ((await scopeFor(goalId)).scope !== source.scope
+                                || (await Promise.all(watches.map(watch => watch.valid()))).some(valid => !valid)
+                                || done) break;
+                            const change: BrowserGoalFileInvalidation = { directories: [...added], file: refreshFile };
+                            added.clear();
+                            refreshFile = false;
+                            if (change.directories.length > 0 || change.file) {
+                                await stream.writeSSE({ event: "invalidate", data: JSON.stringify(change) });
+                            } else {
+                                await stream.writeSSE({ event: "heartbeat", data: "" });
+                            }
+                            heartbeat = setTimeout(() => wake(), 15_000);
+                            await pending;
+                        }
+                    } catch {
+                        // 监听关闭或不可用时，客户端限频重查可见范围。
+                    } finally {
+                        release();
+                    }
+                });
+                response.headers.set("Cache-Control", "no-cache, no-transform");
+                response.headers.set("X-Accel-Buffering", "no");
+                return response;
+            } catch (error) {
+                return error instanceof GoalFileError ? context.json({ error: error.code }, error.status)
+                    : context.json({ error: "file_read_unavailable" }, 503);
+            }
+        });
         const edit = async (context: Context, operation: "read" | "save" | "previous") => {
             context.header("Cache-Control", "no-store");
             try {

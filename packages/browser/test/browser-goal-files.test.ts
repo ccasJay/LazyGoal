@@ -73,6 +73,49 @@ test("directory pages contain only direct children and reject stale and foreign 
     }
 }));
 
+test("Goal change hints cover repeated atomic replacements without publishing raw paths", { timeout: 8000 }, () => fixture(async home => {
+    const root = join(home, "project");
+    const data = join(home, "data");
+    await mkdir(join(root, "sub"), { recursive: true });
+    await mkdir(data);
+    await writeFile(join(root, "sub", "note.txt"), "one");
+    let allowed = true;
+    const { routes } = createBrowserGoalFiles(async () => allowed ? { ok: true, root } : { ok: false, error: "goal_root_unmounted" }, {
+        resolveDataDirectory: async () => data,
+        writeAtomic: async () => { throw new Error("A read-only subscription must not write."); },
+    });
+    const path = "/goals/a/files/changes?";
+    const request = (params: URLSearchParams) => routes.request(path + params);
+    for (const [directory, code] of [["../project", 400], [root, 400], [".git", 403]] as const) {
+        assert.equal((await request(new URLSearchParams({ directory }))).status, code);
+    }
+    const response = await request(new URLSearchParams([["directory", ""], ["directory", "sub"], ["file", "sub/note.txt"]]));
+    assert.equal(response.status, 200);
+    const reader = response.body!.getReader();
+    const hint = async () => {
+        const { value, done } = await reader.read();
+        assert.equal(done, false);
+        const data = new TextDecoder().decode(value);
+        assert.match(data, /event: invalidate/u);
+        assert.ok(!data.includes(root));
+        return JSON.parse(data.split("\n").find(line => line.startsWith("data: "))!.slice(6));
+    };
+    try {
+        assert.deepEqual(await hint(), { directories: ["", "sub"], file: true });
+        for (const text of ["two", "three"]) {
+            await writeFile(join(root, "sub", "replace.tmp"), text);
+            await rename(join(root, "sub", "replace.tmp"), join(root, "sub", "note.txt"));
+            assert.deepEqual(await hint(), { directories: ["sub"], file: true });
+            assert.equal(await readFile(join(root, "sub", "note.txt"), "utf8"), text);
+        }
+        allowed = false;
+        await writeFile(join(root, "create.txt"), "");
+        assert.equal((await reader.read()).done, true);
+    } finally {
+        await reader.cancel();
+    }
+}));
+
 test("text responses enforce type, strict UTF-8, size, protected names and regular file boundaries", async () => fixture(async root => {
     const { routes } = createBrowserGoalFiles(async () => ({ ok: true, root }));
     const base = "/goals/a/files/", get = (path: string) => routes.request(base + "text?" + new URLSearchParams({ path }));

@@ -4338,6 +4338,68 @@
       "role": "boundary-root"
     },
     {
+      "key": "web-contracts/src/wire#BrowserGoalFileInvalidation",
+      "declaration": "BrowserGoalFileInvalidation",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 3959
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "packages/browser/src/browser-goal-files.ts",
+        "apps/goal-board/src/api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.goal.files.invalidation"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserGoalFileInvalidation",
+        "declaredTypes": [
+          "BrowserGoalFileInvalidation"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "goal-file-invalidation-schema.ts",
+          "validator": "goal-file-invalidation-validator.mjs",
+          "validatorTypes": "goal-file-invalidation-validator.d.mts",
+          "manifest": "goal-file-invalidation-manifest.json",
+          "binding": "goal-file-invalidation-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserGoalFileInvalidation",
+          "dataTypeModule": "../wire",
+          "exportName": "browserGoalFileInvalidationBinding",
+          "names": {
+            "schema": "browserGoalFileInvalidationSchema",
+            "metadata": "browserGoalFileInvalidationMetadata",
+            "validator": "browserGoalFileInvalidationValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
       "key": "web-contracts/src/wire#BrowserGoalFileText",
       "declaration": "BrowserGoalFileText",
       "source": {

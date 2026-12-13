@@ -3955,6 +3955,14 @@ export interface BrowserGoalDirectoryPage {
     readonly nextCursor?: string;
 }
 
+/** 当前订阅对象可能已变，客户端须通过既有授权读取确认。 */
+export interface BrowserGoalFileInvalidation {
+    /** 需要重新查询的已订阅目录；不含新条目、正文或绝对路径。 @maxItems 32 */
+    readonly directories: readonly string[];
+    /** 当前订阅文件需要重新读取。 */
+    readonly file: boolean;
+}
+
 /**
  * 从指定 Goal 当前执行目录读取的、有界 UTF-8 文档；不是历史 Run 证据。
  * @example
