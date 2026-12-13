@@ -79,3 +79,4 @@ export { browserGoalFileSaveInputBinding } from "./generated/goal-file-save-inpu
 export { browserGoalFunctionSourceBinding } from "./generated/goal-function-source-binding";
 export { browserRunChangesBinding } from "./generated/run-changes-binding";
 export { browserRunChangeFileBinding } from "./generated/run-change-file-binding";
+export { browserGoalVerificationBinding } from "./generated/goal-verification-binding";

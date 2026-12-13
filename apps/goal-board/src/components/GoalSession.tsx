@@ -45,6 +45,7 @@ import { MessageComposer, CurrentModelControl, SupervisorIndicator, ThinkingEffo
 import { PendingGoalFeedback, RunFeedback } from "./RunFeedback";
 import { SessionMetricsBar } from "./SessionMetricsBar";
 import { GoalMessageQueue } from "./GoalMessageQueue";
+import { GoalVerificationPanel } from "./GoalVerificationPanel";
 import { useQueue } from "../hooks/useQueue";
 import { ContextWindowIndicator } from "./ContextWindowIndicator";
 import { ContinuationComposer } from "./ContinuationComposer";
@@ -722,6 +723,9 @@ export function GoalSession({
               {liveRecovery.error !== undefined && <span>{liveRecovery.error}</span>}
             </div>
           )}
+          {desktop && projectId !== "" && <GoalVerificationPanel key={`${projectId}:${session.goalId}`}
+            projectId={projectId} goalId={session.goalId} runId={session.currentRunId} runStatus={session.runStatus}
+            sessionConfirmed={connection.allowsNewDecisions && sessionError === null} onOpenTrajectory={onOpenTrajectory} />}
           <div className="session-tab-panel">
               <SessionBoundary label="Activity view" onReload={() => void refreshSelectedSession()}>
                 <div className="timeline-region">

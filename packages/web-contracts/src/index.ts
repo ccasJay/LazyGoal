@@ -279,3 +279,5 @@ export type { BrowserGoalDirectoryPage, BrowserGoalFileEditor, BrowserGoalFileSa
 export { browserGoalDirectoryPageBinding, browserGoalFileEditorBinding, browserGoalFileSaveInputBinding, browserGoalFileTextBinding, browserGoalFunctionSourceBinding } from "./bindings";
 export type { BrowserRunChanges, BrowserRunChangeFile } from "./wire";
 export { browserRunChangesBinding, browserRunChangeFileBinding } from "./bindings";
+export { browserGoalVerificationBinding } from "./generated/goal-verification-binding";
+export type { BrowserGoalVerification } from "./wire";

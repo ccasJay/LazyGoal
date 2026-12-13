@@ -10,6 +10,7 @@ import {
   browserControlReceiptBinding,
   browserCreateSessionResultBinding,
   browserGoalListBinding,
+  browserGoalVerificationBinding,
   browserGoalEventBinding,
   browserGoalSessionEnvelopeBinding,
   browserGoalSessionStateEnvelopeBinding,
@@ -94,6 +95,8 @@ import {
   type SessionMetricsSnapshot,
 } from "../../../packages/web-contracts/src/index";
 import { apiUrl, projectApiPath, readAccessToken } from "./api-connection";
+
+export const PROJECT_FILE_SAVED = "lazygoal:project-file-saved";
 import { readSseMessages } from "./sse";
 import { isStopIntent, matchesStopReceipt, STOP_SUBMIT_TIMEOUT_MS } from "./control/stop-intent";
 
@@ -306,6 +309,11 @@ export const browserApi = {
     return requestContract(projectApiPath(projectId, url), browserRunChangeFileBinding, signal, { cache: "no-store" }, undefined,
       data => data.goalId === goalId && data.runId === runId && data.committedThroughSequence === through && data.path === path);
   },
+  goalVerification(projectId: string, goalId: string, runId: string, signal?: AbortSignal) {
+    const path = projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/verification`);
+    return requestContract(path, browserGoalVerificationBinding, signal, { cache: "no-store" }, undefined,
+      data => data.goalId === goalId && data.currentRunId === runId);
+  },
   goalFileText(projectId: string, goalId: string, path: string, signal?: AbortSignal) {
     return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/text?${new URLSearchParams({ path })}`), browserGoalFileTextBinding, signal, { cache: "no-store" });
   },
@@ -315,6 +323,11 @@ export const browserApi = {
   saveGoalFile(projectId: string, goalId: string, path: string, input: BrowserGoalFileSaveInput) {
     return requestContract(projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/files/editor?${new URLSearchParams({ path })}`), browserGoalFileEditorBinding, undefined, {
       method: "PUT", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify(input),
+    }).then(saved => {
+      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+        window.dispatchEvent(new CustomEvent(PROJECT_FILE_SAVED, { detail: projectId }));
+      }
+      return saved;
     });
   },
   goalFilePrevious(projectId: string, goalId: string, path: string, signal?: AbortSignal) {

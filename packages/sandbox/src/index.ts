@@ -90,3 +90,5 @@ export {
     type VerifiedWorkspaceEntry,
     type VerifiedWorkspaceRoot,
 } from "./verified-workspace-entry";
+
+export { readVerificationWorkspace, type VerificationWorkspace } from "./verification-workspace";

@@ -3983,3 +3983,72 @@ export interface BrowserRunChangeFile {
     readonly before: string | null;
     readonly after: string | null;
 }
+
+/**
+ * 用户明确要求的测试及其已提交执行证据。与 Run 生命周期无关；不包含模型自述、原始输出或工作区印记。
+ *
+ * @example
+ * ```ts
+ * const { requirements } = await api.goalVerification(goalId);
+ * ```
+ */
+export interface BrowserGoalVerification {
+    /** @pattern \S */
+    readonly goalId: string;
+    /** @pattern \S */
+    readonly currentRunId: string;
+    /** 较早的 Run 已被预算裁剪或部分轨迹无法读取，不能把缺证当成未曾执行。 */
+    readonly historyPartial: boolean;
+    /**
+     * 尚适用的用户要求，及在当前工作区能够确认和不能确认的部分。
+     *
+     * @maxItems 16
+     */
+    readonly requirements: readonly {
+        readonly id: string;
+        /** @asType integer */
+        readonly requestedRunNumber: number;
+        /** @maxItems 16 */
+        readonly scopes: readonly string[];
+        readonly status: "passed" | "failed" | "unverified";
+        readonly reason: "not_run" | "partial_scope" | "output_incomplete" | "workspace_changed"
+            | "workspace_unavailable" | "scope_unspecified" | "history_partial" | null;
+        readonly unverifiedScopes: readonly string[];
+    }[];
+    /**
+     * 由实际 Bash 启动、结束和提交 Observation 绑定的有界历史。工作区过期不会篡改历史结果。
+     *
+     * @maxItems 12
+     */
+    readonly evidence: readonly {
+        readonly runId: string;
+        /** @asType integer */
+        readonly runNumber: number;
+        /** @asType integer */
+        readonly sequence: number;
+        /** 记录所在 Run 的提交水位，定位 Trajectory 时不可替换为当前 Run 的值。 @asType integer */
+        readonly watermark: number;
+        /** @maxLength 2048 */
+        readonly command: string;
+        /** @maxItems 32 */
+        readonly paths: readonly string[];
+        /** @asType integer */
+        readonly exitCode: number;
+        /** 当前工作区与当时执行的文件版本一致。 */
+        readonly current: boolean;
+        readonly counts: {
+            /** @asType integer */
+            readonly tests: number;
+            /** @asType integer */
+            readonly passed: number;
+            /** @asType integer */
+            readonly failed: number;
+            /** @asType integer */
+            readonly skipped: number;
+            /** @asType integer */
+            readonly cancelled: number;
+            /** @asType integer */
+            readonly todo: number;
+        } | null;
+    }[];
+}

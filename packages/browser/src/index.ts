@@ -135,3 +135,5 @@ export {
     listBoundedDirectories, readGoalText, type BoundGoalFileRoot,
 } from "./goal-file-reader";
 export { createBrowserSkillRoutes } from "./browser-skills";
+
+export { createBrowserGoalVerificationRoutes } from "./browser-goal-verification";
