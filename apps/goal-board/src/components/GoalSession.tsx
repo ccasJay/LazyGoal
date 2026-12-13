@@ -48,7 +48,6 @@ import { SessionMetricsBar } from "./SessionMetricsBar";
 import { GoalMessageQueue } from "./GoalMessageQueue";
 import { GoalVerificationPanel } from "./GoalVerificationPanel";
 import { useQueue } from "../hooks/useQueue";
-import { ContextWindowIndicator } from "./ContextWindowIndicator";
 import { ContinuationComposer } from "./ContinuationComposer";
 import { ResumeRunButton, RunRecoveryActions, RunRecoveryRow } from "./RunRecoveryControls";
 import { DeleteGoalButton } from "./DeleteGoalButton";
@@ -671,7 +670,6 @@ export function GoalSession({
                   </>
                 }
                 sendControls={desktop && <>
-                  <div className="desktop-context-slot" />
                   <div className="desktop-model-slot">
                     <CurrentModelControl label={draftStartRecovery?.modelId ?? draftModelName} unavailable={draftModelError !== null} enabled={!commandBusy && !draftStartRecovery}
                       onClick={() => setModelPickerTarget({ kind: "draft" })} />
@@ -950,7 +948,6 @@ export function GoalSession({
               {!desktop && waitingArea.interaction && (
                 <div className="composer-extra-controls">
                   {renderPermissionControl(true)}
-                  <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
                   <CurrentModelControl
                     label={currentModelName}
                     enabled={canSwitchCurrentModel && !stopPreventsDecisions && !commandBusy && sessionError === null}
@@ -970,7 +967,6 @@ export function GoalSession({
                       {session.supervisor === true && (
                         <SupervisorIndicator busy runStatus={session.runStatus} onRelease={() => void releaseSupervisor()} />
                       )}
-                      <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
                       {thinkingEffortControl}
                       <CurrentModelControl
                         label={currentModelName}
@@ -993,7 +989,6 @@ export function GoalSession({
                       {session.supervisor === true && (
                         <SupervisorIndicator busy runStatus={session.runStatus} onRelease={() => void releaseSupervisor()} />
                       )}
-                      <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
                       {thinkingEffortControl}
                       <CurrentModelControl label={retainedModelLabel} enabled={false} />
                       <div className="composer-recover-actions">
@@ -1039,7 +1034,6 @@ export function GoalSession({
                         {session.supervisor === true && (
                           <SupervisorIndicator busy runStatus={session.runStatus} onRelease={() => void releaseSupervisor()} />
                         )}
-                        <ContextWindowIndicator state={metricsByGoal[session.goalId]} />
                         {thinkingEffortControl}
                         <CurrentModelControl label={retainedModelLabel} enabled={false} />
                         <RunRecoveryActions
@@ -1061,7 +1055,6 @@ export function GoalSession({
                 <RunRecoveryRow
                   resume={workbench.resume}
                   busy={commandBusy || (startBlocked && unverifiedActions.some(action => action.actionId === "resume"))}
-                  metrics={metricsByGoal[session.goalId]}
                   modelLabel={currentModelName}
                   startBlocked={startBlocked}
                   chooseModel={startBlocked && !session.currentModelId && canSwitchCurrentModel
@@ -1086,7 +1079,6 @@ export function GoalSession({
                   sessionUnreadable={sessionError !== null}
                   canSwitchModel={canSwitchCurrentModel}
                   modelLabel={currentModelName}
-                  metrics={metricsByGoal[session.goalId]}
                   thinkingEffort={thinkingEffortControl}
                   draft={continuationText}
                   onDraftChange={setContinuationText}
@@ -1104,7 +1096,6 @@ export function GoalSession({
                   textareaRef={continuationTextareaRef}
                 />
               )}
-              {!desktop && <SessionMetricsBar state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />}
               {desktop && (
                 <div className="desktop-composer" key={session.goalId}>
                   {questionPopover && waitingInteraction}
@@ -1176,7 +1167,6 @@ export function GoalSession({
                       {session.supervisor === true && <SupervisorIndicator compact busy={commandBusy} runStatus={session.runStatus} onRelease={() => void releaseSupervisor()} />}
                     </>}
                     sendControls={<>
-                      <div className="desktop-context-slot"><ContextWindowIndicator state={metricsByGoal[session.goalId]} /></div>
                       <div className="desktop-model-slot">
                         <CurrentModelControl label={retainedModelLabel}
                           enabled={canSwitchCurrentModel && !stopPreventsDecisions && !commandBusy && connection.allowsNewDecisions && sessionError === null}
@@ -1195,7 +1185,7 @@ export function GoalSession({
                   />
                 </div>
               )}
-              {desktop && <SessionMetricsBar state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />}
+              <SessionMetricsBar key={`metrics-${session.goalId}`} state={metricsByGoal[session.goalId]} runStatus={session.runStatus} />
           </div>
         </>
       )}

@@ -11,10 +11,8 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { Button } from "./ui/button";
-import { ContextWindowIndicator } from "./ContextWindowIndicator";
 import { CurrentModelControl } from "./MessageComposer";
 import { workbenchReasonText, type WorkbenchAction } from "../workbench-actions";
-import type { MetricsState } from "../types";
 
 /**
  * 恢复 Run 的统一按钮。
@@ -128,7 +126,6 @@ export function RunRecoveryActions({
 export function RunRecoveryRow({
   resume,
   busy,
-  metrics,
   modelLabel,
   startBlocked = false,
   chooseModel,
@@ -137,7 +134,6 @@ export function RunRecoveryRow({
 }: {
   readonly resume: WorkbenchAction;
   readonly busy: boolean;
-  readonly metrics?: MetricsState;
   readonly modelLabel: string;
   readonly startBlocked?: boolean;
   readonly chooseModel?: () => void;
@@ -147,7 +143,6 @@ export function RunRecoveryRow({
   return (
     <div className="composer-recover-row">
       <div className="composer-extra-controls">
-        <ContextWindowIndicator state={metrics} />
         <CurrentModelControl label={modelLabel} enabled={chooseModel !== undefined && resume.available && !busy} onClick={chooseModel} />
       </div>
       <div className="composer-recover-actions">

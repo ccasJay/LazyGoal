@@ -1,9 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import type { BrowserGoalSessionState, BrowserSkillSelection } from "../../../../packages/web-contracts/src/index";
 import type { ComposerSkillControls } from "../composer-skills";
-import type { MetricsState } from "../types";
 import { workbenchReasonText, type WorkbenchAction } from "../workbench-actions";
-import { ContextWindowIndicator } from "./ContextWindowIndicator";
 import { CurrentModelControl, MessageComposer, SupervisorIndicator, type ComposerMode } from "./MessageComposer";
 
 /**
@@ -27,7 +25,6 @@ export function ContinuationComposer({
   sessionUnreadable,
   canSwitchModel,
   modelLabel,
-  metrics,
   thinkingEffort,
   draft,
   onDraftChange,
@@ -51,7 +48,6 @@ export function ContinuationComposer({
   readonly sessionUnreadable: boolean;
   readonly canSwitchModel: boolean;
   readonly modelLabel: string;
-  readonly metrics?: MetricsState;
   readonly thinkingEffort: ReactNode;
   readonly draft: string;
   readonly onDraftChange: React.Dispatch<React.SetStateAction<string>>;
@@ -92,7 +88,6 @@ export function ContinuationComposer({
       sendControls={
         <>
           {supervisor && <SupervisorIndicator busy={busy} runStatus={session.runStatus} onRelease={onReleaseSupervisor} />}
-          <ContextWindowIndicator state={metrics} />
           {thinkingEffort}
           <CurrentModelControl
             label={modelLabel}

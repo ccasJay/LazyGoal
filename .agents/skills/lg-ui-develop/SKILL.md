@@ -15,6 +15,7 @@ description: 开发或审查 LazyGoal Desktop 界面、让外部 Agent 像用户
 
 ## 实现与轻量检查
 
+- 界面文案以简洁为先：优先用短标签、状态和动作名表达含义。不加重复说明段、浮层脚注，也不默认用提示气泡补充说明。保留必要的警告、错误、授权和无障碍信息；影响理解的限定词放进对应标签。
 - 界面在 `apps/goal-board/src`，原生窗口和进程启动在 `apps/desktop/src-tauri`。业务交互沿 [Desktop API 对齐表](../../../apps/goal-server/notes/desktop-api.md) 找到对应的宿主或项目端口。
 - 改动界面后使用 Goal Board 自带的 TypeScript 做轻量检查。涉及原生宿主或 sidecar 时，按改动运行相关 Rust 或 Desktop HTTP 测试。完整窗口验收集中在候选稳定后执行。
 
