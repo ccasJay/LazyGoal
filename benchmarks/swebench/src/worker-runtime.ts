@@ -21,8 +21,8 @@ import {
 } from "../../../packages/tools/src/index.js";
 import { JsonFileBenchmarkPersistenceAdapter } from "../../src/file-persistence-adapter.js";
 import { HeadlessCompositionRoot, type HeadlessEpisodeResult } from "../../src/headless-composition-root.js";
-import { validatePromptEvaluationProfile } from "../../src/prompt-evaluation/profile.js";
-import { normalizeTemplateOverrides } from "../../src/prompt-evaluation/template-overrides.js";
+import { validatePromptEvaluationProfile } from "../../../prompt-evaluation/engine/profile.js";
+import { normalizeTemplateOverrides } from "../../../prompt-evaluation/engine/template-overrides.js";
 import {
     AcpTrajectoryStore,
     cancelledAcpResult,

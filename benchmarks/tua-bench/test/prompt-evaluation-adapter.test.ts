@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import type { IsolatedEnvironment } from "../../src/isolated-environment.js";
-import type { PromptEvaluationTaskInput } from "../../src/prompt-evaluation/runner.js";
+import type { PromptEvaluationTaskInput } from "../../../prompt-evaluation/engine/runner.js";
 import { TuaBenchPromptEvaluationAdapter } from "../src/prompt-evaluation-adapter.js";
 import { TUA_BENCH_WORKER_PROFILE } from "../src/worker-entry.js";
 import type { TuaBenchManifest, TuaBenchTaskDefinition } from "../src/types.js";

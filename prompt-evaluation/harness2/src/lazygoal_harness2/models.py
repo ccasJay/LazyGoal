@@ -174,7 +174,8 @@ class Harness2RunRequest:
     agent_model_id: str
     editor_model_config_id: str
     editor_model_id: str
-    base_profile_id: str = "swebench-acp-profile"
+    holdout_task_ids: tuple[str, ...]
+    base_profile_id: str = "lazygoal-decide"
     max_iterations: int = 3
     proposals_per_iteration: int = 2
     max_concurrency: int = 1
@@ -188,14 +189,26 @@ class Harness2RunRequest:
         if protocol != HARNESS2_RUN_PROTOCOL:
             raise ValueError(f"Unsupported Harness2 protocol: {protocol!r}")
         benchmark = raw.get("benchmark") or {}
-        benchmark_id = str(benchmark.get("id", "swebench"))
+        benchmark_id = benchmark.get("id")
+        if not isinstance(benchmark_id, str) or not benchmark_id.strip():
+            raise ValueError("Harness2 request requires benchmark.id")
         manifest_path = str(benchmark.get("manifestPath", "")).strip()
         if not manifest_path:
             raise ValueError("Harness2 request requires benchmark.manifestPath")
-        train_ids = tuple(str(x) for x in benchmark.get("trainTaskIds") or benchmark.get("taskIds") or [])
-        if not train_ids:
-            raise ValueError("Harness2 request requires non-empty benchmark.trainTaskIds or benchmark.taskIds")
-        val_ids = tuple(str(x) for x in benchmark.get("validationTaskIds") or train_ids)
+
+        def partition(key: str) -> tuple[str, ...]:
+            values = benchmark.get(key)
+            if not isinstance(values, list) or not values or any(
+                not isinstance(item, str) or not item.strip() for item in values
+            ) or len(set(values)) != len(values):
+                raise ValueError(f"Harness2 request requires unique, non-empty benchmark.{key}")
+            return tuple(values)
+
+        train_ids = partition("trainTaskIds")
+        val_ids = partition("validationTaskIds")
+        holdout_ids = partition("holdoutTaskIds")
+        if len(set(train_ids + val_ids + holdout_ids)) != len(train_ids + val_ids + holdout_ids):
+            raise ValueError("Harness2 train, validation and holdout tasks must not overlap")
 
         agent_model = raw.get("agentModel") or raw.get("model") or {}
         agent_config_id = str(agent_model.get("configId", "default")).strip()
@@ -229,11 +242,12 @@ class Harness2RunRequest:
             manifest_path=manifest_path,
             train_task_ids=train_ids,
             validation_task_ids=val_ids,
+            holdout_task_ids=holdout_ids,
             agent_model_config_id=agent_config_id,
             agent_model_id=agent_model_id,
             editor_model_config_id=editor_config_id,
             editor_model_id=editor_model_id,
-            base_profile_id=str(raw.get("baseProfileId", "swebench-acp-profile")),
+            base_profile_id=str(raw.get("baseProfileId", "lazygoal-decide")),
             max_iterations=max_iterations,
             proposals_per_iteration=proposals_per_iteration,
             max_concurrency=max_concurrency,
@@ -253,6 +267,7 @@ class Harness2RunRequest:
                 "manifestPath": self.manifest_path,
                 "trainTaskIds": list(self.train_task_ids),
                 "validationTaskIds": list(self.validation_task_ids),
+                "holdoutTaskIds": list(self.holdout_task_ids),
             },
             "agentModel": {
                 "configId": self.agent_model_config_id,

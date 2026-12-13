@@ -17,23 +17,6 @@ MUTABLE_TEMPLATE_SOURCE_PATHS: dict[str, str] = {
     "run-mode@1": "packages/prompt-bundle/src/prompting/run-mode@1.njk",
 }
 
-DEFAULT_SWEBENCH_BASE_PROFILE: dict[str, Any] = {
-    "id": "swebench-acp-profile",
-    "name": "SWE-bench ACP container",
-    "description": "Deterministic four-tool profile rooted at /testbed.",
-    "systemPrompt": (
-        "You are a software engineer working only in /testbed. "
-        "Use the authorized tools to resolve the issue and verify the change."
-    ),
-    "instructions": [
-        "Use read_file, write_file, edit_file, and bash only; all paths are relative to /testbed. Search repository content with bash: diagnose LAZYGOAL_SEARCH_BACKEND first, then bundled rg, system grep -R, and find -print0 | xargs -0 awk fallback.",
-        "Do not access model configuration, credentials, or files outside /testbed.",
-        "Complete only after the repository change is ready and relevant verification has run.",
-    ],
-    "toolIds": ["read_file", "write_file", "edit_file", "bash"],
-}
-
-
 def compute_prompt_sha256(
     system_prompt: str,
     instructions: tuple[str, ...] | list[str],
@@ -74,7 +57,10 @@ class HarnessWorkspace:
         base_profile: dict[str, Any] | None = None,
     ) -> None:
         self.repo_root = repo_root.resolve()
-        self.base_profile = dict(base_profile or DEFAULT_SWEBENCH_BASE_PROFILE)
+        profile_path = self.repo_root / "prompt-evaluation" / "tasksets" / "base-profile.json"
+        self.base_profile = dict(
+            json.loads(profile_path.read_text(encoding="utf-8")) if base_profile is None else base_profile
+        )
         self.base_templates: dict[str, str] = self._load_base_templates()
 
     def _load_base_templates(self) -> dict[str, str]:
@@ -101,7 +87,7 @@ class HarnessWorkspace:
             template_overrides={},
             parent_candidate_id=None,
             scope="composed",
-            hypothesis="Baseline unmodified Prompt Bundle and SWE-bench AgentProfile.",
+            hypothesis="Baseline unmodified Prompt Bundle and frozen evaluation AgentProfile.",
         )
 
     def resolve_effective_templates(self, candidate: Harness2Candidate) -> dict[str, str]:

@@ -233,7 +233,7 @@ class LifecycleController:
             self.workspace_root = Path(workspace_root).resolve()
         else:
             repo_root = Path(__file__).resolve().parents[4]
-            if (repo_root / "packages").is_dir() and (repo_root / "benchmarks").is_dir():
+            if (repo_root / "packages").is_dir() and (repo_root / "bin" / "lazygoal.cjs").is_file():
                 self.workspace_root = repo_root
             else:
                 self.workspace_root = Path.cwd().resolve()

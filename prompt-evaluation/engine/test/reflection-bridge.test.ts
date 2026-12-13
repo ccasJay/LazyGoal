@@ -12,7 +12,7 @@ import {
     parseAndValidateReflectRequest,
     redactSensitiveString,
     GEPA_REFLECTION_OUTPUT_MAX_CHARS,
-} from "../../src/prompt-evaluation/reflection-bridge.js";
+} from "../reflection-bridge.js";
 
 class MockReflectionLLMAdapter implements LLMAdapter {
     public readonly receivedRequests: LLMRequest[] = [];

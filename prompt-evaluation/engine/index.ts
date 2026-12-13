@@ -16,6 +16,7 @@ export type {
     PromptEvaluationRequestErrorCode,
     PromptEvaluationRequestParseOptions,
     PromptEvaluationRequestV1,
+    PromptEvaluationStageError,
     PromptEvaluationResultV1,
     PromptEvaluationStatus,
     PromptEvaluationTaskResult,

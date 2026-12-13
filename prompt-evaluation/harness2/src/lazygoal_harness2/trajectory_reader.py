@@ -96,7 +96,7 @@ def load_evaluation_trajectories(result_json_path: str | Path) -> CandidateEvalu
                 item.get("metricScore", 1.0 if status == "passed" else 0.0),
             )
         )
-        zero_fault_pass = bool(health.get("zeroFaultPass", status == "passed"))
+        zero_fault_pass = bool(committed_events and health.get("zeroFaultPass") is True)
         call_error_rate = float(health.get("callErrorRate", 0.0 if zero_fault_pass else 1.0))
         repair_count = int(health.get("repairCount", 0))
         stage_rejection_count = int(health.get("stageRejectionCount", 0))
@@ -125,6 +125,8 @@ def load_evaluation_trajectories(result_json_path: str | Path) -> CandidateEvalu
             trajectory_path=str(trajectory_dir) if trajectory_dir else None,
             patch_path=domain.get("patchPath"),
         )
+        if not task_id or task_id in tasks_map:
+            raise ValueError("Prompt Evaluation returned invalid or duplicate task identity")
         tasks_map[task_id] = summary
         total_score += runtime_score
         if zero_fault_pass:
@@ -134,7 +136,9 @@ def load_evaluation_trajectories(result_json_path: str | Path) -> CandidateEvalu
         total_tool_faults += tool_fault_count
         total_terminal_faults += terminal_fault_count
 
-    count = max(1, len(tasks_map))
+    if not tasks_map:
+        raise ValueError("Prompt Evaluation returned no scored tasks")
+    count = len(tasks_map)
     total_faults = (
         total_repairs
         + total_stage_rejections

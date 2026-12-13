@@ -4,13 +4,13 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { LLMAdapter } from "../../../packages/llm-core/src/index.js";
-import { runPromptEvaluationCli } from "../../src/prompt-evaluation/cli.js";
-import type { PromptEvaluationEventV1 } from "../../src/prompt-evaluation/protocol.js";
-import { readPromptEvaluationResult } from "../../src/prompt-evaluation/result-recorder.js";
+import { runPromptEvaluationCli } from "../../../prompt-evaluation/engine/cli.js";
+import type { PromptEvaluationEventV1 } from "../../../prompt-evaluation/engine/protocol.js";
+import { readPromptEvaluationResult } from "../../../prompt-evaluation/engine/result-recorder.js";
 import {
     PromptEvaluationBenchmarkRegistry,
     type PromptEvaluationBenchmarkAdapter,
-} from "../../src/prompt-evaluation/runner.js";
+} from "../../../prompt-evaluation/engine/runner.js";
 import { buildBenchmarkWorker } from "../../src/worker-builder.js";
 import { resolveBenchmarkHomePaths } from "../../src/default-paths.js";
 import {

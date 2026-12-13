@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { LLMAdapter } from "../../../packages/llm-core/src/index.js";
-import type { AgentProfile } from "../../../packages/runtime/src/agent-profile.js";
-import type { PromptEvaluationRequestV1 } from "../../src/prompt-evaluation/protocol.js";
+import type { AgentProfile } from "../../../packages/runtime/src/index.js";
+import type { PromptEvaluationRequestV1 } from "../protocol.js";
 import {
     PromptEvaluationBenchmarkRegistry,
     PromptEvaluationRunner,
     PromptEvaluationRunnerError,
     type PromptEvaluationBenchmarkAdapter,
     type PromptEvaluationTaskInput,
-} from "../../src/prompt-evaluation/runner.js";
+} from "../runner.js";
 
 interface FixtureTask {
     readonly id: string;
@@ -50,8 +50,8 @@ function createAdapter(
         readonly status: "passed" | "failed" | "infrastructure_error" | "cancelled";
         readonly domainResult: { readonly won?: boolean; readonly correct?: boolean } | null;
         readonly attemptPath: string | null;
-        readonly artifactLocator: import("../../src/headless-composition-root.js").BenchmarkPersistenceLocator | null;
-        readonly errors: readonly import("../../src/attempt-recorder.js").BenchmarkAttemptError[];
+        readonly artifactLocator: import("../protocol.js").PromptEvaluationArtifactLocator | null;
+        readonly errors: readonly import("../protocol.js").PromptEvaluationStageError[];
     }>,
 ): PromptEvaluationBenchmarkAdapter<FixtureTask, { readonly won?: boolean; readonly correct?: boolean }> {
     return {

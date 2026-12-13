@@ -5,13 +5,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 
+import { readModelMessageText } from "../../../packages/llm-core/src/index.js";
 import type { LLMAdapter, LLMRequest, LLMResponse } from "../../../packages/llm-core/src/index.js";
 import { blockResponse, textResponse } from "../../../packages/llm-core/test/response-fixtures";
 import {
     runGepaReflectCli,
     parseAndValidateReflectRequest,
     redactSensitiveString,
-} from "../../src/prompt-evaluation/reflection-bridge.js";
+} from "../reflection-bridge.js";
 
 class MockReflectionLLMAdapter implements LLMAdapter {
     public readonly receivedRequests: LLMRequest[] = [];
@@ -192,7 +193,7 @@ test("[Adversarial] Prompt 格式变异：2MB 边界截断与超限防御", asyn
     });
     assert.equal(codeExact, 0);
     assert.equal(outputsExact.length, 1);
-    assert.equal(mockAdapter.receivedRequests[0]!.messages[0]!.content.length, paddingSize);
+    assert.equal(readModelMessageText(mockAdapter.receivedRequests[0]!.messages[0]!).length, paddingSize);
 });
 
 // =========================================================================

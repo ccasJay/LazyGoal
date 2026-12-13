@@ -12,11 +12,11 @@ import {
 import type {
     PromptEvaluationBenchmarkAdapter,
     PromptEvaluationTaskInput,
-} from "../../src/prompt-evaluation/runner.js";
+} from "../../../prompt-evaluation/engine/runner.js";
 import type {
     PromptEvaluationArtifactLocator,
     PromptEvaluationTaskResult,
-} from "../../src/prompt-evaluation/protocol.js";
+} from "../../../prompt-evaluation/engine/protocol.js";
 import {
     requireSuccess,
     runProcess,

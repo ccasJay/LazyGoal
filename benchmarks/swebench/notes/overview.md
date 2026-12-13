@@ -114,7 +114,7 @@ SIGINT/SIGTERM 清理本次容器并保存已有产物，但不支持从 Goal Sn
 ## Prompt Evaluation 与 Runtime 错误率评分
 
 [`SwebenchPromptEvaluationAdapter`](../src/prompt-evaluation-adapter.ts) 将 SWE-bench 接入
-`lazygoal eval prompt`。Worker 启动时通过 [`buildVerifiedPromptBundleRenderer`](../../src/prompt-evaluation/template-overrides.ts)
+`lazygoal eval prompt`。Worker 启动时通过 [`buildVerifiedPromptBundleRenderer`](../../../prompt-evaluation/engine/template-overrides.ts)
 将宿主 ACP `sessionMeta.templateOverrides` 动态合并入内嵌的 10 个默认 Prompt Bundle 模板资产，免重打包编译
 `PromptBundleRenderer`。单题结束后，[`scoreSwebenchPersistedTrajectory`](../src/runtime-error-scorer.ts)
 从回收的已提交 Trajectory 中统计模型修复反馈（`model_repair_feedback_recorded`）、阶段驳回

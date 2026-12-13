@@ -137,29 +137,29 @@ export {
     PromptEvaluationRequestError,
     parsePromptEvaluationRequest,
     readPromptEvaluationRequest,
-} from "./prompt-evaluation/index.js";
+} from "../../prompt-evaluation/engine/index.js";
 export {
     PromptEvaluationProfileError,
     derivePromptEvaluationProfile,
     fingerprintPromptEvaluationCandidate,
     validatePromptEvaluationProfile,
-} from "./prompt-evaluation/index.js";
+} from "../../prompt-evaluation/engine/index.js";
 export type {
     PromptEvaluationProfileErrorCode,
     PromptEvaluationPromptFingerprint,
-} from "./prompt-evaluation/index.js";
+} from "../../prompt-evaluation/engine/index.js";
 export {
     PromptEvaluationBenchmarkRegistry,
     PromptEvaluationRunner,
     PromptEvaluationRunnerError,
-} from "./prompt-evaluation/index.js";
+} from "../../prompt-evaluation/engine/index.js";
 export type {
     PromptEvaluationBenchmarkAdapter,
     PromptEvaluationRunOptions,
     PromptEvaluationRunnerDependencies,
     PromptEvaluationRunnerErrorCode,
     PromptEvaluationTaskInput,
-} from "./prompt-evaluation/index.js";
+} from "../../prompt-evaluation/engine/index.js";
 export type {
     PromptEvaluationArtifactLocator,
     PromptEvaluationBenchmarkId,
@@ -175,12 +175,12 @@ export type {
     PromptEvaluationStatus,
     PromptEvaluationTaskResult,
     PromptEvaluationTaskStatus,
-} from "./prompt-evaluation/index.js";
+} from "../../prompt-evaluation/engine/index.js";
 export {
     PromptEvaluationResultRecorder,
     parsePromptEvaluationResult,
     readPromptEvaluationResult,
-} from "./prompt-evaluation/index.js";
+} from "../../prompt-evaluation/engine/index.js";
 export {
     runPromptEvaluationCli,
     type PromptEvaluationCliOptions,
@@ -192,4 +192,4 @@ export {
     normalizeTemplateOverrides,
     type MutablePromptTemplateId,
     type PromptTemplateOverrideErrorCode,
-} from "./prompt-evaluation/index.js";
+} from "../../prompt-evaluation/engine/index.js";

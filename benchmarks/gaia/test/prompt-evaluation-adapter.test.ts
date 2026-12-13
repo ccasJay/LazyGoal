@@ -8,7 +8,7 @@ import type { LLMAdapter } from "../../../packages/llm-core/src/index.js";
 import type { AgentProfile } from "../../../packages/runtime/src/agent-profile.js";
 import { readBenchmarkAttempt } from "../../src/attempt-recorder.js";
 import type { IsolatedEnvironment } from "../../src/isolated-environment.js";
-import { fingerprintPromptEvaluationCandidate } from "../../src/prompt-evaluation/profile.js";
+import { fingerprintPromptEvaluationCandidate } from "../../../prompt-evaluation/engine/profile.js";
 import {
     GAIA_DEFAULT_MAX_STEPS,
     GAIA_WORKER_PROFILE,

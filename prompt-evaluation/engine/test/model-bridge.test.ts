@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 
-import { runGepaResolveModelsCli } from "../../src/prompt-evaluation/model-bridge.js";
+import { runGepaResolveModelsCli } from "../model-bridge.js";
 
 const SETTINGS = `{
   "providers": {

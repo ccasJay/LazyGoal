@@ -5,18 +5,18 @@ import type {
     ModelDynamicContext,
     ModelInferenceView,
     PromptContext,
-} from "../../../packages/model-view/src/index.js";
+} from "../../packages/model-view/src/index.js";
 import {
     DEFAULT_PROMPT_BUNDLE_MANIFEST,
     DEFAULT_PROMPT_TEMPLATE_ASSETS,
     createDefaultDynamicSectionRegistry,
-} from "../../../packages/prompt-bundle/src/index.js";
+} from "../../packages/prompt-bundle/src/index.js";
 import {
     createPromptBundleRenderer,
     normalizeNewlines,
     type PromptBundleRenderer,
     type PromptTemplateDefinition,
-} from "../../../packages/prompt-renderer/src/index.js";
+} from "../../packages/prompt-renderer/src/index.js";
 
 /** 允许外部优化器在 Prompt Evaluation 中覆盖的框架模板 ID 集合。 */
 export const MUTABLE_PROMPT_TEMPLATE_IDS = Object.freeze([
@@ -139,7 +139,7 @@ export function normalizeTemplateOverrides(
  * 在构造期完成 Nunjucks 编译，并对覆盖后的 Renderer 执行 Golden Fixture 锚点试渲染：
  * 1. 验证 `decide` 与 `think` 阶段固定指令可无错渲染，且保留当前协议标识（如 `structured@1`）；
  * 2. 验证 `authorized-tools@1` 动态 Section 仍完整输出 `section.projection` 的序列化工具 JSON；
- * 3. 验证 `run-mode@1` 动态 Section 在 `checkpoint_required`、`normal`、`plan` 三种状态下仍保留关键工具与意图插值。
+ * 3. 验证 `run-mode@1` 动态 Section 在 checkpoint 等待与普通执行两种状态下仍保留关键工具与意图插值。
  *
  * @param baseTemplates - 基准模板定义列表。
  * @param overrides - 可选的模板覆盖字典。
@@ -272,7 +272,7 @@ function verifyGoldenFixtures(
             "GOLDEN_FIXTURE_INTENT",
         ]);
 
-        const normalView = createFixtureView({ runMode: "normal" });
+        const normalView = createFixtureView();
         const normalSections = renderSafely(
             renderer,
             () => renderer.renderDynamicSections(normalView),
@@ -344,8 +344,6 @@ function createFixtureView(
     return {
         prompt: createFixturePromptContext("decide"),
         dynamicContext: {
-            runMode: "normal",
-            goalPlanWritable: false,
             authorizedTools: [],
             ...dynamicOverrides,
         },

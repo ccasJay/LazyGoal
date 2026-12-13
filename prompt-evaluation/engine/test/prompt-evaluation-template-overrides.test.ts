@@ -8,6 +8,7 @@ import {
     MUTABLE_PROMPT_TEMPLATE_IDS,
     PROMPT_EVALUATION_PROTOCOL,
     PromptEvaluationBenchmarkRegistry,
+    type PromptEvaluationBenchmarkAdapter,
     PromptEvaluationRequestError,
     PromptEvaluationRunner,
     PromptTemplateOverrideError,
@@ -15,8 +16,8 @@ import {
     loadAndVerifyPromptTemplateOverrides,
     normalizeTemplateOverrides,
     parsePromptEvaluationRequest,
-} from "../src/index.js";
-import type { LLMAdapter } from "../../packages/llm-core/src/index.js";
+} from "../index.js";
+import type { LLMAdapter } from "../../../packages/llm-core/src/index.js";
 
 test("normalizeTemplateOverrides 仅允许白名单模板并按 key 字典序规范化", () => {
     assert.equal(normalizeTemplateOverrides(undefined), undefined);
@@ -149,8 +150,7 @@ test("parsePromptEvaluationRequest 与 PromptEvaluationRunner 校验并传递 te
         );
 
         let receivedOverrides: Readonly<Record<string, string>> | undefined;
-        const registry = new PromptEvaluationBenchmarkRegistry([
-            {
+        const adapter: PromptEvaluationBenchmarkAdapter<{ id: string }, { ok: boolean }> = {
                 benchmarkId: "mock-bench",
                 loadManifest: async () => [{ id: "task-1" }],
                 loadBaseProfile: async () => ({
@@ -173,9 +173,8 @@ test("parsePromptEvaluationRequest 与 PromptEvaluationRunner 校验并传递 te
                         errors: [],
                     };
                 },
-            },
-        ]);
-
+        };
+        const registry = new PromptEvaluationBenchmarkRegistry([adapter as PromptEvaluationBenchmarkAdapter<unknown, unknown>]);
         const runner = new PromptEvaluationRunner({ registry });
         const dummyAdapter = {
             provider: "mock",

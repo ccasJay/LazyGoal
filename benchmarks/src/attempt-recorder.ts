@@ -1,3 +1,4 @@
+import type { PromptEvaluationStageError as BenchmarkAttemptError } from "../../prompt-evaluation/engine/protocol.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -84,21 +85,8 @@ export interface BenchmarkAttemptRecord<TDomain = unknown> {
     readonly promptEvaluation?: PromptEvaluationAttemptMetadata;
 }
 
-/**
- * Attempt 记录的有界阶段错误。
- *
- * @example
- * ```ts
- * const error: BenchmarkAttemptError = {
- *   stage: "preflight", code: "MISSING_RUNTIME", message: "Python unavailable",
- * };
- * ```
- */
-export interface BenchmarkAttemptError {
-    readonly stage: string;
-    readonly code?: string;
-    readonly message: string;
-}
+/** 旧套件的 Attempt 复用评估阶段错误信封。 */
+export type { PromptEvaluationStageError as BenchmarkAttemptError } from "../../prompt-evaluation/engine/protocol.js";
 
 /**
  * AttemptRecorder 的文件配置。

@@ -1,9 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 
-import type {
-    BenchmarkAttemptError,
-} from "../attempt-recorder.js";
 import {
     MUTABLE_PROMPT_TEMPLATE_IDS,
     PromptTemplateOverrideError,
@@ -17,6 +14,22 @@ export {
     normalizeTemplateOverrides,
     type MutablePromptTemplateId,
 };
+
+/**
+ * 评估尝试记录的有界阶段错误。
+ *
+ * @example
+ * ```ts
+ * const error: PromptEvaluationStageError = {
+ *   stage: "preflight", code: "MISSING_RUNTIME", message: "Python unavailable",
+ * };
+ * ```
+ */
+export interface PromptEvaluationStageError {
+    readonly stage: string;
+    readonly code?: string;
+    readonly message: string;
+}
 
 /** Prompt Evaluation 当前唯一受支持的线协议标识。 */
 export const PROMPT_EVALUATION_PROTOCOL = "prompt-evaluation@1" as const;
@@ -156,7 +169,7 @@ export interface PromptEvaluationTaskResult<TDomain = unknown> {
     /** Goal Snapshot、Trajectory 与可选 Trace 的稳定定位。 */
     readonly artifactLocator: PromptEvaluationArtifactLocator | null;
     /** 执行链记录的有界阶段错误。 */
-    readonly errors: readonly BenchmarkAttemptError[];
+    readonly errors: readonly PromptEvaluationStageError[];
 }
 
 /** Prompt Evaluation 汇总中保留的 LazyGoal 产物定位。 */

@@ -41,7 +41,7 @@ import {
 import { JsonFileBenchmarkPersistenceAdapter } from "../../src/file-persistence-adapter.js";
 import { createAcpMuxStream, MultiplexedConnection } from "../../src/multiplex.js";
 import { RpcLlmAdapter } from "../../src/llm-rpc.js";
-import { validatePromptEvaluationProfile } from "../../src/prompt-evaluation/profile.js";
+import { validatePromptEvaluationProfile } from "../../../prompt-evaluation/engine/profile.js";
 import {
     GAIA_PROFILE_TOOL_IDS,
     GAIA_WORKER_PROFILE,

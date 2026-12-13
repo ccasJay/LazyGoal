@@ -1,16 +1,7 @@
 import assert from "node:assert/strict";
-import { access } from "node:fs/promises";
 import { test } from "node:test";
 
-import {
-    ALFWORLD_PROMPT_EVALUATION_SIDECAR_PATH,
-    runPromptEvaluationCli,
-} from "../../src/prompt-evaluation/cli.js";
-
-test("Prompt Evaluation sidecar path resolves", async () => {
-    assert.match(ALFWORLD_PROMPT_EVALUATION_SIDECAR_PATH, /\/benchmarks\/alfworld\/python\/sidecar\.py$/u);
-    await access(ALFWORLD_PROMPT_EVALUATION_SIDECAR_PATH);
-});
+import { runPromptEvaluationCli } from "../cli.js";
 
 test("Prompt Evaluation execution fails clearly without invoking the legacy runner", async () => {
     const errors: string[] = [];

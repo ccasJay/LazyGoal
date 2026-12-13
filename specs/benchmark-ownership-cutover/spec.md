@@ -31,9 +31,9 @@ superseded_by: null
 
 ## 阶段一：先解耦优化器并替换评估输入
 
-- [ ] //TODO 1. 将 [通用评估层](../../benchmarks/src/prompt-evaluation/) 从 `benchmarks/` 移到 `prompt-evaluation/engine/`。迁移现有协议、runner、候选校验、结果记录、模板白名单及反思/模型桥；只迁实际仍需的错误类型、重试和测试。以 [CLI 分发](../../bin/lazygoal.cjs) 与两套优化器的真实调用方核对，不搬第三方领域适配、Docker Worker 框架或产品 Runtime。调整 GEPA 由 [`benchmarks/` 猜仓库根](../../prompt-evaluation/gepa/src/lazygoal_gepa/controller.py) 的检查，显式工作区优先，不改变既有运行数据路径。
-- [ ] //TODO 2. 在 `prompt-evaluation/tasksets/` 用最小中性任务集替换优化输入。建议从工具决策、阶段错误修复、无证据不宣称完成取材，固定少量互斥的训练、验证和留出任务。复用 [现有 Decide 判据](../../packages/agent/test/decision-guidance-eval.ts) 时，把单步判分标为单步；Harness2 需要轨迹时，单独用受控 Runtime 场景出具已提交事实。去掉 Harness2 的 [SWE Profile 和验证回退](../../prompt-evaluation/harness2/src/lazygoal_harness2/models.py)，替换只识别 `instanceIds` 的 [子集过滤](../../prompt-evaluation/harness2/src/lazygoal_harness2/loop.py)。只提炼 [过程故障分类](../../benchmarks/swebench/src/runtime-error-scorer.ts) 中仍有消费者的部分，任务成功由独立断言判断，不拿非空补丁或 `completed` 当成功。
-- [ ] //TODO 3. 验证 R1–R3。离线贯通两套优化器的候选、评估记录和新产物读取，覆盖分区错配、失败/取消与显式 `apply`。`gepa reflect` 使用注入的替身校验接口和角色隔离，不访问实际模型。跟踪现行报告读写调用方，分清当前结果的验证器与仅为旧套件报告存在的读取分支。阶段通过前不删旧套件。
+- [x] //TODO 1. 将 [通用评估层](../../prompt-evaluation/engine/) 从 `benchmarks/` 移到 `prompt-evaluation/engine/`。迁移现有协议、runner、候选校验、结果记录、模板白名单及反思/模型桥；只迁实际仍需的错误类型、重试和测试。以 [CLI 分发](../../bin/lazygoal.cjs) 与两套优化器的真实调用方核对，不搬第三方领域适配、Docker Worker 框架或产品 Runtime。调整 GEPA 由 [`benchmarks/` 猜仓库根](../../prompt-evaluation/gepa/src/lazygoal_gepa/controller.py) 的检查，显式工作区优先，不改变既有运行数据路径。
+- [x] //TODO 2. 在 `prompt-evaluation/tasksets/` 用最小中性任务集替换优化输入。建议从工具决策、阶段错误修复、无证据不宣称完成取材，固定少量互斥的训练、验证和留出任务。复用 [现有 Decide 判据](../../packages/agent/test/decision-guidance-eval.ts) 时，把单步判分标为单步；Harness2 需要轨迹时，单独用受控 Runtime 场景出具已提交事实。去掉 Harness2 的 [SWE Profile 和验证回退](../../prompt-evaluation/harness2/src/lazygoal_harness2/models.py)，替换只识别 `instanceIds` 的 [子集过滤](../../prompt-evaluation/harness2/src/lazygoal_harness2/loop.py)。只提炼 [过程故障分类](../../benchmarks/swebench/src/runtime-error-scorer.ts) 中仍有消费者的部分，任务成功由独立断言判断，不拿非空补丁或 `completed` 当成功。
+- [x] //TODO 3. 验证 R1–R3。离线贯通两套优化器的候选、评估记录和新产物读取，覆盖分区错配、失败/取消与显式 `apply`。`gepa reflect` 使用注入的替身校验接口和角色隔离，不访问实际模型。跟踪现行报告读写调用方，分清当前结果的验证器与仅为旧套件报告存在的读取分支。阶段通过前不删旧套件。
 
 ## 阶段二：移除已确认套件，原地切换目录
 
@@ -48,4 +48,6 @@ superseded_by: null
 2. 阶段二用首例原命令验收输出，记录精确提交、构建、平台、输入和报告。对照迁移前后用例列表与断言，报告保留、迁移、退役的覆盖，不以总测试数代替覆盖核对。运行契约生成校验、文档/依赖检查、默认 `npm test`、产品构建与既有 Linux 原生预览。逐项核对默认入口在没有旧锁文件、旧题库及 Context 研究评测依赖时仍通过、未启动性能采样；TUA 专用命令和 Context 配对入口不再出现在帮助和分发中。
 3. 删除前记下可复现的旧提交及依赖锁。切换失败只回退阶段二，保留已验收的解耦成果；不重写或清理任何用户数据。任何重开真实优化执行的提案另立任务。
 
-当前阶段：方案待审，尚未实施或进行 Feature Verification。
+## 执行记录
+
+阶段一在精确 dev 基线的独立分支完成。定向证据包括 Prompt Evaluation TypeScript 57 项、GEPA Python 200 项及 Harness2 Python 11 项；覆盖实际 Prompt 渲染后的正反例、所选任务核验、失败与取消、现行产物读取、临时 worktree 的显式 `apply` 及禁用命令。离线替身不验证生产 Worker 或真实模型。阶段二仍需定位首个产品 benchmark 并核对构建和覆盖，不替换现有实现；全量回归与产品检查不在本条定向结论内。

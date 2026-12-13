@@ -11,7 +11,7 @@ import {
     MultiplexedConnection,
 } from "../../src/multiplex.js";
 import { RpcLlmAdapter } from "../../src/llm-rpc.js";
-import { buildVerifiedPromptBundleRenderer } from "../../src/prompt-evaluation/template-overrides.js";
+import { buildVerifiedPromptBundleRenderer } from "../../../prompt-evaluation/engine/template-overrides.js";
 import {
     createSwebenchAcpSessionFactory,
     parseSwebenchAcpTaskMetadata,

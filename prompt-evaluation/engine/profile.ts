@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type { AgentProfile } from "../../../packages/runtime/src/agent-profile.js";
+import type { AgentProfile } from "../../packages/runtime/src/index.js";
 import type { PromptEvaluationCandidate } from "./protocol.js";
 import { normalizeTemplateOverrides } from "./template-overrides.js";
 

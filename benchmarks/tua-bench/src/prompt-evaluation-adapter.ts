@@ -13,8 +13,8 @@ import { IsolatedEnvironment } from "../../src/isolated-environment.js";
 import type {
     PromptEvaluationBenchmarkAdapter,
     PromptEvaluationTaskInput,
-} from "../../src/prompt-evaluation/runner.js";
-import type { PromptEvaluationTaskResult } from "../../src/prompt-evaluation/protocol.js";
+} from "../../../prompt-evaluation/engine/runner.js";
+import type { PromptEvaluationTaskResult } from "../../../prompt-evaluation/engine/protocol.js";
 import type { WorkerArtifact } from "../../src/worker-builder.js";
 import { TuaBenchEnvironmentSpec } from "./environment-spec.js";
 import { loadTuaBenchManifest } from "./manifest-loader.js";

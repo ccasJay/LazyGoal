@@ -4,12 +4,12 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import type { LLMAdapter, LLMRequest } from "../../../packages/llm-core/src/index.js";
-import { executeLlmWithTransientRetry } from "../llm-rpc.js";
-import { createLlmAdapter, createReflectionLlmAdapter } from "../../../packages/llm/src/index.js";
-import { loadReflectionRuntimeConfig } from "../../../packages/config/src/index.js";
-import { resolveLazyGoalHomePaths } from "../../../packages/config/src/index.js";
-import { readAssistantText, readNormalizedUsage } from "../../../packages/llm-core/src/index.js";
+import type { LLMAdapter, LLMRequest } from "../../packages/llm-core/src/index.js";
+import { executeLlmWithTransientRetry } from "./model-retry.js";
+import { createLlmAdapter, createReflectionLlmAdapter } from "../../packages/llm/src/index.js";
+import { loadReflectionRuntimeConfig } from "../../packages/config/src/index.js";
+import { resolveLazyGoalHomePaths } from "../../packages/config/src/index.js";
+import { readAssistantText, readNormalizedUsage } from "../../packages/llm-core/src/index.js";
 
 /** 反思响应文本的最大字符数，避免模型回显撑爆机器协议。 */
 export const GEPA_REFLECTION_OUTPUT_MAX_CHARS = 256 * 1024;
@@ -179,7 +179,7 @@ export { redactSensitiveString };
  */
 export function parseAndValidateReflectRequest(rawText: string): {
     model?: GepaReflectModelTarget;
-    messages: { role: "system" | "user" | "assistant"; content: string }[];
+    messages: LLMRequest["messages"];
 } {
     // 请求大小上限保护（2MB）
     if (rawText.length > 2 * 1024 * 1024) {
@@ -229,7 +229,7 @@ export function parseAndValidateReflectRequest(rawText: string): {
     }
 
     const rawPrompt = parsed.prompt;
-    let normalizedMessages: { role: "system" | "user" | "assistant"; content: string }[];
+    let normalizedMessages: LLMRequest["messages"];
     if (typeof rawPrompt === "string") {
         if (rawPrompt.trim() === "") {
             throw new Error("Prompt cannot be empty");
@@ -256,10 +256,12 @@ export function parseAndValidateReflectRequest(rawText: string): {
             if (msgObj.role !== "system" && msgObj.role !== "user" && msgObj.role !== "assistant") {
                 throw new Error(`Invalid message role: "${String(msgObj.role)}". Only system, user, assistant are permitted.`);
             }
-            return {
-                role: msgObj.role as "system" | "user" | "assistant",
-                content: msgObj.content,
-            };
+            const content = msgObj.content;
+            switch (msgObj.role) {
+                case "system": return { role: "system", content };
+                case "user": return { role: "user", content };
+                case "assistant": return { role: "assistant", content };
+            }
         });
     } else {
         throw new Error('Field "prompt" must be a string or an array of messages');
@@ -336,7 +338,7 @@ export async function runGepaReflectCli(
     // 2. 读取并解析请求文件
     let normalizedRequest: {
         model?: GepaReflectModelTarget;
-        messages: { role: "system" | "user" | "assistant"; content: string }[];
+        messages: LLMRequest["messages"];
     };
     try {
         const absolutePath = resolve(cwd, requestPath);

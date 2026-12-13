@@ -3,30 +3,8 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { runGepaReflectCli } from "./reflection-bridge.js";
-import { runGepaResolveModelsCli } from "./model-bridge.js";
-
-export { runGepaReflectCli, runGepaResolveModelsCli };
-import {
-    auditTuaGepaCandidate,
-    inspectTuaGepaDataset,
-    type TuaGepaCandidateAuditRequest,
-    type TuaGepaDatasetRequest,
-} from "../../tua-bench/src/gepa-inspector.js";
-import { fingerprintPromptEvaluationCandidate } from "./profile.js";
-
-import { PROMPT_EVALUATION_EXIT_CODES } from "./protocol.js";
-
-/** Prompt Evaluation 生产接线使用的 ALFWorld sidecar 源文件。 */
-export const ALFWORLD_PROMPT_EVALUATION_SIDECAR_PATH = fileURLToPath(
-    new URL("../../alfworld/python/sidecar.py", import.meta.url),
-);
-
-type ProductionAdapter = PromptEvaluationBenchmarkAdapter<unknown, unknown>;
-type ProductionAdapterFactory = (
-    workspaceRoot: string,
-    env: NodeJS.ProcessEnv,
-) => Promise<ProductionAdapter>;
+import { auditTuaGepaCandidate, inspectTuaGepaDataset, type TuaGepaCandidateAuditRequest, type TuaGepaDatasetRequest } from "./gepa-inspector.js";
+import { fingerprintPromptEvaluationCandidate } from "../../../prompt-evaluation/engine/profile.js";
 
 /**
  * 以只读方式检查 GEPA 请求中的 TUA 数据集，并输出机器可读快照。
@@ -139,58 +117,15 @@ function isTuaGepaCandidateAuditRequest(value: unknown): value is TuaGepaCandida
         && record.instructions.every((instruction) => typeof instruction === "string");
 }
 
-/** `eval prompt` CLI 的诊断输出配置。 */
-export interface PromptEvaluationCliOptions {
-    /** 输出当前不支持的执行状态。 */
-    readonly writeError?: (line: string) => void;
-}
-
-/**
- * 报告 Prompt Evaluation 执行入口当前不可用。
- *
- * @remarks
- * 此入口不读取请求、不启动 benchmark Worker，也不回退到旧的独立评测执行链。
- * 独立评分与只读检查命令由各自入口继续提供。
- *
- * @param options - 可选的错误输出函数。
- * @returns 固定返回基础设施错误退出码 `1`。
- * @example
- * ```ts
- * const code = await runPromptEvaluationCli({ writeError: console.error });
- * ```
- */
-export async function runPromptEvaluationCli(options: PromptEvaluationCliOptions = {}): Promise<number> {
-    const writeError = options.writeError ?? ((line: string) => process.stderr.write(`${line}\n`));
-    writeError("Prompt Evaluation execution is currently unsupported by the Worker/Trigger runtime.");
-    return 1;
-}
-
 function errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-const entrypoint = process.argv[1] === undefined ? undefined : resolve(process.argv[1]);
-if (entrypoint === fileURLToPath(import.meta.url)) {
-    const rawArgv = process.argv.slice(2);
-    const isReflect = rawArgv[0] === "gepa" && rawArgv[1] === "reflect";
-    const isResolveModels = rawArgv[0] === "gepa" && rawArgv[1] === "resolve-models";
-    const isInspectTua = rawArgv[0] === "gepa" && rawArgv[1] === "inspect-tua";
-    const isAuditTuaCandidate = rawArgv[0] === "gepa" && rawArgv[1] === "audit-tua-candidate";
-    const runner = isReflect
-        ? runGepaReflectCli(rawArgv)
-        : isResolveModels
-        ? runGepaResolveModelsCli(rawArgv)
-        : isInspectTua
-        ? runGepaInspectTuaCli(rawArgv)
-        : isAuditTuaCandidate
-        ? runGepaAuditTuaCandidateCli(rawArgv)
-        : runPromptEvaluationCli();
-    void runner.then((code) => {
-        process.exitCode = code;
-    }).catch((error: unknown) => {
-        process.stderr.write(`${errorMessage(error)}\n`);
-        process.exitCode = isReflect || isResolveModels || isInspectTua || isAuditTuaCandidate
-            ? 1
-            : PROMPT_EVALUATION_EXIT_CODES.infrastructureError;
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    const argv = process.argv.slice(2);
+    const run = argv[1] === "inspect-tua" ? runGepaInspectTuaCli : runGepaAuditTuaCandidateCli;
+    void run(argv).then(code => { process.exitCode = code; }).catch((error: unknown) => {
+        process.stderr.write(errorMessage(error) + "\n");
+        process.exitCode = 1;
     });
 }
