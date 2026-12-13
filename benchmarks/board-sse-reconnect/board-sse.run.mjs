@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { runHarness } from "../../apps/desktop/ui-harness/run.mjs";
 import { harnessRoot } from "../../apps/desktop/ui-harness/support/workspace.mjs";
-import { timingSummary, validateSample } from "./board-sse.report.mjs";
+import { timingSummary, validateEvidence, validateSample } from "./board-sse.report.mjs";
 
 const sampleFile = "board-sse-reconnect.json";
 const evidenceFile = "board-sse-reconnect-evidence.json";
@@ -77,14 +77,7 @@ async function runAttempt(attempt, firstBuild, launch) {
   }
   try {
     const evidence = JSON.parse(rawEvidence);
-    const observation = evidence.observation;
-    if (evidence.schemaVersion !== 1 || evidence.scenario !== "board-sse-reconnect" ||
-        evidence.fixtureVersion !== attempt.sample.fixtureVersion || evidence.mode !== attempt.sample.mode ||
-        evidence.status !== "verified" || evidence.phase !== "complete" ||
-        observation?.opened !== attempt.sample.board.openedAfterRecovery ||
-        observation.visibleRuns !== 1 || observation.visibleAnswers !== 1 || observation.witness?.sameRun !== true) {
-      return reject(attempt, "evidence-invalid");
-    }
+    validateEvidence(attempt.sample, evidence);
   } catch {
     return reject(attempt, "evidence-invalid");
   }

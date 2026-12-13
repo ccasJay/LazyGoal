@@ -139,7 +139,9 @@ export async function createWorkspace(artifacts, { linkDependencies = true, incl
       frames: [
         { release: join(root, "reconnect-before-cut"), text: "Amber checkpoint reached." },
         { release: join(root, "reconnect-during-gap"), text: " Cobalt passage continued." },
-        { release: join(root, "reconnect-after-link"), text: " Jade conclusion persisted." },
+        { release: join(root, "reconnect-after-link"), text: " Indigo resumes." },
+        { release: join(root, "reconnect-following"), text: " Violet follows." },
+        { release: join(root, "reconnect-final"), text: " Jade conclusion persisted." },
       ],
     } } : {}),
     composer: {

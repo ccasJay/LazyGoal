@@ -14,6 +14,7 @@ it("recovers one running Board subscription and persists its answer", async () =
   assert.ok(fixture, "this WDIO spec requires the explicit reconnect fixture");
   execFileSync("osascript", ["-e", 'tell application id "dev.lazygoal.desktop.uiharness" to activate']);
   await ui.waitForDisplayed(ui.PICKER_TITLE);
+  await browser.setWindowSize(1440, 900);
   await configurePrimaryModels(["harness-model", fixture.model]);
   await ui.click('//button[normalize-space(.)="Done"]');
   await openProject("project-b", required("UI_HARNESS_PROJECT_B"));
@@ -24,6 +25,11 @@ it("recovers one running Board subscription and persists its answer", async () =
   await runBoardReconnect({
     fixture, projectId,
     evaluate: (script, arg) => browser.execute(script, arg),
+    async capture(phase) {
+      if (phase.startsWith("post-link-frame-") || phase === "finished") {
+        await ui.saveViewportScreenshot(join(required("UI_HARNESS_ARTIFACTS"), phase + ".png"));
+      }
+    },
     async createGoal({ intent, model }) {
       await ui.click(ui.NEW_GOAL_BUTTON);
       await (await ui.waitForDisplayed(ui.COMPOSER_TEXTAREA)).setValue(intent);

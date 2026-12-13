@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { rename, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 
 import modelScenario from "./model-scenario.cjs";
 import { waitFor } from "./processes.mjs";
@@ -132,10 +133,66 @@ export function installBoardReconnectProbe(projectId) {
     })();
   }
 
-  window.__lazyGoalBoardReconnect = async ({ kind, id, fullText }) => {
+  function runView(record) {
+    const runElements = [...document.querySelectorAll("#dock-chat [data-run-id]")];
+    const run = runElements.find(element => element.dataset.runId === record?.witness?.runId);
+    const texts = selector => [...(run?.querySelectorAll(selector) ?? [])]
+      .filter(item => item.getClientRects().length > 0 && item.scrollWidth <= item.clientWidth)
+      .map(item => item.innerText.trim());
+    return {
+      runIds: [...new Set(runElements.map(element => element.dataset.runId))],
+      rendered: run?.innerText ?? "",
+      partial: texts(".message.assistant.transient-message .message-body"),
+      progress: texts(".message.assistant .timeline-output-excerpt"),
+      answers: texts(".message.assistant:not(.transient-message) .message-body"),
+    };
+  }
+
+  // 在页面内记录第一次出现，防止 WebDriver 轮询把后续流式更新和最终答复合并为一次观测。
+  function observeRecovery(record, middle) {
+    const recovery = {
+      middleVisibleAt: null, middleVisibility: null, middleSurface: null, postLinkFrames: [], finalReleaseAt: null,
+    };
+    record.recovery = recovery;
+    function measure(atLink = false) {
+      const { partial, progress, answers } = runView(record);
+      // 重连后的阶段正文有时显示在折叠的 Progress 摘要中，不能只看 Generating。
+      function surfaceOf(segment) {
+        if (partial.some(text => text.includes(segment))) return "generating";
+        if (progress.some(text => text.includes(segment))) return "progress";
+        if (answers.some(text => text.includes(segment))) return "answer";
+        return null;
+      }
+      const now = atLink ? record.linkedAt : window.performance.now();
+      const surface = surfaceOf(middle);
+      if (recovery.middleVisibleAt === null && surface !== null) {
+        recovery.middleSurface = surface;
+        recovery.middleVisibleAt = now;
+        if (atLink) recovery.middleVisibility = "at-link";
+        else if (recovery.postLinkFrames.length === 0) recovery.middleVisibility = "before-next-frame";
+        else if (recovery.finalReleaseAt === null) recovery.middleVisibility = "after-next-frame";
+        else recovery.middleVisibility = "after-final-release";
+      }
+      const frame = recovery.postLinkFrames.at(-1);
+      if (frame && frame.visibleAt === null && recovery.finalReleaseAt === null &&
+          record.witness.status === "running" && answers.length === 0) {
+        frame.surface = surfaceOf(record.pendingText);
+        if (frame.surface !== null) frame.visibleAt = now;
+      }
+    }
+    measure(true);
+    record.observer = new MutationObserver(() => measure());
+    record.observer.observe(document.querySelector("#dock-chat"), {
+      subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class", "hidden", "style"],
+    });
+    record.measure = measure;
+  }
+
+  window.__lazyGoalBoardReconnect = async ({ kind, id, fullText, middle, next }) => {
     if (kind === "restore") {
       if (window.fetch === track) window.fetch = nativeFetch;
       for (const record of records.values()) {
+        record.observer?.disconnect();
         record.witnessController?.abort();
         // 非场景订阅仍由页面拥有；只关闭场景的测试连接。
         if (record === selected) for (const lease of record.active) lease.controller.abort();
@@ -145,20 +202,13 @@ export function installBoardReconnectProbe(projectId) {
     }
     const record = records.get(id);
     if (kind === "read") {
-      const runElements = [...document.querySelectorAll("#dock-chat [data-run-id]")];
-      const run = runElements.find(element => element.dataset.runId === record?.witness?.runId);
-      const texts = selector => [...(run?.querySelectorAll(selector) ?? [])]
-        .filter(item => item.getClientRects().length > 0).map(item => item.textContent.trim());
       return {
+        ...runView(record), ...record?.recovery,
         opened: record?.opened ?? 0, active: record?.active.size ?? 0, blocked: record?.blocked ?? 0,
         cutAt: record?.cutAt ?? null, openedBeforeCut: record?.openedBeforeCut ?? null,
         releasedAt: record?.releasedAt ?? null, linkedAt: record?.linkedAt ?? null, memory,
         witness: record?.witness ?? null, connection: document.querySelector("button[data-dock-connection]")?.dataset.dockConnection ?? null,
-        runIds: [...new Set(runElements.map(element => element.dataset.runId))],
         status: document.querySelector("#dock-chat .session-state .task-state")?.textContent.trim() ?? null,
-        rendered: run?.innerText ?? "",
-        partial: texts(".message.assistant.transient-message .message-body"),
-        answers: texts(".message.assistant:not(.transient-message) .message-body"),
         stopVisible: [...document.querySelectorAll("#dock-chat button.stop-run")].some(item => item.getClientRects().length > 0),
         continuationReady: !!document.querySelector('#dock-chat textarea[aria-label="Continue this Goal"]:not(:disabled)'),
       };
@@ -184,8 +234,17 @@ export function installBoardReconnectProbe(projectId) {
         throw new Error("No new Board SSE has opened.");
       }
       record.linkedAt = window.performance.now();
+      observeRecovery(record, middle);
       sample("afterLink");
+    } else if (kind === "release-next" || kind === "release-final") {
+      record.measure();
+      if (kind === "release-next") {
+        record.pendingText = next;
+        record.recovery.postLinkFrames.push({ releasedAt: window.performance.now(), visibleAt: null, surface: null });
+      } else record.recovery.finalReleaseAt = window.performance.now();
     } else if (kind === "terminal") {
+      record.measure();
+      record.observer.disconnect();
       sample("afterTerminal");
     } else throw new Error("Unknown reconnect probe command.");
   };
@@ -240,7 +299,10 @@ export function validateReconnectFinal(evidence, snapshot, runId, segments) {
     .map(message => [message.runId, message.content]), [[runId, expected]]);
 }
 
-export function reconnectDiagnostics({ evidence, mode, middleVisibleWhenLinked, receipts }) {
+export function reconnectDiagnostics({ evidence, mode, receipts }) {
+  assert.ok(Number.isFinite(evidence.middleVisibleAt), "The missing frame must be visible by the final answer.");
+  assert.equal(evidence.postLinkFrames.length, 2);
+  const postLinkFrames = evidence.postLinkFrames.map(frame => frame.surface);
   const { afterTerminal, afterLink, duringGap, beforeCut } = evidence.memory;
   const heap = [beforeCut, duringGap, afterLink, afterTerminal].every(Number.isSafeInteger)
     ? {
@@ -259,17 +321,20 @@ export function reconnectDiagnostics({ evidence, mode, middleVisibleWhenLinked, 
       cutToAllow: evidence.releasedAt - evidence.cutAt,
       allowToLinked: evidence.linkedAt - evidence.releasedAt,
       cutToLinked: evidence.linkedAt - evidence.cutAt,
+      linkedToMiddle: evidence.middleVisibleAt - evidence.linkedAt,
     },
     board: { openedBeforeCut: evidence.openedBeforeCut, openedAfterRecovery: evidence.opened,
-      gatedRetries: evidence.blocked, middleVisibleWhenLinked },
-    invariants: { sameRun: true, middleEmittedDuringGap: true, ...receipts,
+      gatedRetries: evidence.blocked, middleVisibleWhenLinked: evidence.middleVisibility === "at-link",
+      middleVisibility: evidence.middleVisibility, middleSurface: evidence.middleSurface,
+      postLinkFrames, streamingAfterLink: postLinkFrames.every(surface => surface !== null) },
+    invariants: { sameRun: true, middleEmittedDuringGap: true, postLinkEmittedWhileRunning: true, ...receipts,
       observedToolEvents: evidence.witness.tools },
     rendererHeap: heap,
   };
 }
 
 /** 只保存探针实际读到的状态与计数，不保存文本、请求头、URL 或身份。 */
-function reconnectEvidence({ mode, status, phase, observed, originalRunId }) {
+function reconnectEvidence({ mode, status, phase, observed, originalRunId, postLinkEmittedWhileRunning }) {
   const witness = observed?.witness;
   return {
     schemaVersion: 1, scenario: "board-sse-reconnect", fixtureVersion: 1, mode, status, phase,
@@ -277,6 +342,9 @@ function reconnectEvidence({ mode, status, phase, observed, originalRunId }) {
       connection: observed.connection,
       opened: observed.opened, active: observed.active, gatedRetries: observed.blocked,
       cutAt: observed.cutAt, releasedAt: observed.releasedAt, linkedAt: observed.linkedAt,
+      middleVisibleAt: observed.middleVisibleAt, middleVisibility: observed.middleVisibility,
+      middleSurface: observed.middleSurface, postLinkFrames: observed.postLinkFrames, finalReleaseAt: observed.finalReleaseAt,
+      postLinkEmittedWhileRunning,
       visibleRuns: observed.runIds.length, visibleAnswers: observed.answers.length,
       witness: witness ? {
         status: witness.status, result: witness.result, toolEvents: witness.tools,
@@ -287,13 +355,15 @@ function reconnectEvidence({ mode, status, phase, observed, originalRunId }) {
   };
 }
 
-/** 依次放行三个固定帧，所有阶段等待可核对的网络、界面或落盘证据。 */
+/** 两个重连后增量分开放行，只有在下一段放行前可见才计为一次流式更新。 */
 export async function runBoardReconnect({ fixture, projectId, evaluate, createGoal, snapshot, reportPath, evidencePath, mode, capture }) {
   const replay = modelScenario.createReconnectModelScenario(fixture);
-  const [first, middle, last] = fixture.frames;
+  const [first, middle, next, following, last] = fixture.frames;
   const prefix = first.text + middle.text;
-  const expected = prefix + last.text;
+  const segments = fixture.frames.map(frame => frame.text);
+  const expected = segments.join("");
   let id, originalRunId, observed;
+  let postLinkEmittedWhileRunning = false;
   let phase = "install-probe";
   let installed = false;
   const command = (kind, args) => evaluate(boardReconnectCommand, { kind, id, ...args });
@@ -304,7 +374,7 @@ export async function runBoardReconnect({ fixture, projectId, evaluate, createGo
   async function saveEvidence(status) {
     if (evidencePath === undefined) return;
     const partial = evidencePath + ".partial";
-    const data = reconnectEvidence({ mode, status, phase, observed, originalRunId });
+    const data = reconnectEvidence({ mode, status, phase, observed, originalRunId, postLinkEmittedWhileRunning });
     await writeFile(partial, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
     await rename(partial, evidencePath);
   }
@@ -338,7 +408,7 @@ export async function runBoardReconnect({ fixture, projectId, evaluate, createGo
     phase = "first-frame";
     await writeFile(first.release, "");
     await wait(data => data.partial.length === 1 && data.partial[0] === first.text &&
-      data.witness?.text === first.text && data.stopVisible, "The first half must be visibly streamed before the drop.");
+      data.witness?.text === first.text && data.stopVisible, "The first frame must be visibly streamed before the drop.");
     await capture?.("before-cut");
 
     // 先落盘已确认的首帧，再开始浏览器计时；计时段内不写诊断文件。
@@ -359,24 +429,50 @@ export async function runBoardReconnect({ fixture, projectId, evaluate, createGo
     await command("allow");
     await wait(data => data.connection === "linked" && data.opened === gap.opened + 1,
       "The actual Board retry must receive a fresh authoritative sync.");
-    await command("linked");
+    await command("linked", { middle: middle.text.trim() });
     const linked = await read();
     assert.equal(linked.witness.status, "running");
     assert.equal(linked.witness.runId, runId);
     assert.equal(replay.outcome("stream"), undefined);
     assert.deepEqual(linked.runIds, [runId]);
     assert.ok(linked.partial.every(text => prefix.startsWith(text)) && linked.partial.length <= 1);
-    const middleVisibleWhenLinked = linked.rendered.includes(middle.text.trim());
     await capture?.("relinked");
 
+    // 先给缺失内容单独的补显机会，再放行非终态增量。末段在见证增量后继续扣留，避免用终答证明流式恢复。
+    phase = "post-link-frame";
+    await delay(500);
+    let continued = prefix;
+    for (const [index, frame] of [next, following].entries()) {
+      phase = `post-link-frame-${index + 1}`;
+      continued += frame.text;
+      await command("release-next", { next: frame.text.trim() });
+      await writeFile(frame.release, "");
+      await wait(data => data.witness?.text === continued, "The original Run must stream a new frame after relinking.");
+      await delay(1_000);
+      const streaming = await read();
+      assert.equal(streaming.connection, "linked");
+      assert.equal(streaming.active, 1);
+      assert.equal(streaming.witness.runId, runId);
+      assert.equal(streaming.witness.status, "running");
+      assert.equal(streaming.witness.result, null);
+      assert.equal(streaming.witness.text, continued);
+      assert.equal(streaming.witness.error, null);
+      assert.equal(replay.outcome("stream"), undefined);
+      assert.deepEqual(streaming.runIds, [runId]);
+      assert.deepEqual(streaming.answers, []);
+      await capture?.(phase);
+    }
+    postLinkEmittedWhileRunning = true;
+
     phase = "terminal-answer";
+    await command("release-final");
     await writeFile(last.release, "");
     await wait(data => data.witness?.status === "completed" && data.status === "Finished" && data.answers.length > 0 && data.partial.length === 0,
     "The witness and Board must finish and replace transient text with the committed answer.");
     await command("terminal");
     const final = await read();
     const committed = await snapshot(id);
-    validateReconnectFinal(final, committed, runId, [first.text, middle.text, last.text]);
+    validateReconnectFinal(final, committed, runId, segments);
     replay.assertComplete();
     await capture?.("finished");
     // Once-only model receipts reject duplicates; count the accepted calls, not stream frames.
@@ -387,7 +483,7 @@ export async function runBoardReconnect({ fixture, projectId, evaluate, createGo
         message.role === "assistant" && message.purpose === "answer").length,
     };
     phase = "write-sample";
-    const report = reconnectDiagnostics({ evidence: final, mode, middleVisibleWhenLinked, receipts });
+    const report = reconnectDiagnostics({ evidence: final, mode, receipts });
     if (reportPath !== undefined) await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
     phase = "complete";
     await saveEvidence("verified");

@@ -3,35 +3,111 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { timingSummary, validateSample } from "../benchmarks/board-sse-reconnect/board-sse.report.mjs";
+import { timingSummary, validateEvidence, validateSample } from "../benchmarks/board-sse-reconnect/board-sse.report.mjs";
 import { runBoardReconnectBenchmark } from "../benchmarks/board-sse-reconnect/board-sse.run.mjs";
 
 const build = { headSha: "dev-fixture", builtAt: "date-fixture", workingTreeDirty: false };
-function attempt(value) {
+function attempt(value, {
+    middleVisibility = "after-next-frame", middleSurface = "progress",
+    postLinkFrames = ["progress", "generating"],
+} = {}) {
+    const meta = { schemaVersion: 1, scenario: "board-sse-reconnect", fixtureVersion: 1, mode: "macos-native-wdio" };
+    const cutAt = 100;
+    const releasedAt = cutAt + value;
+    const linkedAt = releasedAt + 2 * value;
+    const linkedToMiddle = value * { "at-link": 0, "before-next-frame": 1, "after-next-frame": 4, "after-final-release": 9 }[middleVisibility];
+    const frames = postLinkFrames.map((surface, index) => {
+        const start = linkedAt + (index === 0 ? 2 : 5) * value;
+        return { releasedAt: start, visibleAt: surface === null ? null : start + 2 * value, surface };
+    });
     return {
         status: "passed", build, headSha: build.headSha, workingTreeDirty: false,
         sample: {
-            schemaVersion: 1, scenario: "board-sse-reconnect", fixtureVersion: 1,
-            mode: "macos-native-wdio", model: "offline-scripted",
-            invariants: { sameRun: true, middleEmittedDuringGap: true, namingRequests: 1, modelStreams: 1, persistedAnswers: 1, observedToolEvents: 0 },
-            board: { openedBeforeCut: 1, openedAfterRecovery: 2, gatedRetries: 1, middleVisibleWhenLinked: false },
-            time: { unit: "ms", cutToAllow: value, allowToLinked: value * 2, cutToLinked: value * 3 },
+            ...meta, model: "offline-scripted",
+            invariants: { sameRun: true, middleEmittedDuringGap: true, postLinkEmittedWhileRunning: true,
+                namingRequests: 1, modelStreams: 1, persistedAnswers: 1, observedToolEvents: 0 },
+            board: { openedBeforeCut: 1, openedAfterRecovery: 2, gatedRetries: 1, middleVisibility, middleSurface,
+                middleVisibleWhenLinked: middleVisibility === "at-link", postLinkFrames,
+                streamingAfterLink: postLinkFrames.every(surface => surface !== null) },
+            time: { unit: "ms", cutToAllow: value, allowToLinked: value * 2, cutToLinked: value * 3, linkedToMiddle },
+        },
+        evidence: {
+            ...meta, status: "verified", phase: "complete",
+            observation: {
+                opened: 2, visibleRuns: 1, visibleAnswers: 1, witness: { sameRun: true },
+                cutAt, releasedAt, linkedAt, middleVisibleAt: linkedAt + linkedToMiddle,
+                middleVisibility, middleSurface, postLinkFrames: frames,
+                postLinkEmittedWhileRunning: true, finalReleaseAt: linkedAt + 8 * value,
+            },
         },
     };
 }
+
 test("样本只在真实断开、原 Run 和单一持久答复证据齐全时纳入", () => {
     const { sample } = attempt(2);
     validateSample(sample);
     assert.throws(() => validateSample({ ...sample, mode: "chromium" }));
     assert.throws(() => validateSample({ ...sample, invariants: { ...sample.invariants, persistedAnswers: 2 } }));
+    assert.throws(() => validateSample({ ...sample, invariants: { ...sample.invariants, postLinkEmittedWhileRunning: false } }));
     assert.throws(() => validateSample({ ...sample, board: { ...sample.board, gatedRetries: 0 } }));
+    assert.throws(() => validateSample({ ...sample, board: { ...sample.board, middleVisibility: "unknown" } }));
+    assert.throws(() => validateSample({ ...sample, board: { ...sample.board, middleVisibleWhenLinked: true } }));
+    assert.throws(() => validateSample({ ...sample, time: { ...sample.time, linkedToMiddle: -1 } }));
 });
-test("中位数只汇总至少三个同一干净构建的完整样本", () => {
+
+test("补显阶段和两次独立更新必须与逐帧证据一致", () => {
+    for (const [middleVisibility, middleSurface, postLinkFrames] of [
+        ["at-link", "generating", ["generating", "generating"]],
+        ["before-next-frame", "progress", [null, "generating"]],
+        ["after-next-frame", "progress", ["progress", "generating"]],
+        ["after-final-release", "answer", [null, null]],
+    ]) {
+        const { sample, evidence } = attempt(2, { middleVisibility, middleSurface, postLinkFrames });
+        validateSample(sample);
+        validateEvidence(sample, evidence);
+        assert.throws(() => validateSample({ ...sample, board: {
+            ...sample.board, streamingAfterLink: !sample.board.streamingAfterLink,
+        } }));
+    }
+
+    const { sample, evidence } = attempt(2);
+    const [first, second] = evidence.observation.postLinkFrames;
+    first.visibleAt = second.releasedAt + 1;
+    assert.throws(() => validateEvidence(sample, evidence));
+    first.visibleAt = second.releasedAt;
+    validateEvidence(sample, evidence);
+    second.surface = "progress";
+    assert.throws(() => validateEvidence(sample, evidence));
+
+    const combined = attempt(2, { postLinkFrames: [null, "generating"] });
+    assert.equal(combined.sample.board.streamingAfterLink, false);
+    const [missing] = combined.evidence.observation.postLinkFrames;
+    missing.visibleAt = missing.releasedAt + 1;
+    assert.throws(() => validateEvidence(combined.sample, combined.evidence));
+});
+
+test("中位数只汇总至少三个同一干净构建的完整样本，并保留功能观察计数", () => {
     const samples = [attempt(9), attempt(1), attempt(3)];
-    assert.deepEqual(timingSummary(samples, 3).values, { cutToAllow: 3, allowToLinked: 6, cutToLinked: 9 });
-    assert.equal(timingSummary(samples.slice(0, 1), 1).reason, "fewer-than-three-samples");
-    assert.equal(timingSummary(samples.slice(0, 2), 3).reason, "incomplete-samples");
-    assert.equal(timingSummary([{ ...samples[0], workingTreeDirty: true }, ...samples.slice(1)], 3).reason, "unverified-identical-clean-build");
+    const summary = timingSummary(samples, 3);
+    assert.deepEqual(summary.values, { cutToAllow: 3, allowToLinked: 6, cutToLinked: 9, linkedToMiddle: 12 });
+    assert.deepEqual(summary.observations, {
+        sampleCount: 3,
+        streamingAfterLinkPassed: 3,
+        middleVisibilityCounts: { "at-link": 0, "before-next-frame": 0, "after-next-frame": 3, "after-final-release": 0 },
+    });
+
+    const oneSample = timingSummary(samples.slice(0, 1), 1);
+    assert.equal(oneSample.reason, "fewer-than-three-samples");
+    assert.equal(oneSample.observations.sampleCount, 1);
+    assert.equal(oneSample.observations.streamingAfterLinkPassed, 1);
+    assert.equal(oneSample.observations.middleVisibilityCounts["after-next-frame"], 1);
+    const incomplete = timingSummary(samples.slice(0, 2), 3);
+    assert.equal(incomplete.reason, "incomplete-samples");
+    assert.equal(incomplete.observations.sampleCount, 2);
+    const dirty = timingSummary([{ ...samples[0], workingTreeDirty: true }, ...samples.slice(1)], 3);
+    assert.equal(dirty.reason, "unverified-identical-clean-build");
+    assert.equal(dirty.observations.sampleCount, 3);
+    assert.equal(dirty.observations.streamingAfterLinkPassed, 3);
     assert.equal(timingSummary([{ ...samples[0], build: { ...build, builtAt: "other" } }, ...samples.slice(1)], 3).reason,
         "unverified-identical-clean-build");
     assert.equal(timingSummary([{ ...samples[0], status: "failed" }, ...samples.slice(1)], 3).reason, "incomplete-samples");
@@ -68,13 +144,9 @@ test("正在运行的样本和停止后的原始证据已落盘，未运行的�
                 workingTreeDirty: false, specs: [], exitCode: n === 1 ? 0 : 1 };
             await writeFile(reportPath, JSON.stringify(harness));
             if (n === 1) {
-                const sample = attempt(4).sample;
+                const { sample, evidence } = attempt(4);
                 await writeFile(running.samplePath, JSON.stringify(sample));
-                await writeFile(running.evidencePath, JSON.stringify({
-                    schemaVersion: 1, scenario: sample.scenario, fixtureVersion: sample.fixtureVersion,
-                    mode: sample.mode, status: "verified", phase: "complete",
-                    observation: { opened: 2, visibleRuns: 1, visibleAnswers: 1, witness: { sameRun: true } },
-                }));
+                await writeFile(running.evidencePath, JSON.stringify(evidence));
             } else {
                 await writeFile(running.evidencePath, JSON.stringify({ status: "failed", phase: "disconnect" }));
             }
@@ -86,8 +158,11 @@ test("正在运行的样本和停止后的原始证据已落盘，未运行的�
     assert.deepEqual(saved.counts, { started: 2, passed: 1, failed: 1, running: 0, notRun: 1 });
     assert.equal(saved.summary.reason, "incomplete-samples");
     assert.equal(saved.attempts[0].sample.time.cutToLinked, 12);
+    assert.equal(saved.attempts[0].sample.time.linkedToMiddle, 16);
     assert.equal((await json(saved.attempts[0].samplePath)).time.cutToLinked, 12);
     assert.equal(saved.attempts[1].reason, "scenario-failed");
+    assert.equal(saved.summary.observations.sampleCount, 1);
+    assert.equal(saved.summary.observations.streamingAfterLinkPassed, 1);
     assert.equal((await json(saved.attempts[1].evidencePath)).phase, "disconnect");
     assert.equal(launched.length, 2);
 });
@@ -111,16 +186,18 @@ test("harness 在返回前抛错时仍保留已写出的 WDIO 诊断路径", asy
 
 test("WDIO 返回成功但实际样本或场景证据缺失、矛盾时拒绝判绿", async t => {
     const artifactRoot = await useArtifactRoot(t);
-    const sample = attempt(4).sample;
+    const { sample, evidence: validEvidence } = attempt(4);
     const contradictoryEvidence = {
-        schemaVersion: 1, scenario: sample.scenario, fixtureVersion: sample.fixtureVersion,
-        mode: sample.mode, status: "verified", phase: "complete",
-        observation: { opened: 1, visibleRuns: 1, visibleAnswers: 1, witness: { sameRun: true } },
+        ...validEvidence,
+        observation: { ...validEvidence.observation, opened: 1 },
     };
+    const timingContradiction = attempt(4).evidence;
+    timingContradiction.observation.middleVisibleAt += 1;
     for (const [contents, evidence, reason] of [
         [undefined, undefined, "sample-missing"], ["not-json", undefined, "sample-invalid"],
         [JSON.stringify(sample), undefined, "evidence-missing"],
         [JSON.stringify(sample), contradictoryEvidence, "evidence-invalid"],
+        [JSON.stringify(sample), timingContradiction, "evidence-invalid"],
     ]) {
         const result = await runBoardReconnectBenchmark(1, {
             host: fakeHost, artifactRoot, writeOutput() {},

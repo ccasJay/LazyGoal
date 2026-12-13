@@ -11,11 +11,11 @@ import {
 import modelScenario from "../support/model-scenario.cjs";
 import { waitFor } from "../support/processes.mjs";
 
-const parts = ["Amber starts.", " Cobalt continues.", " Jade finishes."];
+const parts = ["Amber starts.", " Cobalt continues.", " Indigo resumes.", " Violet follows.", " Jade finishes."];
 const expected = parts.join("");
 const waitForFact = (predicate, message) => waitFor(predicate, { timeoutMs: 3_000, intervalMs: 10, message });
 
-test("one reconnect model call emits three released SSE frames with one terminal sequence", async t => {
+test("one reconnect model call emits five released SSE frames with one terminal sequence", async t => {
   const root = await mkdtemp(join(tmpdir(), "lazygoal-reconnect-fixture-"));
   const abort = new AbortController();
   t.after(async () => { abort.abort(); await rm(root, { recursive: true, force: true }); });
@@ -39,7 +39,7 @@ test("one reconnect model call emits three released SSE frames with one terminal
     await writeFile(part.release, "");
     const value = decoder.decode((await reader.read()).value);
     assert.ok(value.includes(part.text));
-    assert.equal(value.includes("data: [DONE]"), index === 2);
+    assert.equal(value.includes("data: [DONE]"), index === parts.length - 1);
   }
   assert.equal((await reader.read()).done, true);
   model.assertComplete();
@@ -47,7 +47,7 @@ test("one reconnect model call emits three released SSE frames with one terminal
   assert.throws(model.assertComplete, /unexpected-call-after-end/);
 });
 
-test("the Board fetch probe aborts a real response body and leaves a separate SSE witness and unrelated HTTP open", async t => {
+async function reconnectPage(t) {
   const clients = new Set();
   const openings = [];
   const server = createServer((req, res) => {
@@ -66,8 +66,28 @@ test("the Board fetch probe aborts a real response body and leaves a separate SS
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const origin = "http://127.0.0.1:" + server.address().port;
   const fetchBefore = (...args) => fetch(...args);
-  globalThis.window = { fetch: fetchBefore, location: { href: origin }, performance, setTimeout, clearTimeout };
-  globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
+  let now = 100;
+  let onChange;
+  let surface = "generating";
+  const message = { innerText: parts[0], getClientRects: () => [{}], clientWidth: 600, scrollWidth: 600 };
+  const run = {
+    dataset: { runId: "r1" },
+    querySelectorAll(selector) {
+      if (selector.includes("timeline-output-excerpt")) return surface === "progress" ? [message] : [];
+      if (selector.includes(":not(.transient-message)")) return surface === "answer" ? [message] : [];
+      return surface === "generating" ? [message] : [];
+    },
+  };
+  globalThis.window = { fetch: fetchBefore, location: { href: origin }, performance: { now: () => now }, setTimeout, clearTimeout };
+  globalThis.document = {
+    querySelector: () => null,
+    querySelectorAll: selector => selector.includes("[data-run-id]") ? [run] : [],
+  };
+  globalThis.MutationObserver = class {
+    constructor(callback) { onChange = callback; }
+    observe() {}
+    disconnect() { onChange = undefined; }
+  };
   const upstream = new AbortController();
   t.after(async () => {
     upstream.abort();
@@ -76,6 +96,7 @@ test("the Board fetch probe aborts a real response body and leaves a separate SS
     await new Promise(resolve => server.close(resolve));
     delete globalThis.window;
     delete globalThis.document;
+    delete globalThis.MutationObserver;
   });
 
   installBoardReconnectProbe("demo");
@@ -109,13 +130,56 @@ test("the Board fetch probe aborts a real response body and leaves a separate SS
   await command("allow");
   const relink = (await get()).body.getReader();
   assert.equal((await relink.read()).done, false);
-  await command("linked");
   assert.equal((await command("read")).opened, 2);
   assert.equal(openings.length, 3, "same endpoint opens anew without touching the witness");
-  await command("restore");
-  assert.equal(window.fetch, fetchBefore);
-  await assert.rejects(relink.read(), { name: "AbortError" });
-});
+  return {
+    command,
+    render(at, text, location = "generating") {
+      now = at;
+      message.innerText = text;
+      surface = location;
+      onChange?.();
+    },
+    async restore() {
+      await command("restore");
+      assert.equal(onChange, undefined);
+      assert.equal(window.fetch, fetchBefore);
+      await assert.rejects(relink.read(), { name: "AbortError" });
+    },
+  };
+}
+
+for (const [phase, firstSeen, surface, frames] of [
+  ["at-link", 100, "generating", ["generating", "generating"]],
+  ["before-next-frame", 125, "progress", [null, "progress"]],
+  ["after-next-frame", 200, "progress", ["progress", "generating"]],
+  ["after-final-release", 300, "answer", [null, null]],
+]) {
+  test(`reconnect tracks first visibility and separates streamed text from final output (${phase})`, async t => {
+    const { command, render, restore } = await reconnectPage(t);
+    const prefix = parts.slice(0, 2).join("");
+    if (phase === "at-link") render(100, prefix);
+    await command("linked", { middle: parts[1].trim() });
+    if (phase === "before-next-frame") render(125, prefix, "progress");
+    await command("release-next", { next: parts[2].trim() });
+    if (frames[0]) render(200, prefix + parts[2], frames[0]);
+    await command("release-next", { next: parts[3].trim() });
+    if (frames[1]) render(250, prefix + parts[2] + parts[3], frames[1]);
+    await command("release-final");
+    render(300, expected, "answer");
+    await command("terminal");
+    const observation = await command("read");
+    assert.equal(observation.middleVisibleAt, firstSeen);
+    assert.equal(observation.middleVisibility, phase);
+    assert.equal(observation.middleSurface, surface);
+    assert.deepEqual(observation.postLinkFrames.map(frame => frame.visibleAt), [frames[0] && 200, frames[1] && 250]);
+    const sample = reconnectDiagnostics({ evidence: observation, mode: "test" });
+    assert.equal(sample.time.linkedToMiddle, firstSeen - observation.linkedAt);
+    assert.deepEqual(sample.board.postLinkFrames, frames);
+    assert.equal(sample.board.streamingAfterLink, frames.every(Boolean));
+    await restore();
+  });
+}
 
 test("a final green status is insufficient when the wire lost, repeated or reordered a segment", () => {
   const observation = {
@@ -125,7 +189,8 @@ test("a final green status is insufficient when the wire lost, repeated or reord
   const snapshot = { state: { run: { id: "r1", status: "completed" }, completedRuns: [],
     messages: [{ role: "assistant", purpose: "answer", runId: "r1", content: expected }] } };
   validateReconnectFinal(observation, snapshot, "r1", parts);
-  for (const text of [parts[0] + parts[2], expected + parts[1], parts[1] + parts[0] + parts[2]]) {
+  const tail = parts.slice(2).join("");
+  for (const text of [parts[0] + tail, expected + parts[1], parts[1] + parts[0] + tail]) {
     assert.throws(() => validateReconnectFinal({ ...observation, witness: { ...observation.witness, text } },
       snapshot, "r1", parts), /wire text must be complete and ordered/);
   }
@@ -156,14 +221,16 @@ test("naturally reaching a middle chunk cannot substitute for disconnecting the 
 
 test("recovery diagnostics keep unit, reference, and unsupported heap explicit", () => {
   const evidence = { cutAt: 100, releasedAt: 240, linkedAt: 400, openedBeforeCut: 1, opened: 2,
-    blocked: 1, witness: { tools: 0 } };
-  const noHeap = reconnectDiagnostics({ mode: "test", middleVisibleWhenLinked: false,
+    blocked: 1, witness: { tools: 0 }, middleVisibleAt: 650, middleVisibility: "after-final-release",
+    middleSurface: "answer", postLinkFrames: [{ surface: null }, { surface: null }] };
+  const noHeap = reconnectDiagnostics({ mode: "test",
     evidence: { ...evidence, memory: { beforeCut: null } } });
   assert.equal(noHeap.rendererHeap.status, "unsupported");
   assert.deepEqual(noHeap.time, {
-    source: "browser performance.now()", unit: "ms", cutToAllow: 140, allowToLinked: 160, cutToLinked: 300,
+    source: "browser performance.now()", unit: "ms", cutToAllow: 140, allowToLinked: 160, cutToLinked: 300, linkedToMiddle: 250,
   });
-  const heap = reconnectDiagnostics({ mode: "test", middleVisibleWhenLinked: false,
+  assert.equal(noHeap.board.streamingAfterLink, false);
+  const heap = reconnectDiagnostics({ mode: "test",
     evidence: { ...evidence, memory: { beforeCut: 1000, duringGap: 1100, afterLink: 1050, afterTerminal: 990 } } });
   assert.deepEqual(heap.rendererHeap.absolute, { beforeCut: 1000, duringGap: 1100, afterLink: 1050, afterTerminal: 990 });
   assert.deepEqual(heap.rendererHeap.deltaFromBeforeCut, { duringGap: 100, afterLink: 50, afterTerminal: -10 });
