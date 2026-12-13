@@ -1,7 +1,8 @@
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
-import fs, { link, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import fs, { chmod, link, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -134,6 +135,54 @@ function recoveryStorage(dataDirectory: string) {
         path, value, durable: true, indent: undefined, trailingNewline: false,
     }) };
 }
+
+test("Desktop preflights current files without replacing them and still checks permissions on save", async () => fixture(async home => {
+    const root = join(home, "project");
+    await mkdir(root);
+    const { routes } = createBrowserGoalFiles(async () => ({ ok: true, root }), recoveryStorage(join(home, "private")));
+    for (const path of ["question-report.md", "package.json"]) {
+        const file = join(root, path);
+        const url = "/goals/demo/files/editor?path=" + path;
+        await writeFile(file, "original");
+        const before = await lstat(file);
+        const opened = await routes.request(url);
+        assert.equal(opened.status, 200);
+        const { version } = await opened.json() as { version: string };
+        assert.equal((await lstat(file)).ino, before.ino);
+        await chmod(file, 0o400);
+        assert.equal((await routes.request(url)).status, 403);
+        const save = await routes.request(url, { method: "PUT", body: JSON.stringify({ version, text: "edited" }) });
+        assert.equal(save.status, 403);
+        assert.equal(await readFile(file, "utf8"), "original");
+        assert.equal((await routes.request("/goals/demo/files/text?path=" + path)).status, 200);
+    }
+}));
+
+test("macOS metadata prevents an editor grant and is preserved if added after opening", {
+    skip: process.platform !== "darwin",
+}, async () => fixture(async home => {
+    const root = join(home, "project");
+    await mkdir(root);
+    const { routes } = createBrowserGoalFiles(async () => ({ ok: true, root }), recoveryStorage(join(home, "private")));
+    for (const path of ["question-report.md", "package.json"]) {
+        const file = join(root, path);
+        const url = "/goals/demo/files/editor?path=" + path;
+        await writeFile(file, "original");
+        const opened = await routes.request(url);
+        assert.equal(opened.status, 200);
+        const { version } = await opened.json() as { version: string };
+        const attr = "com.lazygoal.fixture";
+        execFileSync("/usr/bin/xattr", ["-w", attr, "preserve", file]);
+        const restricted = await routes.request(url);
+        assert.equal(restricted.status, 415);
+        assert.deepEqual(await restricted.json(), { error: "file_metadata_unsupported" });
+        const save = await routes.request(url, { method: "PUT", body: JSON.stringify({ version, text: "edited" }) });
+        assert.ok([409, 415].includes(save.status));
+        assert.equal(await readFile(file, "utf8"), "original");
+        assert.equal(execFileSync("/usr/bin/xattr", ["-p", attr, file], { encoding: "utf8" }).trim(), "preserve");
+        assert.equal((await routes.request("/goals/demo/files/text?path=" + path)).status, 200);
+    }
+}));
 
 test("Desktop editor saves one exact version, preserves mode and exposes only the previous successful version", async () => fixture(async home => {
     const root = join(home, "project"), storage = join(home, "private");

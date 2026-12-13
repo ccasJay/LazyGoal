@@ -250,7 +250,8 @@
 }
 .files-merge-host .cm-editor .cm-collapsedLines::after { flex: 1; }
 @container dock-preview (max-width: 480px) {
-  .files-review-readonly { display: none; }
+  .files-back-to-diff { width: 28px; padding-inline: 0; }
+  .files-back-to-diff span, .files-review-readonly { display: none; }
   .files-merge-heading .files-version-title { display: none; }
   .files-merge-heading .files-version-switch { display: inline-flex; padding-inline: var(--space-1); height: 28px; }
   .files-merge-heading[data-active="true"] { box-shadow: inset 0 -1px var(--accent); }

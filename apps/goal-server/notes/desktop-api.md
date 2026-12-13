@@ -22,7 +22,7 @@
 | 桌面操作 | 项目段后的实际请求 | 后端与验收证据 |
 | --- | --- | --- |
 | Goal 文件树、当前文本及 ArchViewer 函数 | `GET /api/projects/{projectId}/goals/{goalId}/files/{directory,text,function}` | [受鉴权项目路由](../src/desktop-project-read-routes.ts)每次复核仍挂载的冻结根。目录按相对路径/游标分层查询，正文上限 256 KiB；函数凭据失效不回退到当前文件。[真实 HTTP 验收](../test/desktop-project-routes.integration.test.ts) |
-| Goal 当前文件编辑 | `GET /api/projects/{projectId}/goals/{goalId}/files/editor?path=…`，`PUT` 同路径接收 `version` 与 `text`；`GET .../files/previous?path=…` | 只向鉴权的已打开项目提供。版本匹配且冻结执行根仍授权时，才原子替换已有普通 UTF-8 文件；版本变更返回 `409`。上一版来自私有恢复副本，读取不自动恢复。 |
+| Goal 当前文件编辑 | `GET /api/projects/{projectId}/goals/{goalId}/files/editor?path=…`，`PUT` 同路径接收 `version` 与 `text`；`GET .../files/previous?path=…` | 只向鉴权的已打开项目提供。打开时预检父目录权限与文件标记，无法保留额外权限或元数据时返回 `415 file_metadata_unsupported`，只读正文另行授权。保存复核通过、版本匹配且冻结执行根仍授权时，才原子替换已有普通 UTF-8 文件；版本变更返回 `409`。上一版来自私有恢复副本，读取不自动恢复。 |
 | 查找、打开 Goal 和读会话 | `GET /api/goals`、`GET /api/goals/{goalId}`、同一路径的 `?view=state`、`GET /api/goals/{goalId}/activity` | 已挂载。WDIO 覆盖新建后显示会话和切回后读取原 Goal。 |
 | 停止当前 Run | `POST /api/control` 的 `session_input.interrupt`；`GET /api/goals/:goalId/inputs/:inputId` 查询原收据 | 首次持久受理返回 202；同身份与同载荷返回当前收据（200），异载荷或过期的新请求拒绝。收据与 Run 是否结束分别观察。 |
 | 创建 Goal、继续发消息、回复问题、解除 blocked 等待、归档或删除 | `POST /api/control`，通过命令 `kind` 区分动作；blocked 等待用 `resume` 携带非空 `content` | 已挂载。[桌面 HTTP 验收](../test/desktop-http.integration.test.ts) 覆盖 blocked 文本恢复、同身份重试、旧修订与待交互拒绝；其他命令见 [控制契约](../../../packages/browser/test/browser-control-intents.test.ts)。Goal 的项目目录已从登记表移除时，会推进执行的输入（含 `/api/control` 的 `session_input`）返回 `400 goal_workspace_unmounted`，直接输入路由另带原目录；读取详情、轨迹与归档不受影响。 |

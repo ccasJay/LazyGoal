@@ -705,11 +705,17 @@ describe("desktop project flow", () => {
     await ui.waitForText('//button[contains(@class,"timeline-run-summary")][strong[normalize-space(.)="Run 2"]]', "Started from queue");
     await ui.waitForText(ui.TIMELINE, questionText);
     assert.equal(await ui.hasText(ui.TIMELINE, "[o-1]"), false);
-    const artifactButton = await ui.waitForDisplayed(`button[aria-label="Open file ${goalQuestion.reportPath}"]`);
+    const artifactButton = await ui.waitForDisplayed(`button[aria-label="Open ${goalQuestion.reportPath} in editor"]`);
     assert.equal(await browser.execute((node) => node.closest(".timeline-run-block").querySelector(".timeline-run-summary strong").textContent, artifactButton), "Run 1");
     await ui.waitForDisplayed(`button[aria-label="Reveal ${goalQuestion.reportPath} in Finder"]`);
     assert.equal(await readFile(join(projectB, goalQuestion.reportPath), "utf8"), goalQuestion.reportContent);
     await ui.saveViewportScreenshot(join(artifacts, "04e-desktop-run-artifact.png"));
+    await artifactButton.click();
+    await ui.waitForText('[role="textbox"][aria-label="Current file code"]', goalQuestion.reportContent.split("\n")[0]);
+    await ui.click('button[aria-label="Review changes for Run 1"]');
+    await ui.click('button[aria-label="Open current source at line 1"]');
+    await ui.click('button[aria-label="Back to diff"]');
+    await ui.click('//button[normalize-space(.)="Back to Run 1"]');
     await browser.execute(() => {
       const original = window.fetch;
       window.fetch = async (...args) => {
@@ -719,7 +725,7 @@ describe("desktop project flow", () => {
         return response;
       };
     });
-    for (const [action, label] of [["open", `Open file ${goalQuestion.reportPath}`], ["reveal", `Reveal ${goalQuestion.reportPath} in Finder`]]) {
+    for (const [action, label] of [["open", `Open ${goalQuestion.reportPath} externally`], ["reveal", `Reveal ${goalQuestion.reportPath} in Finder`]]) {
       await ui.click(`button[aria-label="${label}"]`);
       await browser.waitUntil(() => browser.execute((key) => document.documentElement.dataset[key] === "200", `${action}ArtifactStatus`), {
         timeout: 12_000, timeoutMsg: `The Desktop rejected the ${action} file action`,

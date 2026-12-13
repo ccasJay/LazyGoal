@@ -1,4 +1,4 @@
-import { constants, closeSync, fchmodSync, fchownSync, fstatSync, fsyncSync, lstatSync, openSync,
+import { accessSync, constants, closeSync, fchmodSync, fchownSync, fstatSync, fsyncSync, lstatSync, openSync,
     readFileSync, readSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -37,13 +37,11 @@ function ordinaryPermissions(leaf) {
     return /^-[rwxstST-]{9}\s/u.test(mode);
 }
 
-function commit(request) {
+function edit(request) {
     if (process.platform !== "darwin" && process.platform !== "linux") return { status: "unavailable" };
     if (!request.leaf || request.leaf === "." || request.leaf === ".." || /[\/\\:\x00-\x1f\x7f]/u.test(request.leaf)) return { status: "denied" };
     const noFollow = process.platform === "darwin" ? 0x20000000 : constants.O_NOFOLLOW;
     const temporary = `.lazygoal-editor-${randomUUID()}`;
-    const bytes = Buffer.from(request.text, "utf-8");
-    if (bytes.byteLength > MAX_BYTES) return { status: "denied" };
     let original;
     let staged;
     let created;
@@ -55,6 +53,16 @@ function commit(request) {
         const before = fstatSync(original, { bigint: true });
         if (!equalStamp(request.stamp, before)) return { status: "conflict" };
         if (before.uid !== BigInt(process.getuid()) || (before.mode & 0o200n) === 0n || (before.mode & 0o7000n) !== 0n) return { status: "denied" };
+        // 预检只读同一父目录和叶节点，不创建临时文件，也不能替代提交前的最后一次复核。
+        if (request.operation === "preflight") {
+            accessSync(".", constants.W_OK | constants.X_OK);
+            if (!ordinaryPermissions(request.leaf)) return { status: "metadata" };
+            if (!equalStamp(request.stamp, lstatSync(request.leaf, { bigint: true }))) return { status: "conflict" };
+            return { status: "writable" };
+        }
+        if (request.operation !== "save" || typeof request.text !== "string") return { status: "denied" };
+        const bytes = Buffer.from(request.text, "utf-8");
+        if (bytes.byteLength > MAX_BYTES) return { status: "denied" };
         staged = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow, 0o600);
         created = stamp(fstatSync(staged, { bigint: true }));
         if (fstatSync(staged, { bigint: true }).gid !== before.gid) fchownSync(staged, Number(before.uid), Number(before.gid));
@@ -93,5 +101,5 @@ function commit(request) {
 }
 
 try {
-    process.stdout.write(JSON.stringify(commit(JSON.parse(readFileSync(0, "utf-8")))));
+    process.stdout.write(JSON.stringify(edit(JSON.parse(readFileSync(0, "utf-8")))));
 } catch { process.exitCode = 1; }

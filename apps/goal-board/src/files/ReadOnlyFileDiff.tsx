@@ -5,7 +5,7 @@ import { getChunks, MergeView, type Chunk } from "@codemirror/merge";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, type Text } from "@codemirror/state";
 import { Decoration, drawSelection, EditorView, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
-import { ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, FileDiff, LockKeyhole, Search } from "lucide-react";
+import { ChevronDown, ChevronUp, ChevronsDownUp, ChevronsUpDown, FileDiff, FilePenLine, LockKeyhole, Search } from "lucide-react";
 import { DockButton } from "../components/DockChrome";
 import { Button } from "../components/ui/button";
 import { languageFor, syntaxColors } from "./file-code-language";
@@ -96,8 +96,8 @@ export function hasReviewContext(chunks: readonly Chunk[], doc: Text, side: Side
 }
 
 /** 用同一组差异块控制高亮和导航；窄工作区仍可在两个可复制的原文之间切换。 */
-export default function ReadOnlyFileDiff({ disk, draft, path, onOpenLine }: {
-  disk: string; draft: string; path: string; onOpenLine?: OpenLine;
+export default function ReadOnlyFileDiff({ disk, draft, path, onOpenLine, onOpenCurrent }: {
+  disk: string; draft: string; path: string; onOpenLine?: OpenLine; onOpenCurrent?: () => void;
 }) {
   const sideTitles = onOpenLine ? runTitles : draftTitles;
   const host = useRef<HTMLDivElement>(null);
@@ -202,6 +202,8 @@ export default function ReadOnlyFileDiff({ disk, draft, path, onOpenLine }: {
             <span className="files-version-title">{sideTitles[side]}</span>
             <Button size="sm" variant="ghost" className="files-version-switch" aria-pressed={visibleSide === side}
               onClick={() => setVisibleSide(side)}>{sideTitles[side]}</Button>
+            {side === "b" && line === undefined && onOpenCurrent && <DockButton label="Open current file"
+              onClick={() => onOpenCurrent()}><FilePenLine /></DockButton>}
             {line !== undefined && (onOpenLine
               ? <Button size="sm" variant="link" className="files-version-line" type="button"
                   aria-label={`Open ${side === "a" ? "recorded" : "current"} source at line ${line}`}

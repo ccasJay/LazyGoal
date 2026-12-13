@@ -48,7 +48,7 @@ function sameDocument(a: DocumentTarget, b: DocumentTarget): boolean {
 }
 
 /**
- * 打开只读文档。同一 Scope 内相同来源复用标签；只有未固定的普通树预览可以被下一次树选择替换。
+ * 打开文档。同一 Scope 内相同来源复用标签；只有未固定的普通树预览可以被下一次树选择替换。
  * 签名只用于同进程匹配，不进入 DOM 标识或跨项目记忆。
  */
 export function openMainDocument(state: MainTabs, target: DocumentTarget, asPreview = false): MainTabs {
@@ -58,8 +58,8 @@ export function openMainDocument(state: MainTabs, target: DocumentTarget, asPrev
     return {
       ...state, active: existing.id,
       tabs: state.tabs.map(tab => tab.id === existing.id ? {
-        ...existing, target: target.kind === "current" && existing.target.kind === "current"
-          ? { ...existing.target, ...target } : target,
+        // 复用标签与草稿，不沿用上一次跳转的行号、记录或审阅来源。
+        ...existing, target,
         preview: preview && existing.preview,
       } : tab),
     };

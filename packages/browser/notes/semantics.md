@@ -11,7 +11,7 @@
 | 项目作用域 Goal 路由 | 按路径 `projectId` 解析 Goal API 端口；项目段后的 `/api/...` 原样复用，`/goals/...` 简写补上 `/api`；未打开或正在关闭返回 `project_not_open`，解析、投影与 SSE 编码不另建实现。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts)、[模块说明](./overview.md#项目作用域路由) |
 | 项目附加路由 | `createExtraRoutes(projectId)` 返回带前缀的路由组，追加到同一项目子应用；用于接入 workspace、轨迹、模型输入、Spec 草案与指标等只读路由。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts) |
 | Run 写入审阅 | 在同一提交水位配对文件工具和 Observation；同路径版本必须首尾连续，缺口不冒充零改动。 | [浏览器服务边界](../README.md) | [审阅路由](../src/browser-run-changes.ts) |
-| Goal 当前文件编辑 | 仅在 Desktop 为冻结执行根内的已有文本签发保存版本。失效版本拒绝；上一版来自项目私有恢复副本，不当作 Run 证据。 | [浏览器服务边界](../README.md) | [文件路由](../src/browser-goal-files.ts)、[提交和恢复](../src/goal-file-editor.ts) |
+| Goal 当前文件编辑 | 仅在 Desktop 为预检通过的冻结执行根内已有文本签发保存版本。预检不替代保存前的独立复核；上一版来自项目私有恢复副本，不当作 Run 证据。 | [浏览器服务边界](../README.md) | [文件路由](../src/browser-goal-files.ts)、[提交和恢复](../src/goal-file-editor.ts) |
 | Goal 列表响应 | 可读取的 Goal 摘要与因本地快照不兼容而无法读取的历史 Goal 数量；单条不可读快照不使整份列表失败。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |
 | 共享命令合同解析 | JSON 请求体经 web-contracts 严格命令合同解析，route 只保留 wire ID、路径身份、跨字段关系与 HTTP 错误映射。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |
 | BrowserGoalCommandService | 未迁入统一 inputs 入口的管理命令适配；Desktop 等待点选模由当前执行所有者复核修订及 blocked 状态，过期命令保持拒绝；Supervisor 与权限命令复用 Runtime。 | [浏览器服务边界](../README.md) | [模块说明](./overview.md) |
