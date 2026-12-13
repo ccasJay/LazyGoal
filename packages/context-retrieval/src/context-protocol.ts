@@ -15,10 +15,19 @@ import type {
     ContextLookupMatchedField,
     ContextLookupResult,
     ContextLookupRunBoundary,
+    GoalContextDirectoryEntry,
+    GoalContextExpandedSource,
 } from "./types";
 import {
     CONTEXT_LOOKUP_DEFAULT_INDEX_VERSION,
     CONTEXT_LOOKUP_MAX_MATCHES,
+    CONTEXT_LOOKUP_MAX_DIRECTORY_ENTRIES,
+    CONTEXT_LOOKUP_MAX_SOURCE_CHARS,
+    CONTEXT_LOOKUP_MAX_TITLE_CHARS,
+    CONTEXT_LOOKUP_MAX_REF_CHARS,
+    CONTEXT_LOOKUP_MAX_REASON_LENGTH,
+    CONTEXT_LOOKUP_MAX_ERROR_CODE_LENGTH,
+    CONTEXT_LOOKUP_MAX_ERROR_MESSAGE_LENGTH,
     CONTEXT_LOOKUP_MAX_PREVIEW_LENGTH,
     CONTEXT_LOOKUP_MAX_RESULT_BYTES,
     CONTEXT_LOOKUP_RESULT_VERSION,
@@ -118,102 +127,79 @@ export function normalizeContextLookupRequest(
         };
     }
 
-    // 2. 目录浏览: directory_browse
-    if (op === "directory_browse") {
-        assertExactKeys(value, ["kind", "operation", "cursor", "limit", "category"]);
-        let limit: number | undefined;
-        if (value.limit !== undefined) {
-            if (!Number.isSafeInteger(value.limit) || Number(value.limit) < 1 || Number(value.limit) > 50) {
-                throw new ContextLookupProtocolError("limit must be an integer between 1 and 50");
-            }
-            limit = Number(value.limit);
+    if (op === "directory_browse" || op === "directory_search") {
+        assertExactKeys(value, ["kind", "operation", "cursor", "limit", "category",
+            ...(op === "directory_search" ? ["query"] : [])]);
+        if (op === "directory_search") {
+            assertBoundedString(value.query, "query", 512);
         }
-        let cursor: string | undefined;
-        if (value.cursor !== undefined) {
-            if (typeof value.cursor !== "string") {
-                throw new ContextLookupProtocolError("cursor must be a string");
-            }
-            cursor = value.cursor.trim();
-        }
-        let category: string | undefined;
-        if (value.category !== undefined) {
-            if (typeof value.category !== "string") {
-                throw new ContextLookupProtocolError("category must be a string");
-            }
-            category = value.category.trim();
-        }
+        if (value.cursor !== undefined) assertBoundedString(value.cursor, "cursor", CONTEXT_LOOKUP_MAX_REF_CHARS);
+        if (value.category !== undefined) assertBoundedString(value.category, "category", 64);
+        if (value.limit !== undefined) assertLimit(value.limit, CONTEXT_LOOKUP_MAX_DIRECTORY_ENTRIES);
         return {
             kind: "context_lookup",
-            operation: "directory_browse",
-            ...(cursor !== undefined ? { cursor } : {}),
-            ...(limit !== undefined ? { limit } : {}),
-            ...(category !== undefined ? { category } : {}),
+            operation: op,
+            ...(typeof value.query === "string" ? { query: value.query.trim() } : {}),
+            ...(value.cursor === undefined ? {} : { cursor: value.cursor.trim() }),
+            ...(value.category === undefined ? {} : { category: value.category.trim() }),
+            ...(value.limit === undefined ? {} : { limit: value.limit }),
         };
     }
 
-    // 3. 目录搜索: directory_search
-    if (op === "directory_search") {
-        assertExactKeys(value, ["kind", "operation", "query", "cursor", "limit", "category"]);
-        if (typeof value.query !== "string" || value.query.trim().length === 0) {
-            throw new ContextLookupProtocolError("query must be non-empty for directory_search");
-        }
-        let limit: number | undefined;
-        if (value.limit !== undefined) {
-            if (!Number.isSafeInteger(value.limit) || Number(value.limit) < 1 || Number(value.limit) > 50) {
-                throw new ContextLookupProtocolError("limit must be an integer between 1 and 50");
-            }
-            limit = Number(value.limit);
-        }
-        let cursor: string | undefined;
-        if (value.cursor !== undefined) {
-            if (typeof value.cursor !== "string") {
-                throw new ContextLookupProtocolError("cursor must be a string");
-            }
-            cursor = value.cursor.trim();
-        }
-        let category: string | undefined;
-        if (value.category !== undefined) {
-            if (typeof value.category !== "string") {
-                throw new ContextLookupProtocolError("category must be a string");
-            }
-            category = value.category.trim();
-        }
-        return {
-            kind: "context_lookup",
-            operation: "directory_search",
-            query: value.query.trim(),
-            ...(cursor !== undefined ? { cursor } : {}),
-            ...(limit !== undefined ? { limit } : {}),
-            ...(category !== undefined ? { category } : {}),
-        };
-    }
-
-    // 4. 来源直接展开: source_expand
     assertExactKeys(value, ["kind", "operation", "sourceRef", "offset", "limit"]);
-    if (typeof value.sourceRef !== "string" || value.sourceRef.trim().length === 0) {
-        throw new ContextLookupProtocolError("sourceRef must be non-empty for source_expand");
-    }
-    let offset: number | undefined;
-    if (value.offset !== undefined) {
-        if (!Number.isSafeInteger(value.offset) || Number(value.offset) < 0) {
-            throw new ContextLookupProtocolError("offset must be a non-negative integer");
-        }
-        offset = Number(value.offset);
-    }
-    let limit: number | undefined;
-    if (value.limit !== undefined) {
-        if (!Number.isSafeInteger(value.limit) || Number(value.limit) < 1) {
-            throw new ContextLookupProtocolError("limit must be a positive integer");
-        }
-        limit = Number(value.limit);
-    }
+    assertBoundedString(value.sourceRef, "sourceRef", CONTEXT_LOOKUP_MAX_REF_CHARS);
+    const sourceRef = value.sourceRef.trim();
+    parseContextSourceRef(sourceRef);
+    if (value.offset !== undefined) assertNonNegativeSafeInteger(value.offset, "offset");
+    if (value.limit !== undefined) assertLimit(value.limit, CONTEXT_LOOKUP_MAX_SOURCE_CHARS);
     return {
         kind: "context_lookup",
         operation: "source_expand",
-        sourceRef: value.sourceRef.trim(),
-        ...(offset !== undefined ? { offset } : {}),
-        ...(limit !== undefined ? { limit } : {}),
+        sourceRef,
+        ...(value.offset === undefined ? {} : { offset: value.offset }),
+        ...(value.limit === undefined ? {} : { limit: value.limit }),
     };
+}
+
+/**
+ * 解析 Goal 历史中的类型化引用；不解析路径、URL 或其它 Goal。
+ *
+ * @param value - 已修整的来源引用，例如 "event:run-1:12"。
+ * @returns 查询、结果校验与归属核验共用的引用组成字段。
+ * @throws ContextLookupProtocolError 当格式或数值范围不符。
+ * @example
+ * ```ts
+ * const source = parseContextSourceRef("event:run-1:12");
+ * ```
+ */
+export function parseContextSourceRef(value: string):
+    | { readonly kind: "stage"; readonly runId: string; readonly stageId: string }
+    | { readonly kind: "note"; readonly noteId: string; readonly runId?: string }
+    | { readonly kind: "event"; readonly runId: string; readonly sequence: number }
+    | { readonly kind: "message"; readonly messageIndex: number } {
+    assertBoundedString(value, "sourceRef", CONTEXT_LOOKUP_MAX_REF_CHARS);
+    const [kind, first, last, ...rest] = value.split(":");
+    if (rest.length === 0 && first !== undefined && validRefPart(first)
+        && (last === undefined || validRefPart(last))) {
+        if (kind === "stage" && last !== undefined) return { kind, runId: first, stageId: last };
+        if (kind === "note") return last === undefined ? { kind, noteId: first } : { kind, runId: first, noteId: last };
+        if (kind === "event" && last !== undefined && /^[1-9][0-9]*$/u.test(last)
+            && Number.isSafeInteger(Number(last))) return { kind, runId: first, sequence: Number(last) };
+        if (kind === "message" && last === undefined && /^(?:0|[1-9][0-9]*)$/u.test(first)
+            && Number.isSafeInteger(Number(first))) return { kind, messageIndex: Number(first) };
+    }
+    throw new ContextLookupProtocolError("Invalid sourceRef format");
+}
+
+function validRefPart(value: string): boolean {
+    return value !== "" && !/[\/\\\p{Cc}\s]/u.test(value);
+}
+
+function assertLimit(value: unknown, maximum: number): asserts value is number {
+    assertNonNegativeSafeInteger(value, "limit");
+    if (value < 1 || value > maximum) {
+        throw new ContextLookupProtocolError("limit is outside the supported range for this operation");
+    }
 }
 
 /** 校验结果是否可以安全地写入 Trajectory 并提供给下一轮模型。 */
@@ -237,7 +223,6 @@ export function validateContextLookupResult(
             "lookupId",
             "committedThroughSequence",
             "reason",
-            "operation",
         ]);
         if (value.committedThroughSequence !== undefined) {
             assertNonNegativeSafeInteger(value.committedThroughSequence, "result boundary");
@@ -249,7 +234,7 @@ export function validateContextLookupResult(
             assertBoundedString(
                 value.reason,
                 "reason",
-                512,
+                CONTEXT_LOOKUP_MAX_REASON_LENGTH,
             );
         }
         return {
@@ -259,7 +244,6 @@ export function validateContextLookupResult(
                 ? {}
                 : { committedThroughSequence: value.committedThroughSequence }),
             ...(value.reason === undefined ? {} : { reason: value.reason }),
-            ...(value.operation !== undefined ? { operation: value.operation as any } : {}),
         };
     }
 
@@ -270,17 +254,16 @@ export function validateContextLookupResult(
             "code",
             "message",
             "committedThroughSequence",
-            "operation",
         ]);
         assertBoundedString(
             value.code,
             "error code",
-            128,
+            CONTEXT_LOOKUP_MAX_ERROR_CODE_LENGTH,
         );
         assertBoundedString(
             value.message,
             "error message",
-            2048,
+            CONTEXT_LOOKUP_MAX_ERROR_MESSAGE_LENGTH,
         );
         if (value.committedThroughSequence !== undefined) {
             assertNonNegativeSafeInteger(value.committedThroughSequence, "result boundary");
@@ -296,40 +279,35 @@ export function validateContextLookupResult(
             ...(value.committedThroughSequence === undefined
                 ? {}
                 : { committedThroughSequence: value.committedThroughSequence }),
-            ...(value.operation !== undefined ? { operation: value.operation as any } : {}),
         };
     }
 
+    const operation = value.operation;
+    if (operation !== undefined && operation !== "history_search" && operation !== "directory_browse"
+        && operation !== "directory_search" && operation !== "source_expand") {
+        throw new ContextLookupProtocolError("result operation is invalid");
+    }
+    const isHistorySearch = operation === undefined || operation === "history_search";
+    const isDirectory = operation === "directory_browse" || operation === "directory_search";
     assertExactKeys(value, [
-        "status",
-        "lookupId",
-        "committedThroughSequence",
-        "queryHash",
-        "indexVersion",
-        "matches",
-        "truncated",
-        "sourceRunBoundaries",
-        "operation",
-        "directoryEntries",
-        "expandedSource",
-        "nextCursor",
-        "hasMore",
+        "status", "lookupId", "committedThroughSequence", "queryHash", "indexVersion",
+        "matches", "truncated", "sourceRunBoundaries", "operation",
+        ...(isDirectory ? ["directoryEntries", "nextCursor", "hasMore"] : []),
+        ...(operation === "source_expand" ? ["expandedSource"] : []),
     ]);
     assertNonNegativeSafeInteger(value.committedThroughSequence, "result boundary");
     if (value.committedThroughSequence > boundary) {
         throw new ContextLookupProtocolError("result boundary exceeds request boundary");
     }
 
-    const isHistorySearch = value.operation === undefined || value.operation === "history_search";
-    if (isHistorySearch) {
-        if (!Array.isArray(value.matches) || value.matches.length === 0) {
-            throw new ContextLookupProtocolError("found result requires at least one match");
-        }
-        if (value.matches.length > CONTEXT_LOOKUP_MAX_MATCHES) {
-            throw new ContextLookupProtocolError(
-                `found result contains more than ${CONTEXT_LOOKUP_MAX_MATCHES} matches`,
-            );
-        }
+    if (!Array.isArray(value.matches) || (isHistorySearch && value.matches.length === 0)) {
+        throw new ContextLookupProtocolError("found result requires at least one match");
+    }
+    if (value.matches.length > CONTEXT_LOOKUP_MAX_MATCHES) {
+        throw new ContextLookupProtocolError("found result contains more than " + CONTEXT_LOOKUP_MAX_MATCHES + " matches");
+    }
+    if (!isHistorySearch && value.matches.length !== 0) {
+        throw new ContextLookupProtocolError("matches must be empty for directory and source results");
     }
     if (typeof value.truncated !== "boolean") {
         throw new ContextLookupProtocolError("found result truncated must be boolean");
@@ -346,8 +324,7 @@ export function validateContextLookupResult(
     const boundaryByRun = new Map(
         (sourceRunBoundaries ?? []).map((source) => [source.runId, source.committedThroughSequence]),
     );
-    const rawMatches = Array.isArray(value.matches) ? value.matches : [];
-    const matches = rawMatches.map((match, index) => validateContextLookupMatch(
+    const matches = value.matches.map((match, index) => validateContextLookupMatch(
         match,
         boundaryByRun.get(isRecord(match) && typeof match.runId === "string" ? match.runId : "") ?? boundary,
         index,
@@ -375,7 +352,12 @@ export function validateContextLookupResult(
             "found result must mark truncation when a match preview is truncated",
         );
     }
-    const result = {
+    const navigation = isDirectory
+        ? validateDirectoryResult(value, boundaryByRun)
+        : operation === "source_expand"
+            ? { expandedSource: validateExpandedSource(value.expandedSource, boundaryByRun, value.truncated) }
+            : {};
+    const result: ContextLookupResult = {
         status: "found",
         lookupId,
         committedThroughSequence: value.committedThroughSequence,
@@ -384,11 +366,8 @@ export function validateContextLookupResult(
         matches,
         truncated: value.truncated,
         ...(sourceRunBoundaries === undefined ? {} : { sourceRunBoundaries }),
-        ...(value.operation !== undefined ? { operation: value.operation as any } : {}),
-        ...(value.directoryEntries !== undefined ? { directoryEntries: value.directoryEntries as any } : {}),
-        ...(value.expandedSource !== undefined ? { expandedSource: value.expandedSource as any } : {}),
-        ...(value.nextCursor !== undefined ? { nextCursor: value.nextCursor as string } : {}),
-        ...(value.hasMore !== undefined ? { hasMore: Boolean(value.hasMore) } : {}),
+        ...(operation === undefined ? {} : { operation }),
+        ...navigation,
     } as const;
     if (Buffer.byteLength(JSON.stringify(result), "utf8") > CONTEXT_LOOKUP_MAX_RESULT_BYTES) {
         throw new ContextLookupProtocolError(
@@ -396,6 +375,152 @@ export function validateContextLookupResult(
         );
     }
     return result;
+}
+
+function validateDirectoryResult(value: Record<string, unknown>, boundaries: ReadonlyMap<string, number>) {
+    if (!Array.isArray(value.directoryEntries) || value.directoryEntries.length > CONTEXT_LOOKUP_MAX_DIRECTORY_ENTRIES
+        || typeof value.hasMore !== "boolean" || value.truncated !== false
+        || value.hasMore !== (value.nextCursor !== undefined)) {
+        throw new ContextLookupProtocolError("directory result has invalid entries or pagination");
+    }
+    if (value.nextCursor !== undefined) assertBoundedString(value.nextCursor, "nextCursor", CONTEXT_LOOKUP_MAX_REF_CHARS);
+    if (value.hasMore && value.directoryEntries.length === 0) {
+        throw new ContextLookupProtocolError("a continued directory page must advance");
+    }
+    const seen = new Set<string>();
+    const directoryEntries: readonly GoalContextDirectoryEntry[] = value.directoryEntries.map((entry: unknown) => {
+        if (!isRecord(entry)) throw new ContextLookupProtocolError("directory entry must be an object");
+        assertExactKeys(entry, [
+            "sourceRef", "category", "runId", "stageId", "title", "status", "summary",
+            "sourceDescription", "superseded", "supersedesNoteId",
+        ]);
+        assertBoundedString(entry.sourceRef, "sourceRef", CONTEXT_LOOKUP_MAX_REF_CHARS);
+        assertBoundedString(entry.runId, "runId", CONTEXT_LOOKUP_MAX_REF_CHARS);
+        assertBoundedString(entry.title, "title", CONTEXT_LOOKUP_MAX_TITLE_CHARS);
+        assertBoundedString(entry.sourceDescription, "sourceDescription", CONTEXT_LOOKUP_MAX_TITLE_CHARS);
+        if (entry.summary !== undefined) assertBoundedString(entry.summary, "summary", CONTEXT_LOOKUP_MAX_TITLE_CHARS);
+        if (entry.stageId !== undefined) assertBoundedString(entry.stageId, "stageId", CONTEXT_LOOKUP_MAX_REF_CHARS);
+        if (entry.supersedesNoteId !== undefined) assertBoundedString(entry.supersedesNoteId, "supersedesNoteId", CONTEXT_LOOKUP_MAX_REF_CHARS);
+        if (entry.superseded !== undefined && typeof entry.superseded !== "boolean") {
+            throw new ContextLookupProtocolError("invalid directory entry superseded flag");
+        }
+        const ref = parseContextSourceRef(entry.sourceRef);
+        if (typeof entry.status !== "string" || typeof entry.category !== "string"
+            || !boundaries.has(entry.runId) || seen.has(entry.sourceRef) ||
+            (entry.category === "stage"
+                ? ref.kind !== "stage" || ref.runId !== entry.runId || ref.stageId !== entry.stageId
+                    || !["executing", "accepted", "rejected"].includes(entry.status)
+                : !["decision", "user_emphasis"].includes(entry.category) || ref.kind !== "note"
+                    || (ref.runId !== undefined && ref.runId !== entry.runId)
+                    || !["active", "superseded"].includes(entry.status))) {
+            throw new ContextLookupProtocolError("directory entry has inconsistent source identity");
+        }
+        seen.add(entry.sourceRef);
+        return Object.freeze({ ...entry }) as unknown as GoalContextDirectoryEntry;
+    });
+    return { directoryEntries: Object.freeze(directoryEntries), hasMore: value.hasMore,
+        ...(value.nextCursor === undefined ? {} : { nextCursor: value.nextCursor }) };
+}
+
+function validateExpandedSource(
+    source: unknown,
+    boundaries: ReadonlyMap<string, number>,
+    truncated: boolean,
+): GoalContextExpandedSource {
+    if (!isRecord(source)) throw new ContextLookupProtocolError("expanded source must be an object");
+    assertExactKeys(source, [
+        "sourceRef", "kind", "runId", "title", "content", "status", "truncated", "nextOffset", "totalLength", "metadata",
+    ]);
+    assertBoundedString(source.sourceRef, "sourceRef", CONTEXT_LOOKUP_MAX_REF_CHARS);
+    assertBoundedString(source.title, "title", CONTEXT_LOOKUP_MAX_TITLE_CHARS);
+    assertNonNegativeSafeInteger(source.totalLength, "totalLength");
+    if (typeof source.content !== "string" || source.content.length > CONTEXT_LOOKUP_MAX_SOURCE_CHARS
+        || source.content.length > source.totalLength || source.truncated !== truncated) {
+        throw new ContextLookupProtocolError("expanded source content or truncation is invalid");
+    }
+    if (truncated) {
+        assertNonNegativeSafeInteger(source.nextOffset, "nextOffset");
+        if (source.content.length === 0 || source.nextOffset < source.content.length
+            || source.nextOffset >= source.totalLength) {
+            throw new ContextLookupProtocolError("expanded source pagination does not advance");
+        }
+    } else if (source.nextOffset !== undefined) {
+        throw new ContextLookupProtocolError("completed source page must not return nextOffset");
+    }
+    const ref = parseContextSourceRef(source.sourceRef);
+    if (ref.kind !== source.kind || typeof source.status !== "string" || !isRecord(source.metadata)) {
+        throw new ContextLookupProtocolError("expanded source metadata is invalid");
+    }
+    const meta = source.metadata;
+    const runBoundary = typeof source.runId === "string" ? boundaries.get(source.runId) : undefined;
+    const wrongRun = "runId" in ref && ref.runId !== undefined && ref.runId !== source.runId;
+    if (wrongRun || (ref.kind === "message" ? source.runId !== undefined : runBoundary === undefined)) {
+        throw new ContextLookupProtocolError("expanded source Run is not in its committed boundaries");
+    }
+    switch (ref.kind) {
+        case "stage":
+            assertExactKeys(meta, ["stageId", "revision", "firstSequence", "lastSequence"]);
+            assertNonNegativeSafeInteger(meta.revision, "revision");
+            assertNonNegativeSafeInteger(meta.firstSequence, "firstSequence");
+            assertNonNegativeSafeInteger(meta.lastSequence, "lastSequence");
+            if (meta.stageId !== ref.stageId || meta.revision < 1 || meta.firstSequence < 1
+                || meta.lastSequence < meta.firstSequence || meta.lastSequence > runBoundary!
+                || !["executing", "accepted", "rejected"].includes(source.status)) {
+                throw new ContextLookupProtocolError("expanded stage metadata is inconsistent");
+            }
+            break;
+        case "note":
+            assertExactKeys(meta, ["noteId", "category", "revision"]);
+            assertNonNegativeSafeInteger(meta.revision, "revision");
+            if (meta.noteId !== ref.noteId || meta.revision < 1
+                || (meta.category !== "decision" && meta.category !== "user_emphasis")
+                || !["active", "superseded"].includes(source.status)) {
+                throw new ContextLookupProtocolError("expanded note metadata is inconsistent");
+            }
+            break;
+        case "event":
+            assertExactKeys(meta, ["eventType", "sequence", "eventId"]);
+            assertBoundedString(meta.eventId, "eventId", CONTEXT_LOOKUP_MAX_REF_CHARS);
+            if (meta.sequence !== ref.sequence || ref.sequence > runBoundary!
+                || (meta.eventType !== "tool_finished" && meta.eventType !== "observation_recorded")
+                || source.status !== "committed") {
+                throw new ContextLookupProtocolError("expanded event metadata is inconsistent");
+            }
+            break;
+        case "message":
+            assertExactKeys(meta, ["messageIndex", "role", "contentHash"]);
+            assertBoundedString(meta.contentHash, "contentHash", CONTEXT_LOOKUP_MAX_REF_CHARS);
+            if (meta.messageIndex !== ref.messageIndex || (meta.role !== "assistant" && meta.role !== "user")
+                || source.status !== "committed") {
+                throw new ContextLookupProtocolError("expanded message metadata is inconsistent");
+            }
+            break;
+    }
+    return Object.freeze({ ...source, metadata: Object.freeze({ ...meta }) }) as unknown as GoalContextExpandedSource;
+}
+
+function assertNavigationMatchesRequest(
+    result: Extract<ContextLookupResult, { readonly status: "found" }>,
+    request: ContextLookupRequest,
+): void {
+    if ((result.operation ?? "history_search") !== (request.operation ?? "history_search")) {
+        throw new ContextLookupProtocolError("result operation does not match the lookup request");
+    }
+    if (result.expandedSource !== undefined) {
+        const source = result.expandedSource;
+        const from = Math.min(request.offset ?? 0, source.totalLength);
+        const end = from + source.content.length;
+        if (source.sourceRef !== request.sourceRef || source.content.length > (request.limit ?? CONTEXT_LOOKUP_MAX_SOURCE_CHARS)
+            || source.truncated !== (end < source.totalLength) || end > source.totalLength
+            || (source.truncated && source.nextOffset !== end)) {
+            throw new ContextLookupProtocolError("expanded source result does not match the requested page");
+        }
+    }
+    if (result.directoryEntries !== undefined && (result.directoryEntries.length > (request.limit ?? CONTEXT_LOOKUP_MAX_DIRECTORY_ENTRIES)
+        || (request.category !== undefined && request.category !== "all"
+            && result.directoryEntries.some(entry => entry.category !== request.category)))) {
+        throw new ContextLookupProtocolError("directory result does not match the requested page");
+    }
 }
 
 /**
@@ -420,6 +545,7 @@ export function normalizeContextLookupResult(
 ): ContextLookupResult {
     const result = validateContextLookupResult(value, lookupId, boundary);
     if (result.status === "found") {
+        if (request !== undefined) assertNavigationMatchesRequest(result, request);
         return Object.freeze({
             ...result,
             ...(result.queryHash === undefined && request === undefined

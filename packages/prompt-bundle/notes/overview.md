@@ -10,11 +10,13 @@
 
 Decide 与 Think 共用的 [Global Overview](../src/global-system-prompt/global-overview@1.njk) 持有全局回复语言规则：优先遵循用户明确指定的输出语言，否则跟随当前输入的主要交流语言；代码、引用和工具输出不决定回复语言，协议值与代码标识符保持原样。
 
+[Decide](../src/step-prompt/agent-decision@1.njk) 在用户明确给出验收条件时，要求模型逐项核对当前可验证的证据，区分已通过、未通过和证据不足。阶段条件只适用于该阶段，不能替代用户要求。核对沿用本轮 Decide，不增加审查调用，也不把模型自述、阶段接受或 Run 结束当作 Goal 已通过验收的证明。
+
 ## 动态 Section 定义
 
 [`createDefaultDynamicSectionRegistry`](../src/default-dynamic-sections.ts) 定义默认 Bundle v1 的五个动态 section：`run_mode`、`goal_plan`、`authorized_tools`、`working_memory`、`goal_context_navigation`，分别投影 Goal 意图与当前阶段状态及本次请求允许的系统工具、GoalPlan、授权工具、Working Memory 与目标工作导航。注册表与渲染入口按定义遍历，不按 section ID 分支；新增 section 只需增加定义与模板资产。
 
-[授权工具提示](../src/prompting/authorized-tools@1.njk) 只解释本次已暴露的业务工具。正文定位用 `search_code`，文件名用 `find_files`，不提示通过 PTC 调用未暴露的读取、搜索或 Shell 工具。
+[授权工具提示](../src/prompting/authorized-tools@1.njk) 只解释本次已暴露的业务工具。正文定位用 `search_code`，文件名用 `find_files`。搜索不完整时按[工具返回的原因](../../tools/notes/overview.md)选择下一步；仅在同时暴露 `read_file` 时提示按行核对已知大文件。不提示通过 PTC 调用未暴露的读取、搜索或 Shell 工具。
 
 ## 协议适配与限制
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
     GoalContextIndexSnapshot,
     GoalStageEntry,
@@ -8,23 +9,27 @@ import type {
     GoalContextDirectoryEntry,
     GoalContextExpandedSource,
 } from "./types";
-import { ContextLookupProtocolError } from "./context-protocol";
+import { ContextLookupProtocolError, parseContextSourceRef } from "./context-protocol";
+import {
+    CONTEXT_LOOKUP_MAX_DIRECTORY_ENTRIES,
+    CONTEXT_LOOKUP_MAX_SOURCE_CHARS,
+    CONTEXT_LOOKUP_MAX_TITLE_CHARS,
+} from "./types";
 
 /** 默认单页返回的目录条目上限。 */
 export const DEFAULT_DIRECTORY_PAGE_LIMIT = 10;
 /** 单页返回的目录条目最大允许上限。 */
-export const MAX_DIRECTORY_PAGE_LIMIT = 50;
+export const MAX_DIRECTORY_PAGE_LIMIT = CONTEXT_LOOKUP_MAX_DIRECTORY_ENTRIES;
 /** 默认单次来源展开的最大字符数。 */
 export const DEFAULT_EXPAND_CHAR_LIMIT = 4096;
 /** 单次来源展开的最大允许字符数。 */
-export const MAX_EXPAND_CHAR_LIMIT = 8192;
+export const MAX_EXPAND_CHAR_LIMIT = CONTEXT_LOOKUP_MAX_SOURCE_CHARS;
 
 /**
  * 编码 Goal 上下文目录分页游标。
  *
  * @remarks
- * 游标绑定索引的确定性来源摘要 `sourceDigest`，若来源发生变更，
- * 旧游标在解码时将自动失效，防止混用不同快照的历史。
+ * 游标绑定当前目录内容与查询条件；无关事实追加不改变游标，目录或条件变化则拒绝旧游标。
  *
  * @param sourceDigest - 来源索引的 SHA-256 摘要。
  * @param offset - 当前已读取的条目偏移量。
@@ -47,7 +52,7 @@ export function encodeGoalContextCursor(
  * 解码并验证 Goal 上下文目录分页游标。
  *
  * @param cursor - 分页游标字符串。
- * @param expectedSourceDigest - 当前索引期望的来源摘要。
+ * @param expectedSourceDigest - 当前目录查询期望的摘要。
  * @returns 偏移量数字。
  * @throws ContextLookupProtocolError 当游标格式损坏或来源摘要不匹配时。
  *
@@ -66,7 +71,7 @@ export function decodeGoalContextCursor(
     }
     const digestB64 = parts[1]!;
     const offsetStr = parts[2]!;
-    const offset = Number.parseInt(offsetStr, 10);
+    const offset = /^(?:0|[1-9][0-9]*)$/u.test(offsetStr) ? Number(offsetStr) : NaN;
     if (!Number.isSafeInteger(offset) || offset < 0) {
         throw new ContextLookupProtocolError("Invalid cursor offset");
     }
@@ -132,6 +137,44 @@ function extractDirectoryEntries(
     return entries;
 }
 
+function titlePreview(value: string): string {
+    if (value.length <= CONTEXT_LOOKUP_MAX_TITLE_CHARS) return value;
+    return value.slice(0, CONTEXT_LOOKUP_MAX_TITLE_CHARS - 1).trimEnd() + "…";
+}
+
+function directoryPage(
+    entries: readonly GoalContextDirectoryEntry[],
+    key: readonly string[],
+    options: { readonly cursor?: string; readonly limit?: number } | undefined,
+) {
+    // Lookup 自己也追加事实。游标只绑定可观察的目录与查询，不绑定每一条提交造成的水位变化。
+    const digest = createHash("sha256").update(JSON.stringify([key, entries])).digest("hex");
+    const offset = options?.cursor === undefined ? 0 : decodeGoalContextCursor(options.cursor, digest);
+    const limit = Math.min(Math.max(1, options?.limit ?? DEFAULT_DIRECTORY_PAGE_LIMIT), MAX_DIRECTORY_PAGE_LIMIT);
+    const page: GoalContextDirectoryEntry[] = [];
+    let bytes = 2;
+    for (const entry of entries.slice(offset, offset + limit)) {
+        const { summary, ...rest } = entry;
+        const projected = {
+            ...rest,
+            title: titlePreview(entry.title),
+            ...(summary === undefined || summary.trim() === "" ? {} : { summary: titlePreview(summary) }),
+        };
+        bytes += Buffer.byteLength(JSON.stringify(projected), "utf8") + 1;
+        // 留出完整外层 DTO、来源水位和分页元数据的预算。
+        if (bytes > 12 * 1024) break;
+        page.push(projected);
+    }
+    const next = offset + page.length;
+    const hasMore = next < entries.length;
+    if (hasMore && page.length === 0) throw new ContextLookupProtocolError("Directory entry exceeds its page budget");
+    return {
+        entries: Object.freeze(page),
+        ...(hasMore ? { nextCursor: encodeGoalContextCursor(digest, next) } : {}),
+        hasMore,
+    };
+}
+
 /**
  * 浏览 Goal 上下文目录。
  *
@@ -161,27 +204,7 @@ export function executeDirectoryBrowse(
         all = all.filter((e) => e.category === options.category);
     }
 
-    let offset = 0;
-    if (options?.cursor !== undefined && options.cursor.trim().length > 0) {
-        offset = decodeGoalContextCursor(options.cursor, index.sourceDigest);
-    }
-
-    const limit = Math.min(
-        Math.max(1, options?.limit ?? DEFAULT_DIRECTORY_PAGE_LIMIT),
-        MAX_DIRECTORY_PAGE_LIMIT,
-    );
-
-    const slice = all.slice(offset, offset + limit);
-    const hasMore = offset + limit < all.length;
-    const nextCursor = hasMore
-        ? encodeGoalContextCursor(index.sourceDigest, offset + limit)
-        : undefined;
-
-    return {
-        entries: Object.freeze(slice),
-        ...(nextCursor !== undefined ? { nextCursor } : {}),
-        hasMore,
-    };
+    return directoryPage(all, [index.goalId, "directory_browse", options?.category ?? "all"], options);
 }
 
 /**
@@ -225,34 +248,14 @@ export function executeDirectorySearch(
         return queryTokens.some((token) => textToSearch.includes(token));
     });
 
-    let offset = 0;
-    if (options.cursor !== undefined && options.cursor.trim().length > 0) {
-        offset = decodeGoalContextCursor(options.cursor, index.sourceDigest);
-    }
-
-    const limit = Math.min(
-        Math.max(1, options.limit ?? DEFAULT_DIRECTORY_PAGE_LIMIT),
-        MAX_DIRECTORY_PAGE_LIMIT,
-    );
-
-    const slice = matched.slice(offset, offset + limit);
-    const hasMore = offset + limit < matched.length;
-    const nextCursor = hasMore
-        ? encodeGoalContextCursor(index.sourceDigest, offset + limit)
-        : undefined;
-
-    return {
-        entries: Object.freeze(slice),
-        ...(nextCursor !== undefined ? { nextCursor } : {}),
-        hasMore,
-    };
+    return directoryPage(matched, [index.goalId, "directory_search", rawQuery, options.category ?? "all"], options);
 }
 
 /**
  * 直接展开可验证来源引用的详情内容。
  *
  * @remarks
- * 支持直接展开阶段、重要信息记录、消息和事件；受来源边界严格约束。
+ * 支持直接展开阶段、重要信息记录、消息和宿主明确提供的已提交观察；不读取通用事件载荷。
  * 不执行任何文件操作或业务工具，非法或越界引用将明确抛出异常。
  *
  * @param index - 已构建的 Goal 索引快照。
@@ -275,49 +278,26 @@ export function executeSourceExpand(
     },
 ): GoalContextExpandedSource {
     const ref = options.sourceRef.trim();
-    if (ref.length === 0) {
-        throw new ContextLookupProtocolError("sourceRef must be non-empty");
-    }
-
+    const source = parseContextSourceRef(ref);
     const offset = Math.max(0, options.offset ?? 0);
-    const limit = Math.min(
-        Math.max(1, options.limit ?? DEFAULT_EXPAND_CHAR_LIMIT),
-        MAX_EXPAND_CHAR_LIMIT,
-    );
-
-    // 格式合法性校验：仅允许 stage:, note:, event:, message:
-    if (
-        !ref.startsWith("stage:")
-        && !ref.startsWith("note:")
-        && !ref.startsWith("event:")
-        && !ref.startsWith("message:")
-    ) {
-        throw new ContextLookupProtocolError(`Invalid sourceRef format: ${ref}`);
-    }
+    const limit = Math.min(Math.max(1, options.limit ?? DEFAULT_EXPAND_CHAR_LIMIT), MAX_EXPAND_CHAR_LIMIT);
 
     const boundaryByRun = new Map<string, number>();
     for (const run of envelope.runs) {
         boundaryByRun.set(run.runId, run.committedThroughSequence);
     }
 
-    // 1. 阶段展开: stage:<runId>:<stageId>
-    if (ref.startsWith("stage:")) {
-        const parts = ref.split(":");
-        if (parts.length !== 3) {
-            throw new ContextLookupProtocolError(`Invalid stage sourceRef format: ${ref}`);
-        }
-        const runId = parts[1]!;
-        const stageId = parts[2]!;
-
+    if (source.kind === "stage") {
+        const { runId, stageId } = source;
         if (!boundaryByRun.has(runId)) {
-            throw new ContextLookupProtocolError(`runId not in source boundaries: ${runId}`);
+            throw new ContextLookupProtocolError("Run ID not in source boundaries");
         }
 
         const stage = index.stages.find(
             (s) => s.runId === runId && s.stageId === stageId,
         );
         if (stage === undefined) {
-            throw new ContextLookupProtocolError(`Stage not found: ${ref}`);
+            throw new ContextLookupProtocolError("Stage not found");
         }
 
         const fullContent = [
@@ -332,19 +312,13 @@ export function executeSourceExpand(
             `Source Sequences: ${stage.source.firstSequence} - ${stage.source.lastSequence}`,
         ].join("\n");
 
-        const slice = fullContent.slice(offset, offset + limit);
-        const truncated = offset + limit < fullContent.length;
-
         return {
             sourceRef: ref,
             kind: "stage",
             runId: stage.runId,
-            title: stage.target,
-            content: slice,
+            title: titlePreview(stage.target),
             status: stage.status,
-            truncated,
-            ...(truncated ? { nextOffset: offset + limit } : {}),
-            totalLength: fullContent.length,
+            ...sourcePage(fullContent, offset, limit),
             metadata: {
                 stageId: stage.stageId,
                 revision: stage.revision,
@@ -354,26 +328,12 @@ export function executeSourceExpand(
         };
     }
 
-    // 2. 重要信息展开: note:<noteId> 或 note:<runId>:<noteId>
-    if (ref.startsWith("note:")) {
-        const parts = ref.split(":");
-        let note: typeof index.notes[number] | undefined;
-        if (parts.length === 3) {
-            const runId = parts[1]!;
-            const noteId = parts[2]!;
-            note = index.notes.find((n) => n.runId === runId && n.noteId === noteId);
-        } else if (parts.length === 2) {
-            const noteId = parts[1]!;
-            note = index.notes.find((n) => n.noteId === noteId);
-        } else {
-            throw new ContextLookupProtocolError(`Invalid note sourceRef format: ${ref}`);
-        }
-        if (note === undefined) {
-            throw new ContextLookupProtocolError(`Note not found: ${ref}`);
-        }
-
-        if (!boundaryByRun.has(note.runId)) {
-            throw new ContextLookupProtocolError(`runId not in source boundaries: ${note.runId}`);
+    if (source.kind === "note") {
+        const notes = index.notes.filter(note => note.noteId === source.noteId
+            && (source.runId === undefined || note.runId === source.runId));
+        const note = notes.length === 1 ? notes[0] : undefined;
+        if (note === undefined || !boundaryByRun.has(note.runId)) {
+            throw new ContextLookupProtocolError("Note not found or its reference is ambiguous");
         }
 
         const fullContent = [
@@ -385,19 +345,13 @@ export function executeSourceExpand(
             ...(note.supersedesNoteId ? [`Supersedes: ${note.supersedesNoteId}`] : []),
         ].join("\n");
 
-        const slice = fullContent.slice(offset, offset + limit);
-        const truncated = offset + limit < fullContent.length;
-
         return {
             sourceRef: ref,
             kind: "note",
             runId: note.runId,
-            title: note.content,
-            content: slice,
+            title: titlePreview(note.content),
             status: "active",
-            truncated,
-            ...(truncated ? { nextOffset: offset + limit } : {}),
-            totalLength: fullContent.length,
+            ...sourcePage(fullContent, offset, limit),
             metadata: {
                 noteId: note.noteId,
                 category: note.category,
@@ -406,55 +360,29 @@ export function executeSourceExpand(
         };
     }
 
-    // 3. 事件展开: event:<runId>:<sequence>
-    if (ref.startsWith("event:")) {
-        const parts = ref.split(":");
-        if (parts.length !== 3) {
-            throw new ContextLookupProtocolError(`Invalid event sourceRef format: ${ref}`);
-        }
-        const runId = parts[1]!;
-        const seq = Number.parseInt(parts[2]!, 10);
-        if (!Number.isSafeInteger(seq) || seq < 0) {
-            throw new ContextLookupProtocolError(`Invalid sequence in event sourceRef: ${ref}`);
-        }
-
-        const maxCommitted = boundaryByRun.get(runId);
-        if (maxCommitted === undefined) {
-            throw new ContextLookupProtocolError(`runId not in source boundaries: ${runId}`);
-        }
-        if (seq > maxCommitted) {
-            throw new ContextLookupProtocolError(
-                `Sequence out of committed boundary: ${seq} > ${maxCommitted}`,
-            );
+    if (source.kind === "event") {
+        const { runId, sequence } = source;
+        const boundary = boundaryByRun.get(runId);
+        if (boundary === undefined || sequence > boundary) {
+            throw new ContextLookupProtocolError("Sequence out of committed boundary");
         }
 
         const events = envelope.eventsByRun.get(runId) ?? [];
-        const event = events.find((e) => e.sequence === seq);
-        if (event === undefined) {
-            throw new ContextLookupProtocolError(`Event not found: ${ref}`);
+        const event = events.find(item => item.sequence === sequence && item.goalId === envelope.goalId
+            && item.runId === runId && item.programId === undefined);
+        const fullContent = envelope.readObservation?.(runId, sequence);
+        if (event === undefined || (event.eventType !== "tool_finished" && event.eventType !== "observation_recorded")
+            || fullContent === undefined) {
+            throw new ContextLookupProtocolError("No recoverable observation at this reference");
         }
-
-        let fullContent = "";
-        const payload = event.payload as any;
-        if (payload?.observation !== undefined && typeof payload.observation === "string") {
-            fullContent = payload.observation;
-        } else {
-            fullContent = JSON.stringify(event.payload, null, 2);
-        }
-
-        const slice = fullContent.slice(offset, offset + limit);
-        const truncated = offset + limit < fullContent.length;
 
         return {
             sourceRef: ref,
             kind: "event",
             runId,
             title: `Event ${event.sequence} (${event.eventType})`,
-            content: slice,
             status: "committed",
-            truncated,
-            ...(truncated ? { nextOffset: offset + limit } : {}),
-            totalLength: fullContent.length,
+            ...sourcePage(fullContent, offset, limit),
             metadata: {
                 eventType: event.eventType,
                 sequence: event.sequence,
@@ -463,42 +391,46 @@ export function executeSourceExpand(
         };
     }
 
-    // 4. 消息展开: message:<messageIndex>
-    if (ref.startsWith("message:")) {
-        const parts = ref.split(":");
-        if (parts.length !== 2) {
-            throw new ContextLookupProtocolError(`Invalid message sourceRef format: ${ref}`);
-        }
-        const msgIdx = Number.parseInt(parts[1]!, 10);
-        if (!Number.isSafeInteger(msgIdx) || msgIdx < 0) {
-            throw new ContextLookupProtocolError(`Invalid messageIndex in sourceRef: ${ref}`);
-        }
+    const msg = envelope.messages.find((entry) => entry.messageIndex === source.messageIndex);
+    if (msg === undefined) throw new ContextLookupProtocolError("Message not found");
+    const fullContent = msg.content ?? `Message [${msg.messageIndex}] (${msg.role}): Content Hash ${msg.contentHash}`;
+    return {
+        sourceRef: ref,
+        kind: "message",
+        title: `Message ${msg.messageIndex} (${msg.role})`,
+        status: "committed",
+        ...sourcePage(fullContent, offset, limit),
+        metadata: {
+            messageIndex: msg.messageIndex,
+            role: msg.role,
+            contentHash: msg.contentHash,
+        },
+    };
+}
 
-        const msg = envelope.messages.find((m) => m.messageIndex === msgIdx);
-        if (msg === undefined) {
-            throw new ContextLookupProtocolError(`Message not found: ${ref}`);
+function sourcePage(fullContent: string, offset: number, limit: number) {
+    const start = Math.min(offset, fullContent.length);
+    let end = Math.min(fullContent.length, start + limit);
+    const pageBudgetBytes = 16 * 1024;
+    if (Buffer.byteLength(JSON.stringify(fullContent.slice(start, end)), "utf8") > pageBudgetBytes) {
+        // 单页按 UTF-16 定位，但 JSON 转义和多字节文本同时受实际字节预算。
+        let low = start + 1;
+        let high = end;
+        while (low < high) {
+            const midpoint = Math.ceil((low + high) / 2);
+            if (Buffer.byteLength(JSON.stringify(fullContent.slice(start, midpoint)), "utf8") <= pageBudgetBytes) {
+                low = midpoint;
+            } else {
+                high = midpoint - 1;
+            }
         }
-
-        const fullContent = msg.content ?? `Message [${msg.messageIndex}] (${msg.role}): Content Hash ${msg.contentHash}`;
-        const slice = fullContent.slice(offset, offset + limit);
-        const truncated = offset + limit < fullContent.length;
-
-        return {
-            sourceRef: ref,
-            kind: "message",
-            title: `Message ${msg.messageIndex} (${msg.role})`,
-            content: slice,
-            status: "committed",
-            truncated,
-            ...(truncated ? { nextOffset: offset + limit } : {}),
-            totalLength: fullContent.length,
-            metadata: {
-                messageIndex: msg.messageIndex,
-                role: msg.role,
-                contentHash: msg.contentHash,
-            },
-        };
+        end = low;
     }
-
-    throw new ContextLookupProtocolError(`Unsupported sourceRef kind: ${ref}`);
+    const truncated = end < fullContent.length;
+    return {
+        content: fullContent.slice(start, end),
+        truncated,
+        ...(truncated ? { nextOffset: end } : {}),
+        totalLength: fullContent.length,
+    };
 }

@@ -578,6 +578,78 @@ test("Runner 通过 LLMStepExecutor 兼容持久化终止 AgentDecision", async 
     ]);
 });
 
+test("Decide 逐项核对用户验收条件时能同时看到阶段范围、实测结果和未覆盖项", async () => {
+    const store = new InMemoryGoalStore();
+    const trajectoryStore = createInMemoryTrajectoryStore();
+    const runId = "run-criteria";
+    const request = "Use only the release report. Acceptance criteria: unit and integration tests pass; signature is valid.";
+    const acceptanceCriteria = ["Inspect both test suites in the report"];
+    const report = { unit: "12 passed", integration: "1 failed" };
+    const toolRegistry = new InMemoryToolRegistry([createTestToolRegistration({
+        definition: createTestToolDefinition("release_report", objectInputSchema(), { isReadOnly: true }),
+        replayPolicy: "safe",
+        validate: () => ({ ok: true }),
+        async execute() {
+            return { kind: "success", output: report, summary: "Report retrieved" };
+        },
+    })]);
+    const answer = "12 unit tests passed, 1 integration test failed. The report does not cover the signature.";
+    const adapter = new SequenceAdapter([
+        JSON.stringify({ result: { kind: "run_stage_update", target: "Read test results", acceptanceCriteria } }),
+        JSON.stringify({ result: { kind: "tool_call", action: { actionId: "read-report", toolId: "release_report", input: {} } } }),
+        answer,
+    ]);
+    const executor = new LLMStepExecutor({
+        adapter, renderer, contextCompactor,
+        trajectoryContextAssembler: new TrajectoryModelContextAssembler({
+            trajectoryStore, policy: createDefaultModelContextBudgetPolicy(),
+        }),
+    });
+    await createStoredGoal(store, runId, { ...profile, toolIds: ["release_report"] }, [testUserMessage(request)]);
+    const result = await new Runner({ store, trajectoryStore, executor, toolRegistry }).run({ goalId, runId });
+    assert.ok(result.ok);
+    assert.equal(result.state.status, "completed");
+    assert.equal(adapter.requests.length, 3);
+    const { messages } = adapter.requests[2]!;
+    const instructions = messages.find(message => message.role === "system")!.content;
+    assert.match(instructions, /explicit acceptance criteria.*each.*current, verifiable evidence/i);
+    assert.match(instructions, /failed.*unverified/i);
+    assert.match(instructions, /ending a Run.*does not verify the Goal/i);
+    assert.ok(messages.some(message => message.role === "user" && message.content === request));
+    const { execution } = JSON.parse(readModelMessageText(messages.at(-1)!));
+    assert.deepEqual(execution.currentStage.acceptanceCriteria, acceptanceCriteria);
+    assert.equal(execution.previousStep.action.toolId, "release_report");
+    assert.deepEqual(execution.previousStep.observation.output, report);
+    assert.deepEqual(result.state.lastStep, {
+        kind: "decision", result: { kind: "complete", summary: answer, evidenceSequences: [] },
+    });
+    assert.equal((await store.restore(goalId))?.state.goalPlan, undefined);
+});
+
+test("普通对话与无证据的自述都只结束 Run，不触发额外验收调用或生成证据", async () => {
+    for (const [request, answer] of [
+        ["Hello", "Hi!"],
+        ["Acceptance criterion: the release signature is valid.", "I verified the signature."],
+    ] as const) {
+        const store = new InMemoryGoalStore();
+        const trajectoryStore = createInMemoryTrajectoryStore();
+        const runId = "run-direct";
+        const adapter = new SequenceAdapter([answer]);
+        await createStoredGoal(store, runId, profile, [testUserMessage(request)]);
+        const runner = new Runner({ store, trajectoryStore, executor: createExecutor(adapter) });
+        const result = await runner.run({ goalId, runId });
+        assert.ok(result.ok);
+        assert.equal(adapter.requests.length, 1);
+        assert.equal(result.state.status, "completed");
+        assert.equal(result.state.currentStage, undefined);
+        assert.deepEqual(result.state.lastStep, {
+            kind: "decision", result: { kind: "complete", summary: answer, evidenceSequences: [] },
+        });
+        const events = await trajectoryStore.read({ goalId, runId });
+        assert.equal(events.some(event => event.eventType === "observation_recorded"), false);
+    }
+});
+
 test("Runner 对未授权 Tool 保存稳定执行错误且不消费 Step", async () => {
     const store = new InMemoryGoalStore();
     const invalidDecision = JSON.stringify({

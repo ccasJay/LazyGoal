@@ -3,8 +3,8 @@
   "version": 1,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
-    "path": "packages/model-contracts/src/model-output/schema-types.ts#ContextLookupRequest,ContextLookupFilters,ContextLookupNeed,ContextLookupOperation,ContextLookupPageSize,ContextLookupSequenceRange,JsonInteger,NonNegativeInteger",
-    "sha256": "2609283cdf1553994d35b29948cfca550e402d1373668e1962d70fcb8a6c3d1c"
+    "path": "packages/model-contracts/src/model-output/schema-types.ts#ContextLookupRequest,ContextLookupFilters,ContextLookupNeed,ContextLookupOperation,ContextLookupExpandSize,ContextLookupSequenceRange,JsonInteger,NonNegativeInteger",
+    "sha256": "e342ca8cc0d7c81f79ff77fd16c5ebfbc0fabf81918f1ec28649f13cf7c25b00"
   },
   "generator": {
     "name": "ts-json-schema-generator",

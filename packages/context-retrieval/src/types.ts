@@ -218,7 +218,6 @@ export type ContextLookupResult =
         readonly lookupId: string;
         readonly committedThroughSequence?: number;
         readonly reason?: string;
-        readonly operation?: ContextLookupOperation;
     }
     | {
         readonly status: "lookup_error";
@@ -226,8 +225,16 @@ export type ContextLookupResult =
         readonly code: string;
         readonly message: string;
         readonly committedThroughSequence?: number;
-        readonly operation?: ContextLookupOperation;
     };
+
+/** 目录结果单页最多返回的条目数。 */
+export const CONTEXT_LOOKUP_MAX_DIRECTORY_ENTRIES = 50;
+/** 来源详情的页长上限，按 UTF-16 code unit 计。 */
+export const CONTEXT_LOOKUP_MAX_SOURCE_CHARS = 8_192;
+/** 目录标题、摘要和详情标题的长度上限。 */
+export const CONTEXT_LOOKUP_MAX_TITLE_CHARS = 256;
+/** 查询中稳定引用、目录游标的长度上限。 */
+export const CONTEXT_LOOKUP_MAX_REF_CHARS = 512;
 
 /** Context Lookup 结果的固定协议版本。 */
 export const CONTEXT_LOOKUP_RESULT_VERSION = "context-lookup-result-v1" as const;

@@ -35,7 +35,14 @@ const skippedDirectories = new Set(["build", "coverage", "dist", "generated", "n
 const sourceDirectories = ["src", "Sources", "lib", "packages", "apps", "app", "crates", "cmd"];
 const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx|astro|c|cc|clj[cs]?|cpp|cs|css|exs?|go|h|hpp|html|java|jsonc?|kts?|lua|mdx?|njk|php|pyi?|r|rb|rs|s[ac]ss|scala|sh|sql|svelte|swift|toml|vue|xml|ya?ml)$/iu;
 
-class SearchBudgetExceeded extends Error {}
+type SearchLimit = "entry_limit" | "file_limit" | "scan_byte_limit" | "result_limit" | "result_byte_limit" | "time_limit";
+type PartialReason = SearchLimit | "depth_limit" | "file_too_large" | "entry_unavailable";
+
+class SearchBudgetExceeded extends Error {
+    constructor(readonly reason: SearchLimit) {
+        super(reason);
+    }
+}
 
 /**
  * 搜索普通 UTF-8 文件的正文，不解释正则、命令、文件匹配模式或 URL。
@@ -71,13 +78,45 @@ export type SearchCodeMatch = {
     readonly text: string;
 };
 
-/** 有候选源文件无法扫描或触及预算时，truncated 为 true；空结果不证明完整仓库没有匹配。 */
+/**
+ * 本次搜索在所选目录和允许的文件范围内的结果。
+ *
+ * @remarks
+ * scannedFiles 统计尝试过的候选文件，含未能读取的文件。只有 truncated 为 false 时，
+ * 空结果才表示可搜索范围内没有匹配；排除项始终不在范围内。部分结果补充原因和
+ * 经校验的超限文件数，不返回跳过项的路径、正文或系统错误。
+ */
 export type SearchCodeOutput = {
     readonly matches: readonly SearchCodeMatch[];
     readonly scannedEntries: number;
     readonly scannedFiles: number;
-    readonly truncated: boolean;
-};
+} & (
+    | { readonly truncated: false }
+    | { readonly truncated: true; readonly partialReasons: readonly PartialReason[]; readonly oversizedFiles: number }
+);
+
+function searchSummary(output: SearchCodeOutput): string {
+    const count = `${output.matches.length} matching source line${output.matches.length === 1 ? "" : "s"}`;
+    if (!output.truncated) {
+        return output.matches.length === 0
+            ? "Search complete: no matches in the searchable files in scope."
+            : `Found ${count}.`;
+    }
+    const reasons = output.partialReasons.map(reason => reason === "file_too_large"
+        ? `skipped ${output.oversizedFiles} file${output.oversizedFiles === 1 ? "" : "s"} over ${MAX_FILE_BYTES / 1024} KiB`
+        : reason.replaceAll("_", " "));
+    const summary = `Partial search: ${count} returned (${reasons.join("; ")}).`;
+    if (output.oversizedFiles > 0) {
+        return `${summary} Narrowing the search cannot include oversized files. If authorized, inspect known candidates by line range.`;
+    }
+    if (output.partialReasons.includes("result_limit") || output.partialReasons.includes("result_byte_limit")) {
+        return `${summary} Narrow the directory or query.`;
+    }
+    if (output.partialReasons.some(reason => reason !== "entry_unavailable" && reason !== "depth_limit")) {
+        return `${summary} Narrow the search directory.`;
+    }
+    return summary;
+}
 
 function excludedPath(path: string): boolean {
     return path.split("/").some(part => part.normalize("NFKC").startsWith(".")) || protectedFilePath(path);
@@ -175,7 +214,7 @@ export class SearchCodeTool implements BoundTool<SearchCodeInput> {
         const startedAt = performance.now();
         const check = () => {
             throwIfAborted(control);
-            if (performance.now() - startedAt >= SEARCH_TIME_MS) throw new SearchBudgetExceeded();
+            if (performance.now() - startedAt >= SEARCH_TIME_MS) throw new SearchBudgetExceeded("time_limit");
         };
         throwIfAborted(control);
         const { input } = request;
@@ -199,7 +238,8 @@ export class SearchCodeTool implements BoundTool<SearchCodeInput> {
         let scannedFiles = 0;
         let reservedBytes = 0;
         let resultBytes = 2;
-        let truncated = false;
+        let oversizedFiles = 0;
+        const partialReasons = new Set<PartialReason>();
 
         try {
             while (pending.length > 0) {
@@ -209,13 +249,14 @@ export class SearchCodeTool implements BoundTool<SearchCodeInput> {
                     const result = await withVerifiedWorkspaceEntry(root, directory.path, true, async ({ path: full, stats, handle }) => {
                         const hits: SearchCodeMatch[] = [];
                         const children: typeof pending = [];
-                        let limitReached = false;
+                        let limit: SearchLimit | undefined;
+                        let oversized = 0;
                         try {
                             const dir = await opendir(process.platform === "linux" ? `/proc/self/fd/${handle.fd}` : full);
                             const entries: Dirent[] = [];
                             for await (const entry of dir) {
                                 check();
-                                if (scannedEntries === MAX_ENTRIES) throw new SearchBudgetExceeded();
+                                if (scannedEntries === MAX_ENTRIES) throw new SearchBudgetExceeded("entry_limit");
                                 scannedEntries += 1;
                                 entries.push(entry);
                             }
@@ -231,28 +272,33 @@ export class SearchCodeTool implements BoundTool<SearchCodeInput> {
                                     if (directory.depth < MAX_DEPTH) {
                                         children.push({ path: relative, depth: directory.depth + 1, order: directoryOrder(entry.name) });
                                     } else {
-                                        truncated = true;
+                                        partialReasons.add("depth_limit");
                                     }
                                     continue;
                                 }
                                 if (!entry.isFile() || !sourceExtension.test(entry.name)) continue;
-                                if (scannedFiles === MAX_FILES) throw new SearchBudgetExceeded();
+                                if (scannedFiles === MAX_FILES) throw new SearchBudgetExceeded("file_limit");
                                 scannedFiles += 1;
 
-                                let text: string | undefined;
+                                let text: string | undefined | null;
                                 try {
                                     text = await withVerifiedWorkspaceEntry(directoryRoot, entry.name, false, async (file) => {
-                                        if (file.stats.size > MAX_FILE_BYTES) throw new WorkspaceEntryError("entry_too_large");
+                                        // 超限时返回 null 而不抛错，确保文件和父目录身份复核后才计数。
+                                        if (file.stats.size > MAX_FILE_BYTES) return null;
                                         // 即使读取随后失败，也保守计入此次读取额度（含一个验证 EOF 的字节）。
                                         reservedBytes += Number(file.stats.size) + 1;
-                                        if (reservedBytes > MAX_SCAN_BYTES) throw new SearchBudgetExceeded();
+                                        if (reservedBytes > MAX_SCAN_BYTES) throw new SearchBudgetExceeded("scan_byte_limit");
                                         const bytes = await readVerifiedWorkspaceBytes(file, MAX_FILE_BYTES, check);
                                         return decodeWorkspaceUtf8(bytes);
                                     });
                                 } catch (error) {
                                     throwIfAborted(control);
                                     if (error instanceof SearchBudgetExceeded || isRootUnusable(error)) throw error;
-                                    truncated = true;
+                                    partialReasons.add("entry_unavailable");
+                                    continue;
+                                }
+                                if (text === null) {
+                                    oversized += 1;
                                     continue;
                                 }
                                 if (text === undefined || containsPrivateKeyText(text)) continue;
@@ -263,22 +309,25 @@ export class SearchCodeTool implements BoundTool<SearchCodeInput> {
                                     if (foundAt === -1) continue;
                                     const hit = { path: relative, line: offset + 1, text: snippetOf(line, foundAt) };
                                     resultBytes += Buffer.byteLength(JSON.stringify(hit)) + 1;
-                                    if (matches.length + hits.length === maxResults || resultBytes > MAX_RESULTS_BYTES) {
-                                        throw new SearchBudgetExceeded();
-                                    }
+                                    if (matches.length + hits.length === maxResults) throw new SearchBudgetExceeded("result_limit");
+                                    if (resultBytes > MAX_RESULTS_BYTES) throw new SearchBudgetExceeded("result_byte_limit");
                                     hits.push(hit);
                                 }
                             }
                         } catch (error) {
                             if (!(error instanceof SearchBudgetExceeded)) throw error;
-                            limitReached = true;
+                            limit = error.reason;
                         }
-                        return { hits, children, limitReached };
+                        return { hits, children, limit, oversized };
                     });
                     // 只有完整的目录身份复核通过，才公开这一目录内已找到的片段。
                     matches.push(...result.hits);
-                    if (result.limitReached) {
-                        truncated = true;
+                    if (result.oversized > 0) {
+                        oversizedFiles += result.oversized;
+                        partialReasons.add("file_too_large");
+                    }
+                    if (result.limit !== undefined) {
+                        partialReasons.add(result.limit);
                         break;
                     }
                     result.children.sort((a, b) => b.order - a.order || comparePaths(b.path, a.path));
@@ -286,22 +335,23 @@ export class SearchCodeTool implements BoundTool<SearchCodeInput> {
                 } catch (error) {
                     throwIfAborted(control);
                     if (directory.path === path || isRootUnusable(error)) return unavailable(error);
-                    truncated = true;
+                    partialReasons.add("entry_unavailable");
                 }
             }
         } catch (error) {
             throwIfAborted(control);
             if (!(error instanceof SearchBudgetExceeded)) return unavailable(error);
-            truncated = true;
+            partialReasons.add(error.reason);
         }
 
         matches.sort((a, b) => comparePaths(a.path, b.path) || a.line - b.line);
         throwIfAborted(control);
-        const output: SearchCodeOutput = { matches, scannedEntries, scannedFiles, truncated };
-        return {
-            kind: "success",
-            output,
-            summary: `Found ${matches.length} matching source lines${truncated ? " (partial search; narrow the directory or query)" : ""}.`,
+        const output: SearchCodeOutput = {
+            matches, scannedEntries, scannedFiles,
+            ...(partialReasons.size === 0
+                ? { truncated: false }
+                : { truncated: true, partialReasons: [...partialReasons], oversizedFiles }),
         };
+        return { kind: "success", output, summary: searchSummary(output) };
     }
 }

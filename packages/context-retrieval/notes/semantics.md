@@ -6,3 +6,4 @@
 | --- | --- | --- | --- |
 | ContextRetriever | 对索引查询并返回有界结果。 | [上下文检索](../README.md) | [模块说明](./overview.md) |
 | ContextDocument | 可索引的上下文文档。 | [上下文检索](../README.md) | [模块说明](./overview.md) |
+| 目录与来源回读 | 在同一 Goal 的已提交历史内按有界目录页或正文偏移取回内容；不读取工作区。 | [上下文检索](../README.md) | [目录与来源回读](./overview.md#目录与来源回读) |

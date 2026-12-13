@@ -10,7 +10,7 @@
 | ModelConversation | 有序模型对话消息协议。 | [模型协议契约](../README.md) | [模块说明](./overview.md) |
 | ModelContentBlock | OpenAI-compatible Goal 的正文、reasoning 与工具调用共享有序词表；block-only assistant 消息是该路径的唯一内容权威。 | [模型协议契约](../README.md) | [消息协议](../src/model-conversation.ts) |
 | Responses 续接 | 同一身份的原始输出项按顺序回放；reasoning summary 与加密推理项按供应商契约保留，函数调用与共享块逐条配对。 | [模型协议契约](../README.md) | [消息协议](../src/model-conversation.ts) |
-| Context Lookup 声明 | 历史检索能力不等于工作区文件读取或证据授权。 | [模型协议契约](../README.md) | [工具声明](../src/model-output/tool-declaration.ts) |
+| Context Lookup 声明 | 历史检索能力不等于工作区文件读取或证据授权；目录 limit 是条目数，来源展开 limit/offset 是 UTF-16 长度。 | [模型协议契约](../README.md) | [工具声明](../src/model-output/tool-declaration.ts) |
 | Run 阶段控制声明 | 阶段新建、修订与候选提交的系统工具声明。 | [模型协议契约](../README.md) | [工具声明](../src/model-output/tool-declaration.ts) |
 | Run 终答 | 普通 Run 的模型以普通正文结束，不提交完成工具或证据序号；Runtime 将该终答映射为内部完成状态。 | [模型协议契约](../README.md) | [模型请求组合器](../src/model-output/bound-factory.ts)、[Run 执行器](../../runtime/src/runner.ts) |
 | GoalPlan 更新声明 | Executing 决策契约始终包含 `goal_plan_update` 分支，统一执行流始终提供 `system_update_goal_plan` 声明。 | [模型协议契约](../README.md) | [绑定组合器](../src/model-output/bound-factory.ts)、[系统工具规范](../src/model-output/system-tool-specs.ts) |

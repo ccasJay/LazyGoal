@@ -5957,6 +5957,7 @@ class RunExecutor {
                             ...(this.contextLookupPort === undefined
                                 ? {}
                                 : { port: this.contextLookupPort }),
+                            ...(this.trajectoryStore === undefined ? {} : { trajectoryStore: this.trajectoryStore }),
                             executionUnitId,
                             ...(control === undefined ? {} : { control }),
                         });

@@ -65,6 +65,20 @@ export type PositiveInteger = number;
 export type ContextLookupPageSize = number;
 
 /**
+ * 单次来源详情读取的 UTF-16 code unit 上限。
+ *
+ * @remarks 与目录条目数无关；结果仍受 UTF-8 JSON 字节预算，调用方可能收到更短的页。
+ * @asType integer
+ * @minimum 1
+ * @maximum 8192
+ * @example
+ * ```ts
+ * const limit: ContextLookupExpandSize = 1024;
+ * ```
+ */
+export type ContextLookupExpandSize = number;
+
+/**
  * GoalPlan Todo 的生命周期状态。
  *
  * @example
@@ -294,9 +308,10 @@ export interface ContextLookupRequest {
     /** 目录游标。 */
     readonly cursor?: string;
     /**
-     * 返回数量上限。
+     * 按操作解释：目录操作为条目数（至多 50）；展开来源为 UTF-16 code unit（至多 8192）。
+     * 归一化器校验本次操作与字段组合。
      */
-    readonly limit?: ContextLookupPageSize;
+    readonly limit?: ContextLookupExpandSize;
     /** 目录类别。 */
     readonly category?: string;
     /** 直接展开的来源引用。 */
@@ -1237,7 +1252,7 @@ export interface ContextLookupDirectorySearchInput {
  *
  * @example
  * ```ts
- * const input: ContextLookupSourceExpandInput = { operation: "source_expand", sourceRef: "trajectory:12" };
+ * const input: ContextLookupSourceExpandInput = { operation: "source_expand", sourceRef: "event:run-1:12" };
  * ```
  */
 export interface ContextLookupSourceExpandInput {
@@ -1246,13 +1261,13 @@ export interface ContextLookupSourceExpandInput {
     /** 来源引用。 */
     readonly sourceRef: string;
     /**
-     * 展开偏移。
+     * 以 UTF-16 code unit 计的展开偏移，继续读取时使用返回的 nextOffset。
      */
     readonly offset?: NonNegativeInteger;
     /**
-     * 返回数量上限。
+     * 单次展开内容的 UTF-16 code unit 上限。
      */
-    readonly limit?: PositiveInteger;
+    readonly limit?: ContextLookupExpandSize;
 }
 
 /**
