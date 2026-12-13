@@ -23,10 +23,14 @@ export type RecordedCode = {
   eventId: string; sequence: number; watermark: number;
 };
 
+type ChangesTarget = { kind: "changes"; runId: string; runNumber: number; through: number };
+/** 只把本次审阅的身份、写后内容摘要和可选行号交给当前文件，不在标签中保留差异正文。 */
+export type ReviewLocation = { target: ChangesTarget; digest?: string; line?: number };
+
 export type FileTarget =
   | { kind: "browse" }
-  | { kind: "changes"; runId: string; runNumber: number; through: number }
-  | { kind: "current"; path: string; line?: number; record?: RecordedCode }
+  | ChangesTarget
+  | { kind: "current"; path: string; line?: number; record?: RecordedCode; review?: ReviewLocation }
   | { kind: "function"; path: string; anchor: string; title: string }
   | { kind: "record"; record: RecordedCode };
 

@@ -9,7 +9,8 @@ export function RunArtifacts({ goalId, runId, runNumber, paths }: {
   goalId: string; runId: string; runNumber: number; paths?: readonly string[];
 }) {
   const files = useContext(FilesContext);
-  const through = files?.watermarks.find(entry => entry.runId === runId)?.committedThroughSequence;
+  const current = files?.scope.goalId === goalId ? files : null;
+  const through = current?.watermarks.find(entry => entry.runId === runId)?.committedThroughSequence;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,9 +28,9 @@ export function RunArtifacts({ goalId, runId, runNumber, paths }: {
     }
   }
 
-  const review = files && files.scope.goalId === goalId && through !== undefined
+  const review = current && through !== undefined
     ? <Button variant="ghost" size="sm" type="button" aria-label={`Review changes for Run ${runNumber}`}
-        onClick={event => files.open({ kind: "changes", runId, runNumber, through }, event.currentTarget)}>
+        onClick={event => current.open({ kind: "changes", runId, runNumber, through }, event.currentTarget)}>
         <FileDiff aria-hidden="true" />Review changes
       </Button>
     : null;
@@ -40,9 +41,12 @@ export function RunArtifacts({ goalId, runId, runNumber, paths }: {
       <ul>
         {paths.map(path => (
           <li key={path}>
-            <span className="run-artifact-path"><FileText size={14} aria-hidden="true" />{path}</span>
+            {current ? <Button type="button" variant="link" className="run-artifact-path" aria-label={`Open ${path} in editor`}
+              onClick={event => current.open({ kind: "current", path }, event.currentTarget)}>
+              <FileText aria-hidden="true" />{path}
+            </Button> : <span className="run-artifact-path"><FileText size={14} aria-hidden="true" />{path}</span>}
             <div className="run-artifact-actions">
-              <Button size="sm" variant="ghost" type="button" disabled={busy} aria-label={`Open file ${path}`} onClick={() => void act(path, "open")}>Open file</Button>
+              <Button size="sm" variant="ghost" type="button" disabled={busy} aria-label={`Open ${path} externally`} onClick={() => void act(path, "open")}>Open externally</Button>
               <Button size="sm" variant="ghost" type="button" disabled={busy} aria-label={`Reveal ${path} in Finder`} onClick={() => void act(path, "reveal")}>Reveal in Finder</Button>
             </div>
           </li>

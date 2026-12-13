@@ -9,10 +9,10 @@ import { checkEditableLineEndings, decodeGoalText, GoalFileError, GOAL_FILE_RECO
 
 type File = Awaited<ReturnType<typeof readWritableGoalText>>;
 type Recovery = { text: string; before: string; after: string };
-type Result = { status: "saved" | "conflict" | "denied" | "metadata" | "unavailable" | "unconfirmed"; displaced?: string };
+type Result = { status: "writable" | "saved" | "conflict" | "denied" | "metadata" | "unavailable" | "unconfirmed"; displaced?: string };
 const helper = fileURLToPath(new URL("./goal-file-commit.mjs", import.meta.url));
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
-const outcomes = new Set(["saved", "conflict", "denied", "metadata", "unavailable", "unconfirmed"]);
+const outcomes = new Set(["writable", "saved", "conflict", "denied", "metadata", "unavailable", "unconfirmed"]);
 const queues = new Map<string, Promise<unknown>>();
 
 /** 同目录编辑明确串行，覆盖同一文件的不同 Goal 或系统大小写别名。 */
@@ -25,9 +25,9 @@ export async function serializeGoalFileEdit<T>(parent: BoundGoalFileRoot, action
     finally { if (queues.get(key) === settled) queues.delete(key); }
 }
 
-function invokeWriter(root: BoundGoalFileRoot, file: File, text: string): Promise<Result> {
+function invokeEditor(root: BoundGoalFileRoot, file: File, action: { operation: "preflight" } | { operation: "save"; text: string }): Promise<Result> {
     const dir = ({ path, dev, ino }: BoundGoalFileRoot) => ({ path, node: [String(dev), String(ino)] });
-    const request = { root: dir(root), parent: dir(file.parent), leaf: file.leaf, stamp: file.stamp, digest: file.digest, text };
+    const request = { root: dir(root), parent: dir(file.parent), leaf: file.leaf, stamp: file.stamp, digest: file.digest, ...action };
     return new Promise(resolve => {
         const child = execFile(process.execPath, [helper], {
             cwd: file.parent.path, env: {}, encoding: "utf8", timeout: 5_000, killSignal: "SIGKILL", maxBuffer: GOAL_TEXT_MAX_BYTES * 2,
@@ -35,7 +35,8 @@ function invokeWriter(root: BoundGoalFileRoot, file: File, text: string): Promis
             if (error) { resolve({ status: "unconfirmed" }); return; }
             try {
                 const result = JSON.parse(stdout) as Result;
-                resolve(outcomes.has(result.status) ? result : { status: "unconfirmed" });
+                const expected = result.status !== "writable" || action.operation === "preflight";
+                resolve(expected && outcomes.has(result.status) ? result : { status: "unconfirmed" });
             } catch { resolve({ status: "unconfirmed" }); }
         });
         child.stdin?.on("error", () => { /* 子进程退出时由回调判定状态，不假定没写入。 */ });
@@ -119,6 +120,14 @@ export function createGoalFileRecovery(storage: GoalFileEditorStorage) {
         return pending !== undefined && pending.before !== digest ? pending : read(names.previous);
     };
     return {
+        async preflight(root: BoundGoalFileRoot, current: File) {
+            const { status } = await invokeEditor(root, current, { operation: "preflight" });
+            if (status === "writable") return;
+            if (status === "metadata") throw new GoalFileError("file_metadata_unsupported", 415);
+            if (status === "denied") throw new GoalFileError("file_not_writable", 403);
+            if (status === "conflict") throw new GoalFileError("file_version_changed", 409);
+            throw new GoalFileError("file_save_unavailable", 503);
+        },
         async previous(scope: string, path: string, digest: string) {
             const record = await selected(scope, path, digest);
             return record === undefined ? undefined : decodeGoalText(path, Buffer.from(record.text));
@@ -141,7 +150,7 @@ export function createGoalFileRecovery(storage: GoalFileEditorStorage) {
             await save(pending, recovery);
             try { await recheck(); }
             catch (error) { await unlink(pending); throw error; }
-            const result = await invokeWriter(root, current, text);
+            const result = await invokeEditor(root, current, { operation: "save", text });
             if (result.status === "saved") {
                 try { await rename(pending, previous); }
                 catch { throw new GoalFileError("file_save_unconfirmed", 409); }

@@ -693,7 +693,8 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
         scroll: saved ? { left: saved.left, top: saved.top } : canvas ? { left: canvas.scrollLeft, top: canvas.scrollTop } : undefined });
       setSourceIntent({ scope: filesScopeKey, tabId: next.active });
     } else setSourceIntent(null);
-    if (target.kind === "changes") {
+    if (target.kind === "changes" && !(activeTab?.kind === "document" && activeTab.target.kind === "current"
+      && activeTab.target.review?.target === target)) {
       reviewReturns.current.set(next.active, { opener: trigger, top: trigger.getBoundingClientRect().top });
     }
     revealMain();

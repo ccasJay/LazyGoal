@@ -33,7 +33,7 @@ export async function resolveGoalFileScope(resolveRoot: (goalId: string) => Prom
  * 为一个已打开 Desktop 项目构建 Goal 文件查询和可选的显式编辑入口，并向同一实例的架构扫描提供签发器。
  * @remarks 不挂载到通用 Web；宿主的 bearer 校验与项目所有权检查先于此入口。凭据不保存正文或宿主绝对路径，
  * 不跨 Goal、目录、根节点或实例复用。响应不缓存，返回前再次检查当前权限。
- * 仅 Desktop 提供私有项目数据目录时启用编辑；写入只允许替换匹配版本的已有文本。
+ * 仅 Desktop 提供私有项目数据目录时启用编辑。打开前预检普通权限及元数据，保存时仍须独立复核匹配版本。
  * @example
  * ```ts
  * const files = createBrowserGoalFiles(readCurrentGoalRoot);
@@ -142,7 +142,10 @@ export function createBrowserGoalFiles(resolveRoot: (goalId: string) => Promise<
                 };
                 if (operation !== "save") {
                     const file = await readWritableGoalText(source.root, path);
-                    if (operation === "read") return context.json(await response(file));
+                    if (operation === "read") {
+                        await editor.preflight(source.root, file);
+                        return context.json(await response(file));
+                    }
                     const text = await editor.previous(source.scope, path, file.digest);
                     await requireScope();
                     if (text === undefined) throw new GoalFileError("file_previous_unavailable", 404);

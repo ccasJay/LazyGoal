@@ -531,6 +531,10 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .run-artifacts li:first-child { border-top: 0; }
 .run-artifact-path { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); }
 .run-artifact-path svg { flex: none; }
+.run-artifacts button.run-artifact-path {
+  justify-content: flex-start; height: auto; min-height: 32px; max-width: 100%; padding: 0;
+  white-space: normal; text-align: start;
+}
 .run-artifact-actions { display: flex; flex-wrap: wrap; }
 .run-artifacts [role="alert"] { color: var(--danger); }
 .queued-input-item { min-width: 0; padding: 7px 8px; border: var(--border-width) solid var(--line); border-radius: var(--radius-small); background: var(--panel); }
