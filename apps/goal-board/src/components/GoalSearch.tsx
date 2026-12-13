@@ -46,9 +46,9 @@ export function GoalSearch({ goals, unreadableCount, error, onRetry, onSelect, o
       <Command shouldFilter={false} loop>
         <CommandInput aria-label={archivedOnly ? "Search archived goals" : "Search project goals"} placeholder={archivedOnly ? "Search archived goals…" : "Search project goals…"} value={query} onValueChange={setQuery} />
         <CommandList aria-label="Saved goals">
-          <CommandEmpty>{candidates.length ? "No matching goals. Try a different title."
+          <CommandEmpty>{candidates.length ? "No matching goals."
             : archivedOnly ? "No archived goals."
-              : unreadableCount > 0 ? "No readable saved Goals." : "No saved goals yet. Create a goal to get started."}</CommandEmpty>
+              : unreadableCount > 0 ? "No readable saved Goals." : "No saved goals yet."}</CommandEmpty>
           <CommandGroup heading={query.trim() ? `${matches.length} matching goals` : archivedOnly ? "Archived goals" : "Recent goals"}>
             {matches.map(goal => {
               const status = cardStatusPresentation(goal.runStatus, goal.execution?.state, goal.waitingFor);

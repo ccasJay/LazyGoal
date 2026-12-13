@@ -20,7 +20,7 @@ test("Think details show the explicit goal and complete Markdown analysis withou
   assert.doesNotMatch(html, /Recorded payload/);
   const pending = renderToStaticMarkup(<EventSummary event={{ payload: { type: "think_requested", goal: "Inspect first" } } as BrowserTrajectoryDetail["event"]} />);
   assert.match(pending, /Inspect first/);
-  assert.match(pending, /separate completion event/);
+  assert.match(pending, /Think requested/);
   assert.doesNotMatch(pending, /<h4>Analysis/);
 });
 
@@ -41,7 +41,7 @@ test("rejected output shows every field correction while keeping event metadata 
   assert.match(html, /result.action.input.command/);
   assert.match(html, /Remove this field/);
   assert.match(html, /Continue the original task/);
-  assert.match(html, /View Raw/);
+  assert.doesNotMatch(html, /View Raw/);
   assert.doesNotMatch(html, /<pre>/);
 });
 
@@ -64,7 +64,7 @@ test("model attempts summarize the stage instead of repeating the raw payload", 
     ...event, payload: { ...event.payload, outputRetry: { feedbackEventId: "event-1", code: "INVALID_JSON" } },
   };
   assert.match(renderToStaticMarkup(<EventSummary event={correction}/>), /INVALID_JSON/);
-  assert.match(html, /View Raw/);
+  assert.doesNotMatch(html, /View Raw/);
   assert.doesNotMatch(html, /Recorded payload/);
   assert.doesNotMatch(html, /<pre>/);
 });
@@ -91,6 +91,7 @@ test("the inspector distinguishes a model request from a confirmed correction ev
   for (const attempt of [1, 2, 3]) {
     const request = inspect(attempt);
     assert.match(request, /Model request/);
+    assert.match(request, /\bRaw\b/);
     assert.doesNotMatch(request, /retry|repair|rejected/i);
   }
   const retry = inspect(2, { feedbackEventId: "rejection", code: "INVALID_JSON" });

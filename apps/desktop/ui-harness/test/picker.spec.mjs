@@ -43,7 +43,7 @@ describe("desktop project picker", () => {
     await draft.setValue(intent);
     const permissions = await ui.waitForDisplayed("button.permission-trigger");
     await permissions.click();
-    await ui.waitForText(".permission-popover", "Close permissions");
+    await ui.waitForDisplayed('[role="dialog"][aria-label="Project permissions"]');
     await browser.keys("Escape");
     await browser.waitUntil(async () => (await permissions.isFocused()) && !await (await browser.$(".permission-popover")).isDisplayed());
     assert.equal(await draft.getValue(), intent);

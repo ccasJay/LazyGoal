@@ -939,7 +939,6 @@ export function ActionInteractionView({
         {detail.parentProgram !== undefined && (
           <p>
             Program <code>{detail.parentProgram.actionId}</code>, call {detail.parentProgram.callNumber}.
-            Review this operation on its own merits.
           </p>
         )}
         <div className="action-input-preview">

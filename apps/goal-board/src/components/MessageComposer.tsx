@@ -216,7 +216,6 @@ export function MessageComposer({
   sendControls,
   onSubmit,
   autoFocus = false,
-  showHint = true,
   keepDraftEditable = false,
   draftValue,
   onDraftChange,
@@ -244,7 +243,6 @@ export function MessageComposer({
   /** 与发送按钮同组的控件，显示在按钮左侧。 */
   sendControls?: ReactNode;
   autoFocus?: boolean;
-  showHint?: boolean;
   /** 提交期间保留编辑与焦点，确认后只清除实际提交且未被继续编辑的草稿。 */
   keepDraftEditable?: boolean;
   draftValue: string;
@@ -606,7 +604,6 @@ export function MessageComposer({
       <div id={blockedNoticeId} role="status" className={blockedNotice === undefined ? undefined : "composer-hint"}>
         {blockedNotice}
       </div>
-      {(showHint || shortcut !== "Enter") && blockedNotice === undefined && <div className="composer-hint">{sendHelp}</div>}
     </>
   );
 }

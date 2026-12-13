@@ -586,7 +586,7 @@ export function GoalSession({
                 <PopoverTrigger asChild><Button variant="outline" size="sm" type="button">View running Goals</Button></PopoverTrigger>
                 <PopoverContent align="end" side="top" aria-label="Running Goals" className="running-goals-popover">
                   <strong>Running Goals</strong>
-                  <p>These Goals are reported as running. Your draft will be kept while you browse.</p>
+                  <p>Your draft is kept while you browse.</p>
                   {goals.filter(goal => goal.runStatus === "running" && !goal.archived).map(goal =>
                     <Button variant="ghost" size="sm" type="button" key={goal.goalId} onClick={() => {
                       setCommandError(null);
@@ -624,7 +624,7 @@ export function GoalSession({
           )}
           {draftProvidersEmpty && (
             <div className="command-notice" role="status">
-              <span>No model provider is configured. Add a provider connection in Settings, then choose a model.</span>
+              <span>Connect a provider, then choose a model.</span>
               <Button variant="outline" size="sm" type="button" onClick={() => onOpenProviderSettings(draftInput.current)}>
                 Open Settings
               </Button>
@@ -653,7 +653,6 @@ export function GoalSession({
                 onDraftChange={onDraftTextChange}
                 autoFocus
                 busy={commandBusy}
-                showHint={!desktop}
                 keepDraftEditable={desktop}
                 placeholder="Message LazyGoal…"
                 allowedCommands={["model"]}
@@ -1023,7 +1022,6 @@ export function GoalSession({
                     submitBlockedReason={workbench.steer.available ? undefined : workbenchReasonText(workbench.steer.reason)}
                     placeholder="Send a steer message while this Run is active…"
                     textareaLabel="Steer this Run"
-                    showHint={false}
                     draftValue={steerText}
                     onDraftChange={setSteerText}
                     allowedCommands={[]}
@@ -1118,7 +1116,6 @@ export function GoalSession({
                         ? workbenchReasonText(workbench.send_message.reason) : undefined}
                     placeholder={selectedDelivery.placeholder}
                     textareaLabel={selectedDelivery.textarea}
-                    showHint={false}
                     keepDraftEditable
                     draftValue={continuationText}
                     onDraftChange={setContinuationText}
@@ -1224,7 +1221,6 @@ function BlockedRunComposer(props: Pick<ComponentProps<typeof MessageComposer>, 
       {...props}
       placeholder="Reply to continue this Run…"
       textareaLabel="Continue this Run"
-      showHint={false}
       draftValue={draft}
       onDraftChange={setDraft}
       allowedCommands={[]}

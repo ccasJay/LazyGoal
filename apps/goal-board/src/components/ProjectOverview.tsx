@@ -184,10 +184,7 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
 
       <section className="project-section" aria-labelledby="project-folders-heading">
         <div className="project-section-head">
-          <div>
-            <h2 id="project-folders-heading">Folders</h2>
-            <p className="project-section-hint">New Goals start in the main folder.</p>
-          </div>
+          <h2 id="project-folders-heading">Folders</h2>
           <Button variant="outline" size="sm" type="button" ref={addButton} disabled={busy} onClick={() => void addFolder()}>
             Add folder…
           </Button>
@@ -235,9 +232,6 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
           <h2 id="project-goals-heading">Goals</h2>
           {setup === null && <Button variant="outline" size="sm" type="button" ref={newGoal} aria-label={`New goal for ${project.name}`} onClick={onNewGoal}>New goal</Button>}
         </div>
-        {project.state === "closed" && setup === null && (
-          <p className="project-section-hint">Choose New goal to start a task in this project.</p>
-        )}
         {goalsError !== null && <p className="project-overview-error" role="alert">{goalsError}
           {onRetryGoals && <Button variant="ghost" size="sm" onClick={onRetryGoals}>Reload goals</Button>}
         </p>}

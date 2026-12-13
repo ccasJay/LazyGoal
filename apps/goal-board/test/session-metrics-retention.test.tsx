@@ -112,12 +112,13 @@ test("底栏标明 Goal 累计并缩写，弹层分别展示精确用量和最�
   assert.match(tokens, /Cache hit 63% Cached \/ measured input 68,864 \/ 109,366/);
   assert.doesNotMatch(tokens, /Latest settled usage/);
   const window = await renderDetails(metrics, "context");
-  assert.match(window, /Latest settled usage 40% Window capacity 200 tok/);
-  assert.match(window, /provider-reported usage/);
+  assert.match(window, /Latest settled usage 40%/);
+  assert.match(window, /Usage source Provider/);
+  assert.match(window, /Window capacity 200 tok/);
   assert.doesNotMatch(window, /109,366|110,330/);
   const runs = await renderDetails(metrics, "run");
   assert.match(runs, /End-to-end output rate 25 tok\/s/);
-  assert.match(runs, /includes request waiting time/);
+  assert.match(runs, /1 measured, 0 excluded/);
 });
 
 test("上下文用量未结算时保留已知容量，不以 0% 替代占用", async () => {
@@ -126,7 +127,7 @@ test("上下文用量未结算时保留已知容量，不以 0% 替代占用", a
   assert.match(detail, /No settled usage for this model/);
   assert.doesNotMatch(detail, /0%/);
   const estimated = await renderDetails({ ...snapshot, contextUsage: { ...snapshot.contextUsage, estimated: true } }, "context");
-  assert.match(estimated, /Estimated from the request/);
+  assert.match(estimated, /Usage source Estimated/);
 });
 
 test("详情区分部分缓存覆盖中的上报零值、不适用与旧快照缺少精确计数", async () => {

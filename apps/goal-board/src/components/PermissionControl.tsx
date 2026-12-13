@@ -95,7 +95,7 @@ export function PermissionControl({
           <ChevronDown size={12} aria-hidden="true" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" side="top" sideOffset={6} collisionPadding={12} className="permission-popover" aria-label="Project permissions">
+      <PopoverContent align="start" side="top" sideOffset={6} collisionPadding={12} className="permission-popover" aria-label="Project permissions" aria-keyshortcuts="Escape">
         <PermissionPanel
           profile={profile}
           profileError={profileError}
@@ -108,7 +108,6 @@ export function PermissionControl({
           revokingExemptionId={revokingExemptionId}
           onRevokeExemption={onRevokeExemption}
         />
-        <p className="permission-close-hint"><kbd>Esc</kbd> Close permissions</p>
       </PopoverContent>
     </Popover>
   );

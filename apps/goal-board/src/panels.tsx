@@ -139,9 +139,6 @@ export function GoalDetails({
           <h3 id="exemption-panel-title">Permission exemptions</h3>
           <span>{exemptions.length}</span>
         </div>
-        <p className="exemption-intro">
-          Out-of-boundary access that stays allowed for this Goal and this project.
-        </p>
         {exemptionsLoading ? <div className="panel-empty">Loading exemptions…</div>
           : exemptionsError ? <div className="exemption-error" role="alert">{exemptionsError}</div>
             : exemptions.length === 0 ? <div className="panel-empty">No out-of-boundary access is allowed right now.</div>
@@ -167,7 +164,7 @@ export function GoalDetails({
               ))}</ul>}
       </section>
       {(onArchive || onDelete) && <section className="goal-delete-panel">
-        <div><strong>Local record</strong><p>{archived ? "This Goal is archived. Unarchive it to return it to recent lists." : "Archive keeps this Goal searchable but out of recent lists. Delete removes it from this workspace."}</p></div>
+        <strong>{archived ? "Archived record" : "Local record"}</strong>
         <div className="goal-record-actions">
           {onArchive && <Button variant="ghost" size="sm" type="button" className="goal-archive-action" disabled={recordDisabled || !canManageRecord} onClick={onArchive}><Archive size={14} /> {archived ? "Unarchive goal" : "Archive goal"}</Button>}
           {onDelete && (

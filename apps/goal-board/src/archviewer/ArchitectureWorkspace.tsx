@@ -542,7 +542,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
           )}
         </>
       ) : (
-        <p className="architecture-empty">Select a node or connection to inspect it.</p>
+        <p className="architecture-empty">Select a node or connection.</p>
       )}
       {selectedNode !== undefined && (
         <div className="architecture-node-dependencies">

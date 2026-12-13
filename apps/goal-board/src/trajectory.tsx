@@ -336,7 +336,7 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
   const hasInspector = inspection !== null || (allCollapsed && entries.length > 0);
   const detailsToggleLabel = hideDetails ? "Expand trajectory details" : "Collapse trajectory details";
   return <div ref={root} className="trajectory-view compact-real trace-workbench" aria-label="Run trajectory" aria-busy={loading}>
-    <div className="tr-runbar"><div className="tr-page-title"><h2>Execution trajectory</h2><span>Inspect what the agent saw and called</span></div><NativeSelect id="trajectory-run-select" name="runId" aria-label="Select trajectory run" value={runId} onChange={event => switchRun(event.target.value)}>
+    <div className="tr-runbar"><div className="tr-page-title"><h2>Execution trajectory</h2></div><NativeSelect id="trajectory-run-select" name="runId" aria-label="Select trajectory run" value={runId} onChange={event => switchRun(event.target.value)}>
       {trajectoryRunOptions(runs, runId, page?.run, currentRun.id).map(option => (
         <option key={option.runId} value={option.runId} title={option.runId}>{option.label}</option>
       ))}
@@ -414,7 +414,7 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
     </Button>
     <div id={detailsRegionId} className="tr-inspector-content" hidden={hideDetails}>
     {inspection?.kind === "input" ? <ModelInputInspector key={inspection.input.callId} goalId={session.goalId} runId={runId} selection={inspection.input} selectionVersion={inspection.nonce} result={inspectedResult} onViewResult={selectTimeline} narrow={narrow} onClose={() => setInspection(null)}/> : allCollapsed && entries.length > 0 ? (
-      <section className="tr-inspector tr-inspector-empty" aria-label="Trajectory event details"><div className="tr-empty-guidance"><p>All steps are collapsed. Expand a step to see its events.</p></div></section>
+      <section className="tr-inspector tr-inspector-empty" aria-label="Trajectory event details"><div className="tr-empty-guidance"><p>Expand a step to see its events.</p></div></section>
     ) : selected !== null ? (
       <TrajectoryEventInspector
         narrow={narrow}

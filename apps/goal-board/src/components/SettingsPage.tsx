@@ -200,7 +200,6 @@ function SettingsLayout(props: {
             onClick={() => props.onSelectSection(section.value)}
           >{section.label}</button>)}
         </nav>
-        <div className="settings-side-foot"><kbd>Esc</kbd><span>Close settings</span></div>
       </aside>
       <div className="settings-content">
         {props.activeSection === undefined
@@ -253,10 +252,7 @@ export function AiSection(props: {
   const { matched, others } = matchProviderPresets(props.connections, props.presets);
   return <>
     <div className="settings-page-head">
-      <div>
-        <h3 className="settings-page-title">AI</h3>
-        <p className="settings-page-sub">Each connection uses credentials saved on this device to access a model provider.</p>
-      </div>
+      <h3 className="settings-page-title">AI</h3>
       <AddProviderMenu onSelect={props.onAdd} />
     </div>
     <ul className="settings-provider-list">
@@ -271,7 +267,6 @@ export function AiSection(props: {
               {connections.length > 0 && <span className="settings-provider-state">Configured</span>}
             </div>
             <div className="settings-provider-api">
-              <p className="settings-provider-subhead">API key</p>
               <p className="settings-row-desc">
                 <a className="settings-provider-link" href={preset.apiKeyURL} target="_blank" rel="noopener noreferrer"
                   aria-label={`Open API keys for ${preset.name}`}>
@@ -515,8 +510,7 @@ export function ProviderEditor(props: {
         <SettingsGroup label="Identity" />
         {props.presetName !== undefined && <SettingsRow title="Provider"><span className="settings-value">{props.presetName}</span></SettingsRow>}
         {props.creating
-          ? <SettingsRow title="Connection name" htmlFor={nameId}
-            description="This label identifies the connection in the model picker. Keep the suggested name or choose another unique name.">
+          ? <SettingsRow title="Connection name" htmlFor={nameId}>
             <Input id={nameId} className="settings-input" value={props.draft.name} placeholder="e.g. personal" required
               onChange={event => update({ name: event.target.value })} />
           </SettingsRow> : <SettingsRow title="Connection name"><span className="settings-value">{props.draft.name}</span></SettingsRow>}
@@ -526,18 +520,13 @@ export function ProviderEditor(props: {
         {props.presetEndpoint !== undefined && <SettingsRow title="Endpoint">
           <span className="settings-value">{props.presetEndpoint}</span>
         </SettingsRow>}
-        {acceptsEndpoint && props.presetEndpoint === undefined && <SettingsRow title={props.requiresEndpoint ? "Endpoint" : "Endpoint override"} htmlFor={urlId}
-          description={props.requiresEndpoint
-            ? "Required. The API base URL, for example https://api.example.com/v1."
-            : "Leave blank to use the provider default. Only families that accept an override use this value."}>
+        {acceptsEndpoint && props.presetEndpoint === undefined && <SettingsRow title={props.requiresEndpoint ? "Endpoint" : "Endpoint override"} htmlFor={urlId}>
           <Input id={urlId} className="settings-input" type="url" value={props.draft.baseURL}
             placeholder="https://api.example.com/v1" required={props.requiresEndpoint}
             onChange={event => update({ baseURL: event.target.value })} />
         </SettingsRow>}
         <SettingsRow title="API key" htmlFor={keyId}
-          description={props.draft.hasApiKey
-            ? "A key is saved. Leave blank to keep it."
-            : "No key is saved. Enter one to use this connection."}>
+          description={props.draft.hasApiKey ? "A key is saved. Leave blank to keep it." : undefined}>
           <div className="settings-key-field">
             <input id={keyId} type={revealed ? "text" : "password"} autoComplete="new-password" value={props.draft.apiKey}
               placeholder={props.draft.hasApiKey ? "••••••••••••" : "Enter your API key"}
@@ -602,7 +591,7 @@ export function ProviderEditor(props: {
           </div>
         </SettingsGroup>
         {props.draft.models.length === 0
-          ? <p className="settings-empty-note">No models are declared. Add one to use this connection.</p>
+          ? <p className="settings-empty-note">No models added.</p>
           : <ul className="settings-model-list">
             {props.draft.models.map((model, index) => <li key={index} className="settings-model-row"
               data-testid={`settings-model-${index}`}>
@@ -734,19 +723,19 @@ export function ProviderEditorActions(props: {
   </>;
 }
 
-/** 该小节首版不在可写路径白名单内；只读展示并指向文件本身。 */
-function ReadOnlyNote() {
-  return <p className="settings-readonly-note">
-    This section cannot be changed here yet. Edit <code>settings.json</code> directly.
-  </p>;
+/** 标记不在可写路径白名单内的只读设置。 */
+function ReadOnlyHeading({ title }: { title: string }) {
+  return <div className="settings-page-head">
+    <h3 className="settings-page-title">{title}</h3>
+    <span className="settings-readonly">Read-only</span>
+  </div>;
 }
 
 /** 上下文预算的只读展示。 */
 export function ContextSection(props: { readonly settings: BrowserSettings }) {
   const context = props.settings.context;
   return <>
-    <h3 className="settings-page-title">Context</h3>
-    <ReadOnlyNote />
+    <ReadOnlyHeading title="Context" />
     <SettingsGroup label="Budget" />
     <SettingsRow title="Epoch limit tokens">
       <span className="settings-value">{context?.epochLimitTokens ?? "Not set"}</span>
@@ -762,8 +751,7 @@ export function ContextSection(props: { readonly settings: BrowserSettings }) {
 /** 执行模式与工作区根的只读展示。 */
 export function ExecutionSection(props: { readonly settings: BrowserSettings }) {
   return <>
-    <h3 className="settings-page-title">Execution</h3>
-    <ReadOnlyNote />
+    <ReadOnlyHeading title="Execution" />
     <SettingsGroup label="Runtime" />
     <SettingsRow title="Execution mode">
       <span className="settings-value">{props.settings.executionMode ?? "Not set"}</span>
@@ -787,9 +775,7 @@ export function AppearanceSection(props: {
   const [theme, setTheme] = useState<ThemePreference>(() => readThemePreference() ?? "day");
   return <>
     <h3 className="settings-page-title">Appearance</h3>
-    <p className="settings-page-sub">Display preferences for this browser. They apply immediately.</p>
-    <SettingsRow title="Theme" titleId={themeId}
-      description="Day and night palettes. Applies immediately and is remembered for the next launch.">
+    <SettingsRow title="Theme" titleId={themeId}>
       <RadioGroup className="ui-segmented settings-segmented" aria-labelledby={themeId} value={theme}
         onValueChange={value => {
           if (value === "day" || value === "night") {
@@ -802,8 +788,7 @@ export function AppearanceSection(props: {
       </RadioGroup>
     </SettingsRow>
     <SettingsGroup label="Layout" />
-    <SettingsRow title="Activity width" titleId={`${widthId}-label`}
-      description="Applies to Activity and the message composer in this browser.">
+    <SettingsRow title="Activity width" titleId={`${widthId}-label`}>
       <RadioGroup className="ui-segmented settings-segmented" aria-labelledby={`${widthId}-label`} value={props.appearance.activityWidth}
         onValueChange={value => {
           if (value === "standard" || value === "wide") props.appearance.onActivityWidthChange(value);
@@ -1206,13 +1191,12 @@ export function SettingsPage(props: {
     content: <>
       <div className="settings-page-head"><h3 className="settings-page-title">Keyboard</h3></div>
       <SettingsGroup label="Message composer" />
-      <SettingsRow title="Send with" description="The Send button is always available.">
+      <SettingsRow title="Send with">
         <div className="settings-segmented" role="group" aria-label="Send with">
           <button type="button" aria-pressed={keyboard.mode === "enter"} onClick={() => keyboard.setMode("enter")}>Enter</button>
           <button type="button" aria-pressed={keyboard.mode === "modifier"} onClick={() => keyboard.setMode("modifier")}>{keyboard.modifierLabel}</button>
         </div>
       </SettingsRow>
-      <p className="settings-empty-note">{keyboard.mode === "enter" ? "Shift+Enter inserts a new line." : "Enter inserts a new line."}</p>
       {keyboard.saveFailed && <p role="alert" className="settings-row-warning">This preference could not be saved and will reset when you reopen the app.</p>}
     </>,
     footer: listFooter,
