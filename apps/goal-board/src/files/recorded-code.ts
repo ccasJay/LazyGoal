@@ -43,6 +43,17 @@ export function previewLines(record: RecordedCode): string[] {
   if (!record.text) return [];
   return record.text.split(/\r\n|\n|\r/u).slice(0, Math.min(6, record.endLine - record.startLine + 1));
 }
+/** 只取可见行在原记录中的前缀，复制时不添加行号、不改写实际换行。 */
+export function previewText(text: string, lines: readonly string[]): string {
+  let offset = 0;
+  for (const line of lines) {
+    offset += line.length;
+    if (text.startsWith("\r\n", offset)) offset += 2;
+    else if (text[offset] === "\r" || text[offset] === "\n") offset++;
+  }
+  return text.slice(0, offset);
+}
+
 export function requestRange(record: RecordedCode): string {
   if (record.continuation) return "Continuation";
   return record.requestedEnd === undefined ? `From ${record.requestedStart ?? 1}` : `${record.requestedStart ?? 1}–${record.requestedEnd}`;

@@ -2,9 +2,10 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ActivityGroupMember } from "../activity-projector";
 import { BrowserApiError, browserApi } from "../api";
 import { Button } from "../components/ui/button";
+import { ReadOnlySnippet } from "../components/ReadOnlySnippet";
 import { FilesContext } from "./files-context";
 import { currentRelativePath, type RecordedCode } from "./files-state";
-import { previewLines, readRecordedCode, requestRange } from "./recorded-code";
+import { previewLines, previewText, readRecordedCode, requestRange } from "./recorded-code";
 
 export function RecordedReadCard({ member, renderLifecycle }: { member: ActivityGroupMember; renderLifecycle: (verified: boolean) => ReactNode }) {
   const files = useContext(FilesContext);
@@ -46,8 +47,8 @@ export function RecordedReadCard({ member, renderLifecycle }: { member: Activity
       {lines.length > 0 && <span>Preview: {record.startLine}–{record.startLine + lines.length - 1}</span>}
       {record.eof && <span>EOF</span>}{record.truncated && <span>Truncated</span>}
     </div>
-    {lines.length > 0 ? <pre className="file-read-lines" data-selection-content tabIndex={-1}>{lines.map((line, i) =>
-      <span key={i}><span aria-hidden="true" className="file-line-number">{record.startLine + i}</span>{line}{"\n"}</span>)}</pre> : <p>No text returned.</p>}
+    {lines.length > 0 ? <ReadOnlySnippet label="Recorded source" syntaxPath={record.path}
+      text={previewText(record.text, lines)} lineRange={{ start: record.startLine, count: lines.length }} /> : <p>No text returned.</p>}
     <div className="file-read-actions"><Button variant="outline" size="sm" onClick={event => files.open({ kind: "record", record }, event.currentTarget)}>Open recorded code</Button>
       {relative && <Button variant="ghost" size="sm" onClick={event => files.open({ kind: "current", path: relative, line: record.startLine, record }, event.currentTarget)}>Open current file</Button>}</div>
   </div></>;

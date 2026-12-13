@@ -170,6 +170,10 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .timeline-program-section > strong { color: var(--text-secondary); font-size: var(--font-size-xs); }
 .timeline-program small, .timeline-program-error code { color: var(--subtle); font-size: var(--font-size-xs); }
 .timeline-program .ui-payload { max-block-size: 152px; padding: var(--space-2); }
+
+.file-read-card { display: grid; gap: var(--space-2, 8px); min-width: 0; padding-block: var(--space-2, 8px); }
+.file-read-meta, .file-read-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.file-read-meta, .file-read-notice { font-size: var(--text-xs, 12px); color: var(--text-secondary); }
 .timeline-program-calls { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .timeline-program-calls > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; min-width: 0; }
 .timeline-program-call-link { width: 28px; height: 28px; padding: 0; }

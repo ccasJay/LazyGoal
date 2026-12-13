@@ -358,3 +358,75 @@
 .ui-crumb a:hover { color: var(--text); text-decoration: underline; }
 .ui-crumb .sep { color: var(--subtle); flex-shrink: 0; }
 .ui-crumb strong { color: var(--text); font-weight: var(--font-weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 只读片段：源行号与可复制的正文分开，不引入编辑器工作区。 */
+.readonly-snippet {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.snippet-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 24px;
+  padding-inline: var(--space-2);
+  border-bottom: var(--border-width) solid var(--line);
+  background: var(--surface-wash);
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+
+.snippet-status { color: var(--text-secondary); font-size: var(--font-size-xs); }
+.snippet-copy { inline-size: 24px; block-size: 24px; color: var(--text-secondary); }
+
+.snippet-scroll {
+  display: flex;
+  min-inline-size: 0;
+  max-block-size: min(240px, 55vh);
+  overflow: auto;
+  font: var(--font-size-xs)/1.6 var(--font-mono);
+}
+
+.snippet-text {
+  flex: 1 0 0;
+  min-inline-size: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.snippet-text:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.snippet-text code { font: inherit; }
+
+.readonly-snippet[data-numbered="true"] .snippet-text {
+  flex-basis: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.snippet-gutter {
+  position: sticky;
+  inset-inline-start: 0;
+  flex-shrink: 0;
+  min-inline-size: 4ch;
+  padding: var(--space-2) var(--space-2);
+  text-align: end;
+  color: var(--text-secondary);
+  border-inline-end: var(--border-width) solid var(--line);
+  background: var(--surface-wash);
+  user-select: none;
+}
+.snippet-gutter span { display: block; }
+.snippet-token-accent { color: var(--accent-ink); }
+.snippet-token-string { color: var(--success); }
+.snippet-token-comment { color: var(--text-secondary); font-style: italic; }
+.snippet-token-name { font-weight: 600; }

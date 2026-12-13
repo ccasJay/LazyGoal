@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { BrowserGoalSession, BrowserTrajectoryDetail } from "../../../packages/browser/src/index";
 import { EventSummary } from "../src/trajectory-event-summary";
 import { TrajectoryEventInspector } from "../src/trajectory-event-inspector";
+import { ReadOnlySnippet } from "../src/components/ReadOnlySnippet";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 
@@ -96,4 +97,23 @@ test("the inspector distinguishes a model request from a confirmed correction ev
   assert.match(retry, /Output retry/);
   assert.match(retry, /Attempt 2/);
   assert.match(retry, /INVALID_JSON/);
+});
+
+test("fallback payload stays a readonly JSON snippet without fabricated source lines", () => {
+  const event = {
+    eventType: "tool_attempt_started",
+    payload: { type: "tool_attempt_started", actionId: "<sample>", attempt: 1 },
+  } as BrowserTrajectoryDetail["event"];
+  const html = renderToStaticMarkup(<EventSummary event={event} />);
+  assert.match(html, /<pre[^>]+aria-label="Recorded payload"/);
+  assert.match(html, /&quot;actionId&quot;: &quot;&lt;sample&gt;&quot;/);
+  assert.match(html, /aria-label="Copy recorded payload"/);
+  assert.doesNotMatch(html, /snippet-gutter|contenteditable/i);
+});
+
+test("a source preview preserves its offset while keeping numbers outside the selectable code", () => {
+  const html = renderToStaticMarkup(<ReadOnlySnippet label="Recorded source" text={"  const n = 7;\nnext"}
+    lineRange={{ start: 7, count: 2 }} />);
+  assert.match(html, /class="snippet-gutter" aria-hidden="true"><span>7<\/span><span>8<\/span><\/div><pre/);
+  assert.match(html, /<code>  const n = 7;\nnext<\/code>/);
 });
