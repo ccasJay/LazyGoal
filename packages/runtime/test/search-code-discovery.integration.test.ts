@@ -58,6 +58,32 @@ test("default discovery separates code, names, and web across punctuation, alias
     assert.deepEqual(find("bash"), ["bash"]);
 });
 
+test("authorized command discovery recognizes execution requests, not the text of searches", () => {
+    const root = process.cwd();
+    const tools = resolveAuthorizedToolDefinitions(makeGoal(root), registry(root));
+    const find = (query: string) => findTools(query, tools).tools.map(tool => tool.id);
+    for (const query of [
+        "run command node --test tests workspace shell", "run shell command node test script in workspace",
+        "Please execute a command locally", "Run the tests in apps/web", "run node --test tests/value.test.ts",
+        "请在工作区执行命令", "运行测试", "执行测试", "在本地运行单元测试", "执行 shell 命令",
+        "查找能运行测试的工具", "find a tool to run tests", "run the test suite", "execute the tests",
+    ]) {
+        assert.equal(find(query)[0], "bash", query);
+    }
+    const mixed = find("execute_program run shell command node --test in workspace");
+    assert.equal(mixed[0], "execute_program");
+    assert.ok(mixed.includes("bash"));
+    assert.ok(find("search code, run tests").includes("bash"));
+    for (const query of [
+        "search code for shell command", "find files named run-tests.ts", "search the web for how to run tests",
+        "search documentation for 'run tests'", "look up how to run tests", "在文档中查找“运行测试”",
+        "search the web for a tool to run tests", "look up stderr for a shell command",
+        "搜索代码中的执行命令", "查找文件名：运行测试", "网页搜索：执行测试", "test", "run", "node", "shell",
+    ]) {
+        assert.ok(!find(query).includes("bash"), query);
+    }
+});
+
 async function workspace(t: TestContext): Promise<string> {
     const root = await realpath(await mkdtemp(join(tmpdir(), "lg-discovery-")));
     t.after(() => rm(root, { recursive: true, force: true }));
@@ -106,6 +132,53 @@ test("Runner discovers and exposes the new binding in one decision, then commits
     });
 });
 
+test("Runner exposes authorized shell commands without bypassing visibility or approval", async t => {
+    const root = await workspace(t);
+    for (const scenario of [
+        { query: "运行测试", authorized: true, exposed: true, status: "completed" },
+        { query: "run shell command", authorized: true, exposed: true, status: "waiting" },
+        { query: "search code", authorized: true, exposed: false, status: "failed" },
+        { query: "run shell command", authorized: false, exposed: false, status: "failed" },
+    ]) {
+        const goal = makeGoal(root, scenario.authorized ? undefined : ["read_file"]);
+        const store = new InMemoryGoalStore();
+        const trajectoryStore = new InMemoryTrajectoryStore();
+        await store.save(goal);
+        let calls = 0;
+        let rejected: string | undefined;
+        const executor = createStepExecutor(async input => {
+            assert.equal(input.authorizedTools.some(tool => tool.id === "bash"), scenario.authorized);
+            if (++calls === 1) return { kind: "tool_discovery", query: scenario.query };
+            if (calls === 2) {
+                assert.equal(input.toolDiscoveryResult?.tools.some(tool => tool.id === "bash"), scenario.exposed);
+                assert.equal(input.exposedToolIds?.includes("bash"), scenario.exposed);
+                return { kind: "tool_call", action: { actionId: "check", toolId: "bash", input: { command: "printf checked" } } };
+            }
+            if (input.runtimeFeedback !== undefined) {
+                rejected = input.runtimeFeedback.code;
+                return { kind: "fail", error: "Command unavailable." };
+            }
+            return { kind: "complete", summary: "Checked.", evidenceSequences: [] };
+        });
+        const runner = new Runner({
+            workspaceRoot: root, store, trajectoryStore, executor, toolRegistry: registry(root),
+            ...(scenario.status === "waiting" ? { toolPolicy: { evaluate: () => "require_approval" as const } } : {}),
+        });
+        const result = await runner.run({ goalId: goal.id, runId: goal.state.run.id });
+        assert.equal(result.ok, true);
+        assert.equal(result.state.status, scenario.status);
+        assert.equal(rejected, scenario.exposed ? undefined : "TOOL_NOT_AUTHORIZED");
+        const started = trajectoryStore.events.filter(event => event.eventType === "tool_started");
+        assert.equal(started.length, scenario.status === "completed" ? 1 : 0);
+        if (scenario.status === "waiting") assert.equal(result.state.pendingAction?.approvalKind, "tool");
+        if (scenario.status === "completed") {
+            const observation = trajectoryStore.events.find(event => event.eventType === "tool_finished")?.payload.observation;
+            assert.equal(observation?.kind, "success");
+            assert.deepEqual(observation.output, { exitCode: 0, stdout: "checked", stderr: "" });
+        }
+    }
+});
+
 test("a frozen Goal cannot discover or execute a tool outside its authorization", async t => {
     const root = await workspace(t);
     const goal = makeGoal(root, ["read_file", "find_files", "web_search"]);
@@ -116,6 +189,7 @@ test("a frozen Goal cannot discover or execute a tool outside its authorization"
     assert.deepEqual(findTools("搜索代码", defs).tools, []);
     assert.deepEqual(findTools("search code", defs).tools, []);
     assert.deepEqual(findTools("search_code", defs).tools, []);
+    assert.deepEqual(findTools("bash", defs).tools, []);
     assert.deepEqual(findTools("web search", defs).tools.map(tool => tool.id), ["web_search"]);
 
     const store = new InMemoryGoalStore();

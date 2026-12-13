@@ -127,7 +127,7 @@ export { createBrowserTrajectoryRoutes, type BrowserTrajectoryRun, type BrowserT
 export { createBrowserModelInputRoutes, type BrowserModelInputSummary, type BrowserModelInputDetail } from "./browser-model-input";
 export { createBrowserRunSpecRoutes } from "./browser-run-spec";
 export { createBrowserRunChangeRoutes } from "./browser-run-changes";
-export { createBrowserRunArtifactRoutes } from "./browser-run-artifacts";
+export { createBrowserRunArtifactRoutes, projectRunArtifactPaths } from "./browser-run-artifacts";
 
 export { createBrowserGoalFiles, type GoalFileRoot } from "./browser-goal-files";
 export {

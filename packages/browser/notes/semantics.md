@@ -11,7 +11,7 @@
 | 项目作用域 Goal 路由 | 按路径 `projectId` 解析 Goal API 端口；项目段后的 `/api/...` 原样复用，`/goals/...` 简写补上 `/api`；未打开或正在关闭返回 `project_not_open`，解析、投影与 SSE 编码不另建实现。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts)、[模块说明](./overview.md#项目作用域路由) |
 | 项目附加路由 | `createExtraRoutes(projectId)` 返回带前缀的路由组，追加到同一项目子应用；用于接入 workspace、轨迹、模型输入、Spec 草案与指标等只读路由。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts) |
 | Run 写入审阅 | 在同一提交水位配对文件工具和 Observation；同路径版本必须首尾连续，缺口不冒充零改动。 | [浏览器服务边界](../README.md) | [审阅路由](../src/browser-run-changes.ts) |
-| Goal 当前文件编辑 | 仅在 Desktop 为冻结执行根内的已有文本签发保存版本。失效版本拒绝；上一版来自项目私有恢复副本，不当作 Run 证据。 | [浏览器服务边界](../README.md) | [文件路由](../src/browser-goal-files.ts)、[提交和恢复](../src/goal-file-editor.ts) |
+| Goal 当前文件编辑 | 仅在 Desktop 为预检通过的冻结执行根内已有文本签发保存版本。预检不替代保存前的独立复核；上一版来自项目私有恢复副本，不当作 Run 证据。 | [浏览器服务边界](../README.md) | [文件路由](../src/browser-goal-files.ts)、[提交和恢复](../src/goal-file-editor.ts) |
 | Goal 列表响应 | 可读取的 Goal 摘要与因本地快照不兼容而无法读取的历史 Goal 数量；单条不可读快照不使整份列表失败。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |
 | 共享命令合同解析 | JSON 请求体经 web-contracts 严格命令合同解析，route 只保留 wire ID、路径身份、跨字段关系与 HTTP 错误映射。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |
 | BrowserGoalCommandService | 未迁入统一 inputs 入口的管理命令适配；Desktop 等待点选模由当前执行所有者复核修订及 blocked 状态，过期命令保持拒绝；Supervisor 与权限命令复用 Runtime。 | [浏览器服务边界](../README.md) | [模块说明](./overview.md) |
@@ -41,6 +41,7 @@
 | Provider model preview | 受宿主授权保护的未保存连接查询与已保存连接测试，不写入设置文件。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |
 | Think session projection | 从已提交请求与完成事实配对的独立 Think 展示成员，保留原 Step 序号与有界分析。 | [浏览器服务边界](../README.md) | [Session Projection](../src/browser-projection.ts) |
 | Approval review route | 受保护的只读审批预检接口；返回原／最终参数与能力范围，不保存批准也不解除等待。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |
+| Goal 详情计数 | 当前 Run 步数和历史 Run 总数取自窄状态，同次控制快照还提供消息总数。投影不要求读取完整历史。 | [浏览器服务边界](../README.md) | [窄状态投影](../src/browser-projection.ts)、[控制快照](../src/browser-session-port.ts) |
 | 当前 Run 错误摘要 | 窄状态中的已保存失败原因；只属于当前 Run，不读取历史或暴露供应商原始响应。 | [浏览器服务边界](../README.md) | [模块说明](./overview.md) |
 | 实时模型进度 | SSE 公开模型开始的真实来源时间和已知调用元数据；Bash 活动只附带有界命令摘要。 | [浏览器服务边界](../README.md) | [Browser Session Port](../src/browser-session-port.ts)、[Session Projection](../src/browser-projection.ts) |
 | 执行诊断摘要 | 已提交纠错、请求失败、检索和审批事实的白名单摘要；同一 Action 的授权、执行、重试与结果按来源顺序折叠，工具保留真实 Stage 关联，可跨刷新读取。 | [Browser](../README.md) | [Activity 投影](../src/browser-projection.ts) |

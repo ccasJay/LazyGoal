@@ -3,6 +3,7 @@ import test from "node:test";
 import { browserApi, BrowserApiError } from "../src/api";
 import { clearConnection, selectWorkspace, setConnection } from "../src/api-connection";
 import { fileError } from "../src/files/file-errors";
+import { readCurrentFile } from "../src/files/current-file";
 
 test("文件读取始终选择显式项目、GET 与无缓存，保持空文本和合法路径编码", async () => {
   const original = globalThis.fetch;
@@ -40,4 +41,47 @@ test("目录不可用、未登记、内容越界及过期函数各有明确恢�
   assert.equal(new Set(messages).size, codes.length);
   assert.match(messages[4]!, /first page/);
   assert.match(messages[6]!, /Refresh the architecture graph/);
+});
+
+test("当前文件被拒绝编辑后只使用同项目、同路径独立获准的磁盘文本，不误报保留了草稿", async t => {
+  const scope = { projectId: "project", goalId: "goal", hostEpoch: "host" };
+  const calls: string[] = [];
+  let denied = false;
+  t.mock.method(browserApi, "goalFileEditor", async (projectId: string, goalId: string, path: string) => {
+    calls.push([projectId, goalId, path, "editor"].join("/"));
+    throw new BrowserApiError("file_metadata_unsupported", 415, false);
+  });
+  t.mock.method(browserApi, "goalFileText", async (projectId: string, goalId: string, path: string) => {
+    calls.push([projectId, goalId, path, "text"].join("/"));
+    if (denied) throw new BrowserApiError("file_access_denied", 403, false);
+    return { text: "disk", path };
+  });
+  for (const name of ["question-report.md", "package.json"]) {
+    const disk = await readCurrentFile(scope, name);
+    assert.equal(disk.text, "disk");
+    assert.equal(disk.writable, undefined);
+    assert.match(disk.readOnlyReason!, /metadata/);
+    assert.doesNotMatch(disk.readOnlyReason!, /draft/i);
+    assert.deepEqual(calls.splice(0), [`project/goal/${name}/editor`, `project/goal/${name}/text`]);
+  }
+  denied = true;
+  await assert.rejects(readCurrentFile(scope, "question-report.md"), { code: "file_access_denied" });
+});
+
+test("获准编辑只读一次，错位响应或取消不能改为另一次只读预览", async t => {
+  const scope = { projectId: "project", goalId: "goal", hostEpoch: "host" };
+  const source = { text: "file", path: "a", version: "signed", hasPrevious: false };
+  const ctl = new AbortController();
+  t.mock.method(browserApi, "goalFileEditor", async () => {
+    ctl.signal.throwIfAborted();
+    return source;
+  });
+  const preview = t.mock.method(browserApi, "goalFileText");
+  const file = await readCurrentFile(scope, "a");
+  assert.equal(file.writable?.version, source.version);
+  assert.equal(file.text, source.text);
+  await assert.rejects(readCurrentFile(scope, "b"));
+  ctl.abort();
+  await assert.rejects(readCurrentFile(scope, "a", ctl.signal));
+  assert.equal(preview.mock.callCount(), 0);
 });

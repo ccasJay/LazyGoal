@@ -10,6 +10,8 @@ import { clearConnection, selectWorkspace, setConnection } from "../src/api-conn
 import { SessionTimeline } from "../src/components/SessionTimeline";
 import { FilesContext } from "../src/files/files-context";
 import { reviewNotice } from "../src/files/files-state";
+import { locateReviewedLine } from "../src/files/current-file";
+import { draftTextDigest } from "../src/control/draft-start";
 import { changedLineNumber } from "../src/files/ReadOnlyFileDiff";
 import { createMainTabsMemory, EMPTY_MAIN, openMainDocument } from "../src/main-work-area";
 
@@ -92,4 +94,40 @@ test("requests stay with the original project and reject mismatched Run, file or
     response = { ...file, ...mismatch };
     await assert.rejects(detail, /invalid_api_response/);
   }
+});
+
+test("a verified After jump requires both the latest disk text and any visible draft to match, including line endings", async () => {
+  const text = "first\r\nsecond\r\n";
+  const target = { kind: "changes", runId: "run", runNumber: 1, through: 10 } as const;
+  const jump = { target, digest: await draftTextDigest(text), line: 2 };
+  assert.equal((await locateReviewedLine(jump, text)).line, 2);
+  assert.equal((await locateReviewedLine(jump, text, text)).line, 2);
+  for (const attempt of [
+    locateReviewedLine(jump, text, "unsaved"), locateReviewedLine(jump, text, ""),
+    locateReviewedLine(jump, text.replaceAll("\r", "")), locateReviewedLine(jump, "new\ntext"),
+    locateReviewedLine({ ...jump, line: 3 }, text), locateReviewedLine({ ...jump, digest: undefined }, text),
+  ]) {
+    const result = await attempt;
+    assert.equal(result.line, undefined);
+    assert.ok(result.notice);
+  }
+});
+
+test("current file navigation reuses a single tab without retaining a stale review or historical line", () => {
+  const target = { kind: "changes", runId: "run", runNumber: 1, through: 10 } as const;
+  const current = { kind: "current", path: "report.md" } as const;
+  const state = openMainDocument(EMPTY_MAIN, { ...current, line: 5 }, true);
+  const review = openMainDocument(state, target);
+  const jump = { ...current, review: { target, line: 3, digest: "private" } };
+  const opened = openMainDocument(review, jump);
+  assert.equal(opened.active, state.active);
+  assert.equal(opened.tabs.length, 2);
+  assert.equal(opened.tabs[0].kind === "document" && opened.tabs[0].preview, false);
+  assert.deepEqual(opened.tabs[0].kind === "document" && opened.tabs[0].target, jump);
+  const memory = createMainTabsMemory();
+  memory.remember("scope", opened);
+  const remembered = memory.read("scope")!.tabs[0];
+  assert.deepEqual(remembered.kind === "document" && remembered.target, current);
+  const direct = openMainDocument(opened, current);
+  assert.deepEqual(direct.tabs[0].kind === "document" && direct.tabs[0].target, current);
 });

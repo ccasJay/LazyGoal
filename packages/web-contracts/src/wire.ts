@@ -337,7 +337,7 @@ export interface BrowserSessionRun {
  *
  * @example
  * ```ts
- * const draft: BrowserRunSpecDraft = { runId: "run-1", feature: "native-spec-mode", bytes: 1200 };
+ * const draft: BrowserRunSpecDraft = { runId: "run-1", runNumber: 1, feature: "native-spec-mode", bytes: 1200 };
  * ```
  */
 export interface BrowserRunSpecDraft {
@@ -347,6 +347,14 @@ export interface BrowserRunSpecDraft {
      * @pattern \S
      */
     readonly runId: string;
+    /**
+     * 草案所属 Run 在 Goal 中的顺序（从 1 开始），不受历史窗口裁剪影响。
+     *
+     * @asType integer
+     * @minimum 1
+     * @maximum 9007199254740991
+     */
+    readonly runNumber: number;
     /**
      * 草案 frontmatter 声明的 feature 名称。
      *
@@ -475,7 +483,14 @@ export interface BrowserPendingAction {
     readonly parentProgram?: BrowserParentProgram;
 }
 
-/** 工作区 Goal 列表项的安全传输对象。 */
+/**
+ * 工作区 Goal 列表的白名单摘要，不包含输入、审批正文或文件内容。
+ *
+ * @example
+ * ```ts
+ * const status = goal.waitingFor === "action_approval" ? "Awaiting approval" : goal.runStatus;
+ * ```
+ */
 export interface BrowserGoalListItem {
     /** @pattern \S */
     readonly goalId: string;
@@ -485,8 +500,17 @@ export interface BrowserGoalListItem {
     readonly intent: string;
     readonly workflowPhase: string;
     readonly runStatus: BrowserRunStatus;
+    /** 已提交且仍需处理的等待原因；省略表示没有可声明的原因，不以等待状态推断授权。 */
+    readonly waitingFor?: BrowserSessionState["waitingFor"];
     readonly execution?: BrowserGoalExecution;
     readonly updatedAt: string;
+    /**
+     * 近期 Goal 的最近已结算 Run 中，有实际文件操作记录的相对路径样例。
+     * 不表示完整改动，也不保证文件仍在磁盘；没有可用摘要时省略。
+     *
+     * @maxItems 3
+     */
+    readonly recentArtifactPaths?: readonly string[];
     readonly archived: boolean;
 }
 
@@ -580,7 +604,14 @@ export interface BrowserGoalContinuation {
     readonly reason?: "not_web_created" | "run_not_terminal" | "run_settling" | "queue_pending";
 }
 
-/** 初始读取和分页使用的窄 Goal 状态。 */
+/**
+ * 当前 Goal 与 Run 的轻量状态；聊天与详情可共用同一次控制快照。
+ *
+ * @example
+ * ```ts
+ * const { currentRunId, currentRunStepCount, earlierRunCount } = snapshot.goal;
+ * ```
+ */
 export interface BrowserGoalSessionState {
     /** @pattern \S */
     readonly goalId: string;
@@ -600,6 +631,14 @@ export interface BrowserGoalSessionState {
      * @maximum 9007199254740991
      * @minimum 0 */
     readonly currentRunStepCount: number;
+    /**
+     * 当前 Run 之前已归档的 Run 总数，不受历史窗口裁剪影响。
+     *
+     * @asType integer
+     * @minimum 0
+     * @maximum 9007199254740991
+     */
+    readonly earlierRunCount: number;
     readonly currentRunTerminalDetail?: BrowserSessionRunTerminalDetail;
     readonly execution?: BrowserGoalExecution;
     readonly continuation?: BrowserGoalContinuation;

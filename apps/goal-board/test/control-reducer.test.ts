@@ -31,6 +31,7 @@ function snapshot(revision: number, overrides: { readonly runStatus?: BrowserCon
       currentRunId: "run-1",
       runStatus: overrides.runStatus ?? "running",
       currentRunStepCount: 0,
+      earlierRunCount: 0,
       history: {
         messages: { included: false, source: "activity" },
         steps: { included: false, source: "activity" },

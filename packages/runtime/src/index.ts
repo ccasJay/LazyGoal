@@ -6,6 +6,7 @@ export {
     GoalProtocolError,
     RUN_END_STATUSES,
     isRunEnded,
+    resolveWaitingFor,
     isModelContextProtocol,
     isContextRetrievalProtocol,
 } from "./domain";

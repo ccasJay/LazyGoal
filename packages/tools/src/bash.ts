@@ -630,6 +630,13 @@ export class BashTool implements BoundTool<BashInput> {
     readonly definition: BoundToolDefinition<BashInput> = {
         id: BASH_TOOL_ID,
         description: "在 workspaceRoot 内以 bash 执行命令并返回截断后的 stdout/stderr",
+        discoveryAliases: [
+            "shell command", "run command", "run a command", "execute command", "execute a command",
+            "run tests", "run the tests", "run unit tests", "run the test suite",
+            "execute tests", "execute the tests", "run node test", "run node tests",
+            "run npm test", "执行命令", "运行命令", "shell 命令", "shell命令",
+            "运行测试", "执行测试", "运行单元测试", "执行单元测试",
+        ],
         inputBinding: bashInputBinding,
         isReadOnly: false,
     };

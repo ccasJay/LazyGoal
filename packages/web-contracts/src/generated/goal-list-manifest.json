@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/web-contracts/src/wire.ts#BrowserGoalList,BrowserGoalListItem,BrowserRunStatus,BrowserGoalExecution,BrowserGoalWorkspace,BrowserGoalWorkspace,BrowserGoalContinuation,BrowserExecutionState",
-    "sha256": "5bcf8f3762753aeece4031b2b2f56149a4a99c67dd250b0fc9b4b4976016087e"
+    "sha256": "4a6017c5759eda2084c25f1995762ae877c657a81c47ce433cec29d47866cb19"
   },
   "generator": {
     "name": "ts-json-schema-generator",

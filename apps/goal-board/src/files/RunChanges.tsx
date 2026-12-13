@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { BrowserRunChangeFile, BrowserRunChanges } from "../../../../packages/web-contracts/src";
 import { browserApi } from "../api";
 import { Button } from "../components/ui/button";
 import FileCode from "./FileCode";
 import ReadOnlyFileDiff from "./ReadOnlyFileDiff";
-import type { FilesScope } from "./files-context";
+import { FilesContext, type FilesScope } from "./files-context";
+import { draftTextDigest } from "../control/draft-start";
 import { reviewNotice, type FileTarget } from "./files-state";
 import "./files.css";
 
@@ -60,50 +61,41 @@ function ReviewFile({ scope, target, entry }: { scope: FilesScope; target: Revie
   const { projectId, goalId } = scope;
   const { runId, through } = target;
   const { path, kind } = entry;
-  const [file, setFile] = useState<BrowserRunChangeFile | null>();
+  const [file, setFile] = useState<(BrowserRunChangeFile & { digest?: string }) | null>();
+  const files = useContext(FilesContext);
+  // 保持差异视图的回调稳定，跳转时仍使用当前工作台和最新标签列表。
+  const navigation = useRef(files);
+  useLayoutEffect(() => { navigation.current = files; }, [files]);
   const [source, setSource] = useState<{ text: string; label: string; line: number }>();
-  const [notice, setNotice] = useState<string>();
-  const check = useRef<AbortController | null>(null);
   const back = useRef<HTMLButtonElement>(null);
   const origin = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const ctl = new AbortController();
-    void browserApi.runChangeFile(projectId, goalId, runId, through, path, ctl.signal).then(detail => {
+    void browserApi.runChangeFile(projectId, goalId, runId, through, path, ctl.signal).then(async detail => {
       if (ctl.signal.aborted) return;
       const matches = (detail.before === null) === (kind === "created")
         && (detail.after === null) === (kind === "deleted") && detail.before !== detail.after;
-      setFile(matches ? detail : null);
+      if (!matches) { setFile(null); return; }
+      const digest = detail.after === null ? undefined : await draftTextDigest(detail.after).catch(() => undefined);
+      if (!ctl.signal.aborted) setFile({ ...detail, digest });
     }).catch(() => { if (!ctl.signal.aborted) setFile(null); });
-    return () => { ctl.abort(); check.current?.abort(); };
+    return () => ctl.abort();
   }, [projectId, goalId, runId, through, path, kind]);
+
+  const openCurrent = useCallback((line?: number) => {
+    const current = navigation.current;
+    if (!current || current.scope.goalId !== goalId || current.scope.projectId !== projectId || !file || file.after === null) return;
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
+    current.open({ kind: "current", path, review: { target, digest: file.digest, line } }, trigger);
+  }, [file, goalId, projectId, path, target]);
 
   const openLine = useCallback((side: "a" | "b", line: number) => {
     if (!file) return;
-    check.current?.abort();
+    if (side === "b") { openCurrent(line); return; }
     origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setNotice(undefined);
-    if (side === "a") {
-      if (file.before !== null) setSource({ text: file.before, label: "Recorded before write", line });
-      return;
-    }
-    if (file.after === null) return;
-    // 在同一次授权读取的正文中定位，不复用同路径的未保存草稿，也不再重读可能已经漂移的磁盘。
-    const ctl = new AbortController();
-    check.current = ctl;
-    setNotice("Checking the current file…");
-    void browserApi.goalFileText(projectId, goalId, path, ctl.signal).then(current => {
-      if (ctl.signal.aborted) return;
-      if (current.path !== path || current.text !== file.after) {
-        setNotice("The current file differs from this Run. The recorded diff is still available.");
-        return;
-      }
-      setNotice(undefined);
-      setSource({ text: current.text, label: "Current file at open", line });
-    }).catch(() => {
-      if (!ctl.signal.aborted) setNotice("Could not verify the current file. Showing the recorded diff.");
-    });
-  }, [file, projectId, goalId, path]);
+    if (file.before !== null) setSource({ text: file.before, label: "Recorded before write", line });
+  }, [file, openCurrent]);
 
   useLayoutEffect(() => {
     if (source && back.current?.getClientRects().length) back.current.focus({ preventScroll: true });
@@ -116,9 +108,9 @@ function ReviewFile({ scope, target, entry }: { scope: FilesScope; target: Revie
 
   if (!file) return <p role="status" className="files-draft-note">{file === null ? "Diff unavailable for this file." : "Loading diff…"}</p>;
   return <>
-    {notice && <p role="status" className="files-draft-note">{notice}</p>}
     <section className="files-draft-comparison" aria-label={`Recorded diff for ${path}`} hidden={!!source}>
-      <ReadOnlyFileDiff disk={file.before ?? ""} draft={file.after ?? ""} path={path} onOpenLine={openLine} />
+      <ReadOnlyFileDiff disk={file.before ?? ""} draft={file.after ?? ""} path={path} onOpenLine={openLine}
+        onOpenCurrent={file.after === null ? undefined : openCurrent} />
     </section>
     {source && <section className="files-editor-body" aria-label={`Read-only source for ${path}`}
       onKeyDown={event => {

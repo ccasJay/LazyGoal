@@ -1,3 +1,4 @@
+import { createQuestionDrafts } from "./question-drafts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -50,6 +51,7 @@ function BootstrapScreen({ children }: { children: ReactNode }) {
  * 新项目重新加载。
  */
 function DesktopShell() {
+  const [questionDrafts] = useState(createQuestionDrafts);
   const [followUpDrafts] = useState(createFollowUpDrafts);
   const [fileEditorDrafts] = useState(createFileEditorDrafts);
   useEffect(() => {
@@ -160,7 +162,7 @@ function DesktopShell() {
     );
   }
   if (selectedWorkspaceId === null) return <ProjectPicker key={connection.hostEpoch} />;
-  return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} followUpDrafts={followUpDrafts} mainTabsMemory={mainTabsMemory} fileEditorDrafts={fileEditorDrafts} />;
+  return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} followUpDrafts={followUpDrafts} questionDrafts={questionDrafts} mainTabsMemory={mainTabsMemory} fileEditorDrafts={fileEditorDrafts} />;
 }
 
 /**

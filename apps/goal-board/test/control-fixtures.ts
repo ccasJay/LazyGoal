@@ -43,6 +43,7 @@ export function controlSnapshot(
       runStatus: "waiting",
       currentRunMode: "normal",
       currentRunStepCount: 1,
+      earlierRunCount: 0,
       history: {
         messages: { included: false, source: "activity" },
         steps: { included: false, source: "activity" },

@@ -25,7 +25,7 @@ import type {
     BrowserModelSourceRef,
 } from "../../../packages/web-contracts/src/index";
 import { createTriggerBrowserSessionPort, projectReasoningEfforts } from "./browser-session-port";
-import { listProjectGoals, projectGoalExecutionState } from "./project-execution";
+import { createProjectArtifactSummaryReader, listProjectGoals, projectGoalExecutionState } from "./project-execution";
 import type { ProjectInstance } from "./project-instance";
 import type { RuntimeComposition, WorkerScheduler } from "./runtime/index";
 
@@ -77,6 +77,7 @@ export interface ProjectGoalApiDependencies {
  */
 export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencies): BrowserGoalApiPort {
     const { project, runtime, triggers, goals, scheduler, externalId } = dependencies;
+    const readRecentArtifacts = createProjectArtifactSummaryReader(runtime.workspaceTrajectoryStore);
     type ModelTarget = { readonly family: string; readonly name?: string };
 
     const declarationOf = (name: string) =>
@@ -395,7 +396,7 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
     };
 
     return {
-        list: () => listProjectGoals(goals, triggers, scheduler),
+        list: () => listProjectGoals(goals, triggers, scheduler, readRecentArtifacts),
         setArchived: (goalId, archived) =>
             manageTerminalGoal(goalId, () => runtime.manageGoal.setArchived(goalId, archived)),
         deleteGoal: async (goalId) => {
