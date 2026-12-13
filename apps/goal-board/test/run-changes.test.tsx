@@ -7,6 +7,7 @@ import { EditorState } from "@codemirror/state";
 import type { BrowserRunChanges, BrowserRunStatus } from "../../../packages/web-contracts/src";
 import { browserApi } from "../src/api";
 import { clearConnection, selectWorkspace, setConnection } from "../src/api-connection";
+import type { SessionTimelineEntry } from "../src/session-timeline";
 import { SessionTimeline } from "../src/components/SessionTimeline";
 import { FilesContext } from "../src/files/files-context";
 import { reviewNotice } from "../src/files/files-state";
@@ -30,6 +31,32 @@ test("every ended Desktop Run can be reviewed without an artifact, including fai
   for (const status of ["completed", "failed", "cancelled"] as const) assert.match(render(status), /Review changes for Run 3/);
   assert.doesNotMatch(render("running"), /Review changes/);
   assert.doesNotMatch(render("completed", "different"), /Review changes/);
+});
+
+test("Chat shows a count without artifacts and suppresses review only for a verified empty Run", () => {
+  type RunEntry = Extract<SessionTimelineEntry, { kind: "run" }>;
+  function render(netChanges?: RunEntry["netChanges"], artifactPaths?: readonly string[]) {
+    const position = { runOrder: 2, runId: "run", sequence: 1, order: 0, itemKind: "fact" } as const;
+    const run: RunEntry = { kind: "run", itemId: "run:run", runId: "run", position, status: "completed",
+      ...(netChanges && { netChanges }), ...(artifactPaths && { artifactPaths }) };
+    return renderToStaticMarkup(<FilesContext.Provider value={{ scope, open() {}, watermarks: [identity] }}>
+      <SessionTimeline projection={{ items: [run], actionGroups: [], stages: [] }} currentRunId="run" runStatus="completed"
+        olderAvailable={false} showExecutionFacts={false} streamConnected={false} brandMark="mark.svg" artifactGoalId="saved" />
+    </FilesContext.Provider>);
+  }
+  const empty = render({ status: "complete", fileCount: 0, through: 10 }, ["unchanged.ts"]);
+  assert.match(empty, /No net file changes/);
+  assert.match(empty, /Open unchanged.ts in editor/);
+  assert.doesNotMatch(empty, /Review .*for Run 3/);
+  assert.match(render({ status: "complete", fileCount: 1, through: 10 }), /Review 1 file for Run 3/);
+  assert.match(render({ status: "partial", fileCount: 2, through: 10 }), /2 files.*partial/);
+  for (const html of [
+    render(), render({ status: "partial", through: 10 }), render({ status: "unavailable", through: 10 }),
+    render({ status: "complete", fileCount: 0, through: 9 }),
+  ]) {
+    assert.doesNotMatch(html, /No net file changes|0 files/);
+    assert.match(html, /(?:Review|unavailable).*for Run 3/);
+  }
 });
 
 test("an empty partial or unavailable Run never claims no changes", () => {

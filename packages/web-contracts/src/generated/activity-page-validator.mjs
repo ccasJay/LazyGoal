@@ -2064,6 +2064,7 @@ var require_BrowserActivityPage_validator = __commonJS({
       validate12.errors = vErrors;
       return errors === 0;
     }
+    var schema24 = { "type": "object", "properties": { "runId": { "type": "string", "pattern": "\\S" }, "status": { "$ref": "#/definitions/BrowserRunStatus" }, "current": { "type": "boolean" }, "runOrder": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "committedThroughSequence": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "terminalDetail": { "$ref": "#/definitions/BrowserActivityRunTerminalDetail" }, "queuedStart": { "type": "boolean", "const": true, "description": "\u8BE5 Run \u7684\u9996\u6761\u7528\u6237\u6D88\u606F\u662F\u5DF2\u6D88\u8D39\u7684\u6392\u961F\u6D88\u606F\u3002" }, "artifactPaths": { "type": "array", "items": { "type": "string" }, "description": "\u5DF2\u7ED3\u7B97 Run \u7531\u6587\u4EF6\u5DE5\u5177\u6210\u529F\u5199\u5165\u4E14\u672A\u5220\u9664\u7684\u6267\u884C\u76EE\u5F55\u76F8\u5BF9\u8DEF\u5F84\u3002\u6587\u4EF6\u52A8\u4F5C\u4ECD\u9700\u590D\u6838\u5F53\u524D\u6587\u4EF6\u3002" }, "netChanges": { "anyOf": [{ "type": "object", "properties": { "status": { "type": "string", "const": "complete" }, "fileCount": { "type": "integer", "minimum": 0, "maximum": 128 } }, "required": ["status", "fileCount"], "additionalProperties": false }, { "type": "object", "properties": { "status": { "type": "string", "const": "partial" }, "fileCount": { "type": "integer", "minimum": 1, "maximum": 128 } }, "required": ["status"], "additionalProperties": false }, { "type": "object", "properties": { "status": { "type": "string", "const": "unavailable" } }, "required": ["status"], "additionalProperties": false }], "description": "\u4E0E\u5BA1\u9605\u6E05\u5355\u540C\u4E00\u7EC8\u6001\u6C34\u4F4D\u7684\u51C0\u53D8\u66F4\u3002\u53EA\u8BA1\u6709\u8FDE\u7EED\u7248\u672C\u8BB0\u5F55\u7684\u8DEF\u5F84\uFF08\u542B\u5220\u9664\uFF09\uFF1B\u4E0D\u5B8C\u6574\u65F6\u4E0D\u62A5\u96F6\u3002" } }, "required": ["runId", "status", "current", "runOrder", "committedThroughSequence"], "additionalProperties": false, "description": "\u4E00\u6B21\u8BFB\u53D6\u6D89\u53CA\u7684 Run \u4E0A\u4E0B\u6587\u3002\u4EA7\u7269\u8DEF\u5F84\u548C\u6392\u961F\u6765\u6E90\u5747\u6765\u81EA\u7A97\u53E3\u63D0\u4EA4\u6C34\u4F4D\u5185\u7684\u4E8B\u5B9E\u3002" };
     var schema25 = { "type": "string", "enum": ["created", "running", "waiting", "completed", "failed", "cancelled"], "description": "Run \u751F\u547D\u5468\u671F\u72B6\u6001\u3002" };
     function validate22(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
@@ -2115,7 +2116,7 @@ var require_BrowserActivityPage_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!(key0 === "runId" || key0 === "status" || key0 === "current" || key0 === "runOrder" || key0 === "committedThroughSequence" || key0 === "terminalDetail" || key0 === "queuedStart" || key0 === "artifactPaths")) {
+          if (!func2.call(schema24.properties, key0)) {
             const err5 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err5];
@@ -2344,12 +2345,274 @@ var require_BrowserActivityPage_validator = __commonJS({
             errors++;
           }
         }
+        if (data.netChanges !== void 0) {
+          let data11 = data.netChanges;
+          const _errs28 = errors;
+          let valid6 = false;
+          const _errs29 = errors;
+          if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+            if (data11.status === void 0) {
+              const err26 = { instancePath: instancePath + "/netChanges", schemaPath: "#/properties/netChanges/anyOf/0/required", keyword: "required", params: { missingProperty: "status" }, message: "must have required property 'status'" };
+              if (vErrors === null) {
+                vErrors = [err26];
+              } else {
+                vErrors.push(err26);
+              }
+              errors++;
+            }
+            if (data11.fileCount === void 0) {
+              const err27 = { instancePath: instancePath + "/netChanges", schemaPath: "#/properties/netChanges/anyOf/0/required", keyword: "required", params: { missingProperty: "fileCount" }, message: "must have required property 'fileCount'" };
+              if (vErrors === null) {
+                vErrors = [err27];
+              } else {
+                vErrors.push(err27);
+              }
+              errors++;
+            }
+            for (const key2 in data11) {
+              if (!(key2 === "status" || key2 === "fileCount")) {
+                const err28 = { instancePath: instancePath + "/netChanges", schemaPath: "#/properties/netChanges/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
+                if (vErrors === null) {
+                  vErrors = [err28];
+                } else {
+                  vErrors.push(err28);
+                }
+                errors++;
+              }
+            }
+            if (data11.status !== void 0) {
+              let data12 = data11.status;
+              if (typeof data12 !== "string") {
+                const err29 = { instancePath: instancePath + "/netChanges/status", schemaPath: "#/properties/netChanges/anyOf/0/properties/status/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err29];
+                } else {
+                  vErrors.push(err29);
+                }
+                errors++;
+              }
+              if ("complete" !== data12) {
+                const err30 = { instancePath: instancePath + "/netChanges/status", schemaPath: "#/properties/netChanges/anyOf/0/properties/status/const", keyword: "const", params: { allowedValue: "complete" }, message: "must be equal to constant" };
+                if (vErrors === null) {
+                  vErrors = [err30];
+                } else {
+                  vErrors.push(err30);
+                }
+                errors++;
+              }
+            }
+            if (data11.fileCount !== void 0) {
+              let data13 = data11.fileCount;
+              if (!(typeof data13 == "number" && (!(data13 % 1) && !isNaN(data13)) && isFinite(data13))) {
+                const err31 = { instancePath: instancePath + "/netChanges/fileCount", schemaPath: "#/properties/netChanges/anyOf/0/properties/fileCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+                if (vErrors === null) {
+                  vErrors = [err31];
+                } else {
+                  vErrors.push(err31);
+                }
+                errors++;
+              }
+              if (typeof data13 == "number" && isFinite(data13)) {
+                if (data13 > 128 || isNaN(data13)) {
+                  const err32 = { instancePath: instancePath + "/netChanges/fileCount", schemaPath: "#/properties/netChanges/anyOf/0/properties/fileCount/maximum", keyword: "maximum", params: { comparison: "<=", limit: 128 }, message: "must be <= 128" };
+                  if (vErrors === null) {
+                    vErrors = [err32];
+                  } else {
+                    vErrors.push(err32);
+                  }
+                  errors++;
+                }
+                if (data13 < 0 || isNaN(data13)) {
+                  const err33 = { instancePath: instancePath + "/netChanges/fileCount", schemaPath: "#/properties/netChanges/anyOf/0/properties/fileCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+                  if (vErrors === null) {
+                    vErrors = [err33];
+                  } else {
+                    vErrors.push(err33);
+                  }
+                  errors++;
+                }
+              }
+            }
+          } else {
+            const err34 = { instancePath: instancePath + "/netChanges", schemaPath: "#/properties/netChanges/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            if (vErrors === null) {
+              vErrors = [err34];
+            } else {
+              vErrors.push(err34);
+            }
+            errors++;
+          }
+          var _valid0 = _errs29 === errors;
+          valid6 = valid6 || _valid0;
+          if (!valid6) {
+            const _errs36 = errors;
+            if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+              if (data11.status === void 0) {
+                const err35 = { instancePath: instancePath + "/netChanges", schemaPath: "#/properties/netChanges/anyOf/1/required", keyword: "required", params: { missingProperty: "status" }, message: "must have required property 'status'" };
+                if (vErrors === null) {
+                  vErrors = [err35];
+                } else {
+                  vErrors.push(err35);
+                }
+                errors++;
+              }
+              for (const key3 in data11) {
+                if (!(key3 === "status" || key3 === "fileCount")) {
+                  const err36 = { instancePath: instancePath + "/netChanges", schemaPath: "#/properties/netChanges/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
+                  if (vErrors === null) {
+                    vErrors = [err36];
+                  } else {
+                    vErrors.push(err36);
+                  }
+                  errors++;
+                }
+              }
+              if (data11.status !== void 0) {
+                let data14 = data11.status;
+                if (typeof data14 !== "string") {
+                  const err37 = { instancePath: instancePath + "/netChanges/status", schemaPath: "#/properties/netChanges/anyOf/1/properties/status/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  if (vErrors === null) {
+                    vErrors = [err37];
+                  } else {
+                    vErrors.push(err37);
+                  }
+                  errors++;
+                }
+                if ("partial" !== data14) {
+                  const err38 = { instancePath: instancePath + "/netChanges/status", schemaPath: "#/properties/netChanges/anyOf/1/properties/status/const", keyword: "const", params: { allowedValue: "partial" }, message: "must be equal to constant" };
+                  if (vErrors === null) {
+                    vErrors = [err38];
+                  } else {
+                    vErrors.push(err38);
+                  }
+                  errors++;
+                }
+              }
+              if (data11.fileCount !== void 0) {
+                let data15 = data11.fileCount;
+                if (!(typeof data15 == "number" && (!(data15 % 1) && !isNaN(data15)) && isFinite(data15))) {
+                  const err39 = { instancePath: instancePath + "/netChanges/fileCount", schemaPath: "#/properties/netChanges/anyOf/1/properties/fileCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+                  if (vErrors === null) {
+                    vErrors = [err39];
+                  } else {
+                    vErrors.push(err39);
+                  }
+                  errors++;
+                }
+                if (typeof data15 == "number" && isFinite(data15)) {
+                  if (data15 > 128 || isNaN(data15)) {
+                    const err40 = { instancePath: instancePath + "/netChanges/fileCount", schemaPath: "#/properties/netChanges/anyOf/1/properties/fileCount/maximum", keyword: "maximum", params: { comparison: "<=", limit: 128 }, message: "must be <= 128" };
+                    if (vErrors === null) {
+                      vErrors = [err40];
+                    } else {
+                      vErrors.push(err40);
+                    }
+                    errors++;
+                  }
+                  if (data15 < 1 || isNaN(data15)) {
+                    const err41 = { instancePath: instancePath + "/netChanges/fileCount", schemaPath: "#/properties/netChanges/anyOf/1/properties/fileCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+                    if (vErrors === null) {
+                      vErrors = [err41];
+                    } else {
+                      vErrors.push(err41);
+                    }
+                    errors++;
+                  }
+                }
+              }
+            } else {
+              const err42 = { instancePath: instancePath + "/netChanges", schemaPath: "#/properties/netChanges/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+              if (vErrors === null) {
+                vErrors = [err42];
+              } else {
+                vErrors.push(err42);
+              }
+              errors++;
+            }
+            var _valid0 = _errs36 === errors;
+            valid6 = valid6 || _valid0;
+            if (!valid6) {
+              const _errs43 = errors;
+              if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+                if (data11.status === void 0) {
+                  const err43 = { instancePath: instancePath + "/netChanges", schemaPath: "#/properties/netChanges/anyOf/2/required", keyword: "required", params: { missingProperty: "status" }, message: "must have required property 'status'" };
+                  if (vErrors === null) {
+                    vErrors = [err43];
+                  } else {
+                    vErrors.push(err43);
+                  }
+                  errors++;
+                }
+                for (const key4 in data11) {
+                  if (!(key4 === "status")) {
+                    const err44 = { instancePath: instancePath + "/netChanges", schemaPath: "#/properties/netChanges/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
+                    if (vErrors === null) {
+                      vErrors = [err44];
+                    } else {
+                      vErrors.push(err44);
+                    }
+                    errors++;
+                  }
+                }
+                if (data11.status !== void 0) {
+                  let data16 = data11.status;
+                  if (typeof data16 !== "string") {
+                    const err45 = { instancePath: instancePath + "/netChanges/status", schemaPath: "#/properties/netChanges/anyOf/2/properties/status/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err45];
+                    } else {
+                      vErrors.push(err45);
+                    }
+                    errors++;
+                  }
+                  if ("unavailable" !== data16) {
+                    const err46 = { instancePath: instancePath + "/netChanges/status", schemaPath: "#/properties/netChanges/anyOf/2/properties/status/const", keyword: "const", params: { allowedValue: "unavailable" }, message: "must be equal to constant" };
+                    if (vErrors === null) {
+                      vErrors = [err46];
+                    } else {
+                      vErrors.push(err46);
+                    }
+                    errors++;
+                  }
+                }
+              } else {
+                const err47 = { instancePath: instancePath + "/netChanges", schemaPath: "#/properties/netChanges/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                if (vErrors === null) {
+                  vErrors = [err47];
+                } else {
+                  vErrors.push(err47);
+                }
+                errors++;
+              }
+              var _valid0 = _errs43 === errors;
+              valid6 = valid6 || _valid0;
+            }
+          }
+          if (!valid6) {
+            const err48 = { instancePath: instancePath + "/netChanges", schemaPath: "#/properties/netChanges/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+            if (vErrors === null) {
+              vErrors = [err48];
+            } else {
+              vErrors.push(err48);
+            }
+            errors++;
+          } else {
+            errors = _errs28;
+            if (vErrors !== null) {
+              if (_errs28) {
+                vErrors.length = _errs28;
+              } else {
+                vErrors = null;
+              }
+            }
+          }
+        }
       } else {
-        const err26 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err49 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err26];
+          vErrors = [err49];
         } else {
-          vErrors.push(err26);
+          vErrors.push(err49);
         }
         errors++;
       }

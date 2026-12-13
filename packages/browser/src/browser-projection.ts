@@ -15,6 +15,7 @@ import type {
 } from "../../runtime/src/index";
 import { formatInteractionId, goalMessageSourceKey, isRunEnded, projectInteractionView } from "../../runtime/src/index";
 import { projectRunArtifactPaths } from "./browser-run-artifacts";
+import { projectRunChangeSummary } from "./browser-run-changes";
 import {
     NETWORK_ALL_OUTBOUND_NOTICE,
     type EffectiveSandboxReview,
@@ -99,6 +100,7 @@ interface ActivityRunSnapshot {
     readonly current: boolean;
     readonly runOrder: number;
     readonly messages: readonly Goal["state"]["messages"][number][];
+    readonly excludedSequences: readonly number[];
     readonly committedThroughSequence: number;
 }
 
@@ -472,7 +474,7 @@ export async function readBrowserGoalActivity(
     const selectedRuns = window.map((item) => runById.get(item.runId)!);
     const activity: BrowserActivityItem[] = [];
     const terminalByRun = new Map<string, NonNullable<BrowserActivityRunContext["terminalDetail"]>>();
-    const artifactsByRun = new Map<string, readonly string[]>();
+    const filesByRun = new Map<string, Pick<BrowserActivityRunContext, "artifactPaths" | "netChanges">>();
     const queuedStarts = new Set<string>();
     for (const run of selectedRuns) {
         const runWindow = windowByRun.get(run.runId)!;
@@ -492,7 +494,12 @@ export async function readBrowserGoalActivity(
         }
         if (isRunEnded(run.status)) {
             const paths = projectRunArtifactPaths(committed);
-            if (paths.length > 0) artifactsByRun.set(run.runId, paths);
+            filesByRun.set(run.runId, {
+                ...(paths.length ? { artifactPaths: paths } : {}),
+                // 翻页可以沿用早于终态的旧窗口，不能用它推断整轮净变更。
+                ...(runWindow.committedThroughSequence === run.committedThroughSequence
+                    ? { netChanges: projectRunChangeSummary(committed, run) } : {}),
+            });
         }
         const stageBoundaries = committed.filter(({ payload }) => payload.type === "run_stage_declared"
             || payload.type === "run_stage_rejected" || payload.type === "run_stage_accepted")
@@ -574,7 +581,7 @@ export async function readBrowserGoalActivity(
         runOrder: run.runOrder,
         committedThroughSequence: windowByRun.get(run.runId)!.committedThroughSequence,
         ...(terminalByRun.has(run.runId) ? { terminalDetail: terminalByRun.get(run.runId)! } : {}),
-        ...(artifactsByRun.has(run.runId) ? { artifactPaths: artifactsByRun.get(run.runId)! } : {}),
+        ...filesByRun.get(run.runId),
         ...(queuedStarts.has(run.runId) ? { queuedStart: true } : {}),
     }));
     const { stages, actionGroups } = projectActivityContexts(activity, pageItems);
@@ -620,6 +627,7 @@ function projectActivityRunSnapshots(goal: Goal): ActivityRunSnapshot[] {
         current: false,
         runOrder,
         messages: messagesByRun.get(run.runId) ?? [],
+        excludedSequences: run.excludedFactSequences ?? [],
         committedThroughSequence: run.committedThroughSequence,
     }));
     snapshots.push({
@@ -628,6 +636,7 @@ function projectActivityRunSnapshots(goal: Goal): ActivityRunSnapshot[] {
         current: true,
         runOrder: snapshots.length,
         messages: messagesByRun.get(goal.state.run.id) ?? [],
+        excludedSequences: goal.state.run.excludedFactSequences ?? [],
         committedThroughSequence: goal.state.run.committedThroughSequence ?? 0,
     });
     return snapshots;

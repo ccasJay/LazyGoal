@@ -2,9 +2,9 @@ import { isDeepStrictEqual } from "node:util";
 import { Hono, type Context } from "hono";
 import {
     isRunEnded, trajectoryVisibility, type FileChangeRef, type GoalStore,
-    type TrajectoryEvent, type TrajectoryStore,
+    type TrajectoryEvent, type TrajectoryStore, type TrajectoryVisibility,
 } from "../../runtime/src/index";
-import { isRecord, type BrowserRunChangeFile, type BrowserRunChanges } from "../../web-contracts/src/index";
+import { isRecord, type BrowserActivityRunContext, type BrowserRunChangeFile, type BrowserRunChanges } from "../../web-contracts/src/index";
 import { resolveGoalFileScope, type GoalFileRoot } from "./browser-goal-files";
 import { checkRelativePath, GoalFileError } from "./goal-file-reader";
 
@@ -63,15 +63,18 @@ function includeToolResult(event: Finished, files: FileVersions, reasons: Set<Re
     }
 }
 
+function actionKey(event: TrajectoryEvent) {
+    return JSON.stringify([event.executionUnitId, event.actionId]);
+}
+
 /** 按正式观察结果认领工具返回时记录的版本；临时结果、失败尝试和不匹配的身份不能充当写入。 */
-function projectChanges(committed: readonly TrajectoryEvent[]) {
+function projectChanges(committed: readonly TrajectoryEvent[], visibility: TrajectoryVisibility) {
     const files: FileVersions = new Map();
     const reasons = new Set<Reason>();
     const started = new Set<string>();
     const finished = new Map<string, Finished>();
     let terminal = false;
     for (const event of committed) {
-        const key = JSON.stringify([event.executionUnitId, event.actionId]);
         switch (event.eventType) {
             case "run_completed": case "run_cancelled": case "run_failed": case "execution_error":
                 terminal = true;
@@ -81,16 +84,19 @@ function projectChanges(committed: readonly TrajectoryEvent[]) {
                 break;
             case "tool_attempt_started":
                 if (event.payload.attempt > 1) reasons.add("unconfirmed");
-                started.add(key);
+                started.add(actionKey(event));
                 break;
             case "tool_started":
-                started.add(key);
+                started.add(actionKey(event));
                 break;
-            case "tool_finished":
+            case "tool_finished": {
+                const key = actionKey(event);
                 if (finished.has(key)) reasons.add("unconfirmed");
                 finished.set(key, event);
                 break;
+            }
             case "observation_recorded": {
+                const key = actionKey(event);
                 const result = finished.get(key);
                 if (!result) {
                     if (event.payload.observation.kind === "success") reasons.add("unconfirmed");
@@ -108,7 +114,11 @@ function projectChanges(committed: readonly TrajectoryEvent[]) {
             }
         }
     }
-    if (!terminal) reasons.add("missing_evidence");
+    // 轨迹按 Run 从 1 连续分配。除 Snapshot 明确排除的序号外，缺口可能是整组工具事实缺失，
+    // 也可能是 classifyTrajectoryTail 滤掉了不同类型的旧终态。可见视图无法区分，均不报完整。
+    const { committedThroughSequence, excludedSequences } = visibility;
+    const excluded = excludedSequences.filter(sequence => sequence <= committedThroughSequence).length;
+    if (!terminal || committed.length !== committedThroughSequence - excluded) reasons.add("missing_evidence");
     if (started.size || finished.size) reasons.add("unconfirmed");
     for (const [path, ref] of files) {
         if (ref && ref.before === ref.after) files.delete(path);
@@ -116,6 +126,26 @@ function projectChanges(committed: readonly TrajectoryEvent[]) {
     const status = reasons.size === 0 ? "complete"
         : [...files.values()].some(ref => ref !== null) || reasons.has("unsupported_tool") ? "partial" : "unavailable";
     return { files, reasons: [...reasons], status } as const;
+}
+
+/**
+ * 从 Activity 已读取的终态 Run 生成审阅摘要。与清单共用写入证据，不另读文件或轨迹。
+ * @param committed - 该 Run 排除已放弃事实后的完整已提交记录，不是可见页的切片。
+ * @param visibility - 同一 Run 的 Snapshot 水位与排除集。
+ * @returns 可核实的净变更文件数（含删除）；只有完整记录可报告零。
+ * @example
+ * ```ts
+ * const summary = projectRunChangeSummary(committed, trajectoryVisibility(goal, runId));
+ * ```
+ */
+export function projectRunChangeSummary(
+    committed: readonly TrajectoryEvent[], visibility: TrajectoryVisibility,
+): NonNullable<BrowserActivityRunContext["netChanges"]> {
+    const { status, files } = projectChanges(committed, visibility);
+    if (status === "unavailable") return { status };
+    const fileCount = [...files.values()].filter(ref => ref !== null).length;
+    if (status === "partial" && !fileCount) return { status };
+    return { status, fileCount };
 }
 
 /**
@@ -159,7 +189,7 @@ export function createBrowserRunChangeRoutes(
             }
             const { scope } = await resolveGoalFileScope(resolveRoot, goalId);
             const { committed } = await store.readWithBoundary({ goalId, runId, excludedSequences }, committedThroughSequence);
-            const review = projectChanges(committed);
+            const review = projectChanges(committed, { committedThroughSequence, excludedSequences });
             const identity = { goalId, runId, committedThroughSequence };
             let result: BrowserRunChanges | BrowserRunChangeFile;
             if (path === null) {

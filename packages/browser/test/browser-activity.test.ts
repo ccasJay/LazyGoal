@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { allocateImmutableEvent, createGoal, DEFAULT_GOAL_MODEL_SELECTION, readTrajectoryAtSnapshot, type Goal, type TrajectoryEvent } from "../../runtime/src/index";
+import { allocateImmutableEvent, classifyTrajectoryTail, createGoal, DEFAULT_GOAL_MODEL_SELECTION, readTrajectoryAtSnapshot, type Goal, type TrajectoryEvent } from "../../runtime/src/index";
 import { testAssistantMessage, testUserMessage } from "../../runtime/test/current-fixtures";
 import { browserGoalSessionStateEnvelopeBinding, isBrowserActivityPage } from "../../web-contracts/src/index";
 import { createHttpService } from "../../http/src/index";
@@ -586,6 +586,28 @@ function createTestGoal(): Goal {
         runId: "run-current",
     });
 }
+
+test("Activity 无法判定可见缺口是否仅为旧终态时不推断零改动，明确排除的序号除外", async () => {
+    const initial = createTestGoal();
+    const meta = { goalId: initial.id, runId: initial.state.run.id, phase: "executing" as const };
+    const events = [
+        allocateImmutableEvent({ ...meta, eventType: "run_failed",
+            payload: { type: "run_failed", code: "INVALID_AGENT_DECISION", message: "Earlier failure" } }, 1),
+        allocateImmutableEvent({ ...meta, eventType: "run_completed",
+            payload: { type: "run_completed", summary: "Completed later" } }, 2),
+    ];
+    const read = async (excludedFactSequences: number[]) => {
+        const goal: Goal = { ...initial, state: { ...initial.state, run: { ...initial.state.run,
+            status: "completed", committedThroughSequence: 2, excludedFactSequences,
+        } } };
+        const result = await readBrowserGoalActivity(initial.id, {}, { restore: async () => goal },
+            async () => classifyTrajectoryTail(events, 2, excludedFactSequences));
+        assert.ok(result.ok);
+        return result.page.runs[0]?.netChanges;
+    };
+    assert.deepEqual(await read([]), { status: "unavailable" });
+    assert.deepEqual(await read([1]), { status: "complete", fileCount: 0 });
+});
 
 test("Activity 的历史失败摘要按 Run 和提交边界关联且不公开异常正文", async () => {
     const initial = createTestGoal();

@@ -4,15 +4,15 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { createBrowserRunChangeRoutes } from "../../../packages/browser/src/index";
+import { createBrowserRunChangeRoutes, readBrowserGoalActivity } from "../../../packages/browser/src/index";
 import {
-    createGoal, DEFAULT_GOAL_MODEL_SELECTION, Runner, type AgentDecision, type Goal, type JsonValue,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION, readTrajectoryAtSnapshot, Runner, type AgentDecision, type Goal, type JsonValue,
 } from "../../../packages/runtime/src/index";
 import { currentProtocols, withDiscoveredProfileTools } from "../../../packages/runtime/test/current-fixtures";
 import { JsonFileGoalStore, JsonFileTrajectoryStore, runFileVersionsDirectory } from "../../../packages/storage/src/index";
 import { InMemoryToolRegistry } from "../../../packages/tool-core/src/index";
 import { createDefaultToolRegistrations } from "../../../packages/tools/src/index";
-import { browserRunChangeFileBinding, browserRunChangesBinding } from "../../../packages/web-contracts/src/index";
+import { browserActivityPageBinding, browserRunChangeFileBinding, browserRunChangesBinding } from "../../../packages/web-contracts/src/index";
 import { createProjectArtifactSummaryReader, listProjectGoals } from "../src/project-execution";
 import { readProjectGoalFileRoot } from "../src/project-file-root";
 import { createRunChangeRecorder, readRunFileVersion } from "../src/run-change-recorder";
@@ -84,7 +84,20 @@ async function fixture(t: TestContext) {
         assert.equal(response.headers.get("Cache-Control"), "no-store");
         const review = browserRunChangesBinding.read(await response.json(), "reject");
         assert.ok(review.ok);
-        return { list, detail, file, through, ...review.data };
+        const activity = async () => {
+            let reads = 0;
+            const result = await readBrowserGoalActivity(ref.goalId, { limit: 1 }, goals, query => {
+                reads++;
+                return readTrajectoryAtSnapshot(goals, trajectory, query);
+            });
+            assert.ok(result.ok);
+            assert.equal(reads, 1);
+            const page = browserActivityPageBinding.read(result.page, "reject");
+            assert.ok(page.ok);
+            assert.equal(page.data.runs[0]?.committedThroughSequence, through);
+            return page.data.runs[0]!;
+        };
+        return { list, detail, file, activity, through, ...review.data };
     };
     return { workspace, run, goalsRoot, routes, goals, trajectory, unmount() { mounted = false; } };
 }
@@ -101,6 +114,7 @@ test("review binds the first and last verified file versions, not Git or the lat
     assert.equal(review.status, "complete");
     assert.deepEqual(review.files, [{ path: "app.ts", kind: "modified" }, { path: "empty.ts", kind: "created" }]);
     await writeFile(join(workspace, "app.ts"), "unrelated later edit");
+    assert.deepEqual((await review.activity()).netChanges, { status: "complete", fileCount: 2 });
     const body = await review.file("app.ts");
     assert.equal(body.before, prior);
     assert.equal(body.after, "manual edit\nnew\n");
@@ -127,6 +141,24 @@ test("same-content, reverted edits and idempotent replay have zero net file chan
     const review = await run([write("a", "original"), edit, edit, write("a", "original")]);
     assert.equal(review.status, "complete");
     assert.deepEqual(review.files, []);
+    const activity = await review.activity();
+    assert.deepEqual(activity.artifactPaths, ["a"]);
+    assert.deepEqual(activity.netChanges, { status: "complete", fileCount: 0 });
+});
+
+test("a deleted file is counted and reviewable even when there are no artifacts to open", async t => {
+    const { workspace, run } = await fixture(t);
+    await writeFile(join(workspace, "gone.txt"), "old\n");
+    const review = await run([
+        patch("diff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\n--- a/gone.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-old\n"),
+    ]);
+    const activity = await review.activity();
+    assert.equal(activity.artifactPaths, undefined);
+    assert.deepEqual(activity.netChanges, { status: "complete", fileCount: 1 });
+    assert.deepEqual(review.files, [{ path: "gone.txt", kind: "deleted" }]);
+    const file = await review.file("gone.txt");
+    assert.equal(file.before, "old\n");
+    assert.equal(file.after, null);
 });
 
 test("deletion and a partially applied failed patch remain visible", async t => {
@@ -138,6 +170,7 @@ test("deletion and a partially applied failed patch remain visible", async t => 
         patch(add("saved.txt") + add("saved.txt/nested.txt")),
     ]);
     assert.equal(review.status, "partial");
+    assert.deepEqual((await review.activity()).netChanges, { status: "partial", fileCount: 2 });
     assert.deepEqual(review.files, [{ path: "gone.txt", kind: "deleted" }, { path: "saved.txt", kind: "created" }]);
     assert.equal((await review.file("gone.txt")).before, "old\n");
     assert.equal((await review.file("gone.txt")).after, null);
@@ -164,6 +197,7 @@ test("a historical receipt without captured versions never falls back to the cur
     const { run } = await fixture(t);
     const review = await run([write("note", "historical")], false);
     assert.equal(review.status, "unavailable");
+    assert.deepEqual((await review.activity()).netChanges, { status: "unavailable" });
     assert.deepEqual(review.files, [{ path: "note", kind: "unavailable" }]);
     assert.equal((await review.detail("note")).status, 404);
 });
@@ -183,9 +217,36 @@ test("a completed Run cannot claim a write whose final observation was excluded"
     const result = browserRunChangesBinding.read(await (await review.list()).json(), "reject");
     assert.ok(result.ok);
     assert.equal(result.data.status, "unavailable");
+    assert.deepEqual((await review.activity()).netChanges, { status: "unavailable" });
     assert.ok(result.data.reasons.includes("unconfirmed"));
     assert.deepEqual(result.data.files, []);
     assert.equal((await review.detail("file.ts")).status, 404);
+});
+
+test("a missing range or an earlier Activity cursor cannot prove an empty completed Run", async t => {
+    const { run, goals, trajectory } = await fixture(t);
+    const review = await run([write("note", "recorded")]);
+    const saved = await goals.restore(ref.goalId);
+    assert.ok(saved);
+    const { committed } = await readTrajectoryAtSnapshot(goals, trajectory, ref);
+    const terminalOnly = await readBrowserGoalActivity(ref.goalId, {}, goals, async () => ({
+        committed: committed.filter(event => event.eventType === "run_completed"), uncommittedTail: [],
+    }));
+    assert.ok(terminalOnly.ok);
+    assert.deepEqual(terminalOnly.page.runs[0]?.netChanges, { status: "unavailable" });
+
+    const earlier: Goal = { ...saved, state: { ...saved.state, messages: [],
+        run: { ...saved.state.run, status: "running", committedThroughSequence: review.through - 1 },
+    } };
+    const active = await readBrowserGoalActivity(ref.goalId, { limit: 1 }, { restore: async () => earlier },
+        async () => ({ committed: committed.slice(0, -1), uncommittedTail: [] }));
+    assert.ok(active.ok && active.page.beforeCursor);
+    assert.equal(active.page.runs[0]?.netChanges, undefined);
+    const older = await readBrowserGoalActivity(ref.goalId, { before: active.page.beforeCursor, limit: 1 }, goals,
+        query => readTrajectoryAtSnapshot(goals, trajectory, query));
+    assert.ok(older.ok);
+    assert.equal(older.page.runs[0]?.status, "completed");
+    assert.equal(older.page.runs[0]?.netChanges, undefined);
 });
 
 test("the project overview summarizes committed file operations without presenting a complete diff", async t => {

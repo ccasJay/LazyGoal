@@ -709,10 +709,13 @@ describe("desktop project flow", () => {
     assert.equal(await browser.execute((node) => node.closest(".timeline-run-block").querySelector(".timeline-run-summary strong").textContent, artifactButton), "Run 1");
     await ui.waitForDisplayed(`button[aria-label="Reveal ${goalQuestion.reportPath} in Finder"]`);
     assert.equal(await readFile(join(projectB, goalQuestion.reportPath), "utf8"), goalQuestion.reportContent);
+    await ui.waitForDisplayed('button[aria-label="Review 1 file for Run 1"]');
+    await ui.waitForText(ui.TIMELINE, "No net file changes recorded");
+    assert.equal(await (await browser.$('button[aria-label^="Review"][aria-label$="for Run 2"]')).isExisting(), false);
     await ui.saveViewportScreenshot(join(artifacts, "04e-desktop-run-artifact.png"));
     await artifactButton.click();
     await ui.waitForText('[role="textbox"][aria-label="Current file code"]', goalQuestion.reportContent.split("\n")[0]);
-    await ui.click('button[aria-label="Review changes for Run 1"]');
+    await ui.click('button[aria-label="Review 1 file for Run 1"]');
     await ui.click('button[aria-label="Open current source at line 1"]');
     await ui.click('button[aria-label="Back to diff"]');
     await ui.click('//button[normalize-space(.)="Back to Run 1"]');
