@@ -11,6 +11,8 @@ authorities: [packages/contracts/src/json.ts, packages/context-budget/src/stable
 
 # 共享 JSON 与通用原语
 
+> 涉及早期无头评测或旧数据集的段落只记录历史；当前产品与优化器入口见边界切换规格。
+
 ## Purpose
 
 - 让确定性 JSON 文本、通用对象守卫与环安全冻结只有一份实现，供摘要、持久化路径与跨包边界共同调用。 [S1, S3]
@@ -47,4 +49,4 @@ authorities: [packages/contracts/src/json.ts, packages/context-budget/src/stable
 - S6: `packages/runtime/test/digest-golden.test.ts`
 - S7: `packages/storage/src/path-segment.ts`
 - S8: `packages/contracts/test/single-implementation.test.ts`
-- S9: `benchmarks/src/prompt-evaluation/result-recorder.ts`
+- S9: `prompt-evaluation/engine/result-recorder.ts`

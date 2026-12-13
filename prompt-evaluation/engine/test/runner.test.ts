@@ -18,7 +18,7 @@ interface FixtureTask {
 }
 
 const baseProfile: AgentProfile = Object.freeze({
-    id: "alfworld-profile",
+    id: "synthetic-tasks-profile",
     systemPrompt: "Base",
     instructions: Object.freeze(["Base instruction"]),
     toolIds: Object.freeze(["read_file"]),
@@ -26,7 +26,7 @@ const baseProfile: AgentProfile = Object.freeze({
 
 const request: PromptEvaluationRequestV1 = Object.freeze({
     protocol: "prompt-evaluation@1",
-    benchmark: Object.freeze({ id: "alfworld", manifestPath: "/tmp/manifest.json" }),
+    benchmark: Object.freeze({ id: "synthetic-tasks", manifestPath: "/tmp/manifest.json" }),
     candidate: Object.freeze({
         id: "candidate-1",
         baseProfileId: baseProfile.id,
@@ -55,7 +55,7 @@ function createAdapter(
     }>,
 ): PromptEvaluationBenchmarkAdapter<FixtureTask, { readonly won?: boolean; readonly correct?: boolean }> {
     return {
-        benchmarkId: "alfworld",
+        benchmarkId: "synthetic-tasks",
         async loadManifest() { return tasks; },
         async loadBaseProfile() { return baseProfile; },
         validateCandidateProfile(profile) { return profile; },
@@ -207,7 +207,7 @@ test("PromptEvaluationBenchmarkRegistry rejects duplicate and missing adapters",
     );
     const empty = new PromptEvaluationBenchmarkRegistry([]);
     assert.throws(
-        () => empty.require("gaia"),
+        () => empty.require("alternate-tasks"),
         (error: unknown) => error instanceof PromptEvaluationRunnerError
             && error.code === "UNSUPPORTED_BENCHMARK",
     );

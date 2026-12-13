@@ -47,7 +47,7 @@ class ReflectionTests(unittest.TestCase):
         )
         self.example = LazyGoalEvaluationExample(
             sample_id="sample-1",
-            benchmark_id="alfworld",
+            benchmark_id="synthetic-tasks",
             task_id="task-1",
             manifest_path=self.manifest,
         )
@@ -58,8 +58,8 @@ class ReflectionTests(unittest.TestCase):
         }
         self.adapter = LazyGoalGEPAAdapter(
             LazyGoalGEPAConfig(
-                benchmark_id="alfworld",
-                base_profile_id="alfworld-profile",
+                benchmark_id="synthetic-tasks",
+                base_profile_id="synthetic-tasks-profile",
                 model_config_id="default",
                 model_id="model-1",
                 output_directory=self.root / "output",
@@ -119,88 +119,6 @@ class ReflectionTests(unittest.TestCase):
                 with_traces,
                 ["unknown"],
             )
-
-    def test_tua_reflection_only_exposes_safe_result_fields_and_stages(self) -> None:
-        class AcceptingCandidateAuditor:
-            def audit(self, prompt):
-                del prompt
-                return {}
-
-        task_id = "PRIVATE_TASK_ID_MARKER"
-        manifest = self.root / "tua-manifest.json"
-        manifest.write_text(
-            json.dumps({"tasks": [{"taskId": task_id}]}),
-            encoding="utf-8",
-        )
-        example = LazyGoalEvaluationExample(
-            sample_id="PRIVATE_SAMPLE_ID_MARKER",
-            benchmark_id="tua-bench",
-            task_id=task_id,
-            manifest_path=manifest,
-        )
-        adapter = LazyGoalGEPAAdapter(
-            LazyGoalGEPAConfig(
-                benchmark_id="tua-bench",
-                base_profile_id="tua-bench-worker",
-                model_config_id="default",
-                model_id="model-1",
-                output_directory=self.root / "tua-output",
-                lazygoal_executable=self.executable,
-            ),
-            candidate_auditor=AcceptingCandidateAuditor(),  # type: ignore[arg-type]
-        )
-
-        with patch.dict(os.environ, {"LAZYGOAL_GEPA_FAKE_MODE": "tua_sensitive"}):
-            evaluation = adapter.evaluate([example], self.candidate, capture_traces=True)
-        reflective = adapter.make_reflective_dataset(
-            self.candidate,
-            evaluation,
-            ["system_prompt"],
-        )
-        record = reflective["system_prompt"][0]
-        serialized = json.dumps(record)
-
-        self.assertEqual(
-            record["Inputs"],
-            {
-                "agentRole": "goal-driven coding and reasoning agent solving a task in a sandboxed container",
-                "taskFamily": "document",
-                "taskContext": (
-                    "Autonomous agent execution in an industrial Linux container (code analysis, numerical modeling, scientific computing, physics simulation)"
-                ),
-            },
-        )
-        self.assertEqual(
-            record["Generated Outputs"],
-            {
-                "executionStatus": "failed",
-                "completionOutcome": "goal_not_achieved",
-            },
-        )
-        self.assertEqual(
-            record["Feedback"],
-            {
-                "taskFamily": "document",
-                "officialReward": 0.35,
-                "passed": False,
-                "status": "failed",
-                "diagnostics": [{"stage": "agent"}],
-            },
-        )
-        self.assertEqual(record["Score"], 0.35)
-        self.assertEqual(record["Artifacts"], {})
-        for marker in (
-            "PRIVATE_TASK_ID_MARKER",
-            "PRIVATE_SAMPLE_ID_MARKER",
-            "PRIVATE_VERIFIER_OUTPUT_MARKER",
-            "PRIVATE_ANSWER_MARKER",
-            "PRIVATE_HOLDOUT_TASK_MARKER",
-            "PRIVATE_HOLDOUT_SNAPSHOT_MARKER",
-            "PRIVATE_HOLDOUT_TRAJECTORY_MARKER",
-            "PRIVATE_HOLDOUT_TRACE_MARKER",
-            "PRIVATE_PRIVATE_PATH_MARKER",
-        ):
-            self.assertNotIn(marker, serialized)
 
     def test_official_optimize_updates_candidate_through_fake_cli(self) -> None:
         reflection_lm = FakeReflectionLM()

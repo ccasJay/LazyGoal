@@ -12,7 +12,6 @@
  *
  * 测试文件按目录约定递归发现,新增确定性测试文件零配置纳入:
  *   - packages/<pkg>/test/ 下的全部 *.test.ts / *.test.tsx
- *   - benchmarks/<name>/test/ 与 benchmarks/test/ 下的全部 *.test.ts
  *   - prompt-evaluation/engine/test/ 下的 TypeScript 测试
  *   - scripts/ 与 apps/desktop/ui-harness/session/ 下的全部 *.test.mjs
  */
@@ -70,13 +69,6 @@ function discoverTestFiles() {
         }
     }
     tsFiles.push(...collectFiles(join(repoRoot, "prompt-evaluation", "engine", "test"), isTsTestFile));
-    tsFiles.push(...collectFiles(join(repoRoot, "benchmarks", "test"), isTsTestFile));
-    for (const entry of readdirSync(join(repoRoot, "benchmarks"), { withFileTypes: true })) {
-        if (!entry.isDirectory() || entry.name === "test") continue;
-        const testDir = join(repoRoot, "benchmarks", entry.name, "test");
-        if (!statSync(testDir, { throwIfNoEntry: false })?.isDirectory()) continue;
-        tsFiles.push(...collectFiles(testDir, isTsTestFile));
-    }
     const mjsFiles = [
         ...collectFiles(join(repoRoot, "scripts"), isMjsTestFile),
         ...collectFiles(join(repoRoot, "apps", "desktop", "ui-harness", "session"), isMjsTestFile),

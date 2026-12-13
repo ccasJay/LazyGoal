@@ -5,10 +5,7 @@ import { test } from "node:test";
 import { DEFAULT_TOOL_IDS } from "../src/index";
 
 const catalogUrl = new URL("../../../contracts/catalog.json", import.meta.url);
-const benchmarkToolIds = ["submit_answer", "alfworld_reset", "alfworld_step", "bash_exec", "context_shell"] as const;
-const expectedIdentities = new Set(
-    [...DEFAULT_TOOL_IDS, ...benchmarkToolIds].map(toolId => `tool.${toolId}.input`),
-);
+const expectedIdentities = new Set(DEFAULT_TOOL_IDS.map(toolId => `tool.${toolId}.input`));
 
 type CatalogEntry = {
     readonly key: string;

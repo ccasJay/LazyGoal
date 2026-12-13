@@ -24,7 +24,7 @@ class DatasetValidatorTests(unittest.TestCase):
         self.temporary_directory.cleanup()
 
     def test_accepts_single_task_manifests_for_arbitrary_benchmarks(self) -> None:
-        for benchmark_id in ("alfworld", "gaia", "custom-benchmark"):
+        for benchmark_id in ("synthetic-tasks", "alternate-tasks", "custom-benchmark"):
             with self.subTest(benchmark_id=benchmark_id):
                 manifest = self._write_manifest(
                     f"{benchmark_id}.json",
@@ -64,15 +64,15 @@ class DatasetValidatorTests(unittest.TestCase):
             with self.subTest(expected_message=expected_message):
                 with self.assertRaisesRegex(DatasetValidationError, expected_message):
                     self.validator.validate_batch(
-                        self._config("alfworld"),
+                        self._config("synthetic-tasks"),
                         [first, duplicate],
                     )
 
     def test_rejects_cross_benchmark_sample(self) -> None:
-        manifest = self._write_manifest("gaia.json", [{"taskId": "task-1"}])
+        manifest = self._write_manifest("alternate-tasks.json", [{"taskId": "task-1"}])
         example = LazyGoalEvaluationExample(
             sample_id="sample-1",
-            benchmark_id="gaia",
+            benchmark_id="alternate-tasks",
             task_id="task-1",
             manifest_path=manifest,
         )
@@ -81,7 +81,7 @@ class DatasetValidatorTests(unittest.TestCase):
             DatasetValidationError,
             "Sample benchmark does not match the run",
         ):
-            self.validator.validate_batch(self._config("alfworld"), [example])
+            self.validator.validate_batch(self._config("synthetic-tasks"), [example])
 
     def test_rejects_missing_malformed_or_multi_task_manifest(self) -> None:
         missing = self.root / "missing.json"
@@ -101,7 +101,7 @@ class DatasetValidatorTests(unittest.TestCase):
             with self.subTest(manifest=manifest):
                 with self.assertRaisesRegex(DatasetValidationError, expected_message):
                     self.validator.validate_batch(
-                        self._config("alfworld"),
+                        self._config("synthetic-tasks"),
                         [self._example("sample-1", "task-1", manifest)],
                     )
 
@@ -110,12 +110,12 @@ class DatasetValidatorTests(unittest.TestCase):
 
         with self.assertRaisesRegex(DatasetValidationError, "does not match"):
             self.validator.validate_batch(
-                self._config("alfworld"),
+                self._config("synthetic-tasks"),
                 [self._example("sample-1", "expected", manifest)],
             )
 
     def test_configuration_accepts_arbitrary_benchmark_and_rejects_empty_values(self) -> None:
-        self.assertEqual(self._config("swebench").benchmark_id, "swebench")
+        self.assertEqual(self._config("other-synthetic-tasks").benchmark_id, "other-synthetic-tasks")
         with self.assertRaisesRegex(ConfigurationError, "benchmark_id must be a non-empty string"):
             self._config("")
         with self.assertRaisesRegex(ConfigurationError, "benchmark_id must be a non-empty string"):
@@ -129,7 +129,7 @@ class DatasetValidatorTests(unittest.TestCase):
             )
         with self.assertRaisesRegex(ConfigurationError, "model_id"):
             LazyGoalGEPAConfig(
-                benchmark_id="alfworld",
+                benchmark_id="synthetic-tasks",
                 base_profile_id="base",
                 model_config_id="config",
                 model_id=" ",
@@ -155,7 +155,7 @@ class DatasetValidatorTests(unittest.TestCase):
     ) -> LazyGoalEvaluationExample:
         return LazyGoalEvaluationExample(
             sample_id=sample_id,
-            benchmark_id="alfworld",
+            benchmark_id="synthetic-tasks",
             task_id=task_id,
             manifest_path=manifest_path,
         )
@@ -164,7 +164,7 @@ class DatasetValidatorTests(unittest.TestCase):
         self,
         name: str,
         tasks: list[dict[str, object]],
-        benchmark_id: str = "alfworld",
+        benchmark_id: str = "synthetic-tasks",
     ) -> Path:
         path = self.root / name
         data = {"benchmark": benchmark_id, "tasks": tasks}

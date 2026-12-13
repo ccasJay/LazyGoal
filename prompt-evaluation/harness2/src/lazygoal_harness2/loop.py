@@ -293,7 +293,7 @@ class ProposeProbeComposeEngine:
         prompt = (
             "You are the Harness2 Propose (Editor) agent for LazyGoal.\n"
             "Your objective is to eliminate Runtime protocol friction (repairs, stage rejections, "
-            "tool failures, unverified completions) and maximize SWE-bench runtime health.\n\n"
+            "tool failures, unverified completions) and maximize health in committed LazyGoal traces.\n\n"
             "## Mutable Framework Templates (Invariant Edits)\n"
             "Only these 5 Nunjucks templates may be edited; you MUST preserve all required `{{ ... }}` "
             "and `{% ... %}` interpolation variables and section headers:\n"
@@ -309,7 +309,7 @@ class ProposeProbeComposeEngine:
             "- `packages/model-response`: Decision/tool call unwrapping, schema tolerance, extra-field pruning\n"
             "- `packages/model-context`: Trajectory projection, output folding, budget allocation\n"
             "- `packages/sandbox`: Workspace path resolution, boundary normalization\n\n"
-            "## Current SWE-bench AgentProfile (Domain Edits)\n"
+            "## Current LazyGoal AgentProfile (Domain Edits)\n"
             "Must reference `/testbed` and all 4 tools (`read_file`, `write_file`, `edit_file`, `bash`); repository content searches use the Bash rg/grep/find-awk fallback policy.\n"
             f"```json\n{json.dumps({'systemPrompt': parent.system_prompt, 'instructions': list(parent.instructions)}, ensure_ascii=False, indent=2)}\n```\n\n"
             "## Full Committed Trajectory & Fault Report (Parent Candidate)\n"

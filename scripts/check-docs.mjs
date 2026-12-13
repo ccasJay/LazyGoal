@@ -62,7 +62,7 @@ async function documentUnits(root) {
             }
         }
     }
-    for (const name of ["benchmarks", "benchmarks/alfworld", "benchmarks/gaia", "benchmarks/swebench", "benchmarks/tua-bench", "benchmarks/context", "prompt-evaluation/gepa", "prompt-evaluation/harness2"]) {
+    for (const name of ["benchmarks", "prompt-evaluation/gepa", "prompt-evaluation/harness2"]) {
         if (existsSync(join(root, name))) units.push(join(root, name));
     }
     return units.sort();

@@ -6,27 +6,23 @@ import test from "node:test";
 const ROOT = resolve(import.meta.dirname, "..");
 const BIN_PATH = resolve(ROOT, "bin/lazygoal.cjs");
 
-test("lazygoal CLI eval gaia 显式拒绝 --tui 选项并返回退出码 2", () => {
-    const res = spawnSync(process.execPath, [BIN_PATH, "eval", "gaia", "--tui", "--manifest", "m.json"], {
-        encoding: "utf8",
-    });
-    assert.equal(res.status, 2);
-    assert.match(res.stderr, /--tui 交互模式已被移除/);
+test("CLI 不再调度退役的第三方和 Context 配对评测", () => {
+    for (const args of [
+        ["eval", "alfworld"], ["eval", "gaia"], ["eval", "swebench"], ["eval", "context"], ["eval", "tua-bench"],
+        ["grade", "alfworld"], ["grade", "gaia"], ["grade", "swebench"], ["load", "gaia"], ["gaia", "load"],
+    ]) {
+        const res = spawnSync(process.execPath, [BIN_PATH, ...args], { encoding: "utf8" });
+        assert.equal(res.status, 2, args.join(" "));
+        assert.match(res.stderr, /Unknown command line arguments:/);
+        assert.equal(res.stdout, "");
+    }
 });
 
-test("lazygoal CLI eval swebench 显式拒绝 --tui 选项并返回退出码 2", () => {
-    const res = spawnSync(process.execPath, [BIN_PATH, "eval", "swebench", "--tui", "--manifest", "m.json"], {
-        encoding: "utf8",
-    });
-    assert.equal(res.status, 2);
-    assert.match(res.stderr, /--tui 交互模式已被移除/);
-});
-
-test("lazygoal CLI grade swebench 缺少参数返回退出码 2", () => {
-    const res = spawnSync(process.execPath, [BIN_PATH, "grade", "swebench"], {
-        encoding: "utf8",
-    });
-    assert.equal(res.status, 2);
+test("公开 Prompt Evaluation 路由仍明确拒绝执行", () => {
+    const res = spawnSync(process.execPath, [BIN_PATH, "eval", "prompt", "--request", "never-read.json"], { encoding: "utf8" });
+    assert.equal(res.status, 1, res.stderr);
+    assert.match(res.stderr, /unsupported/i);
+    assert.equal(res.stdout, "");
 });
 
 test("lazygoal CLI 显式拒绝旧终端命令 -c / resume / inspect 并返回退出码 2", () => {
@@ -44,7 +40,8 @@ test("lazygoal CLI 默认入口列出可用命令且不启动 Web 服务", () =>
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /Usage:/);
     assert.match(res.stdout, /lazygoal metrics refresh --scope <scope>/);
-    assert.match(res.stdout, /lazygoal eval <suite> \[options\]/);
+    assert.match(res.stdout, /lazygoal eval prompt/);
+    assert.doesNotMatch(res.stdout, /gaia|alfworld|swebench|tua|eval context/i);
     assert.equal(res.stderr, "");
     assert.doesNotMatch(res.stdout, /https?:\/\//);
     assert.doesNotMatch(res.stdout, /Collecting|LazyGoal CLI .*service/i);

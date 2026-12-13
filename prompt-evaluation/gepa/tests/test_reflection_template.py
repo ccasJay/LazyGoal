@@ -20,17 +20,15 @@ from lazygoal_gepa.protocol import GEPARunRequest, parse_run_request
 
 class TestReflectionTemplate(unittest.TestCase):
     def test_builtin_templates_exist(self) -> None:
-        """Builtin prompts directory contains gaia and general reflection templates."""
-        gaia_path = BUILTIN_PROMPTS_DIR / "gaia-reflection@1.njk"
+        """Builtin prompts directory contains the general reflection template."""
         general_path = BUILTIN_PROMPTS_DIR / "general-reflection@1.njk"
 
-        self.assertTrue(gaia_path.is_file(), f"Missing {gaia_path}")
         self.assertTrue(general_path.is_file(), f"Missing {general_path}")
 
     def test_resolve_template_path_builtin(self) -> None:
         """Templates can be resolved with or without .njk suffix."""
-        path1 = resolve_reflection_prompt_template_path("gaia-reflection@1.njk")
-        path2 = resolve_reflection_prompt_template_path("gaia-reflection@1")
+        path1 = resolve_reflection_prompt_template_path("general-reflection@1.njk")
+        path2 = resolve_reflection_prompt_template_path("general-reflection@1")
         self.assertEqual(path1, path2)
         self.assertTrue(path1.is_file())
 
@@ -42,40 +40,16 @@ class TestReflectionTemplate(unittest.TestCase):
         with self.assertRaisesRegex(ReflectionTemplateError, "could not be resolved"):
             resolve_reflection_prompt_template_path("non_existent_template_foo_bar")
 
-    def test_render_gaia_reflection_template_contains_core_invariants(self) -> None:
-        """Rendered gaia-reflection template preserves required GEPA placeholders and enforces anti-cheating."""
-        rendered = load_and_render_reflection_prompt_template(
-            "gaia-reflection@1",
-            benchmark="gaia",
-        )
-
-        # 1. GEPA required placeholders
-        self.assertIn("<curr_param>", rendered)
-        self.assertIn("<side_info>", rendered)
-
-        # 2. Context rendering
-        self.assertIn("gaia", rendered)
-
-        # 3. Error-driven guidance
-        self.assertIn("TASK_TIMEOUT", rendered)
-        self.assertIn("submit_answer", rendered)
-        self.assertIn("/workspace/answer.json", rendered)
-
-        # 4. Anti-cheating & generalization rules
-        self.assertIn("ABSOLUTELY NO HARDCODING ANSWERS", rendered)
-        self.assertIn("NO OVERFITTING", rendered)
-        self.assertIn("TOOL CONTRACT ADHERENCE", rendered)
-
     def test_render_general_reflection_template_contains_core_invariants(self) -> None:
         """Rendered general-reflection template preserves required GEPA placeholders and enforces anti-cheating."""
         rendered = load_and_render_reflection_prompt_template(
             "general-reflection@1",
-            benchmark="swebench",
+            benchmark="other-synthetic-tasks",
         )
 
         self.assertIn("<curr_param>", rendered)
         self.assertIn("<side_info>", rendered)
-        self.assertIn("swebench", rendered)
+        self.assertIn("other-synthetic-tasks", rendered)
         self.assertIn("ABSOLUTELY NO HARDCODING ANSWERS", rendered)
         self.assertIn("NO OVERFITTING", rendered)
 
@@ -86,7 +60,7 @@ class TestReflectionTemplate(unittest.TestCase):
             bad_template.write_text("Hello <side_info>", encoding="utf-8")
 
             with self.assertRaisesRegex(ReflectionTemplateError, "missing the required '<curr_param>'"):
-                load_and_render_reflection_prompt_template(str(bad_template), benchmark="gaia")
+                load_and_render_reflection_prompt_template(str(bad_template), benchmark="alternate-tasks")
 
     def test_render_template_missing_side_info_raises(self) -> None:
         """Template missing <side_info> raises ReflectionTemplateError."""
@@ -95,7 +69,7 @@ class TestReflectionTemplate(unittest.TestCase):
             bad_template.write_text("Hello <curr_param>", encoding="utf-8")
 
             with self.assertRaisesRegex(ReflectionTemplateError, "missing the required '<side_info>'"):
-                load_and_render_reflection_prompt_template(str(bad_template), benchmark="gaia")
+                load_and_render_reflection_prompt_template(str(bad_template), benchmark="alternate-tasks")
 
     def test_protocol_parsing_with_reflection_prompt_template(self) -> None:
         """parse_run_request accepts and preserves reflectionPromptTemplate."""
@@ -105,9 +79,9 @@ class TestReflectionTemplate(unittest.TestCase):
 
             data = {
                 "protocol": "gepa-run@1",
-                "benchmark": "gaia",
+                "benchmark": "alternate-tasks",
                 "maxMetricCalls": 5,
-                "reflectionPromptTemplate": "gaia-reflection@1",
+                "reflectionPromptTemplate": "general-reflection@1",
                 "trainset": [
                     {
                         "sampleId": "s1",
@@ -118,10 +92,10 @@ class TestReflectionTemplate(unittest.TestCase):
             }
 
             req = parse_run_request(data)
-            self.assertEqual(req.reflection_prompt_template, "gaia-reflection@1")
+            self.assertEqual(req.reflection_prompt_template, "general-reflection@1")
 
             as_dict = req.to_dict()
-            self.assertEqual(as_dict["reflectionPromptTemplate"], "gaia-reflection@1")
+            self.assertEqual(as_dict["reflectionPromptTemplate"], "general-reflection@1")
 
     def test_protocol_parsing_empty_reflection_prompt_template_raises(self) -> None:
         """Empty or non-string reflectionPromptTemplate is rejected."""
@@ -131,7 +105,7 @@ class TestReflectionTemplate(unittest.TestCase):
 
             data = {
                 "protocol": "gepa-run@1",
-                "benchmark": "gaia",
+                "benchmark": "alternate-tasks",
                 "maxMetricCalls": 5,
                 "reflectionPromptTemplate": "   ",
                 "trainset": [
@@ -155,8 +129,8 @@ class TestReflectionTemplate(unittest.TestCase):
                 json.dumps(
                     {
                         "schemaVersion": 1,
-                        "id": "gaia-base",
-                        "name": "gaia-test",
+                        "id": "alternate-tasks-base",
+                        "name": "alternate-tasks-test",
                         "description": "test agent profile",
                         "systemPrompt": "You are a test agent.",
                         "instructions": ["Search carefully.", "Submit answers."],
@@ -171,7 +145,7 @@ class TestReflectionTemplate(unittest.TestCase):
                 json.dumps(
                     {
                         "protocol": "benchmark-task-manifest@1",
-                        "benchmark": "gaia",
+                        "benchmark": "alternate-tasks",
                         "tasks": [{"taskId": "t1"}],
                     }
                 ),
@@ -180,9 +154,9 @@ class TestReflectionTemplate(unittest.TestCase):
 
             valid_req = {
                 "protocol": "gepa-run@1",
-                "benchmark": "gaia",
+                "benchmark": "alternate-tasks",
                 "maxMetricCalls": 5,
-                "reflectionPromptTemplate": "gaia-reflection@1",
+                "reflectionPromptTemplate": "general-reflection@1",
                 "trainset": [
                     {
                         "sampleId": "s1",
@@ -208,7 +182,7 @@ class TestReflectionTemplate(unittest.TestCase):
             ):
                 result = controller.preflight(req_path)
                 self.assertTrue(result["valid"])
-                self.assertEqual(result["reflectionPromptTemplate"], "gaia-reflection@1")
+                self.assertEqual(result["reflectionPromptTemplate"], "general-reflection@1")
 
             # Preflight fails if template is invalid
             invalid_req = dict(valid_req)
@@ -250,7 +224,7 @@ class TestReflectionTemplate(unittest.TestCase):
                 json.dumps(
                     {
                         "protocol": "benchmark-task-manifest@1",
-                        "benchmark": "gaia",
+                        "benchmark": "alternate-tasks",
                         "tasks": [{"taskId": "t1"}],
                     }
                 ),
@@ -260,9 +234,9 @@ class TestReflectionTemplate(unittest.TestCase):
             req = parse_run_request(
                 {
                     "protocol": "gepa-run@1",
-                    "benchmark": "gaia",
+                    "benchmark": "alternate-tasks",
                     "maxMetricCalls": 3,
-                    "reflectionPromptTemplate": "gaia-reflection@1",
+                    "reflectionPromptTemplate": "general-reflection@1",
                     "trainset": [
                         {
                             "sampleId": "s1",

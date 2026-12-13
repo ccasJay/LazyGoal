@@ -57,7 +57,7 @@ export interface PromptEvaluationTaskInput<TTask> {
  * @example
  * ```ts
  * const adapter: PromptEvaluationBenchmarkAdapter<Task, { won: boolean }> = {
- *   benchmarkId: "alfworld",
+ *   benchmarkId: "synthetic-tasks",
  *   loadManifest: async () => [task],
  *   loadBaseProfile: async () => baseProfile,
  *   validateCandidateProfile: (profile) => profile,
@@ -93,7 +93,7 @@ type ErasedPromptEvaluationBenchmarkAdapter = PromptEvaluationBenchmarkAdapter<u
  * @example
  * ```ts
  * const registry = new PromptEvaluationBenchmarkRegistry([adapter]);
- * const resolved = registry.require("alfworld");
+ * const resolved = registry.require("synthetic-tasks");
  * ```
  */
 export class PromptEvaluationBenchmarkRegistry {

@@ -206,51 +206,6 @@
         "packages/acp/src/client.ts"
       ],
       "catalogKeys": []
-    },
-    {
-      "boundary": "durable",
-      "section": "边界入口",
-      "entry": "沙箱 Worker RPC",
-      "root": "沙箱 Worker RPC",
-      "sources": "[Mux](../../../benchmarks/src/multiplex.ts#L4)、[Tool RPC](../../../benchmarks/src/tool-rpc.ts#L16)、[LLM RPC](../../../benchmarks/src/llm-rpc.ts#L8)",
-      "protocol": "Mux frame version 1；Tool/Llm RPC payload 未单独声明版本",
-      "consumers": "子进程 stdio NDJSON → Mux channel `tools`/`llm`/`acp`；双方手写解码/运行时验证；无 Schema/Manifest 生成",
-      "sourcePaths": [
-        "benchmarks/src/multiplex.ts",
-        "benchmarks/src/tool-rpc.ts",
-        "benchmarks/src/llm-rpc.ts"
-      ],
-      "catalogKeys": []
-    },
-    {
-      "boundary": "durable",
-      "section": "边界入口",
-      "entry": "ALFWorld Python sidecar",
-      "root": "ALFWorld Python sidecar",
-      "sources": "[Node Client](../../../benchmarks/alfworld/src/sidecar-client.ts#L11) 与 [Python handler](../../../benchmarks/alfworld/python/sidecar.py)",
-      "protocol": "Request ID 单调递增、operation 判别；未声明 wire schema version",
-      "consumers": "Node 子进程 stdio JSON lines；手写 `requestId`/operation/结果解析；无 Schema 生成",
-      "sourcePaths": [
-        "benchmarks/alfworld/src/sidecar-client.ts",
-        "benchmarks/alfworld/python/sidecar.py"
-      ],
-      "catalogKeys": []
-    },
-    {
-      "boundary": "durable",
-      "section": "边界入口",
-      "entry": "Bench ACP Task Metadata",
-      "root": "Bench ACP Task Metadata",
-      "sources": "[GAIA](../../../benchmarks/gaia/src/worker-entry.ts#L162)、[SWE-bench](../../../benchmarks/swebench/src/worker-runtime.ts#L132)、[TUA-Bench](../../../benchmarks/tua-bench/src/worker-entry.ts#L78)、[ALFWorld](../../../benchmarks/alfworld/src/worker-runtime.ts#L63) 的 ACP `sessionMeta` 类型",
-      "protocol": "各 Task Metadata 未声明独立 version；载体为 ACP v1 metadata",
-      "consumers": "ACP Worker 各自 `parse*TaskMetadata` 从 `unknown` 检查再使用；部分领域字段来自各 Benchmark manifest",
-      "sourcePaths": [
-        "benchmarks/gaia/src/worker-entry.ts",
-        "benchmarks/swebench/src/worker-runtime.ts",
-        "benchmarks/tua-bench/src/worker-entry.ts",
-        "benchmarks/alfworld/src/worker-runtime.ts"
-      ],
-      "catalogKeys": []
     }
   ],
   "dynamicCompositions": [
@@ -356,7 +311,6 @@
     }
   ],
   "modules": [
-    "benchmarks",
     "model-contracts",
     "runtime",
     "storage",

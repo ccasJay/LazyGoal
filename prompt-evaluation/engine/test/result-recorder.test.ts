@@ -18,7 +18,7 @@ function result(evaluationId: string): PromptEvaluationResultV1 {
         benchmarkId: "custom-benchmark",
         manifestPath: "/tmp/manifest.json",
         candidateId: "candidate-1",
-        baseProfileId: "alfworld-profile",
+        baseProfileId: "synthetic-tasks-profile",
         promptSha256: "b".repeat(64),
         promptSummary: {
             systemPromptCharacters: 10,

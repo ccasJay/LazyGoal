@@ -64,7 +64,7 @@ export interface PromptEvaluationBenchmarkReference {
  * ```ts
  * const candidate: PromptEvaluationCandidate = {
  *   id: "candidate-1",
- *   baseProfileId: "swebench-acp-profile",
+ *   baseProfileId: "other-synthetic-tasks-acp-profile",
  *   systemPrompt: "Solve the issue carefully.",
  *   instructions: ["Use authorized tools only."],
  *   templateOverrides: { "global-overview@1": "Global Overview:\n..." },
@@ -103,10 +103,10 @@ export interface PromptEvaluationModelReference {
  * ```ts
  * const request: PromptEvaluationRequestV1 = {
  *   protocol: "prompt-evaluation@1",
- *   benchmark: { id: "alfworld", manifestPath: "/tmp/smoke.json" },
+ *   benchmark: { id: "synthetic-tasks", manifestPath: "/tmp/smoke.json" },
  *   candidate: {
  *     id: "candidate-1",
- *     baseProfileId: "alfworld-default",
+ *     baseProfileId: "synthetic-tasks-default",
  *     systemPrompt: "Solve the task.",
  *     instructions: ["Use the authorized tools."],
  *   },
@@ -194,10 +194,10 @@ export type PromptEvaluationStatus =
  *   protocol: "prompt-evaluation@1",
  *   evaluationId: "eval-1",
  *   status: "completed",
- *   benchmarkId: "alfworld",
+ *   benchmarkId: "synthetic-tasks",
  *   manifestPath: "/tmp/smoke.json",
  *   candidateId: "candidate-1",
- *   baseProfileId: "alfworld-profile",
+ *   baseProfileId: "synthetic-tasks-profile",
  *   promptSha256: "a".repeat(64),
  *   promptSummary: {
  *     systemPromptCharacters: 20,

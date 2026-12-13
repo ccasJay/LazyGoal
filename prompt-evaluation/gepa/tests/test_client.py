@@ -37,7 +37,7 @@ class PromptEvaluationClientTests(unittest.TestCase):
         )
         self.example = LazyGoalEvaluationExample(
             sample_id="sample-1",
-            benchmark_id="alfworld",
+            benchmark_id="synthetic-tasks",
             task_id="task-1",
             manifest_path=self.manifest,
         )
@@ -166,7 +166,7 @@ class PromptEvaluationClientTests(unittest.TestCase):
         mode: str,
         capture_limit: int = 1_048_576,
         *,
-        benchmark_id: str = "alfworld",
+        benchmark_id: str = "synthetic-tasks",
         example: LazyGoalEvaluationExample | None = None,
     ):
         self.sequence += 1
@@ -178,7 +178,7 @@ class PromptEvaluationClientTests(unittest.TestCase):
         client = PromptEvaluationClient(
             LazyGoalGEPAConfig(
                 benchmark_id=benchmark_id,
-                base_profile_id="alfworld-profile",
+                base_profile_id="synthetic-tasks-profile",
                 model_config_id="default",
                 model_id="model-1",
                 output_directory=self.root / "output",

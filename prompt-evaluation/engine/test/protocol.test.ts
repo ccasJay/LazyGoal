@@ -24,10 +24,10 @@ async function fixture(): Promise<{
         manifestPath,
         request: {
             protocol: "prompt-evaluation@1",
-            benchmark: { id: "alfworld", manifestPath: "manifest.json" },
+            benchmark: { id: "synthetic-tasks", manifestPath: "manifest.json" },
             candidate: {
                 id: "candidate-1",
-                baseProfileId: "alfworld-default",
+                baseProfileId: "synthetic-tasks-default",
                 systemPrompt: "Solve the task.",
                 instructions: ["Use authorized tools."],
             },
@@ -93,10 +93,10 @@ test("parsePromptEvaluationRequest rejects unregistered benchmarks and invalid r
     await assert.rejects(
         parsePromptEvaluationRequest({
             ...data.request,
-            benchmark: { id: "swebench", manifestPath: "manifest.json" },
+            benchmark: { id: "other-synthetic-tasks", manifestPath: "manifest.json" },
         }, {
             cwd: data.root,
-            supportedBenchmarkIds: new Set(["alfworld", "gaia"]),
+            supportedBenchmarkIds: new Set(["synthetic-tasks", "alternate-tasks"]),
         }),
         (error: unknown) => error instanceof PromptEvaluationRequestError
             && error.code === "UNSUPPORTED_BENCHMARK",
@@ -104,7 +104,7 @@ test("parsePromptEvaluationRequest rejects unregistered benchmarks and invalid r
     await assert.rejects(
         parsePromptEvaluationRequest({
             ...data.request,
-            benchmark: { id: "alfworld", manifestPath: "missing.json" },
+            benchmark: { id: "synthetic-tasks", manifestPath: "missing.json" },
         }, { cwd: data.root }),
         (error: unknown) => error instanceof PromptEvaluationRequestError
             && error.code === "INVALID_PATH"

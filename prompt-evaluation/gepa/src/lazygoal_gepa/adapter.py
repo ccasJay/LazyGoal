@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from gepa.core.adapter import EvaluationBatch, GEPAAdapter
 
 from .candidate import CandidateCodec
-from .candidate_audit import CandidateAuditor
 from .client import PromptEvaluationClient
 from .compatibility import ensure_gepa_compatibility
 from .dataset import DatasetValidator
@@ -72,11 +70,9 @@ class LazyGoalGEPAAdapter(
         dataset_validator: DatasetValidator | None = None,
         directory_manager: InvocationDirectoryManager | None = None,
         client: PromptEvaluationClient | None = None,
-        candidate_auditor: CandidateAuditor | None = None,
     ) -> None:
         ensure_gepa_compatibility()
         self._config = config
-        self._candidate_auditor = candidate_auditor
         self._candidate_codec = candidate_codec or CandidateCodec()
         self._dataset_validator = dataset_validator or DatasetValidator()
         self._directory_manager = directory_manager or InvocationDirectoryManager(
@@ -95,12 +91,6 @@ class LazyGoalGEPAAdapter(
     ) -> EvaluationBatch[LazyGoalEvaluationTrajectory, LazyGoalEvaluationOutput]:
         prompt = self._candidate_codec.decode(candidate)
         examples = self._dataset_validator.validate_batch(self._config, batch)
-        if self._config.benchmark_id == "tua-bench" and self._candidate_auditor is None:
-            raise PromptEvaluationInfrastructureError(
-                "TUA candidate audit is required before benchmark evaluation"
-            )
-        if self._candidate_auditor is not None:
-            self._candidate_auditor.audit(prompt)
         invocation = self._directory_manager.create_invocation(prompt.candidate_id)
 
         outputs: list[LazyGoalEvaluationOutput] = []
@@ -123,23 +113,11 @@ class LazyGoalGEPAAdapter(
                     f"Prompt Evaluation returned an unsupported domain status for sample {example.sample_id!r}"
                 )
             domain_result = record.task.domain_result
-            if self._config.benchmark_id == "tua-bench":
-                if record.task.metric_score is None:
-                    raise PromptEvaluationProtocolError(
-                        "TUA domain result is missing its official metricScore"
-                    )
-                score = record.task.metric_score
-                domain_result = _tua_domain_projection(
-                    domain_result,
-                    record.task.status,
-                    score,
-                )
-            else:
-                score = (
-                    record.task.metric_score
-                    if record.task.metric_score is not None
-                    else 1.0 if record.task.status == "passed" else 0.0
-                )
+            score = (
+                record.task.metric_score
+                if record.task.metric_score is not None
+                else 1.0 if record.task.status == "passed" else 0.0
+            )
             outputs.append(
                 LazyGoalEvaluationOutput(
                     sample_id=example.sample_id,
@@ -210,11 +188,6 @@ class LazyGoalGEPAAdapter(
         records: dict[str, list[Mapping[str, Any]]] = {
             component: [] for component in components_to_update
         }
-        record_factory = (
-            _tua_reflective_record
-            if self._config.benchmark_id == "tua-bench"
-            else _reflective_record
-        )
         for index, (output, score, trajectory) in enumerate(
             zip(
                 eval_batch.outputs,
@@ -238,7 +211,7 @@ class LazyGoalGEPAAdapter(
                 )
             for component in components_to_update:
                 records[component].append(
-                    record_factory(
+                    _reflective_record(
                         component,
                         candidate[component],
                         output,
@@ -251,22 +224,6 @@ class LazyGoalGEPAAdapter(
 _MAX_JSON_DEPTH = 6
 _MAX_COLLECTION_ITEMS = 50
 _MAX_STRING_CHARACTERS = 2_000
-_TUA_REFLECTION_ERROR_STAGES = frozenset(
-    {
-        "container_start",
-        "worker_inject",
-        "environment_prepare",
-        "preflight",
-        "transport",
-        "agent",
-        "cancel",
-        "artifact_collect",
-        "cleanup",
-        "prompt_evaluation_runner",
-    }
-)
-
-
 def _reflective_record(
     component: str,
     component_text: str,
@@ -318,108 +275,6 @@ def _reflective_record(
         "Feedback": _bounded_json(feedback),
         "Score": trajectory.score,
         "Artifacts": _bounded_json(artifacts),
-    }
-
-
-def _tua_domain_projection(
-    value: JSONValue,
-    status: TaskStatus,
-    score: float,
-) -> dict[str, JSONValue]:
-    if not isinstance(value, dict):
-        raise PromptEvaluationProtocolError(
-            "TUA domain result must contain its official reward projection"
-        )
-    task_family = value.get("taskFamily")
-    passed = value.get("passed")
-    reward = value.get("reward")
-    if (
-        not isinstance(task_family, str)
-        or not task_family.strip()
-        or type(passed) is not bool
-        or isinstance(reward, bool)
-        or not isinstance(reward, (int, float))
-        or not math.isfinite(float(reward))
-    ):
-        raise PromptEvaluationProtocolError(
-            "TUA domain result has an invalid official reward projection"
-        )
-    numeric_reward = float(reward)
-    if (
-        numeric_reward != score
-        or passed != (numeric_reward >= 1.0)
-        or passed != (status == "passed")
-    ):
-        raise PromptEvaluationProtocolError(
-            "TUA status and official reward projection are inconsistent"
-        )
-    return {
-        "taskFamily": task_family,
-        "passed": passed,
-        "reward": numeric_reward,
-    }
-
-
-def _tua_reflective_record(
-    component: str,
-    component_text: str,
-    output: LazyGoalEvaluationOutput,
-    trajectory: LazyGoalEvaluationTrajectory,
-) -> Mapping[str, Any]:
-    if trajectory.status not in ("passed", "failed"):
-        raise ReflectiveDatasetError(
-            "TUA reflection requires a completed domain evaluation"
-        )
-    domain_result = _tua_domain_projection(
-        output.domain_result,
-        output.status,
-        trajectory.score,
-    )
-    diagnostics: list[dict[str, str]] = []
-    seen_stages: set[str] = set()
-    for error in trajectory.errors:
-        stage = (
-            error.stage
-            if error.stage in _TUA_REFLECTION_ERROR_STAGES
-            else "evaluation"
-        )
-        if stage not in seen_stages:
-            diagnostics.append({"stage": stage})
-            seen_stages.add(stage)
-        if len(diagnostics) >= _MAX_COLLECTION_ITEMS:
-            break
-    del component, component_text
-    task_family = str(domain_result["taskFamily"])
-    inputs: dict[str, Any] = {
-        "agentRole": "goal-driven coding and reasoning agent solving a task in a sandboxed container",
-        "taskFamily": task_family,
-        "taskContext": (
-            "Autonomous agent execution in a browser environment (DOM inspection, UI interaction, web search, data extraction)"
-            if task_family == "browser"
-            else "Autonomous agent execution in an industrial Linux container (code analysis, numerical modeling, scientific computing, physics simulation)"
-        ),
-    }
-    generated_outputs: dict[str, Any] = {
-        "executionStatus": trajectory.status,
-        "completionOutcome": (
-            "completed_successfully"
-            if trajectory.status == "passed"
-            else "goal_not_achieved"
-        ),
-    }
-    feedback: dict[str, Any] = {
-        "taskFamily": task_family,
-        "officialReward": domain_result["reward"],
-        "passed": domain_result["passed"],
-        "status": trajectory.status,
-        "diagnostics": diagnostics,
-    }
-    return {
-        "Inputs": _bounded_json(inputs),
-        "Generated Outputs": _bounded_json(generated_outputs),
-        "Feedback": _bounded_json(feedback),
-        "Score": trajectory.score,
-        "Artifacts": {},
     }
 
 

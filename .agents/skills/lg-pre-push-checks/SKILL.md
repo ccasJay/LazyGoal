@@ -21,7 +21,7 @@ description: 在 LazyGoal 分支推送前选择与实际外发改动对应的本
 
 | 变更面 | 常见本地证据 |
 | --- | --- |
-| `packages/`、`apps/goal-server/`、`benchmarks/` 的局部逻辑 | 运行受影响测试，如 `npx tsx --test <实际测试路径>`；覆盖跨包调用方和必要集成测试。|
+| `packages/`、`apps/goal-server/`、`prompt-evaluation/` 的局部逻辑 | 运行受影响测试，如 `npx tsx --test <实际测试路径>`；覆盖跨包调用方和必要集成测试。|
 | 类型、包导入、公开入口或依赖边界 | 按影响运行 `npx tsc --noEmit`、`npx tsc --noEmit -p apps/goal-server/tsconfig.json`、`npm --prefix benchmarks run typecheck`、`npm run check:dependencies` 等现有入口。|
 | 文档、Skill、架构说明 | 核对内容与权威源码、链接及适用规则；运行 `npm run check:docs` 和 `git diff --check`。|
 | Prompt、模型决策或用户可见输出 | 找到该输出的生成者与消费者，运行对应的确定性回放、测试或评测入口；当前仓库没有通用 `test:snapshot` 命令。|

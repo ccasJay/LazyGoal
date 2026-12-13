@@ -33,8 +33,8 @@ class LazyGoalGEPAAdapterTests(unittest.TestCase):
         self.counter = self.root / "counter.txt"
         self.adapter = LazyGoalGEPAAdapter(
             LazyGoalGEPAConfig(
-                benchmark_id="alfworld",
-                base_profile_id="alfworld-profile",
+                benchmark_id="synthetic-tasks",
+                base_profile_id="synthetic-tasks-profile",
                 model_config_id="default",
                 model_id="model-1",
                 output_directory=self.root / "output",
@@ -176,63 +176,6 @@ class LazyGoalGEPAAdapterTests(unittest.TestCase):
         with self.assertRaises(PromptEvaluationInfrastructureError):
             adapter.evaluate([self._example("sample-infrastructure", "task-infrastructure")], self.candidate)
 
-    def test_tua_requires_official_score_and_threshold_consistent_domain_status(self) -> None:
-        class AcceptingCandidateAuditor:
-            def audit(self, prompt):
-                del prompt
-                return {}
-
-        config = LazyGoalGEPAConfig(
-            benchmark_id="tua-bench",
-            base_profile_id="tua-bench-worker",
-            model_config_id="default",
-            model_id="model-1",
-            output_directory=self.root / "tua-output",
-            lazygoal_executable=self.executable,
-        )
-        example = self._example(
-            "sample-tua-score-contract",
-            "task-tua-score-contract",
-            benchmark_id="tua-bench",
-        )
-        cases = (
-            (None, 0.35, False),
-            (1.0, 1.0, True),
-        )
-        for metric_score, reward, passed in cases:
-            with self.subTest(metric_score=metric_score, reward=reward, passed=passed):
-                class StaticClient:
-                    def evaluate_one(self, current_example, prompt, invocation):
-                        del prompt, invocation
-                        return LazyGoalEvaluationRecord(
-                            evaluation_id="eval-tua-score-contract",
-                            result_path=self.root / "result.json",
-                            task=PromptEvaluationTaskRecord(
-                                task_id=current_example.task_id,
-                                status="failed",
-                                domain_result={
-                                    "taskFamily": "document",
-                                    "passed": passed,
-                                    "reward": reward,
-                                },
-                                attempt_path=None,
-                                artifact_locator=None,
-                                errors=(),
-                                metric_score=metric_score,
-                            ),
-                        )
-
-                    def __init__(self, root: Path) -> None:
-                        self.root = root
-
-                adapter = LazyGoalGEPAAdapter(
-                    config,
-                    client=StaticClient(self.root),  # type: ignore[arg-type]
-                    candidate_auditor=AcceptingCandidateAuditor(),  # type: ignore[arg-type]
-                )
-                with self.assertRaises(PromptEvaluationProtocolError):
-                    adapter.evaluate([example], self.candidate)
-
     def test_keyboard_interrupt_terminates_current_process_and_stops_batch(self) -> None:
         batch = [self._example("sample-1", "task-1"), self._example("sample-2", "task-2")]
         original_wait = subprocess.Popen.wait
@@ -271,7 +214,7 @@ class LazyGoalGEPAAdapterTests(unittest.TestCase):
         sample_id: str,
         task_id: str,
         *,
-        benchmark_id: str = "alfworld",
+        benchmark_id: str = "synthetic-tasks",
     ) -> LazyGoalEvaluationExample:
         manifest = self.root / f"{sample_id}.json"
         manifest.write_text(

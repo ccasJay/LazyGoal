@@ -20,6 +20,6 @@ npm run test:gepa-adapter
 
 ## 可用命令分组
 
-`lazygoal gepa preflight`、`status`、`stop`、`report` 与 `wait` 仍可用于检查或管理已有生命周期记录。它们不会启动优化运行。独立的 `lazygoal gepa reflect`、`resolve-models`、`inspect-tua` 与 `audit-tua-candidate` 辅助命令仍经 benchmarks CLI 路由。独立 benchmark 评分仍可通过 `lazygoal grade ...` 使用。
+`lazygoal gepa preflight`、`status`、`stop`、`report` 与 `wait` 仍可用于检查或管理已有生命周期记录。它们不会启动优化运行。独立的 `lazygoal gepa reflect`、`resolve-models` 辅助命令经通用 Prompt Evaluation CLI 分发。旧评测专属入口已退役。
 
 Prompt Evaluation 执行不可用期间，没有受支持的命令可启动或续接真实 GEPA 运行。

@@ -37,7 +37,7 @@ node --import tsx scripts/migrate-desktop-projects.ts --apply
 (
   set -e
   npm ci
-  for lockfile in apps/*/package-lock.json packages/*/package-lock.json benchmarks/package-lock.json; do
+  for lockfile in apps/*/package-lock.json packages/*/package-lock.json; do
     npm ci --prefix "${lockfile%/package-lock.json}"
   done
 )
@@ -127,6 +127,8 @@ npm --prefix apps/desktop run ui:session -- close
 ```
 
 ### 固定回归
+
+生成中断线的定时采样是[单独的产品实测](../../benchmarks/board-sse-reconnect/README.md)，不随固定回归运行。
 
 `npm --prefix apps/desktop run test:ui-harness` 在真实 macOS 测试 `.app` 中验收窗口流程。入口依次构建 Goal Board 的 `ui-harness` 前端、sidecar、打包输入与测试应用，然后串行运行两条 WebdriverIO 用例：
 

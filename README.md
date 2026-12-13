@@ -15,7 +15,7 @@ git switch dev
 (
   set -e
   npm ci
-  for lockfile in apps/*/package-lock.json packages/*/package-lock.json benchmarks/package-lock.json; do
+  for lockfile in apps/*/package-lock.json packages/*/package-lock.json; do
     npm ci --prefix "${lockfile%/package-lock.json}"
   done
 ) && npm run desktop
@@ -29,20 +29,16 @@ git switch dev
 
 ## 工程与模块
 
-LazyGoal 是 Goal 驱动、可恢复的 Agent Runtime。交互 Goal 在 LazyGoal Desktop 中使用；`node bin/lazygoal.cjs` 列出当前 CLI 命令，`metrics refresh --scope packages/runtime`（或 `apps/goal-server`、`apps/goal-board`）采集 ArchViewer CRAP 快照，评测命令从 `eval` 进入。依赖与常用脚本见 [package.json](./package.json)。
+LazyGoal 是 Goal 驱动、可恢复的 Agent Runtime。交互 Goal 在 LazyGoal Desktop 中使用；`node bin/lazygoal.cjs` 列出当前 CLI 命令，`metrics refresh --scope packages/runtime`（或 `apps/goal-server`、`apps/goal-board`）采集 ArchViewer CRAP 快照，产品实测仅通过独立的 opt-in npm 入口启动。依赖与常用脚本见 [package.json](./package.json)。
 
-确定性回归由 `npm test` 按 `packages/<pkg>/test/`、`apps/*/test/`、`benchmarks/**/test/` 与 `scripts/*.test.mjs` 发现测试；各单元以源码相对路径互相消费，不依赖项目构建产物，产物目录（`dist`/`lib`/`build`）不参与模块解析与依赖检查。
+确定性回归由 `npm test` 按 `packages/<pkg>/test/`、`apps/*/test/`、`prompt-evaluation/engine/test/`、`scripts/*.test.mjs` 和 Desktop 会话逻辑测试目录 发现测试；各单元以源码相对路径互相消费，不依赖项目构建产物，产物目录（`dist`/`lib`/`build`）不参与模块解析与依赖检查。
 
 当前实现的领域状态与恢复见 [Runtime](./packages/runtime/notes/overview.md)，服务装配见 [Goal Server](./apps/goal-server/notes/overview.md)。各单元的说明和语义表由自身维护：
 
 - [Desktop 宿主](apps/desktop/README.md)
 - [Goal Board](apps/goal-board/README.md)
 - [Goal Server](apps/goal-server/README.md)
-- [共享评测框架](benchmarks/README.md)
-- [ALFWorld 评测](benchmarks/alfworld/README.md)
-- [GAIA 评测](benchmarks/gaia/README.md)
-- [SWE-bench 评测](benchmarks/swebench/README.md)
-- [TUA-Bench 评测](benchmarks/tua-bench/README.md)
+- [产品实测](benchmarks/README.md)
 - [ACP 服务与客户端](packages/acp/README.md)
 - [Agent 默认装配](packages/agent/README.md)
 - [浏览器服务边界](packages/browser/README.md)
@@ -88,4 +84,4 @@ LazyGoal 是 Goal 驱动、可恢复的 Agent Runtime。交互 Goal 在 LazyGoal
 - [GEPA 优化](prompt-evaluation/gepa/README.md)
 - [Harness2 优化](prompt-evaluation/harness2/README.md)
 
-Context 恢复评测入口见 [Context Benchmark](./benchmarks/context/README.md)。
+Context 检索与恢复是产品机制，由 [Context Retrieval](packages/context-retrieval/README.md) 和 Runtime 回归验证；不在产品实测中做旧研究评测。

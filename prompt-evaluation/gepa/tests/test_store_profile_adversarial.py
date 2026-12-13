@@ -68,7 +68,7 @@ class EmpiricalStoreAndProfileAdversarialTests(unittest.TestCase):
 
         req = GEPARunRequest(
             protocol=GEPA_RUN_PROTOCOL,
-            benchmark="alfworld",
+            benchmark="synthetic-tasks",
             trainset=(
                 GEPAExampleRequest(
                     sample_id="sample_01",
@@ -362,7 +362,7 @@ class EmpiricalStoreAndProfileAdversarialTests(unittest.TestCase):
 
         manifest_file = dir_a / "manifest.json"
         manifest_file.write_text(
-            json.dumps({"benchmark": "alfworld", "tasks": [{"taskId": "task_rel"}]}),
+            json.dumps({"benchmark": "synthetic-tasks", "tasks": [{"taskId": "task_rel"}]}),
             encoding="utf-8",
         )
 
@@ -372,7 +372,7 @@ class EmpiricalStoreAndProfileAdversarialTests(unittest.TestCase):
             json.dumps(
                 {
                     "protocol": GEPA_RUN_PROTOCOL,
-                    "benchmark": "alfworld",
+                    "benchmark": "synthetic-tasks",
                     "trainset": [
                         {
                             "sampleId": "s1",
@@ -414,7 +414,7 @@ class EmpiricalStoreAndProfileAdversarialTests(unittest.TestCase):
                 json.dumps(
                     {
                         "protocol": GEPA_RUN_PROTOCOL,
-                        "benchmark": "alfworld",
+                        "benchmark": "synthetic-tasks",
                         "trainset": [
                             {
                                 "sampleId": "s1",

@@ -4,7 +4,7 @@
 
 ## 当前执行边界
 
-`lazygoal harness2 start`、`resume` 和内部 `worker` 命令明确返回不支持；`lazygoal eval prompt` 也返回不支持，不启动 SWE-bench Prompt Evaluation Worker，不回退旧执行链。
+`lazygoal harness2 start`、`resume` 和内部 `worker` 命令明确返回不支持；`lazygoal eval prompt` 也返回不支持，不启动 旧 Prompt Evaluation Worker，不回退旧执行链。
 
 `preflight`、`status`、`stop`、`report` 与 `wait` 仍可检查或管理已有 Harness2 运行记录。`apply` 可将已有导出产物写到指定 Profile 路径；它不会启动评测或恢复 Worker。
 

@@ -1,45 +1,34 @@
 ---
 feature: headless-benchmark-composition
-status: active
+status: obsolete
+status_reason: "此适配器与研究运行入口已退役，原实现与锁文件见切换前 dev 4fbd6288；通用产品机制不随评测删除。"
 summary: "以普通 Run 执行单任务基准并隔离环境与通用 Goal 生命周期"
 source_spec: specs/headless-benchmark-composition/
 distilled_at: 2026-09-03
 reviewed_at: 2026-10-10
 tags: [benchmark, headless, composition-root, architecture, runner]
-authorities: [README.md, benchmarks/notes/overview.md, benchmarks/src/headless-composition-root.ts, benchmarks/src/headless-composition-root.ts, benchmarks/src/file-persistence-adapter.ts]
+authorities: [specs/benchmark-ownership-cutover/spec.md]
 ---
 
 # Headless Benchmark Composition Root
 
 ## Purpose
 
-- 为各基准评测提供不依赖 TUI 的单任务通用执行入口与 LazyGoal 持久化支持，使评测适配器仅需提供环境会话和 Tool Registry 即可复用完整 Goal 生命周期。 [S1, S2, S5, S6]
+- 原实现已从活跃源码树退役；这一条仅保留历史沿革。 [S1, S2]
 
 ## Durable Decisions
 
-- D1 — Headless 与 TUI Benchmark 启动普通 Run，不生成或自动批准任务提案；objective 和 completionCriteria 进入 Agent 执行上下文，不转换为 approvedTask 或 Runtime 完成门槛。Run 完成仍须符合当前 Run 的 Observation Evidence，最终成功由 Benchmark 环境评分决定。 [S3, S4, S5, S6, S7, S8]
-- D2 — Benchmark Adapter 可替换且与 Goal 领域解耦；通用运行入口不解析某个环境的评分规则或专有协议字段。 [S1, S2, S5, S7]
-- D3 — 每个任务使用独立环境会话、Tool Registry 和持久化状态，杜绝跨任务隐藏状态污染。 [S1, S2, S5, S7]
-- D4 — 严格复用现有 Runtime/Agent 边界与持久化语义，Snapshot、Action/Observation 和 Trajectory 提交边界行为与标准 Goal 保持一致。 [S1, S2, S5, S7]
+- D1 — 历史设计见旧规格，当前边界以切换规格为准。 [S1, S2]
 
 ## Guardrails
 
-- 未显式启用基准入口时，普通 CLI/TUI 和核心测试不加载 Benchmark Adapter。 [S1, S2, S7]
-- 任务终态或中断时必须可靠释放环境资源；环境关闭故障不得掩盖执行失败。 [S1, S2, S7]
+- 不将旧文档中的命令、报告或指标视为当前产品能力。用户已有产物不迁移、不自动清理。 [S2]
 
 ## Revisit When
 
-- 需要支持分布式评测或多任务并发评测调度时。
-- 引入具备跨任务断点续评需求的新基准套件时。
-- Benchmark 任务描述或外部评分开始创建 Runtime task approval 时。
+- 只有另行批准重建专用评测时再读旧设计。 [S1, S2]
 
 ## Sources
 
 - S1: `specs/headless-benchmark-composition/requirements.md`
-- S2: `specs/headless-benchmark-composition/design.md`
-- S3: `specs/mode-driven-task-proposal/requirements.md`
-- S4: `specs/mode-driven-task-proposal/design.md`
-- S5: `benchmarks/src/headless-composition-root.ts`
-- S6: `benchmarks/src/headless-composition-root.ts`
-- S7: `benchmarks/test/headless-composition-root.test.ts`
-- S8: `benchmarks/test/package-wiring.test.ts`
+- S2: `specs/benchmark-ownership-cutover/spec.md`
