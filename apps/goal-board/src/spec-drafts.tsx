@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { BrowserGoalSession, BrowserRunSpecDraft } from "../../../packages/web-contracts/src/index";
+import type { BrowserGoalSessionState, BrowserRunSpecDraft } from "../../../packages/web-contracts/src/index";
 import { BrowserApiError, browserApi } from "./api";
 import { Button } from "./components/ui/button";
 import { Modal } from "./modal";
@@ -28,10 +28,10 @@ function draftError(error: unknown): string {
  *
  * @example
  * ```tsx
- * <SpecDraftsPanel session={fullSession} />
+ * <SpecDraftsPanel session={snapshot.goal} />
  * ```
  */
-export function SpecDraftsPanel({ session }: { readonly session: BrowserGoalSession }) {
+export function SpecDraftsPanel({ session }: { readonly session: Pick<BrowserGoalSessionState, "goalId" | "specDrafts"> }) {
   const drafts = session.specDrafts ?? [];
   const [openRunId, setOpenRunId] = useState<string | null>(null);
   if (drafts.length === 0) return null;
@@ -43,24 +43,21 @@ export function SpecDraftsPanel({ session }: { readonly session: BrowserGoalSess
         <span>{drafts.length}</span>
       </div>
       <ul className="spec-draft-list">
-        {drafts.map((draft) => {
-          const runIndex = session.runs.findIndex((run) => run.runId === draft.runId);
-          return (
-            <li key={draft.runId}>
-              <div className="spec-draft-copy">
-                <strong>{draft.feature}</strong>
-                <span>{runIndex >= 0 ? `Run ${runIndex + 1}, ${formatBytes(draft.bytes)}` : formatBytes(draft.bytes)}</span>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                type="button"
-                className="secondary"
-                onClick={() => setOpenRunId(draft.runId)}
-              >Open</Button>
-            </li>
-          );
-        })}
+        {drafts.map((draft) => (
+          <li key={draft.runId}>
+            <div className="spec-draft-copy">
+              <strong>{draft.feature}</strong>
+              <span>Run {draft.runNumber}, {formatBytes(draft.bytes)}</span>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              className="secondary"
+              onClick={() => setOpenRunId(draft.runId)}
+            >Open</Button>
+          </li>
+        ))}
       </ul>
       {openDraft !== undefined && (
         <SpecDraftViewer goalId={session.goalId} draft={openDraft} onClose={() => setOpenRunId(null)} />

@@ -836,13 +836,26 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                     return;
                 }
                 if (JSON.stringify(current) === JSON.stringify(previousSnapshot)) return;
-                if (current.session.commitRevision !== previousSnapshot.session.commitRevision) {
+                const changed: BrowserControlScope[] = current.session.commitRevision === previousSnapshot.session.commitRevision
+                    ? [] : ["session", "activity", "trajectory", "metrics"];
+                const waitingChanged = current.session.runStatus === "waiting" && (
+                    current.session.waitingFor !== previousSnapshot.session.waitingFor
+                    || (current.session.interruption?.status === "requested") !== (previousSnapshot.session.interruption?.status === "requested")
+                    || (current.goal.pendingAction?.status === "approved") !== (previousSnapshot.goal.pendingAction?.status === "approved")
+                );
+                if (current.session.runId !== previousSnapshot.session.runId
+                    || current.session.runStatus !== previousSnapshot.session.runStatus
+                    || current.goal.execution?.state !== previousSnapshot.goal.execution?.state
+                    || waitingChanged) {
+                    changed.push("goals");
+                }
+                if (changed.length > 0) {
                     push({
                         type: "state_committed",
                         goalId,
                         runId: current.session.runId,
                         commitRevision: current.session.commitRevision,
-                        changed: ["session", "activity", "trajectory", "metrics"],
+                        changed,
                     });
                 }
                 push({ type: "state_sync", goalId, state: current.session, snapshot: current });

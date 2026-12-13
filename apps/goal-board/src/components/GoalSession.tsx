@@ -25,7 +25,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 import type { BrowserGoalListItem, BrowserPermissionExemptionSummary, BrowserSkillSelection } from "../../../../packages/web-contracts/src/index";
-import { GoalDetails, WaitingInteraction } from "../panels";
+import { GoalDetails, GoalPlanPanel, WaitingInteraction } from "../panels";
 import type { AcceptedDecisionSummary } from "../interaction-panel";
 import brandMark from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import { Trajectory } from "../trajectory";
@@ -482,8 +482,8 @@ export function GoalSession({
     }
   };
   useEffect(() => {
-    if (sessionGoalId !== undefined && (visibleTab === "Plan" || visibleTab === "Trajectory" || goalInfoOpen)) void loadFullSession();
-  }, [sessionGoalId, visibleTab, goalInfoOpen, loadFullSession]);
+    if (sessionGoalId !== undefined && visibleTab === "Trajectory") void loadFullSession();
+  }, [sessionGoalId, visibleTab, loadFullSession]);
 
   const activityGroups = useMemo(
     () => session === null || activityPage === null
@@ -517,15 +517,16 @@ export function GoalSession({
     layout: timelineLayout,
   });
 
-  const information = !goalInfoOpen ? null : fullSession === null ? (
-    <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
-      <p>{fullSessionLoading ? "Loading Goal details…" : fullSessionError ?? "Goal details are not loaded."}</p>
-      {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Goal details</Button>}
+  const snapshot = control.state.snapshot;
+  const information = !goalInfoOpen ? null : snapshot === null ? (
+    <div className="ui-empty session-empty" role={sessionError ? "alert" : "status"}>
+      <p>{sessionError ?? "Loading Goal details…"}</p>
+      {sessionError && <Button variant="ghost" size="sm" className="secondary" onClick={() => void refreshSelectedSession()}>Reload Goal details</Button>}
     </div>
   ) : (
     <GoalDetails
-      session={fullSession}
-      tab="Details"
+      snapshot={snapshot}
+      syncNotice={sessionError ?? (connection.allowsNewDecisions ? null : connection.detail ?? "Updating Goal details…")}
       exemptions={exemptions}
       exemptionsLoading={exemptionsLoading}
       exemptionsError={exemptionsError}
@@ -534,8 +535,8 @@ export function GoalSession({
       archived={activeGoal?.archived === true}
       onArchive={activeGoal && onChangeArchive ? () => void onChangeArchive(activeGoal, !activeGoal.archived) : undefined}
       onDelete={activeGoal ? () => void onDeleteGoal?.(activeGoal) : undefined}
-      allowDeleteUnstarted={startBlocked && fullSession.goalId === session?.goalId && connection.allowsNewDecisions && sessionError === null}
-      recordBusy={manageBusyId === fullSession.goalId}
+      allowDeleteUnstarted={startBlocked}
+      recordBusy={manageBusyId === snapshot.goal.goalId}
     />
   );
 
@@ -544,24 +545,22 @@ export function GoalSession({
     if (visibleTab === "Trajectory" && sessionGoalId !== undefined) setSeenTrajectory(sessionGoalId);
   }, [visibleTab, sessionGoalId]);
   const keepTrajectory = visibleTab === "Trajectory" || (sessionGoalId !== undefined && seenTrajectory === sessionGoalId);
-  const loadingInspection = (tab: "Trajectory" | "Plan") => (
+  const loadingTrajectory = (
     <div className="ui-empty session-empty" role={fullSessionError ? "alert" : undefined}>
-      <p>{fullSessionLoading ? `Loading ${tab}…` : fullSessionError ?? `${tab} is not loaded.`}</p>
-      {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load {tab}</Button>}
+      <p>{fullSessionLoading ? "Loading Trajectory…" : fullSessionError ?? "Trajectory is not loaded."}</p>
+      {!fullSessionLoading && <Button variant="ghost" size="sm" className="secondary" onClick={() => void loadFullSession()}>Load Trajectory</Button>}
     </div>
   );
   return (
     <>
     {detailsTarget && createPortal(information, detailsTarget)}
     {trajectoryMount && session && keepTrajectory && createPortal(
-      fullSession === null ? loadingInspection("Trajectory") : <SessionBoundary label="Trajectory view" onReload={() => void refreshSelectedSession()}>
+      fullSession === null ? loadingTrajectory : <SessionBoundary label="Trajectory view" onReload={() => void refreshSelectedSession()}>
         <Trajectory key={`${fullSession.goalId}:${trajectoryTarget?.nonce ?? "browse"}`}
           session={fullSession} currentRun={{ id: session.currentRunId, status: session.runStatus, interrupted: currentRunInterrupted }} target={trajectoryTarget} />
       </SessionBoundary>, trajectoryMount)}
     {planMount && visibleTab === "Plan" && session?.goalPlan !== undefined && createPortal(
-      fullSession === null ? loadingInspection("Plan") : <GoalDetails session={fullSession} tab="Plan" exemptions={exemptions}
-        exemptionsLoading={exemptionsLoading} exemptionsError={exemptionsError} revokingExemptionId={revokingExemptionId}
-        onRevokeExemption={(exemption) => void onRevokeExemption(exemption)} />, planMount)}
+      <GoalPlanPanel plan={session.goalPlan} />, planMount)}
     <section className="session session-activity">
       {draftSessionOpen ? (
         <div className="session-tab-panel">

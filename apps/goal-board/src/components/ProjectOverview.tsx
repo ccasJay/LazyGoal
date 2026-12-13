@@ -18,6 +18,7 @@ import {
 } from "../desktop-project-presentation";
 import { chooseProjectDirectory } from "../desktop-selection";
 import { refreshProjectRegistry } from "../hooks/useProjectRegistry";
+import { cardStatusPresentation } from "../types";
 import { Button } from "./ui/button";
 import {
   AlertDialog,
@@ -29,6 +30,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./ui/alert-dialog";
+
+const goalDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** 项目概览的展示数据与操作入口。 */
 export interface ProjectOverviewProps {
@@ -250,12 +253,28 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
         )}
         {activeGoals.map((goal) => {
           const row = selectGoalRowState(goal, project);
+          const status = cardStatusPresentation(goal.runStatus, goal.execution?.state, goal.waitingFor);
+          const updated = new Date(goal.updatedAt);
           return (
             <button className="project-goal-row" type="button" key={goal.goalId}
               title={goal.intent} onClick={() => onSelectGoal(goal.goalId)}>
-              <span className="recent-title">{row.title}</span>
-              <small className="project-goal-location">{row.locationLabel}</small>
-              {row.locationNotice !== undefined && <small className="project-goal-notice">{row.locationNotice}</small>}
+              <span className="project-goal-copy">
+                <span className="recent-title">{row.title}</span>
+                <span className="project-goal-meta">
+                  <small className="project-goal-location" title={row.locationPath}>{row.locationLabel}</small>
+                  {Number.isFinite(updated.getTime()) && <time dateTime={goal.updatedAt}>Updated {goalDateFormat.format(updated)}</time>}
+                  {row.locationNotice !== undefined && <small className="project-goal-notice">{row.locationNotice}</small>}
+                </span>
+                {goal.recentArtifactPaths !== undefined && <span className="project-goal-artifacts">
+                  <span>Recorded files</span>
+                  {goal.recentArtifactPaths.map(path => <span className="project-goal-artifact" key={path} title={path}>
+                    {path.split("/").at(-1)}
+                  </span>)}
+                </span>}
+              </span>
+              <span className={`goal-list-status ${status.className}`}>
+                <span className={`status-dot ${status.className}`} aria-hidden="true" />{status.label}
+              </span>
             </button>
           );
         })}

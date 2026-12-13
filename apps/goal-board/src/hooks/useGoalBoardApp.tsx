@@ -141,7 +141,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
         return;
       }
       if (scope === "activity" && !await sessionManager.refreshActivity(view, signal)) return;
-      if (scope === "goals") await goalsManager.refreshGoals();
+      if (scope === "goals") await goalsManager.refreshGoals(signal);
       // 服务端用 `grants` 作用域声明边界豁免变更，刷新的是豁免列表而不是 Tool 授权。
       if (scope === "grants") await reloadExemptions();
       if (scope === "permission") await permissionsManager.reloadPermissionProfile();
