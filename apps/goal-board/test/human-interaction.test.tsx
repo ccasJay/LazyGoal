@@ -296,6 +296,27 @@ test("工具审批区域默认单次授权，完整输入可见且拒绝需要�
   assert.match(html, /Reject action/);
   assert.equal(html.includes("Retry action"), false, "a normal approval never asks for a retry");
 
+  const edited = { path: "src/file.ts", content: "reviewed body" };
+  const reviewed = renderToStaticMarkup(React.createElement(ActionInteractionView, {
+    ...base,
+    editing: true,
+    draftInput: JSON.stringify(edited),
+    reviewing: false,
+    review: {
+      actionId: base.detail.actionId, toolId: base.detail.toolId, originalInput: base.detail.input,
+      finalInput: edited, changed: true, scope: "action", availableScopes: ["action"],
+      capability: { network: "none", extraFiles: [], targetPaths: [edited.path] },
+      requiresSandboxApproval: false, reviewRef: "review-1",
+    },
+  }));
+  for (const label of ["Tool input", "Original parameters", "Final parameters"]) {
+    assert.match(reviewed, new RegExp(`<pre[^>]*aria-label="${label}"`));
+  }
+  assert.match(reviewed, /<textarea[^>]*name="edited-tool-input"/);
+  assert.match(reviewed, /reviewed body/);
+  assert.match(reviewed, /Approve revision once/);
+  assert.doesNotMatch(reviewed, /contenteditable/);
+
   const recovery = renderToStaticMarkup(React.createElement(ActionInteractionView, {
     ...base,
     detail: { ...base.detail, kind: "action_recovery" as const },

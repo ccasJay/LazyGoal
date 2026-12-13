@@ -6,6 +6,7 @@ import type {
   BrowserArchitectureReferencePreview,
 } from "../../../../packages/web-contracts/src/index";
 import { BrowserApiError } from "../api";
+import { ReadOnlySnippet } from "../components/ReadOnlySnippet";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 
 type ReferenceState =
@@ -112,27 +113,8 @@ export function ArchitectureFilePair({ file, readReference }: ArchitectureFilePa
           {state.kind === "ready" && (
             <>
               <p className="architecture-reference-line">Line {state.preview.referenceLine}</p>
-              <pre className="architecture-reference-code" data-selection-content tabIndex={-1}>
-                <code>
-                  {state.preview.lines.map((line, index) => {
-                    const lineNumber = state.preview.startLine + index;
-                    const highlighted = lineNumber === state.preview.referenceLine;
-                    return (
-                      <span
-                        key={lineNumber}
-                        className="architecture-reference-code-line"
-                        data-highlighted={highlighted ? "true" : undefined}
-                        aria-current={highlighted ? "true" : undefined}
-                      >
-                        <span className="architecture-reference-code-number" aria-hidden="true">
-                          {lineNumber}
-                        </span>
-                        <span className="architecture-reference-code-text">{line}</span>
-                      </span>
-                    );
-                  })}
-                </code>
-              </pre>
+              <ReadOnlySnippet label="Reference source" text={state.preview.lines.join("\n")} syntaxPath={file.from}
+                lineRange={{ start: state.preview.startLine, count: state.preview.lines.length, marked: state.preview.referenceLine }} />
             </>
           )}
         </DialogContent>

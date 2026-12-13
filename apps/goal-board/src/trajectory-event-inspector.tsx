@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Copy, X } from "lucide-react";
 import type { BrowserModelRepairFeedbackRecordedPayload, BrowserTrajectoryDetail, BrowserTrajectoryEntry } from "../../../packages/web-contracts/src/index";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
+import { ReadOnlySnippet } from "./components/ReadOnlySnippet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 import type { ModelInputSelection } from "./model-input-inspector";
 import type { TrajectoryEventDetailState } from "./hooks/useTrajectoryEventDetail";
@@ -276,8 +277,8 @@ function DetailTabContent({ activeTab, detail, selectedEntry, selectedModelCallI
   readonly onInspectInput: (input: ModelInputSelection) => void;
 }) {
   switch (activeTab) {
-    case "Raw": return <pre className="ui-payload ui-readonly" tabIndex={0}>{json(detail.event)}</pre>;
-    case "Input": return <><h4>Recorded input</h4><pre className="ui-payload ui-readonly" tabIndex={0}>{json(detail.input)}</pre></>;
+    case "Raw": return <ReadOnlySnippet label="Raw event" text={json(detail.event)} syntaxPath="event.json" />;
+    case "Input": return <><h4>Recorded input</h4><ReadOnlySnippet label="Recorded input" text={json(detail.input)} syntaxPath="input.json" /></>;
     case "Result": return <ResultTabContent detail={detail} />;
     case "Timing": return <TimingTabContent detail={detail} />;
     default: return <SummaryTabContent
@@ -291,7 +292,7 @@ function DetailTabContent({ activeTab, detail, selectedEntry, selectedModelCallI
 
 function ResultTabContent({ detail }: { readonly detail: BrowserTrajectoryDetail }) {
   const title = detail.observationConfirmed ? "Committed observation" : "Tool finished, Observation not confirmed";
-  return <><h4>{title}</h4><pre className="ui-payload ui-readonly" tabIndex={0}>{json(detail.result)}</pre></>;
+  return <><h4>{title}</h4><ReadOnlySnippet label={title} text={json(detail.result) ?? ""} syntaxPath="result.json" /></>;
 }
 
 function TimingTabContent({ detail }: { readonly detail: BrowserTrajectoryDetail }) {

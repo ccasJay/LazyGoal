@@ -1,3 +1,4 @@
+import { ReadOnlySnippet } from "./ReadOnlySnippet";
 import { useContext, useEffect, useRef, useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import type { BrowserProgramActivityCall, BrowserProgramActivityDetail } from "../../../../packages/web-contracts/src/index";
@@ -71,7 +72,7 @@ export function RecordedProgramDetails({ member, onOpenTrajectory }: {
       <section className="timeline-program-section" aria-label="Program">
         <strong>Program</strong>
         {detail.code === undefined ? <small>No executed code was recorded.</small>
-          : <ProgramPreview label="Program source" preview={detail.code} />}
+          : <ProgramPreview label="Program source" preview={detail.code} syntaxPath="program.js" />}
       </section>
       <section className="timeline-program-section" aria-label="Tool calls">
         <strong>Tool calls{calls?.complete ? ` (${calls.recordedCount})` : ""}</strong>
@@ -101,7 +102,7 @@ export function RecordedProgramDetails({ member, onOpenTrajectory }: {
       <section className="timeline-program-section" aria-label="Program result">
         <strong>{result?.kind === "failure" ? "Error" : result?.kind === "rejected" ? "Rejected" : "Returned"}</strong>
         {result === undefined ? <small>No committed return value is available.</small>
-          : result.kind === "success" ? <ProgramPreview label="Program return value" preview={result.preview} />
+          : result.kind === "success" ? <ProgramPreview label="Program return value" preview={result.preview} syntaxPath="result.json" />
           : <div className="timeline-program-error">{result.message}{result.code && <code>{result.code}</code>}</div>}
       </section>
     </>}
@@ -110,12 +111,13 @@ export function RecordedProgramDetails({ member, onOpenTrajectory }: {
   </div>;
 }
 
-function ProgramPreview({ label, preview }: {
+function ProgramPreview({ label, preview, syntaxPath }: {
   readonly label: string;
   readonly preview: NonNullable<BrowserProgramActivityDetail["code"]>;
+  readonly syntaxPath: string;
 }) {
   return <>
-    <pre className="ui-payload" aria-label={label} data-selection-content tabIndex={0}>{preview.text}</pre>
+    <ReadOnlySnippet label={label} text={preview.text} syntaxPath={syntaxPath} />
     {preview.truncated && <small>Preview truncated. View the full record in Trajectory.</small>}
   </>;
 }

@@ -7,6 +7,7 @@ import type {
   BrowserExecutionErrorPayload,
 } from "../../../packages/web-contracts/src/index";
 import { AssistantMarkdown } from "./components/AssistantMarkdown";
+import { ReadOnlySnippet } from "./components/ReadOnlySnippet";
 
 export function EventSummary({ event }: { event: BrowserTrajectoryDetail["event"] }) {
   const payload = event.payload;
@@ -54,5 +55,5 @@ export function EventSummary({ event }: { event: BrowserTrajectoryDetail["event"
     const errorPayload = payload as unknown as BrowserExecutionErrorPayload;
     return <section className="tr-feedback-summary"><h4>Execution stopped</h4><code>{errorPayload.code}</code><p>{errorPayload.message}</p><p className="tr-summary-note">View Raw for the complete saved event.</p></section>;
   }
-  return <><h4>Recorded payload</h4><pre className="ui-readonly" tabIndex={0}>{JSON.stringify(payload, null, 2)}</pre></>;
+  return <><h4>Recorded payload</h4><ReadOnlySnippet label="Recorded payload" text={JSON.stringify(payload, null, 2)} syntaxPath="event.json" /></>;
 }

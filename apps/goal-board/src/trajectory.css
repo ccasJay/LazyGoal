@@ -522,7 +522,7 @@
   color:var(--muted);
   margin:0 0 10px;
 }
-.tr-detail-body pre{
+.tr-detail-body pre:not(.snippet-text){
   margin:0 0 20px;
   line-height:1.85;
 }
@@ -1754,7 +1754,7 @@
   font-size: var(--font-size-xs);
   line-height:1.7;
 }
-.trace-workbench .tr-detail-body pre{
+.trace-workbench .tr-detail-body pre:not(.snippet-text){
   background:var(--panel);
   border-color:var(--trace-line);
   font-size: var(--font-size-xs);

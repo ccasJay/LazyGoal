@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { BrowserTrajectoryDetail } from "../../../packages/web-contracts/src";
-import { readRecordedCode, previewLines, requestRange, readLifecycle } from "../src/files/recorded-code";
+import { readRecordedCode, previewLines, previewText, requestRange, readLifecycle } from "../src/files/recorded-code";
 
 const key = { goalId: "A", runId: "R", actionId: "read1", sequence: 2, watermark: 9 };
 const text = Array.from({ length: 13 }, (_, i) => `line ${i+12}`).join("\n");
@@ -47,4 +47,11 @@ test("已确认文件预览只省略普通成功步骤，审批、失败、第�
   ] as const;
   assert.deepEqual(readLifecycle(entries, true), entries.slice(4));
   assert.equal(readLifecycle(entries, false), entries);
+});
+
+test("copyable preview is the exact visible prefix without source lines outside the card", () => {
+  const text = "  one\r\n\t two\r\nthree";
+  assert.equal(previewText(text, ["  one", "\t two"]), "  one\r\n\t two\r\n");
+  assert.equal(previewText(text, ["  one", "\t two", "three"]), text);
+  assert.equal(previewText(text, []), "");
 });

@@ -1,9 +1,4 @@
 .goal-files-workbench { flex-direction: column; background: var(--surface); container: dock-preview / inline-size; }
-.file-read-card { display: grid; gap: var(--space-2, 8px); min-width: 0; padding-block: var(--space-2, 8px); }
-.file-read-meta, .file-read-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.file-read-meta, .file-read-notice { font-size: var(--text-xs, 12px); color: var(--text-secondary); }
-.file-read-lines { margin: 0; padding: 8px; max-width: 100%; overflow: auto; white-space: pre; background: var(--surface-wash); }
-.file-line-number { display: inline-block; user-select: none; text-align: right; min-width: 3ch; margin-inline-end: 12px; color: var(--text-secondary); }
 .files-code-view { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
 .files-find { align-self: end; }
 .files-code-host { flex: 1; min-height: 0; overflow: hidden; }
