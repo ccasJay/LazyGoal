@@ -1,3 +1,4 @@
+import { ReadOnlySnippet } from "./components/ReadOnlySnippet";
 import type { createQuestionDrafts } from "./question-drafts";
 import { Alert } from "./components/ui/alert";
 import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group";
@@ -943,7 +944,7 @@ export function ActionInteractionView({
         )}
         <div className="action-input-preview">
           <Label>Tool input</Label>
-          <pre className="action-input-full ui-payload ui-readonly" tabIndex={0}>{formatToolInput(detail.input)}</pre>
+          <ReadOnlySnippet label="Tool input" text={formatToolInput(detail.input)} syntaxPath="input.json" />
         </div>
         {!recovery && (
           <section className="action-parameter-editor" aria-label="Edit tool parameters">
@@ -1011,11 +1012,11 @@ export function ActionInteractionView({
             )}
             <Collapsible defaultOpen>
               <CollapsibleTrigger>Original parameters</CollapsibleTrigger><CollapsibleContent>
-              <pre className="action-input-full ui-payload ui-readonly" tabIndex={0}>{formatToolInput(review.originalInput)}</pre>
+              <ReadOnlySnippet label="Original parameters" text={formatToolInput(review.originalInput)} syntaxPath="original.json" />
             </CollapsibleContent></Collapsible>
             <Collapsible defaultOpen>
               <CollapsibleTrigger>Final parameters</CollapsibleTrigger><CollapsibleContent>
-              <pre className="action-input-full ui-payload ui-readonly" tabIndex={0}>{formatToolInput(review.finalInput)}</pre>
+              <ReadOnlySnippet label="Final parameters" text={formatToolInput(review.finalInput)} syntaxPath="final.json" />
             </CollapsibleContent></Collapsible>
           </section>
         )}

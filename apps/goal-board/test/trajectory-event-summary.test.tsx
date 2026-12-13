@@ -113,7 +113,8 @@ test("fallback payload stays a readonly JSON snippet without fabricated source l
 
 test("a source preview preserves its offset while keeping numbers outside the selectable code", () => {
   const html = renderToStaticMarkup(<ReadOnlySnippet label="Recorded source" text={"  const n = 7;\nnext"}
-    lineRange={{ start: 7, count: 2 }} />);
-  assert.match(html, /class="snippet-gutter" aria-hidden="true"><span>7<\/span><span>8<\/span><\/div><pre/);
+    lineRange={{ start: 7, count: 2, marked: 8 }} />);
+  assert.match(html, /class="snippet-gutter" aria-hidden="true"><span>7<\/span><span data-marked="true">8<\/span><\/div><pre/);
+  assert.match(html, /<pre[^>]*data-marked="true"[^>]*--snippet-mark-offset:1/);
   assert.match(html, /<code>  const n = 7;\nnext<\/code>/);
 });

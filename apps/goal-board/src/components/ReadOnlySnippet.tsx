@@ -1,6 +1,6 @@
 import { highlightTree, tagHighlighter, tags } from "@lezer/highlight";
 import { Check, Copy } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "./ui/button";
 
 const highlight = tagHighlighter([
@@ -29,14 +29,14 @@ async function highlightSnippet(text: string, path: string): Promise<ReactNode> 
 
 /**
  * 只呈现调用方已经取得的文本，不挂载编辑器或读取文件。
- * 可选行号来自原记录，与可选取正文分开；复制保留传入文本的换行和空白。
+ * 可选行号和定位行来自原记录，与可选取正文分开；复制保留传入文本的换行和空白。
  * 只为有语法提示的短片段按需加载高亮，大段或未知语言仍完整显示为纯文本。
  */
 export function ReadOnlySnippet({ text, label, syntaxPath, lineRange }: {
   readonly text: string;
   readonly label: string;
   readonly syntaxPath?: string;
-  readonly lineRange?: { readonly start: number; readonly count: number };
+  readonly lineRange?: { readonly start: number; readonly count: number; readonly marked?: number };
 }) {
   const [rendered, setRendered] = useState<{ text: string; path: string; content: ReactNode }>();
   const [copied, setCopied] = useState<{ text: string; status: "copied" | "failed" }>();
@@ -51,6 +51,9 @@ export function ReadOnlySnippet({ text, label, syntaxPath, lineRange }: {
 
   const status = copied?.text === text ? copied.status : undefined;
   const copyLabel = `Copy ${label.toLowerCase()}`;
+  const mark = lineRange?.marked;
+  const markerOffset = lineRange && mark !== undefined && mark >= lineRange.start && mark < lineRange.start + lineRange.count
+    ? { "--snippet-mark-offset": mark - lineRange.start } as CSSProperties : undefined;
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
@@ -70,10 +73,13 @@ export function ReadOnlySnippet({ text, label, syntaxPath, lineRange }: {
     </div>}
     <div className="snippet-scroll">
       {lineRange && <div className="snippet-gutter" aria-hidden="true">
-        {Array.from({ length: lineRange.count }, (_, index) =>
-          <span key={index}>{lineRange.start + index}</span>)}
+        {Array.from({ length: lineRange.count }, (_, index) => {
+          const line = lineRange.start + index;
+          return <span key={line} data-marked={line === mark ? true : undefined}>{line}</span>;
+        })}
       </div>}
-      <pre className="snippet-text" aria-label={label} data-selection-content tabIndex={0}>
+      <pre className="snippet-text" aria-label={label} data-selection-content tabIndex={0}
+        data-marked={markerOffset !== undefined ? true : undefined} style={markerOffset}>
         <code>{rendered && rendered.path === syntaxPath && rendered.text === text ? rendered.content : text}</code>
       </pre>
     </div>

@@ -390,6 +390,7 @@
   max-block-size: min(240px, 55vh);
   overflow: auto;
   font: var(--font-size-xs)/1.6 var(--font-mono);
+  --snippet-line-height: 1.6em;
 }
 
 .snippet-text {
@@ -426,6 +427,13 @@
   user-select: none;
 }
 .snippet-gutter span { display: block; }
+.snippet-gutter [data-marked] { background: var(--accent-selected); color: var(--text); }
+.snippet-text[data-marked] {
+  background-image: linear-gradient(var(--accent-selected), var(--accent-selected));
+  background-repeat: no-repeat;
+  background-position: 0 calc(var(--space-2) + var(--snippet-mark-offset) * var(--snippet-line-height));
+  background-size: 100% var(--snippet-line-height);
+}
 .snippet-token-accent { color: var(--accent-ink); }
 .snippet-token-string { color: var(--success); }
 .snippet-token-comment { color: var(--text-secondary); font-style: italic; }
