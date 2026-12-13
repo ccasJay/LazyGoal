@@ -56,8 +56,8 @@ function goalWithDrafts(): Goal {
 test("the narrow Goal state lists committed drafts in Run order", () => {
     const state = projectBrowserGoalSessionState(goalWithDrafts());
     assert.deepEqual(state.specDrafts, [
-        { runId: "run-1", feature: "first", bytes: Buffer.byteLength(content, "utf8") },
-        { runId: "run-2", feature: "second", bytes: Buffer.byteLength(content, "utf8") },
+        { runId: "run-1", runNumber: 1, feature: "first", bytes: Buffer.byteLength(content, "utf8") },
+        { runId: "run-2", runNumber: 2, feature: "second", bytes: Buffer.byteLength(content, "utf8") },
     ]);
 });
 

@@ -22,6 +22,7 @@ function session(overrides: Partial<BrowserGoalSessionState> = {}): BrowserGoalS
     runStatus: "running",
     currentRunMode: "normal",
     currentRunStepCount: 0,
+    earlierRunCount: 0,
     history: {
       messages: { included: false, source: "activity" },
       steps: { included: false, source: "activity" },

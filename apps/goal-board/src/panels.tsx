@@ -1,13 +1,14 @@
 import { Button } from "./components/ui/button";
 import { Label } from "./components/ui/label";
 import { DeleteGoalButton } from "./components/DeleteGoalButton";
-import { goalDisplayTitle } from "./types";
+import { cardStatusPresentation, goalDisplayTitle, isTerminalRun } from "./types";
 
 import { SpecDraftsPanel } from "./spec-drafts";
 import { Check, Circle, Clock3, Shield, Archive, X } from "lucide-react";
 
 import type {
-  BrowserGoalSession,
+  BrowserControlSnapshot,
+  BrowserGoalPlan,
   BrowserGoalSessionState,
   BrowserPermissionExemptionSummary,
 } from "../../../packages/web-contracts/src/index";
@@ -23,11 +24,40 @@ import {
   permissionNetworkLabel,
 } from "./permission-profile";
 
-type SessionTab = "Activity" | "Plan" | "Details";
+export function GoalPlanPanel({ plan }: { plan: BrowserGoalPlan }) {
+  return (
+    <div className="detail-panel">
+      <div className="panel-heading">
+        <h3>Execution plan</h3>
+        <span>Revision {plan.revision}</span>
+      </div>
+      {plan.items.length === 0 ? (
+        <div className="panel-empty">No plan items are saved for this Goal.</div>
+      ) : (
+        <ol className="plan-list">
+          {plan.items.map((item) => (
+            <li key={item.id} className={item.status === "completed" ? "done" : ""}>
+              <span className="plan-marker">
+                {item.status === "completed" ? <Check size={14} />
+                  : item.status === "in_progress" ? <Clock3 size={14} />
+                    : item.status === "cancelled" ? <X size={14} />
+                      : <Circle size={14} />}
+              </span>
+              <div>
+                <strong>{item.content}</strong>
+                <small>{planStatus(item.status)}</small>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
 
 export function GoalDetails({
-  session,
-  tab,
+  snapshot,
+  syncNotice,
   exemptions,
   exemptionsLoading,
   exemptionsError,
@@ -39,8 +69,8 @@ export function GoalDetails({
   recordBusy = false,
   allowDeleteUnstarted = false,
 }: {
-  session: BrowserGoalSession;
-  tab: Exclude<SessionTab, "Activity">;
+  snapshot: BrowserControlSnapshot;
+  syncNotice: string | null;
   exemptions: readonly BrowserPermissionExemptionSummary[];
   exemptionsLoading: boolean;
   exemptionsError: string | null;
@@ -52,53 +82,28 @@ export function GoalDetails({
   recordBusy?: boolean;
   allowDeleteUnstarted?: boolean;
 }) {
-  if (tab === "Plan") {
-    const plan = session.goalPlan;
-    if (plan === undefined) return null;
-    return (
-      <div className="detail-panel">
-        <div className="panel-heading">
-          <h3>Execution plan</h3>
-          <span>Revision {plan.revision}</span>
-        </div>
-        {plan.items.length === 0 ? (
-          <div className="panel-empty">No plan items are saved for this Goal.</div>
-        ) : (
-          <ol className="plan-list">
-            {plan.items.map((item) => (
-              <li key={item.id} className={item.status === "completed" ? "done" : ""}>
-                <span className="plan-marker">
-                  {item.status === "completed" ? <Check size={14} />
-                    : item.status === "in_progress" ? <Clock3 size={14} />
-                      : item.status === "cancelled" ? <X size={14} />
-                        : <Circle size={14} />}
-                </span>
-                <div>
-                  <strong>{item.content}</strong>
-                  <small>{planStatus(item.status)}</small>
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
-    );
-  }
-
-  const currentRun = session.runs.find((run) => run.current);
-  const terminal = session.runStatus === "completed" || session.runStatus === "failed" || session.runStatus === "cancelled";
+  const { goal: session, session: state } = snapshot;
+  const canManageRecord = isTerminalRun(session.runStatus)
+    && session.execution?.state === "inactive"
+    && state.pendingMessageCount === 0
+    && (state.interruption === undefined || state.interruption.status === "finished")
+    && session.pendingAction?.status !== "outcome_unknown";
+  const recordDisabled = recordBusy || syncNotice !== null;
+  const waitingFor = state.interruption?.status === "requested" || session.pendingAction?.status === "approved"
+    ? undefined : state.waitingFor;
   return (
     <div className="detail-panel">
       <div className="panel-heading">
         <h3>Goal details</h3>
         <span>{session.goalId}</span>
       </div>
+      {syncNotice !== null && <p className="panel-empty" role="status">{syncNotice}</p>}
       <Label className="field-label">Objective</Label>
       <p className="objective-text">{session.intent}</p>
       <dl className="property-list">
         <div>
           <dt>Run status</dt>
-          <dd>{runStatusLabel(session.runStatus)}</dd>
+          <dd>{cardStatusPresentation(session.runStatus, session.execution?.state, waitingFor).label}</dd>
         </div>
         {session.execution && (
           <div>
@@ -112,15 +117,15 @@ export function GoalDetails({
         </div>
         <div>
           <dt>Runtime steps</dt>
-          <dd>{currentRun?.stepCount ?? 0}</dd>
+          <dd>{session.currentRunStepCount}</dd>
         </div>
         <div>
           <dt>Earlier Runs</dt>
-          <dd>{session.runs.filter((run) => !run.current).length}</dd>
+          <dd>{session.earlierRunCount}</dd>
         </div>
         <div>
           <dt>Saved messages</dt>
-          <dd>{session.messages.length}</dd>
+          <dd>{state.messages.count}</dd>
         </div>
       </dl>
       <SpecDraftsPanel session={session} />
@@ -159,16 +164,13 @@ export function GoalDetails({
       {(onArchive || onDelete) && <section className="goal-delete-panel">
         <div><strong>Local record</strong><p>{archived ? "This Goal is archived. Unarchive it to return it to recent lists." : "Archive keeps this Goal searchable but out of recent lists. Delete removes it from this workspace."}</p></div>
         <div className="goal-record-actions">
-          {onArchive && <Button variant="ghost" size="sm" type="button" className="goal-archive-action" disabled={recordBusy || !terminal} onClick={onArchive}><Archive size={14} /> {archived ? "Unarchive goal" : "Archive goal"}</Button>}
+          {onArchive && <Button variant="ghost" size="sm" type="button" className="goal-archive-action" disabled={recordDisabled || !canManageRecord} onClick={onArchive}><Archive size={14} /> {archived ? "Unarchive goal" : "Archive goal"}</Button>}
           {onDelete && (
             <DeleteGoalButton key={session.goalId} title={goalDisplayTitle(session)} busy={recordBusy}
-              disabled={recordBusy || !(terminal || allowDeleteUnstarted)} onDelete={onDelete} />
+              disabled={recordDisabled || !(canManageRecord || allowDeleteUnstarted)} onDelete={onDelete} />
           )}
         </div>
       </section>}
-      {session.historyTruncated && (
-        <div className="info-box">Some session content is omitted from this view.</div>
-      )}
     </div>
   );
 }
@@ -251,16 +253,5 @@ function planStatus(status: string): string {
     case "completed": return "Completed";
     case "cancelled": return "Cancelled";
     default: return "Pending";
-  }
-}
-
-export function runStatusLabel(status: BrowserGoalSession["runStatus"]): string {
-  switch (status) {
-    case "created": return "Ready";
-    case "running": return "Running";
-    case "waiting": return "Needs input";
-    case "completed": return "Finished";
-    case "failed": return "Failed";
-    case "cancelled": return "Cancelled";
   }
 }

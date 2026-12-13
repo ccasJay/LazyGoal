@@ -21,7 +21,7 @@ import type { TrajectoryTarget } from "../trajectory-page-request";
  *
  * @remarks
  * `session` 是不含历史的窄状态，`activityPage` 是独立固定水位正文／事实窗口；完整会话只在
- * Plan、Trajectory 或 Goal details 需要时通过 `loadFullSession` 读取。
+ * 完整历史只按需通过 `loadFullSession` 读取；Plan 与 Goal details 共用控制快照。
  *
  * @example
  * ```tsx

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import type { BrowserControlSnapshot } from "../../../packages/web-contracts/src/index";
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
@@ -1024,6 +1025,7 @@ test("a blocked desktop Goal resumes in the same Run with explicit text and reje
     const modelRelease = join(environment.root, "release-blocked-model");
     environment.env.SCRIPTED_MODEL_RESUME_RELEASE = modelRelease;
     const server = createDesktopHttpServer({ token: TOKEN, env: environment.env, externalId: "desktop-blocked-resume-test" });
+    let events: SseReader | undefined;
     try {
         const address = await server.start(0);
         const request = createClient(address.origin);
@@ -1080,6 +1082,22 @@ test("a blocked desktop Goal resumes in the same Run with explicit text and reje
         assert.equal(untouched.runStatus, "waiting");
         assert.equal(untouched.commitRevision, blockedRevision);
 
+        const listWhileWaiting = await request(goalsA);
+        assert.equal(listWhileWaiting.status, 200);
+        const [waitingItem] = listWhileWaiting.body.goals as readonly Record<string, unknown>[];
+        assert.ok(waitingItem);
+        assert.equal(waitingItem.goalId, goalA);
+        assert.equal(waitingItem.waitingFor, "blocked");
+
+        events = await openEventStream(address.origin, `${goalsA}/${goalA}/events`);
+        const initial = await events.next(5_000);
+        assert.equal(initial?.type, "state_sync");
+        assert.ok(initial?.snapshot !== undefined, "the first event carries one coherent control snapshot");
+        const initialSnapshot = initial.snapshot as BrowserControlSnapshot;
+        assert.equal(initialSnapshot.goal.currentRunId, runA);
+        assert.equal(initialSnapshot.goal.runStatus, "waiting");
+        assert.equal(initialSnapshot.goal.earlierRunCount, 0);
+
         const resumed = await request(`/api/projects/${readString(openedA.body, "projectId")}/api/control`, {
             method: "POST",
             signal: AbortSignal.timeout(5_000),
@@ -1106,6 +1124,36 @@ test("a blocked desktop Goal resumes in the same Run with explicit text and reje
         await writeFile(modelRelease, "continue\n");
         const completedA = await waitForSession(request, `${goalsA}/${goalA}`, (session) => session.runStatus === "completed");
         assert.equal(completedA.runId, runA, "a blocked resume continues the same Run");
+
+        let listInvalidated = false;
+        let latest: BrowserControlSnapshot | undefined;
+        const deadline = Date.now() + 15_000;
+        while (Date.now() < deadline) {
+            const event: Record<string, unknown> | undefined = await events.next(Math.max(1, deadline - Date.now()));
+            assert.ok(event !== undefined, "the same subscription must deliver the settled Run");
+            if (event.type === "state_committed" && (event.changed as readonly string[]).includes("goals")) {
+                listInvalidated = true;
+            }
+            if (event.type !== "state_sync") continue;
+            const snapshot = event.snapshot as BrowserControlSnapshot;
+            if (snapshot.goal.runStatus === "completed" && snapshot.goal.execution?.state === "inactive") {
+                latest = snapshot;
+                break;
+            }
+        }
+        assert.ok(latest, "terminal execution release must reach the existing subscription");
+        assert.ok(listInvalidated, "the project list is invalidated by a Run lifecycle change");
+        assert.equal(latest.goal.currentRunId, runA);
+        assert.equal(latest.session.runId, runA);
+        assert.equal(latest.goal.earlierRunCount, 0);
+        assert.ok(latest.goal.currentRunStepCount > initialSnapshot.goal.currentRunStepCount);
+        assert.ok(latest.session.messages.count > initialSnapshot.session.messages.count);
+        const listAfterResume = await request(goalsA);
+        const [finishedItem] = listAfterResume.body.goals as readonly Record<string, unknown>[];
+        assert.ok(finishedItem);
+        assert.equal(finishedItem.runStatus, "completed");
+        assert.equal(finishedItem.waitingFor, undefined);
+
         const messages = await request(`${goalsA}/${goalA}/messages?limit=50`);
         assert.equal(messages.status, 200, JSON.stringify(messages.body));
         assert.ok((messages.body.messages as readonly Record<string, unknown>[]).some((message) =>
@@ -1174,7 +1222,13 @@ test("a blocked desktop Goal resumes in the same Run with explicit text and reje
         const approvalAfter = await request(`${goalsB}/${goalBApproval}?view=state`);
         assert.equal(readSession(approvalAfter.body).runId, runBApproval);
         assert.equal(readSession(approvalAfter.body).waitingFor, "action_approval");
+        const listedB = await request(goalsB);
+        const b = listedB.body.goals as readonly Record<string, unknown>[];
+        assert.equal(b.find(item => item.goalId === goalBQuestion)?.waitingFor, "ask_user");
+        assert.equal(b.find(item => item.goalId === goalBApproval)?.waitingFor, "action_approval");
+        assert.ok(b.every(item => !("pendingAction" in item) && !("interaction" in item)));
     } finally {
+        await events?.close();
         await writeFile(modelRelease, "continue\n");
         await server.close().catch(() => undefined);
         await killWorkerProcesses();

@@ -32,8 +32,8 @@ test("cardStatusPresentation 精确区分 Failed 与 Stopped 状态", async () =
       className: "running",
     });
     assert.deepEqual(cardStatusPresentation("waiting"), {
-      label: "Needs input",
-      className: "needs-input",
+      label: "Waiting",
+      className: "waiting",
     });
     assert.deepEqual(cardStatusPresentation("created"), {
       label: "Ready",
@@ -104,6 +104,7 @@ test("search and toolbar label a recoverable nonterminal Run Interrupted and ret
     goalId: "g-1",
     currentRunId: "r-1",
     currentRunStepCount: 1,
+    earlierRunCount: 0,
     intent: "Recover the saved work",
     runStatus: "running",
     history: {
@@ -126,7 +127,10 @@ test("search and toolbar label a recoverable nonterminal Run Interrupted and ret
   assert.equal(sessionStatusTone(active), "running");
   assert.equal(cardStatusPresentation(active.runStatus, active.execution.state).label, "Running");
   assert.equal(cardStatusPresentation("running").label, "Running"); // Older wire with no execution projection.
-  assert.equal(cardStatusPresentation("waiting", "active").label, "Needs input");
+  assert.equal(cardStatusPresentation("waiting", "active", "blocked").label, "Needs input");
+  assert.equal(cardStatusPresentation("waiting", "active", "ask_user").label, "Needs input");
+  assert.equal(cardStatusPresentation("waiting", "active", "action_approval").label, "Awaiting approval");
+  assert.equal(cardStatusPresentation("waiting", "active", "action_recovery").label, "Outcome needs review");
   for (const [runStatus, label] of [["completed", "Finished"], ["failed", "Failed"], ["cancelled", "Stopped"]] as const) {
     assert.equal(cardStatusPresentation(runStatus, "recoverable").label, label); // Terminal state wins during cleanup.
     assert.equal(sessionStatus({ ...session, runStatus }), label);

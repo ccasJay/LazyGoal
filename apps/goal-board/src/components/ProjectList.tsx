@@ -26,7 +26,7 @@ import {
 } from "../desktop-project-presentation";
 import { refreshProjectRegistry } from "../hooks/useProjectRegistry";
 import type { WorkspaceView } from "../workspace-view";
-import { goalDisplayTitle } from "../types";
+import { cardStatusPresentation, goalDisplayTitle } from "../types";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { NewProjectDialog } from "./NewProjectDialog";
@@ -403,11 +403,15 @@ export function ProjectList({
                     {goalErrors[project.projectId] === undefined && projectGoals?.length === 0 && !pendingCreation && (
                       <p className="sidebar-empty">No goals yet.</p>
                     )}
-                    {(projectGoals ?? []).filter(goal => !goal.archived).map((goal) => (
-                      <Button
+                    {(projectGoals ?? []).filter(goal => !goal.archived).map((goal) => {
+                      const status = cardStatusPresentation(goal.runStatus, goal.execution?.state, goal.waitingFor);
+                      const attention = (goal.runStatus === "waiting" && goal.waitingFor !== undefined)
+                        || goal.runStatus === "failed" || status.label === "Interrupted";
+                      return <Button
                         variant="ghost"
                         size="sm"
                         className="project-list-goal"
+                        data-attention={attention ? "" : undefined}
                         key={goal.goalId}
                         title={goal.intent}
                         data-nav-key={`${project.projectId}/${goal.goalId}`}
@@ -416,10 +420,9 @@ export function ProjectList({
                         onClick={() => void openGoal(project, goal.goalId)}
                       >
                         <span className="recent-title">{goalDisplayTitle(goal)}</span>
-                        {goal.runStatus === "created" && goal.execution?.state === "recoverable" &&
-                          <small className="shrink-0 text-muted-foreground">Interrupted</small>}
-                      </Button>
-                    ))}
+                        {attention && <small className={`goal-list-status ${status.className}`}>{status.label}</small>}
+                      </Button>;
+                    })}
                   </div>
                 )}
               </div>

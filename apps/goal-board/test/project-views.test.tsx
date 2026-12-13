@@ -184,3 +184,31 @@ test("当前项目侧栏在第一份摘要到达前没有空态；经过确认�
   assert.match(sidebar([]), /No goals yet/);
   assert.match(sidebar([goal("clicked", "Clicked Goal", "/workspace/alpha")]), /Clicked Goal/);
 });
+
+test("overview and sidebar distinguish input, approval and failure automatically", () => {
+  const goals = [
+    { ...goal("needs-input", "Waiting for a response to a long question", "/workspace/alpha"),
+      runStatus: "waiting" as const, waitingFor: "ask_user" as const },
+    { ...goal("needs-approval", "Long goal waiting for a tool approval", "/workspace/alpha"),
+      runStatus: "waiting" as const, waitingFor: "action_approval" as const },
+    { ...goal("failed", "Failed work", "/workspace/alpha"), runStatus: "failed" as const },
+    { ...goal("finished", "Finished report", "/workspace/beta"),
+      runStatus: "completed" as const, recentArtifactPaths: ["reports/question-report.md"] },
+  ];
+  const overview = renderToStaticMarkup(React.createElement(ProjectOverview, {
+    project, goals, goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onViewArchivedGoals: () => {},
+  }));
+  const sidebar = renderToStaticMarkup(React.createElement(ProjectList, {
+    selectedProjectId: project.projectId, projects: [project], registryError: null, onRefreshRegistry: () => {},
+    currentView: "project", selectedGoals: goals,
+  }));
+  for (const html of [overview, sidebar]) {
+    assert.match(html, />Needs input</);
+    assert.match(html, />Awaiting approval</);
+    assert.match(html, />Failed</);
+  }
+  assert.match(overview, />Finished</);
+  assert.match(overview, />question-report\.md</);
+  assert.match(overview, /datetime="2026-12-03T10:00:00.000Z"/i);
+  assert.match(overview, />beta</);
+});

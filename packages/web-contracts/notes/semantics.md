@@ -12,8 +12,8 @@
 | unknown / openObject | 任意 JSON 与开放对象的边界策略；未知字段剥离并产生有界诊断，载荷深度独立于生成结构预算。 | [Web 传输契约](../README.md) | [模块说明](./overview.md) |
 | 跨字段不变量 | 结构解析后执行的 Activity 页与实时事件结构、交互摘要、Trajectory 详情、指标数值与终态摘要关系检查。 | [Web 传输契约](../README.md) | [不变量目录](../src/invariants) |
 | UTF-16 文本上限 | wire 文本按 UTF-16 code unit 计数的唯一实现。 | [Web 传输契约](../README.md) | [utf16.ts](../src/invariants/utf16.ts) |
-| BrowserGoalList | Goal 列表响应信封：可读取摘要与无法读取的历史 Goal 数量。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
-| BrowserGoalSessionState | 只含当前 Run 状态的窄会话 DTO；消息、步骤和阶段历史明确由 Activity 提供。`continuation` 由后端投影普通消息续接可用性，浏览器不得自行推断来源或结算状态。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
+| BrowserGoalList | Goal 列表响应信封：可读取摘要与无法读取的历史 Goal 数量；摘要可含确认的等待原因与有界历史产物路径样例。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
+| BrowserGoalSessionState | 窄会话 DTO 含当前 Run 状态、步数、历史 Run 总数，不内嵌消息、步骤或阶段历史。`continuation` 由后端投影普通消息续接可用性，浏览器不得自行推断来源或结算状态。 | [Web 传输契约](../README.md) | [Session DTO](../src/session.ts) |
 | BrowserSessionInputCommand | 会话输入 wire 命令；恢复可携带未知副作用确认，队列删除与 Steer 来源转换绑定客户端读取的队列修订。具体 Web 入口可限制支持的命令子集。 | [Web 传输契约](../README.md) | [输入命令 DTO](../src/session-input.ts)、[Goal Server Trigger 端口](../../../apps/goal-server/src/browser-session-port.ts) |
 | BrowserActivityPage | 固定水位的白名单 Activity 页；含最多 100 个原子项、双向 cursor 和未加载首尾范围。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |
 | BrowserActivityMessageItem.purpose | 必填的助手消息用途：过程、最终答复或公开通知；用户消息省略。仅同阶段的过程正文携带阶段身份。 | [Web 传输契约](../README.md) | [Activity DTO](../src/activity.ts) |

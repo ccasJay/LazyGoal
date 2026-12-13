@@ -136,10 +136,6 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
   const currentProject = registry.projects?.find(project => project.projectId === selectedProjectId) ?? null;
   const app = useGoalBoardApp(!isDesktopRuntime() || currentProject?.state === "opened");
   const { refreshGoals } = app;
-  useEffect(() => {
-    // 打开搜索时读取一份当前项目摘要，捕获未选中 Goal 的恢复或中断。不轮询或逐条读详情。
-    if (searchMode === "all") void refreshGoals();
-  }, [searchMode, refreshGoals]);
   const setup = currentProject === null ? null : folderSetupAction(currentProject);
   const [overviewTarget, setOverviewTarget] = useState<Extract<ProjectIntent, { kind: "overview" }>["target"] | "goals" | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -151,6 +147,13 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
     conversation: conversationAvailable,
     architecture: architectureAvailable,
   });
+  const showingGoalLists = searchMode === "all" || (currentProject?.state === "opened" && activeView === "project");
+  const previouslyShowingGoalLists = useRef(showingGoalLists);
+  useEffect(() => {
+    // 只在重新进入 Goal 列表时刷新；首次加载由 useGoals 负责。
+    if (showingGoalLists && !previouslyShowingGoalLists.current) void refreshGoals();
+    previouslyShowingGoalLists.current = showingGoalLists;
+  }, [showingGoalLists, refreshGoals]);
   const scopeBlock = currentProject === null ? undefined : selectGoalScopeBlock({
     project: currentProject,
     ...(app.activeGoal?.execution?.workspace === undefined ? {} : { workspace: app.activeGoal.execution.workspace }),
