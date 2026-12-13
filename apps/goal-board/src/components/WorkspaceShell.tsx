@@ -1,3 +1,4 @@
+import type { createQuestionDrafts } from "../question-drafts";
 import { Button } from "./ui/button";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Activity, AlertCircle, ChevronRight, Code2, FolderTree, GitBranch, Info, ListChecks, ListTree, Maximize2, MessageSquare, Minimize2, Network, PanelLeft, PanelsTopLeft, Search, Settings, SquarePen, Wifi, WifiOff, X } from "lucide-react";
@@ -74,9 +75,11 @@ type ColumnSizing = { frame: string; widths: NonNullable<DockPreference["widths"
  * {@link useProjectRegistry} 读取，项目名称与目录展示都来自该结果。切换项目会重建本组件，
  * 因此会话流、指标轮询与界面状态按项目重新建立。
  */
-export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDrafts }: {
+export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory, fileEditorDrafts }: {
   /** 跨项目、跨视图保留但不持久化到磁盘的跟进草稿。 */
   followUpDrafts: ReturnType<typeof createFollowUpDrafts>;
+  /** 当前窗口的待答问卷草稿，与普通跟进消息分开保存。 */
+  questionDrafts: ReturnType<typeof createQuestionDrafts>;
   /** 不含文档正文和签名的宿主内标签记忆。 */
   mainTabsMemory: ReturnType<typeof createMainTabsMemory>;
   /** 在原文件作用域下保留窗口内未写盘内容。 */
@@ -145,6 +148,9 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
   const [openError, setOpenError] = useState<string | null>(null);
   const settingsReturnTarget = useRef<HTMLElement | null>(null);
   const { session, sessionTab, setSessionTab, setTrajectoryTarget } = app.sessionContextValue;
+  useEffect(() => {
+    if (selectedProjectId !== null && session !== null) questionDrafts.reconcile(selectedProjectId, session);
+  }, [questionDrafts, selectedProjectId, session]);
   const conversationAvailable = app.sessionVisible;
   const architectureAvailable = app.activeGoal !== undefined;
   const activeView = resolveWorkspaceView(view, {
@@ -934,7 +940,7 @@ export function WorkspaceShell({ followUpDrafts, mainTabsMemory, fileEditorDraft
                         })} manageBusyId={app.manageBusyId} visibleTab={visibleSessionTab}
                         detailsTarget={visibleDetails ? detailsTarget : null} trajectoryMount={trajectoryMount} planMount={planMount}
                         onOpenTrajectory={target => openInspection("Trajectory", target)} onOpenPlan={() => openInspection("Plan")}
-                        projectId={selectedProjectId ?? ""} followUpDrafts={followUpDrafts}
+                        projectId={selectedProjectId ?? ""} followUpDrafts={followUpDrafts} questionDrafts={questionDrafts}
                         onOpenProviderSettings={input => { settingsReturnTarget.current = input; setSettingsOpen(true); }}
                         scopeBlock={scopeBlock} onManageFolders={openOverview}
                         onReopenProject={currentProject === null ? undefined : async () => {
