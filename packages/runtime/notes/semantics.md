@@ -93,3 +93,7 @@
 | supervisor 轨迹事实 | 提升与卸任各写一条 `supervisor_promoted` / `supervisor_released` 事实，与快照在同一次提交写入。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[GoalCoordinator](../src/goal-coordinator.ts) |
 | Spec Writing Run | 带 `purpose: "spec"` 的可恢复写作 Run；只读业务工具、受限系统工具与草案提交。 | [Goal Runtime](../README.md) | [概览](overview.md#spec-writing-run) |
 | 草案产物引用 | `RunState.specArtifact` 记录提交身份、feature、摘要与字节数；只随完成终态提交并复制到归档记录。 | [Goal Runtime](../README.md) | [领域契约](../src/domain.ts)、[Runner](../src/runner.ts) |
+
+## 明确的 Goal 测试要求
+
+[测试要求与直接命令规则](../src/goal-verification.ts)从用户原文识别测试指令，不从最后回复或 Run 状态推断通过。作为可核对凭据的命令限 `node --test` 与简单相对目标；其他测试指令可提示补全，不启动额外 Decide 或测试。

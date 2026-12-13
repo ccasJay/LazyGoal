@@ -7,6 +7,7 @@ import {
     createBrowserArchitectureRoutes,
     createBrowserGoalArchitectureRoutes,
     createBrowserGoalFiles,
+    createBrowserGoalVerificationRoutes,
     createBrowserModelInputRoutes,
     createBrowserRunArtifactRoutes,
     createBrowserRunChangeRoutes,
@@ -81,6 +82,14 @@ export function createDesktopProjectReadRoutes(
     });
     return [
         { prefix: "/api", routes: files.routes },
+        {
+            prefix: "/",
+            routes: createBrowserGoalVerificationRoutes(
+                dependencies.workspaceGoalStore,
+                dependencies.workspaceTrajectoryStore,
+                dependencies.goalFileRoot,
+            ),
+        },
         {
             prefix: "/",
             routes: createBrowserRunChangeRoutes(

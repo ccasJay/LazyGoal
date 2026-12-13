@@ -11,6 +11,14 @@ export {
     isContextRetrievalProtocol,
 } from "./domain";
 export type { FileChangeRef } from "../../tool-core/src/index";
+export {
+    parseNodeTestInvocation,
+    readGoalVerificationRequests,
+    readNodeTestCounts,
+    type GoalVerificationRequest,
+    type NodeTestCounts,
+    type NodeTestInvocation,
+} from "./goal-verification";
 export type { Trigger, TriggerActor, TriggerTarget } from "./trigger";
 export {
     createInitialRunStage,
