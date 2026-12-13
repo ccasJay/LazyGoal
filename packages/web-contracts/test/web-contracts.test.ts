@@ -178,6 +178,15 @@ test("Activity 与窄状态 wire guards 接受有界安全 DTO 并拒绝原始�
         actionGroups: [],
     };
     assert.equal(isBrowserActivityPage(page), true);
+    const withSummary = (netChanges: unknown) => ({ ...page, runs: [{ ...page.runs[0], status: "completed", netChanges }] });
+    for (const summary of [{ status: "complete", fileCount: 0 }, { status: "partial", fileCount: 128 },
+        { status: "partial" }, { status: "unavailable" }]) {
+        assert.equal(browserActivityPageBinding.read(withSummary(summary), "reject").ok, true);
+    }
+    for (const summary of [{ status: "complete" }, { status: "complete", fileCount: -1 }, { status: "complete", fileCount: 0.5 },
+        { status: "complete", fileCount: 129 }, { status: "partial", fileCount: 0 }, { status: "unavailable", fileCount: 0 }]) {
+        assert.equal(browserActivityPageBinding.read(withSummary(summary), "reject").ok, false);
+    }
     const stageContext = { runId: "run-1", stageId: "stage-1", revision: 1, status: "accepted",
         firstSequence: 1, lastSequence: 2, completeWithinPage: false };
     assert.equal(isBrowserActivityPage({ ...page, stages: [{ ...stageContext, target: "x".repeat(1_000) }] }), true);

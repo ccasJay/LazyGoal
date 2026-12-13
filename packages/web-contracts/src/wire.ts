@@ -919,6 +919,23 @@ export interface BrowserActivityRunContext {
     readonly queuedStart?: true;
     /** 已结算 Run 由文件工具成功写入且未删除的执行目录相对路径。文件动作仍需复核当前文件。 */
     readonly artifactPaths?: readonly string[];
+    /** 与审阅清单同一终态水位的净变更。只计有连续版本记录的路径（含删除）；不完整时不报零。 */
+    readonly netChanges?:
+        | {
+            readonly status: "complete";
+            /** @asType integer
+             * @minimum 0
+             * @maximum 128 */
+            readonly fileCount: number;
+        }
+        | {
+            readonly status: "partial";
+            /** @asType integer
+             * @minimum 1
+             * @maximum 128 */
+            readonly fileCount?: number;
+        }
+        | { readonly status: "unavailable" };
 }
 
 /** 固定 Activity 窗口中单个 Run 的消息和轨迹上界。 */

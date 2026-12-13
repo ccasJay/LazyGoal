@@ -600,7 +600,7 @@ export function SessionTimeline({
         const content = <>
           {rows}
           {expanded && artifactGoalId !== undefined && isTerminalRun(run.status) && (
-            <RunArtifacts goalId={artifactGoalId} runId={run.runId} runNumber={run.position.runOrder + 1} paths={run.artifactPaths} />
+            <RunArtifacts goalId={artifactGoalId} run={run} />
           )}
         </>;
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>

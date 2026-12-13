@@ -54,7 +54,7 @@ Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用
 
 ## 控制协议
 
-Activity 的问卷通知携带公开交互身份，供界面关联当前待答表单。Run 上下文可携带排队启动标记和从已提交工具结果提取的产物相对路径。
+Activity 的问卷通知携带公开交互身份，供界面关联当前待答表单。Run 上下文可携带排队启动标记和从已提交工具结果提取的产物相对路径。终态水位内的 `netChanges` 与产物列表分开，只披露审阅范围和有版本证据的净变更文件数（包括删除，最多 128 个）。仅在记录完整时允许零；范围不完整且无可核实项时省略数量，不可用时仅传状态。
 
 Goal Board 的全部 Goal／Workspace 变更命令使用同一 [`BrowserControlIntentCommand`](../src/wire.ts)：`intentId` 是客户端控制身份，`session_input` 与 `create_session` 复用既有 `inputId`，其余命令按 Goal、Run、revision 或资源身份寻址。命令入口返回 [`BrowserControlReceipt`](../src/wire.ts)，明确区分 `accepted`、`existing`、`rejected` 与 `unknown`；同步提交类命令在受理即完成，`create_session`、`session_input` 停在受理态等待应用事实，只读 `action_review` 只报告预检结果。[`BrowserControlIntentResult`](../src/wire.ts) 以与命令一致的 `kind` 标记成功结果，消费方按命令类型读取唯一的 `result`，不从字段形状猜测命令种类。
 
