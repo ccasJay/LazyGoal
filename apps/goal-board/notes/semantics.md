@@ -46,6 +46,7 @@
 | SessionTimeline | 按服务端 Run 内位置合并稳定来源身份，单列呈现消息、活动事实、Run 边界与终态；实时正文在同来源位置就地更新；停流后按原顺序折叠，正式回答只来自后端的答复消息。 | [Goal Board](../README.md) | [投影](../src/session-timeline.ts)、[视图](../src/components/SessionTimeline.tsx) |
 | 固定 Activity 页 | 有界正文／安全活动读取带固定水位和 cursor；打开后自动预取更早页（5,000 项预算），超出预算后滚动到顶部继续读取。 | [浏览器服务边界](../../../packages/browser/README.md) | [Activity API](../../../packages/browser/src/browser-goal-routes.ts)、[页面说明](./overview.md) |
 | 输出速率展示 | 显示已结束模型调用的端到端输出速率；在调用完成事实更新后刷新。 | [Goal Board](../README.md) | [模块说明](./overview.md) |
+| 问卷草稿 | 仅在当前窗口内按项目、Goal、Run 和问卷引用保留题号与两种回答内容；恢复不提交，决定已保存或问卷失效后清除。 | [Goal Board](../README.md) | [问卷草稿](../src/question-drafts.ts) |
 | Desktop 问答浮层 | 等待时持续显示在输入区上方，左右翻页保留逐题草稿，自填框保持可见。逐题提交要求全部问题已回答。 | [Goal Board](../README.md) | [问答容器](../src/interaction-panel.tsx) |
 | 交互区域 | 按已提交等待种类分派的统一决定区：结构化问答导航与审阅、工具能力与期限审批、未知结果恢复。 | [Goal Board](../README.md) | [InteractionRegion](../src/interaction-panel.tsx) |
 | 交互提交状态 | 从控制意图派生的展示阶段（编辑、提交中、待核验、已受理、失效）；冻结身份只用于核验与原身份重试，不再维护第二份状态机。 | [Goal Board](../README.md) | [interaction-state.ts](../src/interaction-state.ts)、[控制 reducer](../src/control/reducer.ts) |

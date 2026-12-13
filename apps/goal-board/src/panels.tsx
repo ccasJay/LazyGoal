@@ -1,3 +1,4 @@
+import { questionDraftKey, type createQuestionDrafts } from "./question-drafts";
 import { Button } from "./components/ui/button";
 import { Label } from "./components/ui/label";
 import { DeleteGoalButton } from "./components/DeleteGoalButton";
@@ -186,13 +187,15 @@ export function GoalDetails({
  * @returns 对应问题、任务审批或 Action 审批视图；没有交互等待时返回 `null`。
  * @example
  * ```tsx
- * <WaitingInteraction session={goalState} busy={false} stopping={false} stopOutcomeUnknown={false}
+ * <WaitingInteraction session={goalState} projectId={projectId} questionDrafts={questionDrafts} busy={false} stopping={false} stopOutcomeUnknown={false}
  *   questionPopover={false} control={control} onInterrupt={interrupt} onRefreshSession={refresh}
  *   onDecisionAccepted={recordDecision} />
  * ```
  */
 export function WaitingInteraction({
   session,
+  projectId,
+  questionDrafts,
   busy,
   stopping,
   stopOutcomeUnknown,
@@ -203,6 +206,8 @@ export function WaitingInteraction({
   onDecisionAccepted,
 }: {
   session: BrowserGoalSessionState;
+  projectId: string;
+  questionDrafts: ReturnType<typeof createQuestionDrafts>;
   busy: boolean;
   stopping: boolean;
   stopOutcomeUnknown: boolean;
@@ -220,7 +225,9 @@ export function WaitingInteraction({
     case "question":
       return (
         <QuestionInteractionRegion
-          key={`${view.runId}:${view.interactionId}`}
+          key={questionDraftKey(view)}
+          projectId={projectId}
+          questionDrafts={questionDrafts}
           view={view}
           chrome={chrome}
           popover={questionPopover}

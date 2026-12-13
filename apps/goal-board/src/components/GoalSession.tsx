@@ -1,3 +1,4 @@
+import type { createQuestionDrafts } from "../question-drafts";
 import { Button } from "./ui/button";
 import { createPortal } from "react-dom";
 import { BrowserApiError, browserApi } from "../api";
@@ -86,6 +87,7 @@ export function GoalSession({
   onOpenPlan,
   projectId,
   followUpDrafts,
+  questionDrafts,
   onReopenProject,
   onReconnectLive,
 }: {
@@ -131,6 +133,8 @@ export function GoalSession({
   projectId: string;
   /** 应用窗口持有的跟进草稿。 */
   followUpDrafts: ReturnType<typeof createFollowUpDrafts>;
+  /** 当前窗口的待答问卷草稿，与普通跟进消息分开保存。 */
+  questionDrafts: ReturnType<typeof createQuestionDrafts>;
   /** 显式重新打开项目；后端拒绝时保留已读取的数据。 */
   onReopenProject?: () => Promise<void>;
   /** 按当前 Goal 视图重新订阅实时事件。 */
@@ -366,6 +370,8 @@ export function GoalSession({
     <div className="dock-waiting-target" data-dock-waiting tabIndex={-1}>
     <WaitingInteraction
       session={session}
+      projectId={projectId}
+      questionDrafts={questionDrafts}
       busy={commandBusy || stopPreventsDecisions || !connection.allowsNewDecisions || sessionError !== null}
       stopping={stopFacts.stopping || stopFacts.runtimeStopping}
       stopOutcomeUnknown={stopFacts.outcomeUnknown}
