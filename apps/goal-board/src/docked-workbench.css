@@ -131,10 +131,12 @@
 .docked-app .architecture-controls { gap: 2px; }
 .docked-app .architecture-arrows-toggle[aria-pressed="true"] { background: var(--accent-selected); color: var(--accent-selected-ink); }
 .docked-app .architecture-zoom-value { display: inline-block; min-width: 30px; }
-.docked-app .architecture-body { grid-template-columns: minmax(0, 1fr) minmax(204px, 29%); grid-template-rows: minmax(0, 1fr); }
+.docked-app .architecture-body[data-details-open="true"] { grid-template-columns: minmax(0, 1fr) minmax(204px, 29%); grid-template-rows: minmax(0, 1fr); }
+.docked-app .architecture-inspector-toggle > svg { transform: none; }
 .docked-app .architecture-details { border-inline-start: var(--border-width) solid var(--line); border-block-start: 0; }
 @container dock-architecture (max-width: 575px) {
-  .docked-app .architecture-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, .6fr); }
+  .docked-app .architecture-body[data-details-open="true"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, .6fr); }
+  .docked-app .architecture-inspector-toggle > svg { transform: rotate(90deg); }
   .docked-app .architecture-details { border-inline-start: 0; border-block-start: var(--border-width) solid var(--line); }
 }
 @container dock-architecture (max-width: 710px) {
