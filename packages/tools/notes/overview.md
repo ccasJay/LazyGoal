@@ -18,7 +18,7 @@
 
 `scannedFiles` 统计尝试过的候选文件，不等于读完的文件数。仅当 `truncated=false` 时，空结果才表示本次可搜索范围内没有匹配。部分结果没有游标，`partialReasons` 区分命中数、结果字节、目录深度、目录项、文件数、读取字节、耗时、单文件大小和条目不可用。可缩小目录以节省扫描额度，或收窄查询以减少命中。`oversizedFiles` 汇总因超过 256 KiB 而跳过的候选文件数，不公开跳过的路径或内容；缩小目录不能改变单文件上限。已知候选文件且获准读取时，可用 `read_file` 按行核对。
 
-Bash 仍保留原有工作目录、输出、超时、Seatbelt 边界和 bundled `rg` 解析，正文搜索无需先运行 Shell 诊断。
+[Bash](../src/bash.ts) 声明中英文运行测试和执行命令的发现别名，由 [Runtime](../../runtime/src/tool-discovery.ts) 在已授权范围内匹配；不改变工作目录、输出、超时、Seatbelt 边界和 bundled `rg` 解析，正文搜索无需先运行 Shell 诊断。
 
 ## 网页工具
 
