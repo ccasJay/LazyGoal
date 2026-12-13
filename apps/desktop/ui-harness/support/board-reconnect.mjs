@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { rename, writeFile } from "node:fs/promises";
 
 import modelScenario from "./model-scenario.cjs";
 import { waitFor } from "./processes.mjs";
@@ -268,15 +268,46 @@ export function reconnectDiagnostics({ evidence, mode, middleVisibleWhenLinked, 
   };
 }
 
+/** 只保存探针实际读到的状态与计数，不保存文本、请求头、URL 或身份。 */
+function reconnectEvidence({ mode, status, phase, observed, originalRunId }) {
+  const witness = observed?.witness;
+  return {
+    schemaVersion: 1, scenario: "board-sse-reconnect", fixtureVersion: 1, mode, status, phase,
+    observation: observed ? {
+      connection: observed.connection,
+      opened: observed.opened, active: observed.active, gatedRetries: observed.blocked,
+      cutAt: observed.cutAt, releasedAt: observed.releasedAt, linkedAt: observed.linkedAt,
+      visibleRuns: observed.runIds.length, visibleAnswers: observed.answers.length,
+      witness: witness ? {
+        status: witness.status, result: witness.result, toolEvents: witness.tools,
+        textCharacters: witness.text.length,
+        sameRun: originalRunId === undefined ? null : witness.runId === originalRunId,
+      } : null,
+    } : null,
+  };
+}
+
 /** 依次放行三个固定帧，所有阶段等待可核对的网络、界面或落盘证据。 */
-export async function runBoardReconnect({ fixture, projectId, evaluate, createGoal, snapshot, reportPath, mode, capture }) {
+export async function runBoardReconnect({ fixture, projectId, evaluate, createGoal, snapshot, reportPath, evidencePath, mode, capture }) {
   const replay = modelScenario.createReconnectModelScenario(fixture);
   const [first, middle, last] = fixture.frames;
   const prefix = first.text + middle.text;
   const expected = prefix + last.text;
-  let id;
+  let id, originalRunId, observed;
+  let phase = "install-probe";
+  let installed = false;
   const command = (kind, args) => evaluate(boardReconnectCommand, { kind, id, ...args });
-  const read = () => command("read");
+  const read = async () => {
+    observed = await command("read");
+    return observed;
+  };
+  async function saveEvidence(status) {
+    if (evidencePath === undefined) return;
+    const partial = evidencePath + ".partial";
+    const data = reconnectEvidence({ mode, status, phase, observed, originalRunId });
+    await writeFile(partial, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
+    await rename(partial, evidencePath);
+  }
   const wait = (predicate, message, timeoutMs = 12_000) => waitFor(async () => {
     replay.assertHealthy();
     const data = await read();
@@ -284,29 +315,39 @@ export async function runBoardReconnect({ fixture, projectId, evaluate, createGo
     return predicate(data);
   }, { timeoutMs, message });
 
-  await evaluate(installBoardReconnectProbe, projectId);
   try {
+    await evaluate(installBoardReconnectProbe, projectId);
+    installed = true;
+    phase = "create-goal";
     id = await createGoal(fixture);
     assert.ok(id, "Goal creation must return the new Goal identity");
+    phase = "initial-subscription";
     await wait(data => data.connection === "linked" && data.opened === 1 && replay.accepted("stream"),
       "The Board must open its first real SSE and the one model stream must start.");
+    phase = "witness-sync";
     await command("watch", { fullText: expected });
     await wait(data => data.witness?.status === "running", "The witness must sync to the running Goal.");
     const initial = await read();
     const runId = initial.witness.runId;
     assert.ok(runId);
+    originalRunId = runId;
     const firstSnapshot = await snapshot(id);
     assert.equal(firstSnapshot.definition.title, fixture.title);
     assert.equal(firstSnapshot.state.run.id, runId);
 
+    phase = "first-frame";
     await writeFile(first.release, "");
     await wait(data => data.partial.length === 1 && data.partial[0] === first.text &&
       data.witness?.text === first.text && data.stopVisible, "The first half must be visibly streamed before the drop.");
     await capture?.("before-cut");
 
+    // 先落盘已确认的首帧，再开始浏览器计时；计时段内不写诊断文件。
+    await saveEvidence("running");
+    phase = "disconnect";
     await command("cut");
     await wait(data => data.connection === "reconnecting" && data.active === 0 && data.blocked > 0,
       "The opened Board SSE must be aborted and its retry gated.");
+    phase = "middle-frame";
     await writeFile(middle.release, "");
     await wait(data => data.witness?.text === prefix, "The original Run must emit the middle frame during the gap.");
     const gap = await read();
@@ -314,6 +355,7 @@ export async function runBoardReconnect({ fixture, projectId, evaluate, createGo
     assert.equal(replay.outcome("stream"), undefined, "The model stream must remain active during the gap.");
     await capture?.("during-gap");
 
+    phase = "relink";
     await command("allow");
     await wait(data => data.connection === "linked" && data.opened === gap.opened + 1,
       "The actual Board retry must receive a fresh authoritative sync.");
@@ -327,6 +369,7 @@ export async function runBoardReconnect({ fixture, projectId, evaluate, createGo
     const middleVisibleWhenLinked = linked.rendered.includes(middle.text.trim());
     await capture?.("relinked");
 
+    phase = "terminal-answer";
     await writeFile(last.release, "");
     await wait(data => data.witness?.status === "completed" && data.status === "Finished" && data.answers.length > 0 && data.partial.length === 0,
     "The witness and Board must finish and replace transient text with the committed answer.");
@@ -343,13 +386,22 @@ export async function runBoardReconnect({ fixture, projectId, evaluate, createGo
       persistedAnswers: committed.state.messages.filter(message =>
         message.role === "assistant" && message.purpose === "answer").length,
     };
+    phase = "write-sample";
     const report = reconnectDiagnostics({ evidence: final, mode, middleVisibleWhenLinked, receipts });
     if (reportPath !== undefined) await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
+    phase = "complete";
+    await saveEvidence("verified");
     return report;
+  } catch (error) {
+    // 原始失败由 WDIO 记录；证据文件无法写入时，不以写盘异常覆盖原始失败。
+    await saveEvidence("failed").catch(() => {});
+    throw error;
   } finally {
     // 放行缺失 gate 后再退出，避免失败时留下挂起测试模型或监听器。
-    try {
-      await Promise.all(fixture.frames.map(frame => writeFile(frame.release, "", { flag: "a" })));
-    } finally { await command("restore"); }
+    if (installed) {
+      try {
+        await Promise.all(fixture.frames.map(frame => writeFile(frame.release, "", { flag: "a" })));
+      } finally { await command("restore"); }
+    }
   }
 }

@@ -35,6 +35,7 @@ it("recovers one running Board subscription and persists its answer", async () =
     },
     snapshot: async id => JSON.parse(await readFile(join(goalPath, Buffer.from(id).toString("base64url"), "snapshot.json"), "utf8")),
     reportPath: join(required("UI_HARNESS_ARTIFACTS"), "board-sse-reconnect.json"),
+    evidencePath: join(required("UI_HARNESS_ARTIFACTS"), "board-sse-reconnect-evidence.json"),
     mode: "macos-native-wdio",
   });
   await ui.quitApp();

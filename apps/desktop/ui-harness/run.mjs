@@ -12,9 +12,9 @@ import { reserveNative } from "./session/lease.mjs";
 
 const preloadPath = join(harnessRoot, "support", "scripted-stream.cjs");
 
-export async function runHarness({ reuseBundle = false, boardReconnectOnly = false, expectedBundle } = {}) {
+export async function runHarness({ reuseBundle = false, boardReconnectOnly = false, expectedBundle, artifactsDirectory } = {}) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const artifacts = join(harnessRoot, ".artifacts", stamp);
+  const artifacts = artifactsDirectory ?? join(harnessRoot, ".artifacts", stamp);
   const reportPath = join(artifacts, "report.json");
   const releaseNative = await reserveNative();
   try {
@@ -40,7 +40,10 @@ export async function runHarness({ reuseBundle = false, boardReconnectOnly = fal
       if (expectedBundle !== undefined && (
         previousBuild?.builtAt !== expectedBundle.builtAt ||
         previousBuild?.headSha !== expectedBundle.headSha
-      )) throw new Error("The benchmark bundle changed between samples.");
+      )) {
+        report.failureCode = "bundle-changed";
+        throw new Error("The benchmark bundle changed between samples.");
+      }
       workspace = await createWorkspace(artifacts, { includeBoardReconnect: boardReconnectOnly });
       if (reuseBundle) {
         await reuseExistingBundle(previousBuild);
