@@ -578,6 +578,8 @@ type ToolResultMetadata = {
     readonly readOnly?: boolean;
     /** 仅本次尝试已核验的写入；不代表该工具的全部副作用。 */
     readonly fileChanges?: readonly FileChangeRef[];
+    /** 仅供同一 Run 核验写前解析失败是否仍适用；不含补丁、路径或文件正文。 */
+    readonly prewriteFailureKey?: string;
 };
 
 type DraftForPayload<P extends TrajectoryEventPayload> =
@@ -1913,10 +1915,20 @@ export function recordsFileChanges(toolId: unknown): boolean {
 }
 
 function assertToolResultMetadata(event: Record<string, unknown>): void {
-    const { readOnly, fileChanges } = event;
-    if (readOnly === undefined && fileChanges === undefined) return;
+    const { readOnly, fileChanges, prewriteFailureKey } = event;
+    if (readOnly === undefined && fileChanges === undefined && prewriteFailureKey === undefined) return;
     if (event.eventType !== "tool_finished" || (readOnly !== undefined && typeof readOnly !== "boolean")) {
         throw new TrajectoryProtocolError("Invalid tool result metadata");
+    }
+    if (prewriteFailureKey !== undefined) {
+        if (readOnly !== false || fileChanges !== undefined
+            || typeof prewriteFailureKey !== "string" || !/^[a-f0-9]{64}$/u.test(prewriteFailureKey)
+            || !isRecord(event.payload) || event.payload.toolId !== "apply_patch"
+            || !isRecord(event.payload.observation) || event.payload.observation.kind !== "failure"
+            || event.payload.observation.code !== "PATCH_PARSE_FAILED"
+            || event.payload.observation.retryable !== false || event.payload.observation.details !== undefined) {
+            throw new TrajectoryProtocolError("Invalid tool_finished prewrite failure key");
+        }
     }
     if (fileChanges === undefined) return;
     if (readOnly || !isRecord(event.payload) || !recordsFileChanges(event.payload.toolId)

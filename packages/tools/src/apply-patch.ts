@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { lstat, mkdir, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import * as diff from "diff";
 
 import type {
@@ -24,6 +24,7 @@ import { invalidInput } from "./internal/invalid-input";
 import { markWorkspaceModified } from "./internal/workspace-version";
 import {
     createWorkspaceSandbox,
+    withVerifiedWorkspaceEntry,
     type WorkspaceSandbox,
 } from "../../sandbox/src/index";
 
@@ -120,6 +121,35 @@ function normalizePatchTargetPath(p: string): string {
     return p.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
 }
 
+function parseFailure(reason: string): ToolObservation {
+    return {
+        kind: "failure",
+        code: "PATCH_PARSE_FAILED",
+        retryable: false,
+        message: [
+            reason,
+            "Use a unified diff or Git diff, not a *** Begin Patch block. Correct the headers and hunk ranges before retrying.",
+            "Example:", "--- a/example.txt", "+++ b/example.txt", "@@ -1 +1 @@", "-old", "+new",
+        ].join("\n"),
+    };
+}
+
+// 只提取写前失败的目标线索，不把不受支持的格式转换为可执行补丁。
+function failureTargets(patch: string): Set<string> | undefined {
+    const paths = new Set<string>();
+    for (const line of patch.split(/\r?\n/u)) {
+        const block = /^\*\*\* (?:(?:Update|Add|Delete) File|Move to): (.+)$/u.exec(line);
+        const header = /^(?:---|\+\+\+) ([^\t]+)(?:\t.*)?$/u.exec(line);
+        if (block === null && header === null) continue;
+        const path = block?.[1] ?? stripGitPrefix(header?.[1]);
+        if (path === undefined || path === "/dev/null") continue;
+        if (path.startsWith('"')) return undefined;
+        paths.add(normalizePatchTargetPath(path));
+        if (paths.size > APPLY_PATCH_MAX_FILES) return undefined;
+    }
+    return paths.size === 0 ? undefined : paths;
+}
+
 /**
  * 在指定工作区应用严格校验的多文件 unified / Git 补丁的工具。
  *
@@ -152,6 +182,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
     readonly replayPolicy = "manual" as const;
 
     private readonly workspaceRoot: string;
+    private readonly additionalRoots: readonly string[];
     private readonly sandbox: WorkspaceSandbox;
     private readonly beginFileChange: BeginFileChange | undefined;
 
@@ -166,6 +197,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
             throw new Error("workspaceRoot must be non-empty");
         }
         this.workspaceRoot = resolve(workspaceRoot);
+        this.additionalRoots = [...(options?.additionalRoots ?? [])];
         this.sandbox = createWorkspaceSandbox(this.workspaceRoot, {
             ...options,
             outsideMessage: (path) => `Target path outside workspace: ${path}`,
@@ -182,6 +214,47 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
         return { ok: true };
     }
 
+    /**
+     * 仅为写入前的格式错误核验目标版本。只取主执行根内可确认的普通文件元数据，
+     * 不读取正文；目标缺失与文件存在分开记录，无法安全核验则不阻止再次尝试。
+     */
+    async prewriteFailureVersion(
+        input: ApplyPatchInput,
+        failure: Extract<ToolObservation, { kind: "failure" }>,
+        control?: ExecutionControl,
+    ): Promise<string | undefined> {
+        if (failure.code !== "PATCH_PARSE_FAILED" || failure.retryable || failure.details !== undefined) return undefined;
+        const targets = failureTargets(input.patch);
+        if (targets === undefined) return undefined;
+        try {
+            const info = await lstat(this.workspaceRoot, { bigint: true });
+            if (!info.isDirectory()) return undefined;
+            const { dev, ino } = info;
+            const path = await realpath(this.workspaceRoot);
+            const digest = createHash("sha256").update(JSON.stringify([
+                this.workspaceRoot, this.additionalRoots, path, String(dev), String(ino),
+            ]));
+            for (const target of targets) {
+                throwIfAborted(control);
+                if (this.sandbox.validateRelativePath(target) !== undefined) return undefined;
+                try {
+                    const name = isAbsolute(target) ? relative(this.workspaceRoot, target) : target;
+                    const version = await withVerifiedWorkspaceEntry({ path, dev, ino }, name, false, async ({ stats }) =>
+                        [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].map(String));
+                    digest.update(JSON.stringify([target, version]));
+                } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+                    digest.update(JSON.stringify([target, null]));
+                }
+            }
+            return digest.digest("hex");
+        } catch (error) {
+            if (isExecutionAbortedError(error)) throw error;
+            throwIfAborted(control);
+            return undefined;
+        }
+    }
+
     async execute(
         request: ToolExecutionRequest<ApplyPatchInput>,
         control?: ExecutionControl,
@@ -192,22 +265,12 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
         let parsedPatches: ParsedFilePatch[];
         try {
             parsedPatches = diff.parsePatch(input.patch);
-        } catch (error) {
-            return {
-                kind: "failure",
-                code: "PATCH_PARSE_FAILED",
-                message: `Failed to parse patch: ${error instanceof Error ? error.message : String(error)}`,
-                retryable: false,
-            };
+        } catch {
+            return parseFailure("Could not parse the patch.");
         }
 
         if (parsedPatches.length === 0) {
-            return {
-                kind: "failure",
-                code: "PATCH_PARSE_FAILED",
-                message: "No valid file diffs found in patch.",
-                retryable: false,
-            };
+            return parseFailure("No valid file diffs found in patch.");
         }
 
         if (parsedPatches.length > APPLY_PATCH_MAX_FILES) {
@@ -248,12 +311,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
             const rawNew = stripGitPrefix(filePatch.newFileName);
 
             if (rawOld === undefined && rawNew === undefined) {
-                return {
-                    kind: "failure",
-                    code: "PATCH_PARSE_FAILED",
-                    message: "Diff header missing file names.",
-                    retryable: false,
-                };
+                return parseFailure("Diff header missing file names.");
             }
 
             const isCreate = (filePatch as any).isCreate === true || rawOld === "/dev/null";
