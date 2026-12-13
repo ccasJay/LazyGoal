@@ -377,19 +377,22 @@ export function createBrowserTrajectoryRoutes(
 }
 
 function runList(goal: Goal): BrowserTrajectoryRun[] {
+    const completed = goal.state.completedRuns ?? [];
     return [
         {
             runId: goal.state.run.id,
+            runOrder: completed.length,
             status: goal.state.run.status,
             current: true,
             committedThroughSequence: goal.state.run.committedThroughSequence ?? 0,
         },
-        ...(goal.state.completedRuns ?? []).slice().reverse().map((run) => ({
+        ...completed.map((run, runOrder) => ({
             runId: run.runId,
+            runOrder,
             status: run.status,
             current: false,
             committedThroughSequence: run.committedThroughSequence ?? 0,
-        })),
+        })).reverse(),
     ];
 }
 
@@ -427,6 +430,10 @@ function resolveWatermark(goal: Goal, runId: string, requested: string | null): 
 }
 
 function entry(summary: TrajectoryEventSummary): BrowserTrajectoryEntry {
+    // 只保存原始事件名的索引不区分纠错与续写，不能用旧预览或计数推断拒绝。
+    const neutralTitle = summary.title !== summary.eventType ? undefined
+        : summary.eventType === "model_repair_attempt_started" ? "Model request"
+            : summary.eventType === "model_repair_feedback_recorded" ? "Model response feedback" : undefined;
     return {
         eventId: summary.eventId,
         sequence: summary.sequence,
@@ -439,9 +446,9 @@ function entry(summary: TrajectoryEventSummary): BrowserTrajectoryEntry {
         ...(summary.programId === undefined ? {} : { programId: summary.programId }),
         ...(summary.callIndex === undefined ? {} : { callIndex: summary.callIndex }),
         ...(summary.parentActionId === undefined ? {} : { parentActionId: summary.parentActionId }),
-        title: summary.title,
-        preview: summary.preview,
-        previewTruncated: summary.previewTruncated,
+        title: neutralTitle ?? summary.title,
+        preview: neutralTitle === undefined ? summary.preview : summary.modelStage ?? "",
+        previewTruncated: neutralTitle === undefined && summary.previewTruncated,
         ...(summary.inputPreview === undefined ? {} : { inputPreview: summary.inputPreview }),
         ...(summary.resultPreview === undefined ? {} : { resultPreview: summary.resultPreview }),
         ...(summary.modelCallId === undefined ? {} : { modelCallId: summary.modelCallId }),

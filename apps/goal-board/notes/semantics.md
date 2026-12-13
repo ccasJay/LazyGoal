@@ -103,9 +103,10 @@
 | Provider 动作端点 | 查询未保存或已保存连接的在线模型与测试已保存连接；设置页复用该查询自动发现或浏览模型，绑定剥离未声明字段并记录不含值的诊断，不写入设置文件。 | [Goal Board](../README.md) | [浏览器 API](../src/api.ts)、[Provider 模型绑定](../../../packages/web-contracts/src/generated/provider-models-binding.ts) |
 | 轨迹概览轨道 | 50px 三轨 Sequence／Time 投影；始终填满可视宽度，Sequence 滚轮缩放不低于 Fit，右键平移、拖拽选择范围，Compact 只收窄事件标记。 | [Goal Board](../README.md) | [TrajectoryTimeline](../src/trajectory-timeline.tsx)、[投影](../src/trajectory-timeline-model.ts) |
 | 轨迹查询水位与游标 | 窗口身份（Goal、Run、分类、范围、执行单元、刷新代次）变化时重置为单页并忽略遗留游标；游标请求沿用已显示窗口的 `committedThroughSequence`，游标由服务端签发并绑定 Run、水位与过滤，客户端不改写可见边界。 | [Goal Board](../README.md) | [分页读取](../src/hooks/useTrajectoryPages.ts)、[请求描述](../src/trajectory-page-request.ts)、[窗口合并](../src/trajectory-page-window.ts) |
-| Run 目录分页 | Run 选择器首屏读取 100 条，`More runs` 按 offset 追加；不一次性拉取全部历史 Run。 | [Goal Board](../README.md) | [Trajectory](../src/trajectory.tsx) |
+| Run 目录分页 | Run 选择器首屏读取 100 条，`More runs` 按 offset 追加；编号来自 `runOrder + 1`，不按目录长度推算，目录外的选中项从事件页补入。 | [Goal Board](../README.md) | [Trajectory](../src/trajectory.tsx) |
 | 轨迹时间线聚合 | 头部已提交事件总数与类型分布取自服务端 timeline 聚合，不受当前事件页限制；概览轨道仍只覆盖当前事件页。 | [Goal Board](../README.md) | [Trajectory](../src/trajectory.tsx)、[轨迹 API](../src/api.ts) |
 | Prompt 记录 | 模型输入按调用折叠为一条记录，消息正文只在模型输入检查器中展开，不进入主事件流。 | [Goal Board](../README.md) | [TrajectoryRecords](../src/trajectory-records.tsx) |
+| 输出纠错展示 | 首次、续写和仅计数变化不推断纠错。仅在已加载窗口内以明确反馈事件 ID、阶段与执行单元关联拒绝详情。 | [Goal Board](../README.md) | [轨迹展示](../src/trajectory-presentation.ts)、[事件检查器](../src/trajectory-event-inspector.tsx) |
 | 轨迹展示 Step | 列表和详情共享当前已加载事件的展示归组；筛选和未验证相邻的分页缺口不推断，归组不改写记录的 Step。 | [Goal Board](../README.md) | [展示投影](../src/trajectory-display-step.ts)、[轨迹详情](../src/trajectory-event-inspector.tsx) |
 | 选中 Goal 指标 | 选中 Goal 时先读取一次累计指标，随后由指标 SSE 更新；流已产生的快照不被初始读取覆盖，删除 Goal 会移除本地指标。 | [Goal Board](../README.md) | [Goal 读取](../src/hooks/useGoals.ts) |
 | 轨迹详情覆盖层 | 窄屏下详情覆盖记录列表，列表保持全宽；切换事件时旧详情立即隐藏且旧请求取消；相邻事件导航保留检查器焦点与页签偏好，直接选择事件回到 Summary。Trajectory 自身不渲染输入区，Chat 可独立显示。 | [Goal Board](../README.md) | [详情读取](../src/hooks/useTrajectoryEventDetail.ts)、[事件检查器](../src/trajectory-event-inspector.tsx)、[样式](../src/trajectory.css) |

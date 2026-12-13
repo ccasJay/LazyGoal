@@ -30,9 +30,9 @@ function stage(eventType: string, sequence: number): SessionTimelineEntry {
     ...(eventType === "run_stage_declared" ? { stageTarget: "Verify the implementation" } : {}) };
 }
 
-function render(items: readonly SessionTimelineEntry[], options: { showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; earlierActivityFailed?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean; livePreviews?: readonly LiveTextBlock[]; currentRunPresent?: boolean } = {}) {
+function render(items: readonly SessionTimelineEntry[], options: { currentRunId?: string; showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; earlierActivityFailed?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean; livePreviews?: readonly LiveTextBlock[]; currentRunPresent?: boolean } = {}) {
   return renderToStaticMarkup(<SessionTimeline projection={{ items, stages: options.stages ?? [], actionGroups: options.actionGroups ?? [] }}
-    currentRunId="run-1" runStatus={options.waiting ? "waiting" : options.running ? "running" : "completed"} olderAvailable={options.olderAvailable ?? false}
+    currentRunId={options.currentRunId ?? "run-1"} runStatus={options.waiting ? "waiting" : options.running ? "running" : "completed"} olderAvailable={options.olderAvailable ?? false}
     loadingEarlier={options.loadingEarlier ?? false} earlierActivityFailed={options.earlierActivityFailed}
     showExecutionFacts={options.showExecutionFacts ?? true} streamConnected brandMark="/logo.svg" supervisor={options.supervisor ?? false}
     livePreviews={options.livePreviews} currentRunPresent={options.currentRunPresent}
@@ -409,11 +409,12 @@ test("multi-run continuation renders symmetric collapsible run headers and hides
     { kind: "fact", itemId: "fact:input-2", runId: "run-2", eventType: "session_input_applied", title: "Queued input applied", position: pos("run-2", 1, 1) },
     { kind: "message", itemId: "msg:u2", presentationKey: "msg:u2", runId: "run-2", role: "user", content: "Follow-up question", position: pos("run-2", 1, 2, "message") },
     { kind: "message", itemId: "msg:a2", presentationKey: "msg:a2", runId: "run-2", role: "assistant", purpose: "answer", content: "Follow-up answer", position: pos("run-2", 1, 3, "message") },
-  ]);
+  ], { currentRunId: "run-2" });
 
-  assert.equal((html.match(/timeline-run-summary/g) ?? []).length, 2);
-  assert.match(html, /Run 1/);
-  assert.match(html, /Run 2/);
+  assert.equal((html.match(/aria-current="true"/g) ?? []).length, 1);
+  const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  assert.match(text, /Run 1 Finished/);
+  assert.match(text, /Run 2 Current Finished/);
   assert.doesNotMatch(html, /Queued input applied/);
   assert.match(html, /Follow-up question/);
   assert.match(html, /Follow-up answer/);

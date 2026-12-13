@@ -193,6 +193,7 @@ export function projectTrajectoryEventSummary(
     event: TrajectoryEvent,
     relations: TrajectoryEventSummaryRelations = {},
 ): TrajectoryEventSummary {
+    let title: string = event.eventType;
     let preview = canonicalJson(event.payload);
     if (event.eventType === "decision_received") {
         const decision = event.payload.decision;
@@ -205,7 +206,11 @@ export function projectTrajectoryEventSummary(
     if (event.eventType === "goal_created") preview = event.payload.intent;
     if (event.eventType === "tool_attempt_started") preview = `Tool attempt ${event.payload.attempt}`;
     if (event.eventType === "execution_error") preview = `${event.payload.code}: ${event.payload.message}`;
-    if (event.eventType === "model_repair_feedback_recorded") {
+    if (event.eventType === "model_repair_feedback_recorded" && event.payload.feedback.code === "NO_USABLE_RESULT") {
+        title = "Continuation needed";
+        preview = `${event.payload.stage}: The response did not advance this step.`;
+    } else if (event.eventType === "model_repair_feedback_recorded") {
+        title = "Output rejected";
         preview = `${event.payload.stage} rejected: ${event.payload.feedback.issues.slice(0, 3).map(issue => {
             const path = issue.path.join(".").replace(/^result\.action\./, "") || "response";
             return issue.code === "missing_field" ? `${path} is required`
@@ -218,9 +223,9 @@ export function projectTrajectoryEventSummary(
         preview = event.payload.sections.map(section => section.content).join("\n") || "No dynamic context updates";
     }
     if (event.eventType === "model_repair_attempt_started") {
-        preview = event.payload.attempt === 1
-            ? `${event.payload.stage}, Model request 1`
-            : `${event.payload.stage}, Output retry ${event.payload.attempt}`;
+        const { stage, attempt, outputRetry } = event.payload;
+        title = outputRetry === undefined ? "Model request" : "Output retry";
+        preview = `${stage}, Attempt ${attempt}${outputRetry === undefined ? "" : ": " + outputRetry.code}`;
     }
     if (event.eventType === "context_epoch_closed") preview = "Context epoch closed";
     if (event.eventType === "memory_patch_accepted") preview = "Working memory updated";
@@ -267,7 +272,7 @@ export function projectTrajectoryEventSummary(
         ...(relation.programId === undefined ? {} : { programId: relation.programId }),
         ...(event.callIndex === undefined ? {} : { callIndex: event.callIndex }),
         ...(parentActionId === undefined ? {} : { parentActionId }),
-        title: toolId === undefined ? event.eventType : `${event.eventType}: ${toolId}`,
+        title: toolId === undefined ? title : `${title}: ${toolId}`,
         preview: preview.slice(0, 800),
         previewTruncated: preview.length > 800,
         ...(inputPreview === undefined ? {} : { inputPreview: inputPreview.slice(0, 400) }),

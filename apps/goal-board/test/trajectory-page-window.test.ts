@@ -9,7 +9,7 @@ function page(first: number, last: number, total = 350): BrowserTrajectoryPage {
     eventType: "run_started", category: "lifecycle", title: "Run started", preview: "", previewTruncated: false,
   }));
   return {
-    goalId: "goal", run: { runId: "run", status: "completed", current: true, committedThroughSequence: total },
+    goalId: "goal", run: { runId: "run", status: "completed", current: true, runOrder: 0, committedThroughSequence: total },
     entries, total, committedCount: total, committedThroughSequence: total,
     previousCursor: first === 1 ? null : `cursor-before-${first}`,
     nextCursor: last === total ? null : `cursor-after-${last}`, locatedSequence: null,

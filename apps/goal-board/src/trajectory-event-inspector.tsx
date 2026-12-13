@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { ArrowLeft, ArrowRight, Copy, X } from "lucide-react";
-import type { BrowserTrajectoryDetail, BrowserTrajectoryEntry } from "../../../packages/web-contracts/src/index";
+import type { BrowserModelRepairFeedbackRecordedPayload, BrowserTrajectoryDetail, BrowserTrajectoryEntry } from "../../../packages/web-contracts/src/index";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
@@ -40,6 +40,7 @@ export function TrajectoryEventInspector({
   onPrevious,
   onNext,
   onInspectInput,
+  onViewRejection,
   onClose,
   onCopy,
 }: {
@@ -59,6 +60,7 @@ export function TrajectoryEventInspector({
   readonly onPrevious: () => void;
   readonly onNext: () => void;
   readonly onInspectInput: (input: ModelInputSelection) => void;
+  readonly onViewRejection?: () => void;
   readonly onClose: () => void;
   readonly onCopy: () => void;
 }) {
@@ -90,6 +92,7 @@ export function TrajectoryEventInspector({
         detail={detail}
         displaySteps={displaySteps}
         outsideFilter={outsideFilter}
+        onViewRejection={onViewRejection}
       />
       <Tabs className="tr-detail-tabs-region" value={activeTab} onValueChange={onTabChange}>
         <TabsList className="tr-detail-tabs" aria-label="Event detail tabs">
@@ -142,7 +145,8 @@ function InspectorNavigation({ selectedIndex, entryCount, onPrevious, onNext, on
   );
 }
 
-function EventContext({ selectedEntry, detail, displaySteps, outsideFilter }: {
+function EventContext({ selectedEntry, detail, displaySteps, outsideFilter, onViewRejection }: {
+  readonly onViewRejection?: () => void;
   readonly selectedEntry: BrowserTrajectoryEntry | undefined;
   readonly detail: BrowserTrajectoryDetail | null;
   readonly displaySteps: ReadonlyMap<number, number>;
@@ -160,6 +164,7 @@ function EventContext({ selectedEntry, detail, displaySteps, outsideFilter }: {
         <div><span>Step</span><strong>{trajectoryStepLabel(selectedEntry, displaySteps)}</strong></div>
         <div><span>Kind</span><strong>{selectedEntry?.category ?? "Event"}</strong></div>
         <div><span>Status</span><strong>{eventStatus(detail, selectedEntry)}</strong></div>
+        {onViewRejection && <div><span>Feedback</span><Button variant="link" size="sm" className="h-auto p-0" onClick={onViewRejection}>View rejection</Button></div>}
       </div>
     </>
   );
@@ -193,17 +198,23 @@ function availableDetailTabs(detail: BrowserTrajectoryDetail | null): readonly s
 const failedTrajectoryEventTypes = new Set([
   "execution_error",
   "run_failed",
-  "model_repair_feedback_recorded",
 ]);
 
 const eventStatusLabels = new Map([
   ["tool_started", "Started"],
-  ["model_repair_attempt_started", "Attempt"],
+  ["model_repair_attempt_started", "Started"],
   ["run_completed", "Finished"],
 ]);
 
+function isContinuationFeedback(event: BrowserTrajectoryDetail["event"]) {
+  return (event.payload as unknown as BrowserModelRepairFeedbackRecordedPayload).feedback.code === "NO_USABLE_RESULT";
+}
+
 function eventStatus(detail: BrowserTrajectoryDetail | null, entry: BrowserTrajectoryEntry | undefined): string {
   const eventType = detail?.event.eventType;
+  if (detail?.event.eventType === "model_repair_feedback_recorded") {
+    return isContinuationFeedback(detail.event) ? "Recorded" : "Failed";
+  }
   if (eventType !== undefined && failedTrajectoryEventTypes.has(eventType)) return "Failed";
   if (detail?.observationConfirmed) return "Observation committed";
   return eventStatusLabels.get(entry?.eventType ?? "") ?? "Recorded";
@@ -216,7 +227,6 @@ function inspectionTitle(entry: BrowserTrajectoryEntry | undefined, detail: Brow
 }
 
 const detailTitleLabels = new Map([
-  ["model_repair_feedback_recorded", "Output rejected"],
   ["think_requested", "Think requested"],
   ["think_completed", "Think completed"],
   ["execution_error", "Execution stopped"],
@@ -224,14 +234,13 @@ const detailTitleLabels = new Map([
 ]);
 
 function detailTitle(event: BrowserTrajectoryDetail["event"]): string {
+  if (event.eventType === "model_repair_feedback_recorded") {
+    return isContinuationFeedback(event) ? "Continuation needed" : "Output rejected";
+  }
   if (event.eventType === "model_repair_attempt_started") {
-    return attemptTitle((event.payload as Readonly<Record<string, unknown>>).attempt);
+    return event.payload.outputRetry === undefined ? "Model request" : "Output retry";
   }
   return detailTitleLabels.get(event.eventType) ?? event.eventType;
-}
-
-function attemptTitle(attempt: unknown): string {
-  return attempt === 1 ? "Model request" : "Output retry";
 }
 
 function DetailStateContent({ state, activeTab, selectedEntry, selectedModelCallId, onInspectInput }: {

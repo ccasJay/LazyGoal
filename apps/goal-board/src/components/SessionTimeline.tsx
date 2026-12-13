@@ -566,7 +566,7 @@ export function SessionTimeline({
         const terminal = entries.find(entry => entry.kind === "terminal");
         const showHeaderDetail = !expanded || terminal?.detail === undefined;
         const detail = terminal?.detail ?? run.detail;
-        const runResult = detail?.message ?? runResultLabel(run, currentRunId);
+        const runResult = detail?.message ?? (run.status === "failed" ? "Failure reason unavailable" : undefined);
         const chip = runStatusChip(run.runId, run.status, { id: currentRunId, status: runStatus, interrupted: currentRunInterrupted });
         const runLive = expanded && run.runId === currentRunId
           ? unpositionedLive.filter((entry) => entry.runId === run.runId)
@@ -606,9 +606,10 @@ export function SessionTimeline({
         return <div className="timeline-run-block" id={`timeline-run-${encodeURIComponent(run.runId)}`} key={run.runId} data-run-id={run.runId}>
           <Collapsible open={expanded} onOpenChange={open => setExpandedRuns(current => new Map(current).set(run.runId, open))}>
             <div className="timeline-run-header">
-              <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", chip.state)} data-item-id={run.itemId}>
+              <CollapsibleTrigger asChild><Button variant="ghost" className={cn("timeline-run-summary", chip.state)} data-item-id={run.itemId} aria-current={run.runId === currentRunId ? "true" : undefined}>
                 <ChevronRight data-icon="inline-start" className={cn(expanded && "rotate-90")} />
                 <strong>Run {run.position.runOrder + 1}</strong>
+                {run.runId === currentRunId && <span className="text-muted-foreground">Current</span>}
                 <span className={`timeline-run-status ui-chip ${chip.tone}`}><RunStatusIcon status={chip.state} />{chip.label}</span>
                 {run.queuedStart && <span className="timeline-run-result">Started from queue</span>}
                 {showHeaderDetail && runResult !== undefined && <span className="timeline-run-result">{runResult}</span>}
@@ -1716,13 +1717,4 @@ function interactionLabel(kind: string): string {
   if (kind === "question") return "Question awaiting your response";
   if (kind === "action_recovery") return "Action result awaiting your decision";
   return "Action awaiting your approval";
-}
-
-function runResultLabel(
-  run: Extract<SessionTimelineEntry, { kind: "run" }>,
-  currentRunId: string,
-): string | undefined {
-  if (run.status === "failed") return "Failure reason unavailable";
-  if (run.status === "completed" || run.status === "cancelled") return undefined;
-  return run.runId === currentRunId ? "Current run" : undefined;
 }

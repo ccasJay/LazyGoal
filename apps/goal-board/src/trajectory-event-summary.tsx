@@ -21,6 +21,13 @@ export function EventSummary({ event }: { event: BrowserTrajectoryDetail["event"
   }
   if (payload.type === "model_repair_feedback_recorded") {
     const feedbackPayload = payload as unknown as BrowserModelRepairFeedbackRecordedPayload;
+    if (feedbackPayload.feedback.code === "NO_USABLE_RESULT") {
+      return <section className="tr-feedback-summary" aria-label="Continuation feedback">
+        <p>The response did not advance this step. A continuation was needed.</p>
+        <dl><div><dt>Stage</dt><dd>{feedbackPayload.stage}</dd></div><div><dt>Reason</dt><dd>{feedbackPayload.feedback.code}</dd></div></dl>
+        <p className="tr-summary-note">View Raw for the complete saved event.</p>
+      </section>;
+    }
     return <section className="tr-feedback-summary" aria-label="Output validation issues">
       <p>{feedbackPayload.stage} attempt {feedbackPayload.attempt} was rejected before execution.</p>
       <ul className="tr-validation-issues" data-selection-content tabIndex={-1}>{feedbackPayload.feedback.issues.map((issue, index) => <li key={index}>
@@ -35,7 +42,11 @@ export function EventSummary({ event }: { event: BrowserTrajectoryDetail["event"
     const attemptPayload = payload as unknown as BrowserModelRepairAttemptStartedPayload;
     return <section className="tr-feedback-summary" aria-label="Model attempt">
       <p>{attemptPayload.stage ?? "model"} attempt {attemptPayload.attempt} started. Output validation and the next decision are recorded in later events.</p>
-      <dl><div><dt>Stage</dt><dd>{attemptPayload.stage ?? "Unavailable"}</dd></div><div><dt>Attempt</dt><dd>{attemptPayload.attempt}</dd></div></dl>
+      <dl>
+        <div><dt>Stage</dt><dd>{attemptPayload.stage ?? "Unavailable"}</dd></div>
+        <div><dt>Attempt</dt><dd>{attemptPayload.attempt}</dd></div>
+        {attemptPayload.outputRetry && <div><dt>Reason</dt><dd>{attemptPayload.outputRetry.code}</dd></div>}
+      </dl>
       <p className="tr-summary-note">View Raw for the complete saved event.</p>
     </section>;
   }

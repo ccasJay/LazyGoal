@@ -3764,6 +3764,7 @@ class RunExecutor {
         stage: ModelContextStage,
         inputBoundary: PendingThink["inputBoundary"],
         thinkRequestId: string | undefined,
+        feedback: RuntimeFeedback | undefined,
         control?: ExecutionControl,
     ): Promise<{ readonly goal: Goal; readonly pending: PendingModelRepair }> {
         const previous = goal.state.run.pendingModelRepair;
@@ -3790,6 +3791,13 @@ class RunExecutor {
         if (this.trajectoryStore === undefined) {
             throw new RunnerExecutionError("INVALID_AGENT_DECISION", "Model output correction requires a Trajectory store");
         }
+        // 恢复可重复使用旧反馈，续写可沿用尝试序号。只有紧接上次协议拒绝的调用是输出纠错。
+        const outputRetry = previous?.latestFailureClass === "protocol"
+            && previous.latestFeedbackEventId !== undefined
+            && feedback !== undefined && !isNonAdvancingFeedback(feedback)
+            && feedback.attempt === previous.attemptsStarted
+            ? { feedbackEventId: previous.latestFeedbackEventId, code: feedback.code }
+            : undefined;
         const draft: TrajectoryEventDraft = {
             goalId: goal.id,
             runId: goal.state.run.id,
@@ -3801,6 +3809,7 @@ class RunExecutor {
                 type: "model_repair_attempt_started",
                 stage,
                 attempt,
+                ...(outputRetry === undefined ? {} : { outputRetry }),
                 inputBoundary,
                 ...(thinkRequestId === undefined ? {} : { thinkRequestId }),
             },
@@ -4131,6 +4140,7 @@ class RunExecutor {
                 stage,
                 inputBoundary,
                 thinkRequestId,
+                feedback,
                 control,
             );
             currentGoal = started.goal;

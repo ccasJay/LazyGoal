@@ -38,6 +38,8 @@ Activity 助手消息必须携带 `process`、`answer` 或 `notice` 用途；用
 
 本包定义 Browser HTTP 命令、Session 投影和 SSE 事件的传输形状。[Session DTO](../src/session.ts) 与 [命令 DTO](../src/command.ts) 面向 Web 边界；包含内部阶段分组（`BrowserRunStageGroup`）和步骤归属身份。交互视图种类固定为 `question`、`action_approval` 与 `action_recovery`，每类只携带自己的身份字段与允许的决定子集。Browser 包提供路由和投影，Goal Board 只渲染接收到的视图。
 
+轨迹目录、事件页和执行单元页共用 `BrowserTrajectoryRun.runOrder`：同一 Goal 内从零起，与 Activity 一致，独立于目录的分页顺序。模型阶段请求详情仅在明确纠错时携带 `outputRetry`，包含反馈事件 ID 与原因码；首次请求和续写没有该字段。
+
 轨迹查询 DTO 把可见边界显式放到 wire 上：`BrowserTrajectoryPage` 携带服务端确定的 `committedThroughSequence` 与不透明游标，`BrowserExecutionUnitPage` 只包含显式归属该执行单元的事件，`BrowserTrajectoryTimeline` 提供固定水位的事件计数、时间范围与分桶类型分布。游标是字符串，不由前端解析或拼接；列表、详情、单元与时间线必须在同一水位下读取。详情额外携带 `BrowserTrajectoryCorrelation`、关联序号组与 `BrowserTrajectoryPayloadReference`，大型载荷按引用单独读取。全文搜索不在 wire 上提供。
 
 `BrowserProgramActivityDetail` 是同一水位内按需读取的程序预览，不加入 Activity 页或实时流。正文带明确截断标记；子调用仅携带确切序号、工具名、状态及白名单摘要，并区分未知关联、未完整记录和已确认零条。

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { BrowserTrajectoryEntry, BrowserModelInputSummary } from "../../../packages/web-contracts/src/index";
 import { browserApi } from "./api";
 import type { ModelInputSelection } from "./model-input-inspector";
-import { requestResult } from "./trajectory-presentation";
+import { feedbackTone, requestResult } from "./trajectory-presentation";
 import { isEventMatched } from "./trajectory-event-filter";
 
 /** 读取轨迹输入摘要并发出选择请求；详情选择及互斥关系由父组件持有。 */
@@ -59,7 +59,7 @@ export function TrajectoryRecords({ goalId, runId, entries, displaySteps, unveri
     if (entry.eventType === "tool_finished" && entries.some(start => start.eventType === "tool_started" && start.actionId === entry.actionId)) continue;
     rows.push({ id: entry.eventId, text: eventLabel(entry),
       time: entry.occurredAt, step: displaySteps.get(entry.sequence), entry, input: entry.inputPreview, result: entry.resultPreview,
-      request: entry.eventType === "decision_received" || entry.eventType === "think_completed" || rejectedCalls.has(entry.sequence), promptCallId: rejectedCalls.get(entry.sequence)?.callId, status: entry.eventType === "model_repair_feedback_recorded" || entry.eventType === "execution_error" ? "rejected" : undefined });
+      request: entry.eventType === "decision_received" || entry.eventType === "think_completed" || rejectedCalls.has(entry.sequence), promptCallId: rejectedCalls.get(entry.sequence)?.callId, status: entry.eventType === "model_repair_feedback_recorded" ? feedbackTone(entry) : entry.eventType === "execution_error" ? "rejected" : undefined });
   }
   const events = rows.filter(row => row.entry !== undefined);
   const inputs = rows.filter(row => row.call !== undefined);

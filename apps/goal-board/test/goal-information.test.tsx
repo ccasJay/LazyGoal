@@ -32,6 +32,7 @@ test("Goal details show the current confirmed Run and its exact counts while pre
   };
   const waitingHtml = details(waiting);
   assert.match(waitingHtml, /Needs input/);
+  assert.match(visibleText(waitingHtml), /Current Run Run 1\b/);
   assert.match(action(waitingHtml, "Archive goal"), /\sdisabled=""/);
   const settling: BrowserControlSnapshot = {
     goal: { ...waiting.goal, runStatus: "completed", currentRunStepCount: 2 },
@@ -56,7 +57,8 @@ test("Goal details show the current confirmed Run and its exact counts while pre
     goal: { ...waiting.goal, currentRunId: "run-2", runStatus: "running", currentRunStepCount: 0, earlierRunCount: 1 },
     session: { ...waiting.session, runId: "run-2", runStatus: "running", messages: { count: 5, recent: [] } },
   });
-  assert.match(visibleText(nextRun), /Current Run run-2\b/);
+  assert.match(visibleText(nextRun), /Current Run Run 2\b/);
+  assert.match(visibleText(nextRun), /Run ID run-2\b/);
   assert.match(visibleText(nextRun), /Runtime steps 0\b/);
   assert.match(visibleText(nextRun), /Earlier Runs 1\b/);
   assert.match(visibleText(nextRun), /Saved messages 5\b/);

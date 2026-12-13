@@ -76,6 +76,7 @@
 | 批次顺序执行 | 一次 Decide 返回的多个业务 Action 按模型返回顺序逐个暂存与执行。 | [Runtime](../README.md) | [Runner](../src/runner.ts) |
 | 批次恢复点 | `pendingAction` 与 `pendingActionBatch` 共同构成"从第一个未产生结果的 Action 继续"的指针；程序开始检查点与消费队首共用同一次提交。 | [Runtime](../README.md) | [Goal 领域模型](../src/domain.ts)、[Runner](../src/runner.ts) |
 | 导航恢复 | 每个 `(goalId, runId)` 按自身提交水位恢复历史阶段与 notes；读取失败或非零水位缺少边界时显式失败并停止依赖该导航的模型推进。 | [Goal Runtime](../README.md) | [恢复读取边界](../src/run-recovery-reader.ts)、[Runner](../src/runner.ts) |
+| 输出纠错证据 | `outputRetry` 指向上一尝试的已提交协议反馈；`attempt` 不是失败次数，`NO_USABLE_RESULT` 属于不推进反馈。 | [Runtime](../README.md) | [Runner](../src/runner.ts)、[轨迹摘要](../src/trajectory-query.ts) |
 | 不推进类预算 | 零调用正文与无可用结果的独立有界计数，与协议类纠错预算互不占用。 | [Runtime](../README.md) | [Runner](../src/runner.ts) |
 | 审批参数修订 | 审批者可为同一工具提交最终参数版本；原请求引用与最终 canonical 参数一并冻结，获批后不可再编辑。 | [Goal Runtime](../README.md) | [审批修订规则](../src/action-approval.ts) |
 | Tool Policy 审批 | `require_approval` 在沙箱边界放行或既有豁免前生成 `tool` 审批；档位 `deny` 仍优先。 | [Goal Runtime](../README.md) | [Runner 授权](../src/runner.ts) |
