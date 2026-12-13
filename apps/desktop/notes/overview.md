@@ -82,7 +82,7 @@ Linux 预览包用同一 sidecar 资源布局与独立下载校验的 x64 Node�
 
 测试构建额外注册两个命令：`ui_harness_project_directory` 读取 `LAZYGOAL_UI_HARNESS_PROJECT_FILE` 指定的目录，替代原生目录选择器；`ui_harness_quit` 调用 `AppHandle::exit(0)`，复用 Cmd+Q 的关闭路径。`LAZYGOAL_DESKTOP_LOG_DIR` 在该 feature 下覆盖 sidecar 日志目录，使每轮日志留在产物目录。
 
-WebdriverIO 以 embedded 方式启动 `.app/Contents/MacOS/lazygoal-desktop`，通过 `TAURI_WEBDRIVER_PORT` 连接内嵌 WebDriver 服务。入口负责构建、临时 Home 与项目准备、运行用例和进程清理。固定回归的截图按 WebView 可视区保存，去除嵌入式驱动可能附加的底部背景。窗口操作与断言见 [UI 验收说明](../README.md#ui-验收webdriverio)。脚本化模型通过 `NODE_OPTIONS=--require` 注入 sidecar 与执行子进程，流式场景通过释放标记控制响应时序。
+WebdriverIO 以 embedded 方式启动 `.app/Contents/MacOS/lazygoal-desktop`，通过 `TAURI_WEBDRIVER_PORT` 连接内嵌 WebDriver 服务。入口负责构建、临时 Home 与项目准备、运行用例和进程清理。固定回归的截图按 WebView 可视区保存，去除嵌入式驱动可能附加的底部背景。窗口操作与断言见 [UI 验收说明](../README.md#ui-验收webdriverio)。脚本化模型通过 `NODE_OPTIONS=--require` 注入 sidecar 与执行子进程，流式场景通过释放标记控制响应时序。[Steer 固定用例](../ui-harness/support/model-scenario.cjs) 使用专用夹具模型，分别核对标题、首段流和续接请求；临时收据只记录步骤及结局，不记录请求正文。
 
 固定的 `wdio run` 用例在断言结束后退出；[WDIO Session](../README.md#wdio-session) 保持同一测试窗口，让外部 Agent 操作一步、读取新画面，再决定下一步。默认使用离线夹具，显式选择真实模型场景时只将指定 Mistral 连接复制到临时 Home。逐帧采样只说明实际捕获时刻的画面。测试会话对当前可编辑的 textarea 一次替换字面文本并派发输入事件，键盘动作单独发送；此桥仅运行在隔离的验收工具中，不加入正式应用。
 
@@ -99,5 +99,5 @@ Linux 预览的 WDIO 独立入口使用外部 `tauri-driver` 和 `WebKitWebDrive
 - Tauri Rust crate 与 `@tauri-apps/api` 固定在 2.12.x：当前 `tauri-plugin-dialog` 依赖的 `tauri-utils` 尚不支持 2.13，升级需要两者同步。
 - 目录选择通过 `dialog:allow-open` 权限暴露给主窗口；原生能力不延伸到其他页面源。
 - 关窗不终止应用的行为尚未自动化验证；Cmd+Q 路径已实测（CLOSED、无残留进程）。
-- UI harness 的自动断言覆盖流式状态与最终已提交正文，不单独断言瞬时正文预览；测试构建与正式包使用不同标识和产物目录。
+- UI harness 的 Steer 固定用例等待瞬时正文出现后才提交引导指令，并核对同一 Run 的落盘终答；测试构建与正式包使用不同标识和产物目录。
 - 完整桌面交互与 Provider 仅覆盖 macOS；Windows 的页面源与路径差异未处理。
