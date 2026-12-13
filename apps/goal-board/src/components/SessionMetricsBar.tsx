@@ -39,10 +39,9 @@ export function SessionMetricsDetails({ metrics, section, runStatus }: {
         {runStatus && <><dt>Current run</dt><dd>{runStatus}</dd></>}
         <dt>End-to-end output rate</dt>
         <dd>{metrics.tokensPerSecond === null ? "Unavailable" : `${metricSpeed(metrics.tokensPerSecond)} tok/s`}</dd>
-        <dt>Calls measured for rate</dt>
+        <dt>Rate coverage</dt>
         <dd>{count(metrics.throughputMeasuredCalls)} measured, {count(metrics.throughputExcludedCalls)} excluded</dd>
       </dl>
-      <p className="metrics-note">Rate includes request waiting time, not just generation.</p>
     </>;
   }
 
@@ -56,13 +55,12 @@ export function SessionMetricsDetails({ metrics, section, runStatus }: {
       <dl className="metrics-details">
         <dt>Latest settled usage</dt>
         <dd>{usage ? contextPercent(usage.usedPercent) : "Unavailable"}</dd>
+        {usage && <><dt>Usage source</dt><dd>{usage.estimated ? "Estimated" : "Provider"}</dd></>}
         <dt>Window capacity</dt>
         <dd>{capacity ? `${count(capacity.capacityTokens)} tok` : "Unknown"}</dd>
         {capacity && <><dt>Limit source</dt><dd>{capacity.source === "configured" ? "Configured limit" : "Model capacity"}</dd></>}
       </dl>
-      {usage
-        ? <p className="metrics-note">{usage.estimated ? "Estimated from the request." : "Based on provider-reported usage."} Not accumulated across runs.</p>
-        : capacity && <p className="metrics-note">No settled usage for this model.</p>}
+      {!usage && capacity && <p className="metrics-note">No settled usage for this model.</p>}
     </>;
   }
 

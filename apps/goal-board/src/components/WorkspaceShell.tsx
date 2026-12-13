@@ -1000,7 +1000,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                     <div className="main-tab-content">
                       <section className="main-empty ui-empty" hidden={activeTab !== undefined} aria-label="Goal overview" tabIndex={-1} ref={mainEmpty}>
                         <h2>{app.activeGoal ? goalDisplayTitle(app.activeGoal) : "New goal"}</h2>
-                        <p>{filesScope ? "Open a file, Architecture, or Trajectory." : "Open Chat to continue."}</p>
+                        {!filesScope && <p>Open Chat to continue.</p>}
                         <div className="dock-actions">
                           {filesScope && focusControl("main", "Main Work Area")}
                           {filesScope ? <>

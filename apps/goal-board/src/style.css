@@ -730,7 +730,6 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .exemption-panel { margin-top: 20px; padding-top: 17px; border-top: var(--border-width) solid var(--line); }
 .exemption-panel .panel-heading { margin-bottom: 8px; }
 .exemption-panel h3 { display: flex; align-items: center; gap: 6px; }
-.exemption-intro { margin: 0 0 10px; color: var(--muted); font-size: var(--font-size-xs); line-height: 1.6; }
 .exemption-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
 .exemption-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px; border: var(--border-width) solid var(--line); border-radius: var(--radius-small); background: var(--panel); }
 .exemption-copy { display: grid; min-width: 0; gap: 4px; }
@@ -742,9 +741,8 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .goal-delete-panel { display: flex; align-items: center; justify-content: space-between; gap: 15px; flex-wrap: wrap; margin-top: 20px; padding: 18px 0; border-top: var(--border-width) solid var(--line); }
 .goal-record-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
 .goal-delete-panel strong { font-size: var(--font-size-xs); font-weight: 550; }
-.goal-delete-panel p { margin: 5px 0 0; color: var(--muted); font-size: var(--font-size-xs); line-height: 1.5; }
-.goal-delete-panel button { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 8px 10px; border: var(--border-width) solid var(--danger-border); border-radius: var(--radius-control); color: var(--danger); font-size: var(--font-size-xs); }
-.goal-delete-panel button.goal-archive-action { border-color: var(--line); color: var(--text-secondary); }
+.goal-record-actions button { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 8px 10px; border: var(--border-width) solid var(--danger-border); border-radius: var(--radius-control); color: var(--danger); font-size: var(--font-size-xs); }
+.goal-record-actions button.goal-archive-action { border-color: var(--line); color: var(--text-secondary); }
 .destructive-confirm { background: var(--danger-soft); color: var(--danger); }
 .destructive-confirm:hover { background: var(--danger-soft); color: var(--danger); }
 @media (max-width: 560px) {

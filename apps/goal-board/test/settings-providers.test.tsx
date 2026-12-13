@@ -216,7 +216,8 @@ test("creating from a protocol shows the chosen protocol and requires its endpoi
   />);
   assert.match(html, /Add provider/);
   assert.match(html, /OpenAI compatible/);
-  assert.match(html, /Required\. The API base URL/);
+  assert.match(html, /<input(?=[^>]*type="url")(?=[^>]*required)[^>]*>/);
+  assert.match(html, /<label[^>]*>Endpoint<\/label>/);
   assert.match(html, /placeholder="https:\/\/api\.example\.com\/v1"/);
 
   const preset = await render(<ProviderEditor
@@ -246,7 +247,7 @@ test("creating from a protocol shows the chosen protocol and requires its endpoi
     onCancel={noop}
   />);
   assert.match(anthropic, /Anthropic/);
-  assert.doesNotMatch(anthropic, /Endpoint override|Required\. The API base URL/);
+  assert.doesNotMatch(anthropic, /Endpoint override|type="url"/);
 
   const google = await render(<ProviderEditor
     draft={{ family: "google", name: "gemini", baseURL: "", apiKey: "", hasApiKey: false, models: [] }}
@@ -259,6 +260,7 @@ test("creating from a protocol shows the chosen protocol and requires its endpoi
     onCancel={noop}
   />);
   assert.match(google, /Endpoint override/);
+  assert.doesNotMatch(google, /<input(?=[^>]*type="url")(?=[^>]*required)[^>]*>/);
 });
 
 test("editing a model capacity submits one field path edit", async () => {
@@ -544,16 +546,16 @@ test("provider model discovery filters unusable models and prefills capacity", a
   });
 });
 
-test("read-only sections point to editing settings.json directly", async () => {
+test("read-only sections show status without presenting an edit control", async () => {
   const { ContextSection, ExecutionSection } = await import("../src/components/SettingsPage");
 
   const context = await render(<ContextSection settings={settings} />);
-  assert.match(context, /Edit <code>settings\.json<\/code> directly/);
+  assert.match(context, /<span[^>]*>Read-only<\/span>/);
   assert.match(context, /96000/);
   assert.match(context, /80%/);
 
   const execution = await render(<ExecutionSection settings={settings} />);
-  assert.match(execution, /Edit <code>settings\.json<\/code> directly/);
+  assert.match(execution, /<span[^>]*>Read-only<\/span>/);
   assert.match(execution, /sandboxed/);
   assert.match(execution, /\/Users\/dev\/project/);
   assert.doesNotMatch(execution, /type="submit"|Save changes/);

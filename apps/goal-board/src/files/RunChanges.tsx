@@ -39,7 +39,7 @@ export default function RunChanges({ scope, target, onClose, focusControl }: {
     }}>
     <header className="ui-toolbar run-changes-bar">
       <Button variant="ghost" size="sm" type="button" onClick={onClose}><ArrowLeft aria-hidden="true" />Back to Run {runNumber}</Button>
-      <span>Before the first write vs. after the last</span>
+      <span>Run changes</span>
       {focusControl}
     </header>
     {review === undefined && <p className="files-draft-note" role="status">Loading changes…</p>}

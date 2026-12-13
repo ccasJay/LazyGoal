@@ -73,16 +73,13 @@ export function ProjectPicker() {
         <main className="workspace-main project-home-main">
           <section className="project-start" aria-labelledby="project-start-title">
             <h1 id="project-start-title">{firstVisit ? "Give your agent a goal" : "Open a project"}</h1>
-            <p>{firstVisit
-              ? "Work with an AI agent in your local repository. Give it one task, inspect its changes, and return to the same Goal later."
-              : "Continue from the sidebar, or choose a folder to start a new Goal."}</p>
             {firstVisit && <ol className="project-start-steps" aria-label="Your first Goal">
               <li aria-current={configured ? undefined : "step"}>Connect a model</li>
               <li aria-current={configured ? "step" : undefined}>Open a folder</li>
               <li>Send your first Goal</li>
             </ol>}
             {firstVisit && !configured && <div className="project-start-setup">
-              <label htmlFor="project-start-provider">First time here? Connect a model</label>
+              <label className="sr-only" htmlFor="project-start-provider">Connect a model</label>
               <select id="project-start-provider" value="" onChange={event => {
                 const value = event.target.value;
                 if (value) showSettings(value === "settings" ? undefined : value);
@@ -91,7 +88,6 @@ export function ProjectPicker() {
                 {PROVIDER_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
                 <option value="settings">ChatGPT plan or other connection…</option>
               </select>
-              <small>Already connected? Go straight to your folder.</small>
             </div>}
             <div className="project-start-actions">
               <Button type="button" disabled={choosing || registry.projects === null} onClick={() => void chooseFolder()}>
@@ -99,7 +95,6 @@ export function ProjectPicker() {
               </Button>
               <Button type="button" variant="ghost" onClick={() => setCreating(true)}>New project…</Button>
             </div>
-            {firstVisit && <p className="project-start-example">Try: “Find the command that runs this project’s tests. Don’t change any files.”</p>}
             {folderError && <p role="alert" className="project-picker-error">{folderError}</p>}
           </section>
           <NewProjectDialog open={creating} onOpenChange={setCreating} />

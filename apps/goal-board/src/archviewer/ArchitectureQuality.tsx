@@ -219,7 +219,7 @@ function QualityTotals({ summary, fileCount }: { readonly summary: ArchitectureQ
         <strong>CRAP</strong>
         {c === undefined ? <span className="architecture-quality-note">No source-matched score</span> : (
           <>
-            <span>Risk {formatCrapScore(c.risk)} (mean + standard deviation)</span>
+            <span>Risk {formatCrapScore(c.risk)}</span>
             <span className="architecture-quality-note">{formatCrapScore(c.mean)} mean · {formatCrapScore(c.maximum)} max · {formatCrapScore(c.deviation)} σ · {summary.crap.functions} scored</span>
           </>
         )}
@@ -229,7 +229,7 @@ function QualityTotals({ summary, fileCount }: { readonly summary: ArchitectureQ
         {m === undefined ? (
           <span className="architecture-quality-note">{mutation.functions === 0 ? "No source-matched results"
             : mutation.sites === 0 ? "No mutation sites" : "No executed mutations"}</span>
-        ) : <span>{percent(m)} of executed (killed ÷ (killed + survived))</span>}
+        ) : <span>{percent(m)} of executed</span>}
         {mutation.sites > 0 && (
           <span className="architecture-quality-note">{mutation.killed} killed · {mutation.survived} survived · {mutation.uncovered} uncovered</span>
         )}

@@ -53,10 +53,9 @@ test("项目概览展示目录、Main 标签与非主目录的 Set as main", () 
   }));
 
   assert.match(html, /Desktop Suite/);
-  assert.match(html, /New Goals start in the main folder\./);
   assert.match(html, /\/workspace\/alpha/);
   assert.match(html, /feat\/desktop/);
-  assert.match(html, /class="tag">Main</);
+  assert.equal(html.match(/<span[^>]*>Main<\/span>/g)?.length, 1);
   assert.equal(html.match(/Set as main/g)?.length, 1);
   assert.match(html, /Improve recovery/);
   assert.match(html, /Folder removed from this project/);
@@ -139,7 +138,7 @@ test("缺失的主目录不可开始草稿，已关闭且目录可用的项目�
       project: entry, goals: [], goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onViewArchivedGoals: () => {},
     }));
   const closed = { ...project, state: "closed" as const };
-  assert.match(render(closed), /Choose New goal to start a task/);
+  assert.match(render(closed), /aria-label="New goal for Desktop Suite"/);
   assert.match(render(closed), />New goal</);
   const missing = { ...closed, folders: closed.folders.map(folder => ({ ...folder, missing: true })) };
   assert.doesNotMatch(render(missing), />New goal<|>Set as main<|This project is not open/);

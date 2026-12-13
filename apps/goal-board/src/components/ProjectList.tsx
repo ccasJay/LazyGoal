@@ -33,6 +33,7 @@ import { NewProjectDialog } from "./NewProjectDialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 
 const PROJECT_CLOSED_EVENT = "lazygoal:project-closed";
+const BACKGROUND_GOALS_NOTICE = "Running Goals may continue in the background.";
 
 interface ProjectListProps {
   /** 界面当前查看的项目；没有选择时为 `null`。 */
@@ -301,7 +302,7 @@ export function ProjectList({
       )}
       {projects === null && registryError === null && <p className="sidebar-empty">Loading projects…</p>}
       {projects !== null && projects.length === 0 && (
-        <p className="sidebar-empty">No projects yet. Create one to get started.</p>
+        <p className="sidebar-empty">No projects yet.</p>
       )}
       {projects !== null && projects.length > 0 && (
         <nav className="project-list-items" aria-label="Projects">
@@ -369,8 +370,10 @@ export function ProjectList({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start" side="right" sideOffset={6}>
-                          <DropdownMenuItem onSelect={() => void close(project.projectId)}>
+                          <DropdownMenuItem onSelect={() => void close(project.projectId)} aria-label="Close project"
+                            aria-description={BACKGROUND_GOALS_NOTICE} className="project-close-action">
                             Close project
+                            <span>{BACKGROUND_GOALS_NOTICE}</span>
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -430,7 +433,6 @@ export function ProjectList({
           })}
         </nav>
       )}
-      {openedKey !== "" && <p className="sidebar-empty">Running Goals may continue in the background after closing a project.</p>}
     </div>
   );
 }

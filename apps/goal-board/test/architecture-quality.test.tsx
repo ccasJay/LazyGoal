@@ -92,7 +92,7 @@ test("metadata is collapsed after the numeric table; only multiple report files 
   const single = report(node);
   const info = single.indexOf('<details class="architecture-quality-info">');
   assert.ok(info > single.indexOf("</table>") && !single.slice(0, info).includes("Risk 43.2"));
-  assert.match(single.slice(info), /Report info[\s\S]*mean \+ standard deviation/);
+  assert.match(single.slice(info), /Report info[\s\S]*Risk 43\.2/);
   assert.doesNotMatch(single, /scope="rowgroup"/);
 
   const otherFile = { path: "src/nested/other.ts", componentId: "src", quality: [old] };

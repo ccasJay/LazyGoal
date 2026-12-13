@@ -74,7 +74,6 @@ export function ContinuationComposer({
       submitBlockedReason={action.available ? undefined : workbenchReasonText(action.reason)}
       placeholder="Continue this Goal with another message…"
       textareaLabel="Continue this Goal"
-      showHint={false}
       draftValue={draft}
       onDraftChange={onDraftChange}
       onDraftSent={onDraftSent}
