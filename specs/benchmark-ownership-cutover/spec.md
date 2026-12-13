@@ -51,3 +51,5 @@ superseded_by: null
 ## 执行记录
 
 阶段一在精确 dev 基线的独立分支完成。定向证据包括 Prompt Evaluation TypeScript 57 项、GEPA Python 200 项及 Harness2 Python 11 项；覆盖实际 Prompt 渲染后的正反例、所选任务核验、失败与取消、现行产物读取、临时 worktree 的显式 `apply` 及禁用命令。离线替身不验证生产 Worker 或真实模型。阶段二仍需定位首个产品 benchmark 并核对构建和覆盖，不替换现有实现；全量回归与产品检查不在本条定向结论内。
+
+切换前的覆盖保护：换掉两个产品测试中的 ALFWorld binding，三个 Context 检索和历史证据用例已归入 model-context；定向覆盖 58 项。产品 benchmark 首例未从已核对的远端引用定位，旧套件及根目录切换暂不执行。Node 22.22.2 下，候选与未改动 dev 的全量入口均被相同 13 个生成校验器漂移拦住，生成品未改；Web 和 sidecar 已单独构建验证。

@@ -15,12 +15,6 @@ import {
     WriteFileTool,
     writeFileInputBinding,
 } from "../../tools/src/index";
-import {
-    ALFWORLD_RESET_TOOL_ID,
-    ALFWORLD_STEP_TOOL_ID,
-    alfworldResetInputBinding,
-    alfworldStepInputBinding,
-} from "../../../benchmarks/alfworld/src/alfworld-tools";
 import type { AgentProfile } from "../../runtime/src/agent-profile";
 import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import { createEmptyWorkingMemory, type WorkingMemory } from "../../working-memory/src/index";
@@ -31,7 +25,7 @@ import type {
     StepRecord,
 } from "../../runtime/src/domain";
 import type { AnyBoundToolDefinition } from "../../tool-core/src/index";
-import { createTestBinding, createTestToolDefinition, objectInputSchema } from "../../tool-core/test/binding-fixtures";
+import { createTestBinding, createTestToolDefinition, objectInputSchema, resourceProjectionFixtures } from "../../tool-core/test/binding-fixtures";
 import { currentProtocols, currentWorkingMemory } from "./current-fixtures";
 import { ModelInferenceProjector } from "../src/model-inference-projector";
 import type { PromptStage } from "../../model-view/src/index";
@@ -73,18 +67,7 @@ const CURRENT_TOOL_DEFINITIONS: readonly AnyBoundToolDefinition[] = [
         inputBinding: editFileInputBinding,
         isReadOnly: false,
     },
-    {
-        id: ALFWORLD_RESET_TOOL_ID,
-        description: "初始化固定 ALFWorld TextWorld 任务会话",
-        inputBinding: alfworldResetInputBinding,
-        isReadOnly: false,
-    },
-    {
-        id: ALFWORLD_STEP_TOOL_ID,
-        description: "向活动 ALFWorld TextWorld 会话提交一条命令",
-        inputBinding: alfworldStepInputBinding,
-        isReadOnly: false,
-    },
+    ...resourceProjectionFixtures,
 ];
 
 function createUnapprovedGoal(
