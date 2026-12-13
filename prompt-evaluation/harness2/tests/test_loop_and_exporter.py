@@ -241,10 +241,17 @@ class TestHarness2LoopAndExporter(unittest.TestCase):
                 check=True,
             )
             apply_controller = Harness2Controller(workspace_root=worktree, runs_dir=runs_dir)
-            profile_output = tmp_root / "explicit-profile.json"
+            # The exporter reports the resolved path, even when the user supplies a directory alias.
+            profile_dir = tmp_root.resolve() / "explicit-profile-destination"
+            profile_dir.mkdir()
+            profile_alias = tmp_root / "profile-alias"
+            profile_alias.symlink_to(profile_dir, target_is_directory=True)
+            profile_output = profile_alias / "explicit-profile.json"
+            canonical_output = profile_dir / profile_output.name
             applied = apply_controller.apply("h2-test-run", profile_output_path=profile_output)
             self.assertEqual(applied["appliedTemplates"], ["run-mode@1"])
-            self.assertEqual(applied["writtenProfilePath"], str(profile_output))
+            self.assertEqual(applied["writtenProfilePath"], str(canonical_output))
+            self.assertEqual(canonical_output.read_bytes(), Path(exports["bestProfilePath"]).read_bytes())
             relative = MUTABLE_TEMPLATE_SOURCE_PATHS["run-mode@1"]
             self.assertIn("Always ensure a Run stage is active", (worktree / relative).read_text())
             self.assertEqual((fixture_repo / relative).read_bytes(), (REPO_ROOT / relative).read_bytes())
