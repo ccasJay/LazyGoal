@@ -244,9 +244,20 @@ export interface StatusPresentation {
  * @remarks
  * Finished 表示 Run 已结束，不确认 Goal 达成。Failed 与 Stopped 分别保留异常失败和停止。
  */
-export function cardStatusPresentation(status: RunStatus, execution?: BrowserExecutionState): StatusPresentation {
-  const label = statusFromRun(status, execution);
-  return { label, className: statusClass(label) };
+export function cardStatusPresentation(
+  status: RunStatus,
+  execution?: BrowserExecutionState,
+  waitingFor?: BrowserGoalListItem["waitingFor"],
+): StatusPresentation {
+  const statusLabel = statusFromRun(status, execution);
+  if (statusLabel !== "Needs input") return { label: statusLabel, className: statusClass(statusLabel) };
+  switch (waitingFor) {
+    case "ask_user":
+    case "blocked": return { label: "Needs input", className: "needs-input" };
+    case "action_approval": return { label: "Awaiting approval", className: "needs-input" };
+    case "action_recovery": return { label: "Outcome needs review", className: "needs-input" };
+    case undefined: return { label: "Waiting", className: "waiting" };
+  }
 }
 
 /**

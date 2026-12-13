@@ -19,6 +19,7 @@ import {
 } from "../../execution-control/src/index";
 import { invalidInput } from "./internal/invalid-input";
 import { getWorkspaceVersion } from "./internal/workspace-version";
+import { parseNodeTestInvocation, readNodeTestCounts } from "../../runtime/src/index";
 import {
     buildSeatbeltPolicy,
     cleanupPrivateTmpDir,
@@ -26,6 +27,7 @@ import {
     filterSandboxEnvironment,
     isSeatbeltSupported,
     matchesWorkspaceRoot,
+    readVerificationWorkspace,
     resolveGitProtectionPaths,
     resolveWorkspaceRootPaths,
     SANDBOX_EXEC_PATH,
@@ -628,6 +630,13 @@ export class BashTool implements BoundTool<BashInput> {
     readonly definition: BoundToolDefinition<BashInput> = {
         id: BASH_TOOL_ID,
         description: "在 workspaceRoot 内以 bash 执行命令并返回截断后的 stdout/stderr",
+        discoveryAliases: [
+            "shell command", "run command", "run a command", "execute command", "execute a command",
+            "run tests", "run the tests", "run unit tests", "run the test suite",
+            "execute tests", "execute the tests", "run node test", "run node tests",
+            "run npm test", "执行命令", "运行命令", "shell 命令", "shell命令",
+            "运行测试", "执行测试", "运行单元测试", "执行单元测试",
+        ],
         inputBinding: bashInputBinding,
         isReadOnly: false,
     };
@@ -638,7 +647,7 @@ export class BashTool implements BoundTool<BashInput> {
     private readonly additionalRoots: readonly string[];
     private readonly enableSeatbelt: boolean;
     private readonly truncationMode: "tail" | "head_tail";
-    private readonly failedCommands = new Map<string, { version: number; lastErrorSummary: string }>();
+    private readonly failedCommands = new Map<string, { version: number; lastErrorSummary: string; workspaceStamp?: string }>();
 
     /**
      * @param workspaceRoot - 命令执行时的工作区主根目录，可为相对或绝对路径。
@@ -770,16 +779,26 @@ export class BashTool implements BoundTool<BashInput> {
     ): Promise<ToolObservation> {
         throwIfAborted(control);
         const input = request.input;
+        const test = request.context !== undefined && input.sandboxAccess === undefined
+            ? parseNodeTestInvocation(input.command) : undefined;
 
         const currentVersion = getWorkspaceVersion(this.workspaceRoot);
         const priorFailure = this.failedCommands.get(input.command);
+        let updatedTestStamp: string | undefined;
         if (priorFailure !== undefined && priorFailure.version === currentVersion) {
-            return {
-                kind: "failure",
-                code: "REPEATED_COMMAND_BLOCKED",
-                message: `This command previously failed and no workspace files were modified since then (edit_file/write_file). Do not re-run the same bash command; edit the code first, then run targeted tests. Previous error summary: ${priorFailure.lastErrorSummary}`,
-                retryable: false,
-            };
+            if (test !== undefined && priorFailure.workspaceStamp !== undefined) {
+                const root = await realpath(this.workspaceRoot);
+                updatedTestStamp = (await readVerificationWorkspace(root, test.paths, control?.signal))?.stamp;
+                throwIfAborted(control);
+            }
+            if (updatedTestStamp === undefined || updatedTestStamp === priorFailure.workspaceStamp) {
+                return {
+                    kind: "failure",
+                    code: "REPEATED_COMMAND_BLOCKED",
+                    message: `This command previously failed and no workspace change has been confirmed since then. Change the relevant files before running it again. Previous error summary: ${priorFailure.lastErrorSummary}`,
+                    retryable: false,
+                };
+            }
         }
 
         const timeoutMs = input.timeoutMs ?? BASH_DEFAULT_TIMEOUT_MS;
@@ -865,8 +884,11 @@ export class BashTool implements BoundTool<BashInput> {
             sandboxRunOptions = { policy, env };
         }
 
+        const stampBefore = test === undefined ? undefined
+            : updatedTestStamp ?? (await readVerificationWorkspace(resolvedRoot, test.paths, control?.signal))?.stamp;
         let outcome: CommandOutcome;
         try {
+            throwIfAborted(control);
             outcome = await runShellCommand(input.command, {
                 cwd: resolvedRoot,
                 timeoutMs,
@@ -913,6 +935,15 @@ export class BashTool implements BoundTool<BashInput> {
             };
         }
 
+        const nodeTestResult = test === undefined || typeof outcome.exitCode !== "number" ? undefined : {
+            exitCode: outcome.exitCode,
+            counts: readNodeTestCounts(truncatedStdout) ?? null,
+            workspaceStamp: stampBefore !== undefined
+                && stampBefore === (await readVerificationWorkspace(resolvedRoot, test.paths, control?.signal))?.stamp
+                ? stampBefore : null,
+        };
+        throwIfAborted(control);
+
         if (outcome.exitCode === 0) {
             this.failedCommands.delete(input.command);
             return {
@@ -921,6 +952,7 @@ export class BashTool implements BoundTool<BashInput> {
                     exitCode: 0,
                     stdout: truncatedStdout,
                     stderr: truncatedStderr,
+                    ...(nodeTestResult === undefined ? {} : { nodeTestResult }),
                 },
                 summary: "Command succeeded",
             };
@@ -942,6 +974,7 @@ export class BashTool implements BoundTool<BashInput> {
         this.failedCommands.set(input.command, {
             version: currentVersion,
             lastErrorSummary: suffix.slice(0, 300),
+            ...(nodeTestResult?.workspaceStamp == null ? {} : { workspaceStamp: nodeTestResult.workspaceStamp }),
         });
 
         if (typeof outcome.exitCode === "number") {
@@ -950,6 +983,7 @@ export class BashTool implements BoundTool<BashInput> {
                 code: "COMMAND_FAILED",
                 message: `Command exited with code ${outcome.exitCode}${suffix}`,
                 retryable: true,
+                ...(nodeTestResult === undefined ? {} : { details: { nodeTestResult } }),
             };
         }
 

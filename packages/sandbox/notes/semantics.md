@@ -10,3 +10,7 @@
 | Sandbox Protection Status | 平台是否实际强制文件与网络边界；未强制时给出可读原因。 | [沙箱执行](../README.md) | [能力探测](../src/macos-seatbelt.ts) |
 | Program Sandbox | 独立的程序计算执行边界。 | [沙箱执行](../README.md) | [模块说明](./overview.md) |
 | 工作区普通文件句柄 | 在已授权根内逐段校验、阻止链接与已知凭据路径；只返回复核过的读取结果。 | [Sandbox](../README.md) | [句柄校验](../src/verified-workspace-entry.ts)、[保护路径](../src/protected-workspace-file.ts) |
+
+## 测试证据的执行根版本
+
+[版本印记](../src/verification-workspace.ts)在已绑定根内只读检查文件身份与修改元数据，不保存正文。扫描受时限、深度与数量约束，跳过受保护路径、依赖与已知缓存。链接、无法完整扫描或无法重绑时不产生可验证版本，不能作为隔离或安全证明。

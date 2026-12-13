@@ -665,6 +665,18 @@ describe("desktop project flow", () => {
       await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
       await ui.saveViewportScreenshot(join(artifacts, "04b-desktop-questionnaire-freeform.png"));
 
+      await ui.openProjectOverview("project-b");
+      await ui.openGoalInSidebar("project-b", goalB.intent);
+      await ui.waitForDisplayed('textarea[aria-label="Continue this Goal"]');
+      await ui.openGoalInSidebar("project-b", goalQuestion.intent);
+      await ui.waitForText(questionPopup, "What else should I know?");
+      assert.equal(await (await ui.waitForDisplayed(`${questionPopup} .question-other-input`)).getValue(), goalQuestion.answer);
+      await ui.click(previousQuestion);
+      await ui.waitForText(questionPopup, "Where should I save the report?");
+      assert.equal(await (await browser.$(`${questionPopup} [role=radio][aria-checked=true]`)).isDisplayed(), true);
+      await ui.click(nextQuestion);
+      await ui.waitForText(questionPopup, "What else should I know?");
+
       await ui.waitForText(".desktop-model-slot .current-model-control strong", "harness-model");
       await ui.click(".desktop-model-slot .current-model-control");
       await ui.waitForText(".model-picker .model-error", "The model catalog is unavailable.");

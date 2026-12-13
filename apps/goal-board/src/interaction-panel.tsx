@@ -1,3 +1,4 @@
+import type { createQuestionDrafts } from "./question-drafts";
 import { Alert } from "./components/ui/alert";
 import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group";
 import { Checkbox } from "./components/ui/checkbox";
@@ -6,7 +7,7 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Textarea } from "./components/ui/textarea";
 import { Label } from "./components/ui/label";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { Check, ChevronLeft, ChevronRight, CircleHelp, Eye, Loader, Shield, ShieldAlert, Zap } from "lucide-react";
 
@@ -21,7 +22,6 @@ import type {
 import { BrowserApiError, browserApi } from "./api";
 import {
   answeredQuestionCount,
-  applyQuestionDraftEvent,
   buildAnswers,
   canSubmitAnswers,
   canSubmitDecision,
@@ -157,8 +157,8 @@ export interface InteractionRegionChrome {
   readonly stopOutcomeUnknown: boolean;
 }
 
-/** 按目标交互种类读取完整审阅内容；引用变化时重新读取。 */
-export function useInteractionDetail(view: BrowserInteractionView): {
+/** 按稳定交互引用读取完整内容；仅在服务端确认引用已失效时通知调用方。 */
+export function useInteractionDetail(view: BrowserInteractionView, onInvalidated?: () => void): {
   readonly state: InteractionDetailState;
   readonly reload: () => void;
 } {
@@ -171,6 +171,7 @@ export function useInteractionDetail(view: BrowserInteractionView): {
     setState({ kind: "loading" });
     browserApi.readInteractionDetail(view.goalId, view.runId, view.interactionId).then((result) => {
       if (requestRef.current !== request) return;
+      if (!result.ok && result.error !== "interaction_details_unavailable") onInvalidated?.();
       setState(result.ok
         ? { kind: "ready", detail: result.detail }
         : { kind: "error", message: interactionDetailErrorText(result.error) });
@@ -178,7 +179,7 @@ export function useInteractionDetail(view: BrowserInteractionView): {
       if (requestRef.current !== request) return;
       setState({ kind: "error", message: "The complete request could not be loaded. Retry before making a decision." });
     });
-  }, [view.goalId, view.runId, view.interactionId]);
+  }, [view.goalId, view.runId, view.interactionId, onInvalidated]);
 
   useEffect(() => {
     load();
@@ -208,8 +209,11 @@ export function useInteractionSubmission({
   control,
   onRefreshSession,
   onDecisionAccepted,
+  onRequestClosed,
 }: {
   readonly view: BrowserInteractionView;
+  /** 即使已切换视图，也按原请求身份清除已结算的草稿。 */
+  readonly onRequestClosed?: () => void;
   readonly control: ControlIntents;
   readonly onRefreshSession: () => Promise<void>;
   readonly onDecisionAccepted: (summary: AcceptedDecisionSummary) => void;
@@ -241,6 +245,12 @@ export function useInteractionSubmission({
         response: toSessionInteractionResponse(command),
       },
     });
+    if (receipt.status === "accepted" || receipt.status === "existing") {
+      const result = receipt.result;
+      if (result.kind === "session_input" && result.result.ok && result.result.receipt.status === "applied") onRequestClosed?.();
+    } else if (receipt.status === "rejected" && isInvalidatingInteractionCode(receipt.error)) {
+      onRequestClosed?.();
+    }
     if (goalView === null || !ownsView(goalView)) return;
     if (receipt.status === "rejected") {
       setError(receiptErrorText(receipt.error));
@@ -254,11 +264,12 @@ export function useInteractionSubmission({
       onDecisionAccepted({ interactionId: view.interactionId, runId: view.runId, summary: decisionSummary(command) });
     }
     await onRefreshSession();
-  }, [submission, view, goalView, ownsView, isCurrentWait, submit, onRefreshSession, onDecisionAccepted]);
+  }, [submission, view, goalView, ownsView, isCurrentWait, submit, onRefreshSession, onDecisionAccepted, onRequestClosed]);
 
   const verifyFrozen = useCallback(async (): Promise<void> => {
     if (submission.frozen === null || !isCurrentWait()) return;
     const verification = await verify(submission.frozen.inputId);
+    if (verification === "applied") onRequestClosed?.();
     if (goalView === null || !ownsView(goalView)) return;
     if (verification === "not_applied") {
       setError("This decision was not saved. You can retry the same decision.");
@@ -277,7 +288,7 @@ export function useInteractionSubmission({
       });
     }
     await onRefreshSession();
-  }, [submission.frozen, view, goalView, ownsView, isCurrentWait, verify, onRefreshSession, onDecisionAccepted]);
+  }, [submission.frozen, view, goalView, ownsView, isCurrentWait, verify, onRefreshSession, onDecisionAccepted, onRequestClosed]);
 
   return { submission, submitCommand, verifyFrozen };
 }
@@ -285,10 +296,6 @@ export function useInteractionSubmission({
 function receiptErrorText(code: string): string {
   if (code === "interaction_rejected") return "The decision was not saved. Edit it and submit again.";
   return errorMessage(new BrowserApiError(code, 409, false));
-}
-
-function isInvalidatingCode(code: string): boolean {
-  return isInvalidatingInteractionCode(code);
 }
 
 /** 已受理／失效的终态摘要：移除可操作表单，只保留决定记录。 */
@@ -1129,11 +1136,13 @@ function questionsOf(detail: InteractionDetailState): readonly BrowserAskUserQue
  * 问答交互区域容器。
  *
  * @remarks
- * 按稳定交互引用读取完整详情，并把草稿、提交状态机与事件接到统一会话输入；
- * 引用变化（新请求、新 Run、其他客户端结算）会重建草稿，不复用旧编辑状态。
+ * 按稳定交互引用读取完整详情与窗口内的编辑草稿，提交状态来自统一控制意图。
+ * 再次进入同一份问卷不恢复跳过确认，也不发送决定。
  * Desktop 浮层在请求待处理期间贴在输入区上方，翻页保留各题草稿。
  */
 export function QuestionInteractionRegion({
+  projectId,
+  questionDrafts,
   view,
   chrome,
   popover,
@@ -1142,6 +1151,8 @@ export function QuestionInteractionRegion({
   onInterrupt,
   onDecisionAccepted,
 }: {
+  projectId: string;
+  questionDrafts: ReturnType<typeof createQuestionDrafts>;
   view: BrowserInteractionView;
   chrome: InteractionRegionChrome;
   /** 在 Desktop 输入区上方呈现持续可见的问答。 */
@@ -1151,18 +1162,18 @@ export function QuestionInteractionRegion({
   onInterrupt: () => Promise<void>;
   onDecisionAccepted: (summary: AcceptedDecisionSummary) => void;
 }) {
-  const { state: detail, reload } = useInteractionDetail(view);
-  const { submission, submitCommand, verifyFrozen } = useInteractionSubmission({ view, control, onRefreshSession, onDecisionAccepted });
-  const [draft, setDraft] = useState<QuestionDraftState>(createQuestionDraft);
+  const { goalId, runId, interactionId, requestId: request } = view;
+  const clearDraft = useCallback(() => {
+    questionDrafts.clear(projectId, { goalId, runId, interactionId, requestId: request });
+  }, [questionDrafts, projectId, goalId, runId, interactionId, request]);
+  const { state: detail, reload } = useInteractionDetail(view, clearDraft);
+  const { submission, submitCommand, verifyFrozen } = useInteractionSubmission({
+    view, control, onRefreshSession, onDecisionAccepted, onRequestClosed: clearDraft,
+  });
+  const draft = useSyncExternalStore(questionDrafts.subscribe, () => questionDrafts.read(projectId, view)) ?? createQuestionDraft();
   const [skipConfirmOpen, setSkipConfirmOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
-  const requestId = view.requestId ?? "";
-
-  const identity = `${view.runId}:${view.interactionId}`;
-  useEffect(() => {
-    setDraft(createQuestionDraft());
-    setSkipConfirmOpen(false);
-  }, [identity]);
+  const requestId = request ?? "";
 
   useEffect(() => {
     const panel = popoverRef.current;
@@ -1210,7 +1221,7 @@ export function QuestionInteractionRegion({
     cancel_skip: () => setSkipConfirmOpen(false),
     confirm_skip: () => {
       setSkipConfirmOpen(false);
-      void submitCommand({ kind: "skip_question", runId: view.runId, requestId: view.requestId ?? "" });
+      void submitCommand({ kind: "skip_question", runId: view.runId, requestId });
     },
     verify: () => { void verifyFrozen(); },
     retry: () => {
@@ -1226,7 +1237,7 @@ export function QuestionInteractionRegion({
       return;
     }
     if (isQuestionDraftEvent(event)) {
-      setDraft((state) => applyQuestionDraftEvent(state, ready.questions, event));
+      questionDrafts.edit(projectId, view, ready.questions, event);
       if (event.kind === "mode") setSkipConfirmOpen(false);
       return;
     }

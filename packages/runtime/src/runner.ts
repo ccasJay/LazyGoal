@@ -702,6 +702,7 @@ function toStableExecutionError(error: unknown): RunnerExecutionError | undefine
 
 interface PreparedToolAction {
     readonly registration: ToolRegistration;
+    readonly prewriteFailureVersion: Extract<PreparedToolResult, { ok: true }>["prewriteFailureVersion"];
     readonly fileChanges: FileChangeRef[];
     readonly action: ToolCallAction;
     readonly policy: "allow" | "require_approval";
@@ -710,6 +711,50 @@ interface PreparedToolAction {
     resolveSandboxAccess?(control?: ExecutionControl): Promise<DerivedSandboxAccess | undefined> | DerivedSandboxAccess | undefined;
     execute(control?: ExecutionControl, plan?: SandboxExecutionPlan): Promise<ToolObservation>;
     stream?(control?: ExecutionControl, plan?: SandboxExecutionPlan): AsyncIterable<ToolStreamEvent>;
+}
+
+/** 只认同一 Run 最近一次真实调度；缺少最终输入、工具返回或已提交收据时不推断结果。 */
+function previousPrewriteFailure(events: Iterable<TrajectoryEvent>, action: ToolCallAction) {
+    let started: Extract<TrajectoryEvent, { eventType: "tool_started" }> | undefined;
+    let finished: Extract<TrajectoryEvent, { eventType: "tool_finished" }> | undefined;
+    let receipt: Extract<TrajectoryEvent, { eventType: "observation_recorded" }> | undefined;
+    for (const event of events) {
+        if (event.eventType === "tool_started" && event.payload.toolId === action.toolId) {
+            started = event;
+            finished = undefined;
+            receipt = undefined;
+        } else if (started !== undefined && event.actionId === started.actionId) {
+            if (event.eventType === "tool_finished") finished = event;
+            if (event.eventType === "observation_recorded") receipt = event;
+        }
+    }
+    if (started === undefined || finished?.prewriteFailureKey === undefined || receipt === undefined
+        || started.actionId === undefined || started.actionId === action.actionId || started.executionUnitId === undefined
+        || [started, finished, receipt].some(event => event.payload.actionId !== event.actionId
+            || event.executionUnitId !== started.executionUnitId || event.programId !== started.programId
+            || event.callIndex !== started.callIndex)
+        || started.sequence >= finished.sequence || finished.sequence >= receipt.sequence
+        || finished.payload.toolId !== action.toolId || finished.fileChanges !== undefined
+        || finished.payload.observation.kind !== "failure" || finished.payload.observation.retryable
+        || canonicalJson(started.payload.input) !== canonicalJson(action.input)
+        || canonicalJson(finished.payload.observation) !== canonicalJson(receipt.payload.observation)) return undefined;
+    return { key: finished.prewriteFailureKey, failure: finished.payload.observation };
+}
+
+/** 绑定实际授权范围而非每次不同的 Action ID。目标核验失败不能改变工具的真实结果。 */
+async function prewriteFailureKey(
+    prepared: PreparedToolAction,
+    observation: ToolObservation,
+    binding: { readonly workspaceRoot: string | undefined; readonly scope: EffectiveSandboxScope | undefined },
+    control?: ExecutionControl,
+): Promise<string | undefined> {
+    if (prepared.prewriteFailureVersion === undefined || prepared.action.toolId !== "apply_patch"
+        || prepared.fileChanges.length > 0 || observation.kind !== "failure"
+        || observation.code !== "PATCH_PARSE_FAILED" || observation.retryable || observation.details !== undefined) return undefined;
+    const version = await prepared.prewriteFailureVersion(observation, control);
+    throwIfAborted(control);
+    if (version === undefined) return undefined;
+    return createHash("sha256").update(canonicalJson({ version, ...binding })).digest("hex");
 }
 
 /**
@@ -917,6 +962,7 @@ function prepareToolAction(
             registration,
             fileChanges,
             action: canonicalAction,
+            prewriteFailureVersion: prepared.prewriteFailureVersion,
             policy: "allow",
             ...(prepared.inputDiagnostic === undefined
                 ? {}
@@ -972,6 +1018,7 @@ function prepareToolAction(
         registration,
         fileChanges,
         action: canonicalAction,
+        prewriteFailureVersion: prepared.prewriteFailureVersion,
         policy: policyResult,
         ...(prepared.inputDiagnostic === undefined
             ? {}
@@ -4889,6 +4936,7 @@ class RunExecutor {
         control?: ExecutionControl,
         plan?: SandboxExecutionPlan,
         program?: { readonly programId: string; readonly callIndex: number },
+        committedEvents?: Iterable<TrajectoryEvent>,
     ): Promise<
         | {
             readonly kind: "observed";
@@ -4909,12 +4957,34 @@ class RunExecutor {
         const replaySafe = prepared.registration.replayPolicy === "safe"
             && (program === undefined || prepared.registration.definition.isReadOnly);
         const effectivePlan = plan ?? prepared.plan;
+        const binding = {
+            workspaceRoot: effectivePlan?.workspaceRoot ?? this.workspaceRoot,
+            scope: effectivePlan?.scope ?? goal.state.run.pendingAction?.effectiveSandboxScope,
+        };
         while (observation === undefined) {
             throwIfAborted(control);
             const pending = goal.state.run.pendingAction;
             if (pending === undefined || pending.status !== "approved"
                 || pending.action.actionId !== prepared.action.actionId) {
                 throw new RunnerExecutionError("INVALID_AGENT_DECISION", "Tool attempt lost its approved pending Action");
+            }
+            // 仅在新 Action 已获批准后核验，不接管未知结果恢复或瞬时故障重试。
+            if (pending.attemptsStarted === undefined && prepared.prewriteFailureVersion !== undefined) {
+                const events = committedEvents ?? (await this.recoveryReader.readTrajectory(
+                    { goalId: goal.id, runId: goal.state.run.id },
+                    trajectoryVisibility(goal, goal.state.run.id),
+                    control,
+                )).committed;
+                const prior = previousPrewriteFailure(events, prepared.action);
+                if (prior !== undefined && prior.key === await prewriteFailureKey(prepared, prior.failure, binding, control)) {
+                    observation = {
+                        kind: "failure",
+                        code: "REPEATED_PATCH_BLOCKED",
+                        message: `Not executed. This identical patch already failed before any write (PATCH_PARSE_FAILED). ${prior.failure.message}`,
+                        retryable: false,
+                    };
+                    break;
+                }
             }
             const attempt = (pending.attemptsStarted ?? 0) + 1;
             if (attempt > 3) {
@@ -5063,6 +5133,10 @@ class RunExecutor {
         }
 
         throwIfAborted(control);
+        const attempted = (goal.state.run.pendingAction?.attemptsStarted ?? 0) > 0;
+        const failureKey = attempted && prepared.prewriteFailureVersion !== undefined
+            ? await prewriteFailureKey(prepared, observation, binding, control)
+            : undefined;
         const observationFact: TrajectoryEventDraft = {
             goalId: goal.id,
             runId: goal.state.run.id,
@@ -5079,7 +5153,7 @@ class RunExecutor {
                 if (latest === undefined || latest.state.run.id !== goal.state.run.id) {
                     throw new RunnerExecutionError("TOOL_EXECUTION_ERROR", "Run disappeared before Observation commit");
                 }
-                await this.appendTrajectory({
+                if (attempted) await this.appendTrajectory({
                     goalId: latest.id,
                     runId: latest.state.run.id,
                     phase: "executing",
@@ -5088,6 +5162,7 @@ class RunExecutor {
                     ...association,
                     eventType: "tool_finished",
                     readOnly: prepared.registration.definition.isReadOnly,
+                    ...(failureKey === undefined ? {} : { prewriteFailureKey: failureKey }),
                     ...(prepared.fileChanges.length === 0 ? {} : { fileChanges: prepared.fileChanges }),
                     payload: { type: "tool_finished", actionId: prepared.action.actionId, toolId: prepared.action.toolId, observation },
                 }, control);
@@ -6317,6 +6392,8 @@ class RunExecutor {
                         executionUnitId,
                         control,
                         effectivePlan,
+                        undefined,
+                        session.evidenceIndex.events.values(),
                     );
 
                     if (outcome.kind === "stopped") {

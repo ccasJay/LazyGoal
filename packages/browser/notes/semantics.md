@@ -41,6 +41,7 @@
 | Provider model preview | 受宿主授权保护的未保存连接查询与已保存连接测试，不写入设置文件。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |
 | Think session projection | 从已提交请求与完成事实配对的独立 Think 展示成员，保留原 Step 序号与有界分析。 | [浏览器服务边界](../README.md) | [Session Projection](../src/browser-projection.ts) |
 | Approval review route | 受保护的只读审批预检接口；返回原／最终参数与能力范围，不保存批准也不解除等待。 | [浏览器服务边界](../README.md) | [Goal Routes](../src/browser-goal-routes.ts) |
+| Goal 详情计数 | 当前 Run 步数和历史 Run 总数取自窄状态，同次控制快照还提供消息总数。投影不要求读取完整历史。 | [浏览器服务边界](../README.md) | [窄状态投影](../src/browser-projection.ts)、[控制快照](../src/browser-session-port.ts) |
 | 当前 Run 错误摘要 | 窄状态中的已保存失败原因；只属于当前 Run，不读取历史或暴露供应商原始响应。 | [浏览器服务边界](../README.md) | [模块说明](./overview.md) |
 | 实时模型进度 | SSE 公开模型开始的真实来源时间和已知调用元数据；Bash 活动只附带有界命令摘要。 | [浏览器服务边界](../README.md) | [Browser Session Port](../src/browser-session-port.ts)、[Session Projection](../src/browser-projection.ts) |
 | 执行诊断摘要 | 已提交纠错、请求失败、检索和审批事实的白名单摘要；同一 Action 的授权、执行、重试与结果按来源顺序折叠，工具保留真实 Stage 关联，可跨刷新读取。 | [Browser](../README.md) | [Activity 投影](../src/browser-projection.ts) |
@@ -79,3 +80,7 @@
 | Package dependency rules | 包间允许列表；同包引用豁免，空列表拒绝所有跨包出站引用；CLI 从实际源码包发现扫描范围，并要求每个包声明规则。 | [浏览器服务边界](../README.md) | [规则加载](../src/archviewer/architecture-rules.mjs)、[依赖检查](../../../scripts/check-dependencies.mjs) |
 | Architecture dependency violation | 文件边违反依赖规则时的稳定标识（应用→包或包→包）；架构扫描不做聚合。 | [浏览器服务边界](../README.md) | [源码架构](../src/archviewer/browser-architecture.ts)、[模块说明](./overview.md#工作区源码架构) |
 | Goal 当前文件 | 当前执行目录中的有界文本、目录页或锚定声明；不是 Run 已提交结果。 | [浏览器服务边界](../README.md) | [文件查询](../src/browser-goal-files.ts) |
+
+## Goal 测试验收
+
+[测试验收路由](../src/browser-goal-verification.ts)仅读已绑定执行根与 Goal 的用户要求。实际 Bash 调用必须同时有对应已提交工具结果与 Observation；再按 Run、请求位置、明确目标、退出码、测试计数与工作区版本关联。旧结果和已跳过、未提交、不完整或无法读取的情况都不补成通过。

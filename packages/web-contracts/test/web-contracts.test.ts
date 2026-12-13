@@ -287,6 +287,7 @@ test("Activity 与窄状态 wire guards 接受有界安全 DTO 并拒绝原始�
     const state: BrowserGoalSessionState = {
         goalId: "goal-1", intent: "inspect", currentRunId: "run-1", runStatus: "running",
         currentRunStepCount: 1,
+        earlierRunCount: 0,
         history: {
             messages: { included: false, source: "activity" },
             steps: { included: false, source: "activity" },
@@ -685,6 +686,7 @@ test("session bindings strip undeclared fields and keep declared relationships",
         currentRunId: "run-1",
         runStatus: "waiting",
         currentRunStepCount: 0,
+        earlierRunCount: 0,
         history: {
             messages: { included: false, source: "activity" },
             steps: { included: false, source: "activity" },

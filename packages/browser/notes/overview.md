@@ -140,7 +140,7 @@ Activity 页的 Run 上下文可带安全终态摘要，仅从该 Run 固定提�
 
 ## 已提交草案
 
-完整会话与窄状态都从当前和历史 Run 的产物引用投影 `specDrafts` 摘要。`GET /api/goals/:goalId/spec-drafts/:runId` 只读取已提交引用对应的正文，并在服务端核对字节数与摘要；未提交、跨 Goal 或损坏文件返回稳定错误。
+完整会话与窄状态都从当前和历史 Run 的产物引用投影 `specDrafts` 摘要，保留在 Goal 内的准确轮次。`GET /api/goals/:goalId/spec-drafts/:runId` 只读取已提交引用对应的正文，并在服务端核对字节数与摘要；未提交、跨 Goal 或损坏文件返回稳定错误。
 
 ## Goal 只读文件
 

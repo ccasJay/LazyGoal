@@ -13,6 +13,7 @@ import { JsonFileGoalStore, JsonFileTrajectoryStore, runFileVersionsDirectory } 
 import { InMemoryToolRegistry } from "../../../packages/tool-core/src/index";
 import { createDefaultToolRegistrations } from "../../../packages/tools/src/index";
 import { browserActivityPageBinding, browserRunChangeFileBinding, browserRunChangesBinding } from "../../../packages/web-contracts/src/index";
+import { createProjectArtifactSummaryReader, listProjectGoals } from "../src/project-execution";
 import { readProjectGoalFileRoot } from "../src/project-file-root";
 import { createRunChangeRecorder, readRunFileVersion } from "../src/run-change-recorder";
 
@@ -246,4 +247,57 @@ test("a missing range or an earlier Activity cursor cannot prove an empty comple
     assert.ok(older.ok);
     assert.equal(older.page.runs[0]?.status, "completed");
     assert.equal(older.page.runs[0]?.netChanges, undefined);
+});
+
+test("the project overview summarizes committed file operations without presenting a complete diff", async t => {
+    const { run, goals, trajectory } = await fixture(t);
+    await run([write("one.md", "one"), write("two.md", "two"), write("three.md", "three"), write("four.md", "four")]);
+    let reads = 0;
+    const recentArtifacts = createProjectArtifactSummaryReader({
+        readWithBoundary: (query, through) => {
+            reads++;
+            return trajectory.readWithBoundary(query, through);
+        },
+    });
+    const triggers = { workerRecovery: () => undefined, queueRecord: () => undefined };
+    const scheduler = { assignments: () => [] };
+    const read = () => listProjectGoals(goals, triggers, scheduler, recentArtifacts);
+    const [first, concurrent] = await Promise.all([read(), read()]);
+    assert.deepEqual(first, concurrent);
+    assert.equal(reads, 1, "concurrent lists share the committed Run's projection");
+    const [summary] = first.goals;
+    assert.ok(summary);
+    assert.equal(summary.runId, ref.runId);
+    assert.equal(summary.runStatus, "completed");
+    assert.deepEqual(summary.recentArtifactPaths, ["two.md", "three.md", "four.md"]);
+    assert.equal(summary.waitingFor, undefined);
+    assert.ok(Number.isFinite(Date.parse(summary.updatedAt)));
+    const saved = await goals.restore(ref.goalId);
+    assert.ok(saved);
+    const committed = await trajectory.read(ref);
+    const lastFileResult = committed.find(event => event.payload.type === "tool_finished"
+        && event.payload.observation.kind === "success"
+        && JSON.stringify(event.payload.observation.output).includes("four.md"));
+    assert.ok(lastFileResult);
+    const nextRun = {
+        ...saved.state.run, id: "verification-only", committedThroughSequence: 0, excludedFactSequences: [],
+    };
+    const newer = { ...saved, state: {
+        ...saved.state,
+        run: nextRun,
+        completedRuns: [{
+            runId: ref.runId,
+            status: "completed" as const,
+            stepCount: saved.state.run.stepCount,
+            committedThroughSequence: saved.state.run.committedThroughSequence ?? 0,
+            excludedFactSequences: [lastFileResult.sequence],
+            messageRange: { start: 0, end: saved.state.messages.length },
+        }],
+    } };
+    assert.deepEqual(await recentArtifacts(newer), ["one.md", "two.md", "three.md"]);
+    assert.equal(reads, 2, "an unmodified committed watermark with a new exclusion is not cached as the prior projection");
+    await goals.setArchived(ref.goalId, true);
+    const [archived] = (await read()).goals;
+    assert.ok(archived);
+    assert.equal(archived.recentArtifactPaths, undefined);
 });

@@ -15,6 +15,7 @@ import type {
     BoundToolDefinition,
     PreparedToolAction,
     ToolExecutionContext,
+    ToolObservation,
     ToolRegistration,
     ToolValidationResult,
 } from "./types";
@@ -88,6 +89,11 @@ export function createToolRegistration<Input>(tool: BoundTool<Input>): ToolRegis
                             return tool.resolveSandboxAccess!(parsed.data, resolveControl);
                         },
                     }),
+                ...(tool.prewriteFailureVersion === undefined ? {} : {
+                    prewriteFailureVersion(failure: Extract<ToolObservation, { kind: "failure" }>, checkControl?: ExecutionControl) {
+                        return tool.prewriteFailureVersion!(parsed.data, failure, checkControl);
+                    },
+                }),
                 execute(actionId, context, executeControl, plan) {
                     return tool.execute({
                         actionId,

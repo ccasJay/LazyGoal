@@ -64,11 +64,12 @@
 | 实例生命周期 | 与进程退出无关的 `open`/`closing`/`closed` 状态、受理边界与有界关闭。 | [Goal Runtime](../README.md) | [生命周期核心](../src/lifecycle/runtime-lifecycle.ts) |
 | 受管资源结算 | 实例自有资源按 `ManagedResource` 契约报告成功、拒绝或未完成，失败原因保留至结算或注销。 | [Goal Runtime](../README.md) | [资源注册表](../src/lifecycle/managed-resources.ts) |
 | Step | 一次已提交的决策或动作周期。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
-| 工具发现 | 只在授权交集中按 ID、别名与词项匹配，不把本地正文搜索误作网页搜索。命中只改变可见性。 | [Goal Runtime](../README.md) | [排序](../src/tool-discovery.ts)、[模块说明](./overview.md) |
+| 工具发现 | 只在授权交集中按 ID、别名与词项匹配，区分正文、文件名、网页查找和命令执行短语。命中只改变可见性。 | [Goal Runtime](../README.md) | [排序](../src/tool-discovery.ts)、[模块说明](./overview.md) |
 | Memory proposal 纠错 | 模型记忆提议在副作用前校验，拒绝进入同一 Decide 预算。 | [Goal Runtime](../README.md) | [阶段反馈](../src/runtime-feedback.ts) |
 | Run 阶段 | Run 内模型自主组织的阶段说明与完成条件；业务执行需活动阶段，新阶段只能在前序阶段已接受后开始。 | [Goal Runtime](../README.md) | [阶段规则](../src/run-stage.ts) |
 | PTC 子调用参数 | 仅程序传来的可选非空字段接受 `null` 占位；审批与回放使用工具准备后的规范输入。 | [Goal Runtime](../README.md) | [模块说明](./overview.md#恢复与持久化)、[Runner](../src/runner.ts) |
 | PTC 回放不匹配 | 恢复时程序身份或轨迹不符合回放契约会明确失败当前 Run；PTC 子调用的修订元数据按最后已提交批准决定重建，延迟停止重试沿用获批参数与停止原因。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts) |
+| 写前解析失败复核 | 新 Action 获批后，只有本 Run 最近一次实际补丁调用的已提交写前失败、最终输入及目标版本与执行范围均匹配时才跳过调度，返回失败收据。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[Runner](../src/runner.ts) |
 | 工具写入证据 | `tool_finished` 事件可记录当次尝试的文件版本引用，须与已提交 Observation 配对；不是 Run 达标判据。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[Runner](../src/runner.ts) |
 | 轨迹查询上下文 | 浏览器查询固定首次读取的 `committedThroughSequence`，列表、详情、执行单元与时间线在同一可见边界内解释。 | [Goal Runtime](../README.md) | [轨迹查询契约](../src/trajectory-query.ts) |
 | 轨迹执行单元范围 | 只有显式携带 `executionUnitId` 的事件属于该单元；未归属事件与上下文邻居不进入单元结果集。 | [Goal Runtime](../README.md) | [轨迹查询契约](../src/trajectory-query.ts) |
@@ -93,3 +94,7 @@
 | supervisor 轨迹事实 | 提升与卸任各写一条 `supervisor_promoted` / `supervisor_released` 事实，与快照在同一次提交写入。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[GoalCoordinator](../src/goal-coordinator.ts) |
 | Spec Writing Run | 带 `purpose: "spec"` 的可恢复写作 Run；只读业务工具、受限系统工具与草案提交。 | [Goal Runtime](../README.md) | [概览](overview.md#spec-writing-run) |
 | 草案产物引用 | `RunState.specArtifact` 记录提交身份、feature、摘要与字节数；只随完成终态提交并复制到归档记录。 | [Goal Runtime](../README.md) | [领域契约](../src/domain.ts)、[Runner](../src/runner.ts) |
+
+## 明确的 Goal 测试要求
+
+[测试要求与直接命令规则](../src/goal-verification.ts)从用户原文识别测试指令，不从最后回复或 Run 状态推断通过。作为可核对凭据的命令限 `node --test` 与简单相对目标；其他测试指令可提示补全，不启动额外 Decide 或测试。

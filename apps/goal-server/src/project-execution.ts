@@ -1,5 +1,13 @@
-import { listBrowserGoals } from "../../../packages/browser/src/index";
-import type { GoalCatalog, GoalStore } from "../../../packages/runtime/src/index";
+import { listBrowserGoals, projectRunArtifactPaths } from "../../../packages/browser/src/index";
+import {
+    isRunEnded,
+    resolveWaitingFor,
+    trajectoryVisibility,
+    type Goal,
+    type GoalCatalog,
+    type GoalStore,
+    type TrajectoryStore,
+} from "../../../packages/runtime/src/index";
 import type {
     BrowserExecutionState,
     BrowserGoalList,
@@ -54,57 +62,112 @@ export function projectGoalExecutionState(
  *
  * @remarks
  * 目录排序、标题与不可读计数沿用正式 Goal Catalog 投影；执行状态来自当前 Trigger 账本
- * 与 Worker 调度器，执行位置来自该 Goal 自己快照的授权工作区：`root` 是实际执行目录
+ * 与 Worker 调度器，当前 Run、等待原因和执行位置取自同一次 Goal 快照。`root` 是实际执行目录
  * （本地执行是原目录，worktree 执行是该 worktree），`projectRoot` 是创建时授权的项目
- * 目录。没有授权工作区的 Goal 省略该字段，不会用当前项目根替代。读取不修改任何快照。
+ * 目录。仅为最多 20 个最近未归档 Goal 查询已结算 Run 的文件产物样例；缺证或不可读时不隐藏 Goal。
  *
  * @param goals - 项目正式 Goal Catalog 与快照读取端口。
  * @param triggers - 同一项目的 Trigger 账本。
  * @param scheduler - 同一项目的 Worker 调度器。
- * @returns 白名单 Goal 列表，每项带当前执行状态、已提交序列边界与执行位置。
+ * @param readRecentArtifacts - 从同一项目的已提交轨迹读取有界样例；不读取执行目录文件。
+ * @returns 白名单 Goal 列表，包含 Run 状态、等待原因、执行位置与可用产物摘要。
  * @throws 目录读取失败或快照损坏时向上抛出。
  * @example
  * ```ts
- * const list = await listProjectGoals(goals, triggers, scheduler);
+ * const list = await listProjectGoals(goals, triggers, scheduler, readRecentArtifacts);
  * ```
  */
 export async function listProjectGoals(
     goals: GoalCatalog & Pick<GoalStore, "restore">,
     triggers: ProjectTriggerSource,
     scheduler: Pick<WorkerScheduler, "assignments">,
+    readRecentArtifacts: (goal: Goal) => Promise<readonly string[]>,
 ): Promise<BrowserGoalList> {
     const result = await listBrowserGoals(goals);
-    const goalsWithExecution = await Promise.all(result.goals.map(async (goal) => ({
-        ...goal,
-        execution: {
-            state: projectGoalExecutionState(goal.goalId, triggers, scheduler),
-            committedThroughSequence: goal.execution?.committedThroughSequence ?? 0,
-            ...await goalWorkspaceOf(goals, goal.goalId),
-        },
-    })));
-    return { ...result, goals: goalsWithExecution };
+    const recent = new Set(result.goals.filter(goal => !goal.archived).slice(0, MAX_ARTIFACT_GOALS).map(goal => goal.goalId));
+    const projected = await Promise.all(result.goals.map(async (item) => {
+        const goal = await goals.restore(item.goalId);
+        if (goal === undefined) return undefined;
+        const run = goal.state.run;
+        const workspace = goal.definition.triggerContext?.authorization.workspace;
+        const waitingFor = run.status === "waiting" && run.interruption?.status !== "requested"
+            && run.pendingAction?.status !== "approved" ? resolveWaitingFor(run) : undefined;
+        const paths = recent.has(item.goalId) ? await readRecentArtifacts(goal) : [];
+        return {
+            ...item,
+            runId: run.id,
+            runStatus: run.status,
+            ...(waitingFor === undefined ? {} : { waitingFor }),
+            execution: {
+                state: projectGoalExecutionState(item.goalId, triggers, scheduler),
+                committedThroughSequence: run.committedThroughSequence ?? 0,
+                ...(workspace === undefined ? {} : {
+                    workspace: {
+                        mode: workspace.mode,
+                        root: workspace.executionRoot,
+                        projectRoot: workspace.projectRoot,
+                    } satisfies BrowserGoalWorkspace,
+                }),
+            },
+            ...(paths.length === 0 ? {} : { recentArtifactPaths: paths }),
+        };
+    }));
+    return { ...result, goals: projected.filter(goal => goal !== undefined) };
 }
 
+const MAX_ARTIFACT_GOALS = 20;
+const MAX_ARTIFACT_PATHS = 3;
+const MAX_ARTIFACT_RUNS_PER_GOAL = 3;
+const MAX_CACHED_ARTIFACT_RUNS = MAX_ARTIFACT_GOALS * MAX_ARTIFACT_RUNS_PER_GOAL;
+
 /**
- * 读取一个 Goal 的执行位置投影。
+ * 从近三次已结算 Run 里读取最近一份记录到文件的摘要。
  *
- * @param goals - 项目正式 Goal 快照读取端口。
- * @param goalId - Goal 的稳定标识。
- * @returns 带 `workspace` 的字段片段；快照没有授权工作区时为空对象。
- * @throws 快照损坏或读取失败时向上抛出。
+ * @remarks
+ * 每项目复用同一已提交 Run 水位的结果和并发读取，不缓存快照、文件正文或读取失败。
+ * 历史产物可因后续工作而改变，摘要从不把路径样例当成当前文件或完整差异。
+ *
+ * @example
+ * ```ts
+ * const readRecentArtifacts = createProjectArtifactSummaryReader(runtime.workspaceTrajectoryStore);
+ * ```
  */
-async function goalWorkspaceOf(
-    goals: Pick<GoalStore, "restore">,
-    goalId: string,
-): Promise<{ readonly workspace?: BrowserGoalWorkspace }> {
-    const goal = await goals.restore(goalId);
-    const workspace = goal?.definition.triggerContext?.authorization.workspace;
-    if (workspace === undefined) return {};
-    return {
-        workspace: {
-            mode: workspace.mode,
-            root: workspace.executionRoot,
-            projectRoot: workspace.projectRoot,
-        },
+export function createProjectArtifactSummaryReader(trajectory: Pick<TrajectoryStore, "readWithBoundary">) {
+    const cache = new Map<string, Promise<readonly string[]>>();
+    const readRun = (goal: Goal, runId: string): Promise<readonly string[]> => {
+        const { committedThroughSequence, excludedSequences } = trajectoryVisibility(goal, runId);
+        if (committedThroughSequence === 0) return Promise.resolve([]);
+        const key = JSON.stringify([goal.id, runId, committedThroughSequence, excludedSequences]);
+        const previous = cache.get(key);
+        if (previous !== undefined) return previous;
+        if (cache.size >= MAX_CACHED_ARTIFACT_RUNS) {
+            const oldest = cache.keys().next().value;
+            if (oldest !== undefined) cache.delete(oldest);
+        }
+        const pending = trajectory.readWithBoundary(
+            { goalId: goal.id, runId, excludedSequences },
+            committedThroughSequence,
+        ).then(({ committed }) => projectRunArtifactPaths(committed)
+            .filter(path => path.length <= 512)
+            .slice(-MAX_ARTIFACT_PATHS))
+            .catch(() => {
+                if (cache.get(key) === pending) cache.delete(key);
+                return [];
+            });
+        cache.set(key, pending);
+        return pending;
+    };
+    return async (goal: Goal): Promise<readonly string[]> => {
+        const current = goal.state.run;
+        const runIds = isRunEnded(current.status) ? [current.id] : [];
+        const earlier = goal.state.completedRuns ?? [];
+        for (let index = earlier.length - 1; index >= 0 && runIds.length < MAX_ARTIFACT_RUNS_PER_GOAL; index--) {
+            runIds.push(earlier[index]!.runId);
+        }
+        for (const runId of runIds) {
+            const paths = await readRun(goal, runId);
+            if (paths.length > 0) return paths;
+        }
+        return [];
     };
 }

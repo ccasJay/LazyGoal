@@ -33,6 +33,7 @@
 | Architecture 源码变更提示 | 扫描范围内的源码变化由一个只读元数据摘要标识；页面在已有成功图时最多每 5 秒检查一次当前 Goal 执行目录的源码版本，单请求在途，版本不同时显示 Architecture update available 并暂停检查；检查结果只对发起它的那次成功加载有效，点击提示才重新扫描，刷新成功后旧结果失效并立即再检查，检查失败重试，刷新失败保留旧图与提示。 | [Goal Board](../README.md) | [更新检查](../src/archviewer/architecture-source-updates.ts)、[页面](../src/archviewer/ArchitecturePage.tsx)、[模块说明](./overview.md#页面交互) |
 | Architecture 浏览现场 | 按 Goal 执行目录在独立 Cookie 中保存当前层级、选择、缩放、箭头开关与滚动偏移；重新进入同一执行目录的架构视图或整页重载后恢复，保存的层级或连接消失时沿用刷新回退规则，记录无效或执行目录未知时不套用旧位置；只有产生过新操作的标签页才回写记录，未操作标签页不会覆盖其他标签页的最新位置。 | [Goal Board](../README.md) | [浏览记录](../src/archviewer/architecture-view-state.ts)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx)、[模块说明](./overview.md#页面交互) |
 | Architecture 违规提示 | 从文件边违规计数派生连线与菜单标记；应用→包与包→包共用明细原因，规则无效时提示无法检查。 | [Goal Board](../README.md) | [画布](../src/archviewer/ArchitectureCanvas.tsx)、[工作区](../src/archviewer/ArchitectureWorkspace.tsx)、[投影](../src/archviewer/architecture-graph.ts) |
+| Goal 待处理提示 | 概览、侧栏和搜索以同一状态呈现区分输入、审批、未知结果、失败与中断；项目概览仍显示执行位置、更新时间和已知文件样例。 | [Goal Board](../README.md) | [状态呈现](../src/types.ts)、[项目概览](../src/components/ProjectOverview.tsx) |
 | Goal 列表不可读提示 | 服务端报告存在无法读取的历史 Goal 时，搜索面板显示说明条并保留可读 Goal；列表读取失败在同一面板显示错误与 Retry。 | [Goal Board](../README.md) | [GoalSearch](../src/components/GoalSearch.tsx)、[模块说明](./overview.md) |
 | Settings page | 侧栏底部进入 Provider 管理和外观设置，切换时保留当前会话；桌面模式在项目选择页和工作区均可编辑 Provider，外观设置在工作区中提供。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx)、[模块说明](./overview.md) |
 | 桌面文本选区 | 外壳不参与文本选择；焦点内容区的全选不越界，输入与编辑器保留原生或本身的选择行为。 | [Goal Board](../README.md) | [桌面文本选区](./overview.md#桌面文本选区)、[全选边界](../src/desktop-text-selection.ts) |
@@ -41,10 +42,11 @@
 | 桌面连接注入 | Tauri 宿主注入后端地址、令牌与启动实例；当前项目由页面在同一份状态快照中单独保存。Web 保持相对路径与 hash 令牌，桌面按目标项目改写业务请求：默认使用当前选择，侧栏读取其他项目时显式传入 `projectId`。 | [Goal Board](../README.md) | [连接 store](../src/api-connection.ts)、[启动门控](../src/main.tsx)、[模块说明](./overview.md#桌面连接) |
 | 桌面项目工作台 | 侧栏常驻项目登记表，与项目当前是否打开无关：项目行主体展开或折叠 Goal，展开未打开的实例先按 `projectId` 打开；行尾 `+` 为对应项目打开新 Goal 草稿，顶部 `New goal` 使用当前选中项目，两者互不影响。Goal 行缩进 24px、无前置图标，选中时使用 `aria-current`。项目行菜单可关闭已打开实例，登记项保留。打开失败的项目保留在列表中，错误图标与项目信息提示原因，点击项目可重试。可从选择页选文件夹，以目录名创建项目并进入尚未发送的 Goal 草稿；仍可先创建具名空项目。首轮只预选明确支持文本与工具、在线可用且有上下文容量的真实模型：要求单连接，且有受信预设的精确推荐 ID 或仅有一个可选模型。含歧义时手选。 | [Goal Board](../README.md) | [项目列表](../src/components/ProjectList.tsx)、[选择页](../src/components/ProjectPicker.tsx)、[项目请求](../src/desktop-projects.ts)、[模块说明](./overview.md#桌面连接) |
 | 桌面项目导航意图 | 切换项目会重建工作台，因此「在某个项目新建 Goal」与「打开某个项目的某个 Goal」先记录意图，由目标项目在挂载时或事件广播中消费一次；切到其他项目时丢弃遗留意图。 | [Goal Board](../README.md) | [项目导航](../src/desktop-selection.ts)、[工作台外壳](../src/components/WorkspaceShell.tsx) |
-| Session view | 首屏并行读取不含历史的 Goal 状态与固定水位 Activity 页；完整会话按需用于 Plan、Trajectory 和 Goal details。 | [Goal Board](../README.md) | [useGoalSession](../src/hooks/useGoalSession.ts)、[模块说明](./overview.md) |
+| Session view | 首屏并行读取不含历史的 Goal 状态与固定水位 Activity 页；Plan 与 Goal details 直接使用同一控制快照，完整历史仅供 Trajectory 按需读取。 | [Goal Board](../README.md) | [useGoalSession](../src/hooks/useGoalSession.ts)、[模块说明](./overview.md) |
 | SessionTimeline | 按服务端 Run 内位置合并稳定来源身份，单列呈现消息、活动事实、Run 边界与终态；实时正文在同来源位置就地更新；停流后按原顺序折叠，正式回答只来自后端的答复消息。 | [Goal Board](../README.md) | [投影](../src/session-timeline.ts)、[视图](../src/components/SessionTimeline.tsx) |
 | 固定 Activity 页 | 有界正文／安全活动读取带固定水位和 cursor；打开后自动预取更早页（5,000 项预算），超出预算后滚动到顶部继续读取。 | [浏览器服务边界](../../../packages/browser/README.md) | [Activity API](../../../packages/browser/src/browser-goal-routes.ts)、[页面说明](./overview.md) |
 | 输出速率展示 | 显示已结束模型调用的端到端输出速率；在调用完成事实更新后刷新。 | [Goal Board](../README.md) | [模块说明](./overview.md) |
+| 问卷草稿 | 仅在当前窗口内按项目、Goal、Run 和问卷引用保留题号与两种回答内容；恢复不提交，决定已保存或问卷失效后清除。 | [Goal Board](../README.md) | [问卷草稿](../src/question-drafts.ts) |
 | Desktop 问答浮层 | 等待时持续显示在输入区上方，左右翻页保留逐题草稿，自填框保持可见。逐题提交要求全部问题已回答。 | [Goal Board](../README.md) | [问答容器](../src/interaction-panel.tsx) |
 | 交互区域 | 按已提交等待种类分派的统一决定区：结构化问答导航与审阅、工具能力与期限审批、未知结果恢复。 | [Goal Board](../README.md) | [InteractionRegion](../src/interaction-panel.tsx) |
 | 交互提交状态 | 从控制意图派生的展示阶段（编辑、提交中、待核验、已受理、失效）；冻结身份只用于核验与原身份重试，不再维护第二份状态机。 | [Goal Board](../README.md) | [interaction-state.ts](../src/interaction-state.ts)、[控制 reducer](../src/control/reducer.ts) |
@@ -121,3 +123,7 @@
 | Run 读取片段 | 同一 Goal、Run、调用和提交边界的正式读取结果；当前磁盘不是历史来源。 | [Goal Board](../README.md) | [提交结果选择](../src/files/recorded-code.ts) |
 | 当前 Goal 文件 | 来自该 Goal 冻结执行根的按需受权读取；正文、选中路径和目录展开仅在内存中。 | [Goal Board](../README.md) | [文件面板](../src/files/FilesPane.tsx) |
 | 架构函数源码 | 显示服务端复核的函数声明行，作为独立的只读 File Preview 标签打开，不覆盖之前的文档；返回时恢复图选择、视口与触发点。 | [Goal Board](../README.md) | [文件预览](../src/files/FilesPane.tsx) |
+
+## Goal 测试验收提示
+
+[Test verification](../src/components/GoalVerificationPanel.tsx)只在识别到明确测试要求时显示。提示区分未执行、部分覆盖、实际失败和关键结果失效；检查更新或运行中不会继续显示旧的通过标记。历史行保留来源 Run 与实际计数，可打开相应轨迹。

@@ -66,7 +66,7 @@ Goal Board 的全部 Goal／Workspace 变更命令使用同一 [`BrowserControlI
 
 传输 DTO 不是 Goal Snapshot 的持久化 Schema。运行状态、阶段记录及授权事实由 Runtime 提交，Browser 从已提交状态建立当前视图；前端的瞬时活动不会变成恢复输入。请求入站验证由对应的 Web 边界使用本包生成的命令绑定执行。
 
-`BrowserGoalList` 是 Goal 列表的响应信封：除可读取摘要外还携带 `unreadableCount`，说明有多少历史 Goal 因本地快照与当前协议不兼容而无法读取；该计数只描述列表完整性，不暴露快照内容或文件路径。
+`BrowserGoalList` 是 Goal 列表的响应信封：除可读取摘要外还携带 `unreadableCount`，说明有多少历史 Goal 因本地快照与当前协议不兼容而无法读取；该计数只描述列表完整性。项目列表条目可另带已提交等待原因与少量已记录产物的相对路径；字段省略不表示执行未产出任何文件。
 
 Activity 正文摘要最多 4,000 UTF-16 code unit，截断不得拆分代理项；原文按 messageId 从现有详情路由分段读取。助手过程正文和显式 Think 可附带阶段身份；当阶段末项为正文时，阶段上下文保留其精确页位置。文件 Trajectory 存储仍可能整文件扫描，wire 页大小不代表磁盘随机访问有界。`isBrowserActivityPage` 与 `isBrowserGoalSessionState` 通过生成绑定和共享不变量校验页上限、历史外置标记、白名单事实与 UTF-16 上限；未知字段在读取时剥离，原始 payload 扩展不进入返回数据。
 
@@ -81,7 +81,7 @@ Activity 页的 `stages` 按 Run 与阶段身份提供已提交声明的有界 `
 
 `BrowserRunChanges` 限定已结算 Run 记录的文件写入，显式区分完整、不完整和无法核验。单文件 `BrowserRunChangeFile` 使用同一水位，仅返回路径与两侧文本，不传宿主根或私有版本地址。
 
-Spec 会话在完整会话与窄状态中携带可选的 `specDrafts` 摘要；`BrowserRunSpecContent` 是已提交草案正文的只读响应。两者都只描述已提交引用，不携带 Run 的待发布状态。
+详情与聊天读取同一窄快照的当前 Run 和计数；历史正文仍不包含在窄状态中。Spec 会话在完整会话与窄状态中携带可选的 `specDrafts` 摘要，包含不受分页影响的 Run 序号；`BrowserRunSpecContent` 是已提交草案正文的只读响应。两者都只描述已提交引用，不携带 Run 的待发布状态。
 
 ## Goal 当前文件
 

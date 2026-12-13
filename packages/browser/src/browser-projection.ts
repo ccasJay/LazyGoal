@@ -315,10 +315,12 @@ export async function readBrowserGoalSession(
  */
 function projectSpecDrafts(goal: Goal): readonly BrowserRunSpecDraft[] {
     const drafts: BrowserRunSpecDraft[] = [];
-    for (const record of goal.state.completedRuns ?? []) {
+    const earlierRuns = goal.state.completedRuns ?? [];
+    for (const [index, record] of earlierRuns.entries()) {
         if (record.specArtifact === undefined) continue;
         drafts.push({
             runId: record.runId,
+            runNumber: index + 1,
             feature: record.specArtifact.feature,
             bytes: record.specArtifact.bytes,
         });
@@ -326,6 +328,7 @@ function projectSpecDrafts(goal: Goal): readonly BrowserRunSpecDraft[] {
     if (goal.state.run.specArtifact !== undefined) {
         drafts.push({
             runId: goal.state.run.id,
+            runNumber: earlierRuns.length + 1,
             feature: goal.state.run.specArtifact.feature,
             bytes: goal.state.run.specArtifact.bytes,
         });
@@ -375,6 +378,7 @@ export function projectBrowserGoalSessionState(goal: Goal, activeGoalId?: string
             : { currentModelId: goal.state.modelSelection.modelId }),
         ...(goal.definition.supervisor === undefined ? {} : { supervisor: true }),
         currentRunStepCount: currentRun.stepCount,
+        earlierRunCount: goal.state.completedRuns?.length ?? 0,
         ...(terminalDetail === undefined ? {} : { currentRunTerminalDetail: terminalDetail }),
         execution: {
             state: executionState,

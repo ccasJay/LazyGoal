@@ -87,7 +87,7 @@ Keyboard 的 Send with 设置默认为 Enter 发送、Shift+Enter 换行；也�
 
 有质量报告的节点卡片右上显示独立 C（CRAP）／M（Mutation）入口，所选节点的右侧详情只保留摘要。点击角标或详情中的 **Details** 打开应用内质量弹窗，卡片主体依旧只选择，不弹窗。弹窗默认只展示函数质量表，分栏显示 CRAP、圈复杂度、覆盖率与 killed／survived／uncovered；多个报告文件才分组。来源、计算口径、汇总和排除数量可在 **Report info** 展开查看。过期或未核实的原值用文字说明且不参与汇总，无变异点与没有报告分开显示。关闭或按 Esc 原位归还焦点，不改变选择、缩放或依赖聚焦。弹窗只读取当前图已有的报告数据，不触发采集；通过「刷新架构」可重新读取报告，c8 采集仍使用原有的显式按钮。
 
-React 前端源码位于 [`apps/goal-board`](../README.md)，由 `WorkspaceShell`、会话 Context、业务组件和自治 Hooks 组成。`useGoalSession` 维护固定水位 Activity 与按需完整会话，当前 Goal 状态从控制 reducer 读取；`useRunStream` 负责 SSE 重连与临时正文；`useRunCommands` 提交支持的创建、结构化回答、停止、恢复与失败模型阶段重试命令。桌面会话的 **Message queue** 合计服务端已受理、未应用的当前 Run Steer 与后续 Run 消息；展开后按投递目标分列。暂停、继续、移除与清空只作用于后续 Run 的普通消息。已停止且无待处理消息的队列仍可用 **Unpause queue** 取消暂停，不会为该 Goal 启动新 Run。搜索与会话顶栏按服务器的执行状态显示待恢复的 Run 为 **Interrupted**；打开搜索刷新一次当前项目列表，不轮询。归档条目仍标记为 **Archived**。问答等待换模会保留用户正在编辑的回复。New Goal 的输入框提交首个意图、稳定 `inputId` 和选定模型。 等待创建回执时，侧栏显示不可打开的提示，聊天区展示已发送的原文；不能据此宣告 Goal 已创建。活动 Run 的观察时长只计本次已同步连接，失联不继续计时；只有收到模型开始事件才显示等待模型输出。底部 Run 数包含尚无已提交 Step 的 Run。保存后沿用同一输入区布局，按服务端状态开放 Steer、入队、恢复或续接。已结算 Run 仅在 `continuation.available` 时可直接续接，问答等待只开放入队，当前问题仍由输入框上方的问答浮层处理。续接绑定已结算终态 Run，模型选择提交期间保留草稿并暂停发送。续接输入框先按 Slash 命令派发：`/compact` 只提交一次整理会话输入，不写入对话，并在失败时展示稳定原因。连接未确认时暂停发送与切换。恢复运行中检查点会先展示未知副作用确认，确认后才通过 Trigger 提交决定。没有待回答问答或待审批 Action 的 blocked 等待在底部显示文本输入框，提交带非空 `content` 的 `resume`，由 Worker 解除等待并继续同一 Run。受理回执在输入提交后返回，后续进度通过 SSE 更新。已有 Goal 的跟进草稿按项目和 Goal 保存在当前窗口内存，切换项目或视图不会丢弃；重新加载或退出窗口后清空。页面的状态、授权、模型、Activity 与轨迹读取仍来自同源受保护 API；Goal SSE 先给出 `state_sync`，断线重连重新读取服务端权威状态。
+React 前端源码位于 [`apps/goal-board`](../README.md)，由 `WorkspaceShell`、会话 Context、业务组件和自治 Hooks 组成。`useGoalSession` 维护固定水位 Activity 与按需完整会话，当前 Goal 状态从控制 reducer 读取；`useRunStream` 负责 SSE 重连与临时正文；`useRunCommands` 提交支持的创建、结构化回答、停止、恢复与失败模型阶段重试命令。桌面会话的 **Message queue** 合计服务端已受理、未应用的当前 Run Steer 与后续 Run 消息；展开后按投递目标分列。暂停、继续、移除与清空只作用于后续 Run 的普通消息。已停止且无待处理消息的队列仍可用 **Unpause queue** 取消暂停，不会为该 Goal 启动新 Run。项目概览、侧栏与搜索复用同一份状态呈现，区分 **Needs input**、**Awaiting approval**、**Outcome needs review**、**Failed** 与 **Interrupted**。项目概览仍显示执行位置，并展示快照更新时间及可用的历史文件名样例。Run 或等待状态变化时定向刷新选中项目的列表；返回概览或打开搜索会再读列表，不轮询。归档条目仍标记为 **Archived**。问答等待换模会保留用户正在编辑的回复。New Goal 的输入框提交首个意图、稳定 `inputId` 和选定模型。 等待创建回执时，侧栏显示不可打开的提示，聊天区展示已发送的原文；不能据此宣告 Goal 已创建。活动 Run 的观察时长只计本次已同步连接，失联不继续计时；只有收到模型开始事件才显示等待模型输出。底部 Run 数包含尚无已提交 Step 的 Run。保存后沿用同一输入区布局，按服务端状态开放 Steer、入队、恢复或续接。已结算 Run 仅在 `continuation.available` 时可直接续接，问答等待只开放入队，当前问题仍由输入框上方的问答浮层处理。续接绑定已结算终态 Run，模型选择提交期间保留草稿并暂停发送。续接输入框先按 Slash 命令派发：`/compact` 只提交一次整理会话输入，不写入对话，并在失败时展示稳定原因。连接未确认时暂停发送与切换。恢复运行中检查点会先展示未知副作用确认，确认后才通过 Trigger 提交决定。没有待回答问答或待审批 Action 的 blocked 等待在底部显示文本输入框，提交带非空 `content` 的 `resume`，由 Worker 解除等待并继续同一 Run。受理回执在输入提交后返回，后续进度通过 SSE 更新。已有 Goal 的跟进草稿按项目和 Goal 保存在当前窗口内存，切换项目或视图不会丢弃；重新加载或退出窗口后清空。页面的状态、授权、模型、Activity 与轨迹读取仍来自同源受保护 API；Goal SSE 先给出 `state_sync`，断线重连重新读取服务端权威状态。
 
 Goal 范围事件与 session metrics 两条 SSE 共用 [`readSseMessages`](../src/sse.ts) 分帧入口：`eventsource-parser` 的 `EventSourceParserStream` 与 `TextDecoderStream` 负责跨 chunk 行拼接、CRLF／LF／单独 CR、注释与多行 `data:`，事件名称映射与 DTO 校验留在 [`api.ts`](../src/api.ts)。Goal 事件接受 `update` 与未命名默认事件，metrics 只接受 `snapshot`；未知命名事件忽略，已接受事件的无效 JSON 或无效 DTO 结束本次生成器并按协议错误处理。`useRunStream` 与 `useGoals` 的 800ms 重连循环随后重新订阅；重连不发送 `Last-Event-ID`、不请求服务端补发，新连接以首个 `state_sync` 或最新指标快照恢复权威状态，并清空旧连接遗留的临时进度与未提交正文。
 
@@ -108,6 +108,8 @@ Goal 范围事件与 session metrics 两条 SSE 共用 [`readSseMessages`](../sr
 待处理交互按已提交等待的类型和稳定引用分派。Desktop 问答在输入区上缘显示非模态浮层，等待期间持续可见。题目按模型实际提交的数量逐题显示，左右按钮可提前浏览或返回修改。每题显示现有选项和常驻自填框。逐题提交要求全部答完，整体回复与显式跳过仍为独立入口。事件流可滚动，停止 Run 和当前模型入口在浮层外。Web 问答、Action 授权和结果未知恢复使用 Activity 的底部决定区。
 
 权限入口是工作区级的档位选择器：按钮展示当前档位名称，展开后列出 Ask for approval、Approve for me、Full access 与 Read-only，方向键只移动焦点，并按服务端真实取值展示 Sandbox、Approvals 与 Reviewer 三轴；非空 `writableRoots` 单独列出。以 Enter、Space 或点击明确激活才提交完整的 `permission_profile` 命令并带读取到的 `expectedRevision`；启用 Full access 还须确认，默认聚焦取消，Esc 不会改动档位；版本冲突时展示服务端当前档位与 revision，保留重试入口，不把失败显示成已切换。入口下方只列边界越界豁免：网络范围（`all_outbound` 明示包含回环的任意出站访问）、额外路径与读写方向、作用域与状态；撤销经 `exemption_revoke` 提交并刷新列表，Tool 级授权不再展示。Goal information 面板的 Permission exemptions 展示同一份豁免。
+
+问卷草稿只保存在[当前窗口](../src/question-drafts.ts)，按项目、Goal、Run 和问卷引用区分。在不同 Goal、项目概览或项目间切换后，返回同一待答问卷会恢复题号、选择、自填内容和整体回复，不恢复跳过确认，也不发送决定。回答或确认跳过已保存、原问卷明确失效时清除对应草稿；读取失败、普通拒绝或提交结果不明时保留。刷新或关闭窗口会丢弃草稿。
 
 问答视图提供问题导航与已答状态、单选／多选、逐题 Other 与提交前的完整答案审阅；整体回复是并列模式，切换时保留两份草稿且只提交当前方式。跳过以独立次操作展开后果并要求显式确认；文本框的 Enter／Escape 不隐式提交、批准、跳过或停止。工具／沙箱审批在决定前按稳定引用读取并展示完整 canonical 输入、申请能力与授权期限，默认只批准本次；持续授权受完整审阅与既有可用性限制，拒绝必须携带非空理由。未知结果使用独立标题与「可能已执行、重试可能重复效果」警示，只提供单次 Retry action 与拒绝，不提供参数编辑或持续授权。详情读取失败时保留等待并禁用依赖完整范围的决定，不静默降级为批准。
 
@@ -163,4 +165,6 @@ Goal Board 进入草稿或 Run 时预加载模型来源和各组目录，输入�
 
 ## Spec 草案列表
 
-Goal 详情从完整会话的 `specDrafts` 摘要列出当前与历史 Run 的已提交草案；打开某项时按 Run 身份读取已提交正文，并以只读等宽文本展示。没有已提交草案时不显示该区域。
+Goal 详情与聊天共用控制快照，显示同一 Run 的状态、步骤数及该 Goal 已保存的消息总数。同步或断线期间保留最后确认的内容并提示，归档和删除在状态可确认且 Run 结算后开放；未派发首启仍可按原规则删除。查看详情或计划不读取完整历史。
+
+从窄状态的 `specDrafts` 摘要列出已提交草案与其准确 Run 序号；打开某项后按 Run 身份读取已提交正文，以只读等宽文本展示。

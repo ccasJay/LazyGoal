@@ -12,7 +12,7 @@ var require_BrowserGoalListItem_validator = __commonJS({
   "BrowserGoalListItem-validator.cjs"(exports, module) {
     module.exports = validate10;
     module.exports.default = validate10;
-    var schema12 = { "type": "object", "properties": { "goalId": { "type": "string", "pattern": "\\S" }, "runId": { "type": "string", "pattern": "\\S" }, "title": { "type": "string" }, "intent": { "type": "string" }, "workflowPhase": { "type": "string" }, "runStatus": { "$ref": "#/definitions/BrowserRunStatus" }, "execution": { "$ref": "#/definitions/BrowserGoalExecution" }, "updatedAt": { "type": "string" }, "archived": { "type": "boolean" } }, "required": ["goalId", "runId", "intent", "workflowPhase", "runStatus", "updatedAt", "archived"], "additionalProperties": false, "description": "\u5DE5\u4F5C\u533A Goal \u5217\u8868\u9879\u7684\u5B89\u5168\u4F20\u8F93\u5BF9\u8C61\u3002" };
+    var schema12 = { "type": "object", "properties": { "goalId": { "type": "string", "pattern": "\\S" }, "runId": { "type": "string", "pattern": "\\S" }, "title": { "type": "string" }, "intent": { "type": "string" }, "workflowPhase": { "type": "string" }, "runStatus": { "$ref": "#/definitions/BrowserRunStatus" }, "waitingFor": { "type": "string", "enum": ["ask_user", "action_approval", "action_recovery", "blocked"], "description": "\u5DF2\u63D0\u4EA4\u4E14\u4ECD\u9700\u5904\u7406\u7684\u7B49\u5F85\u539F\u56E0\uFF1B\u7701\u7565\u8868\u793A\u6CA1\u6709\u53EF\u58F0\u660E\u7684\u539F\u56E0\uFF0C\u4E0D\u4EE5\u7B49\u5F85\u72B6\u6001\u63A8\u65AD\u6388\u6743\u3002" }, "execution": { "$ref": "#/definitions/BrowserGoalExecution" }, "updatedAt": { "type": "string" }, "recentArtifactPaths": { "type": "array", "items": { "type": "string" }, "description": "\u8FD1\u671F Goal \u7684\u6700\u8FD1\u5DF2\u7ED3\u7B97 Run \u4E2D\uFF0C\u6709\u5B9E\u9645\u6587\u4EF6\u64CD\u4F5C\u8BB0\u5F55\u7684\u76F8\u5BF9\u8DEF\u5F84\u6837\u4F8B\u3002 \u4E0D\u8868\u793A\u5B8C\u6574\u6539\u52A8\uFF0C\u4E5F\u4E0D\u4FDD\u8BC1\u6587\u4EF6\u4ECD\u5728\u78C1\u76D8\uFF1B\u6CA1\u6709\u53EF\u7528\u6458\u8981\u65F6\u7701\u7565\u3002", "maxItems": 3 }, "archived": { "type": "boolean" } }, "required": ["goalId", "runId", "intent", "workflowPhase", "runStatus", "updatedAt", "archived"], "additionalProperties": false, "description": "\u5DE5\u4F5C\u533A Goal \u5217\u8868\u7684\u767D\u540D\u5355\u6458\u8981\uFF0C\u4E0D\u5305\u542B\u8F93\u5165\u3001\u5BA1\u6279\u6B63\u6587\u6216\u6587\u4EF6\u5185\u5BB9\u3002" };
     var schema13 = { "type": "string", "enum": ["created", "running", "waiting", "completed", "failed", "cancelled"], "description": "Run \u751F\u547D\u5468\u671F\u72B6\u6001\u3002" };
     var func2 = Object.prototype.hasOwnProperty;
     var pattern0 = new RegExp("\\S", "u");
@@ -366,15 +366,10 @@ var require_BrowserGoalListItem_validator = __commonJS({
             errors++;
           }
         }
-        if (data.execution !== void 0) {
-          if (!validate12(data.execution, { instancePath: instancePath + "/execution", parentData: data, parentDataProperty: "execution", rootData })) {
-            vErrors = vErrors === null ? validate12.errors : vErrors.concat(validate12.errors);
-            errors = vErrors.length;
-          }
-        }
-        if (data.updatedAt !== void 0) {
-          if (typeof data.updatedAt !== "string") {
-            const err17 = { instancePath: instancePath + "/updatedAt", schemaPath: "#/properties/updatedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (data.waitingFor !== void 0) {
+          let data6 = data.waitingFor;
+          if (typeof data6 !== "string") {
+            const err17 = { instancePath: instancePath + "/waitingFor", schemaPath: "#/properties/waitingFor/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err17];
             } else {
@@ -382,10 +377,8 @@ var require_BrowserGoalListItem_validator = __commonJS({
             }
             errors++;
           }
-        }
-        if (data.archived !== void 0) {
-          if (typeof data.archived !== "boolean") {
-            const err18 = { instancePath: instancePath + "/archived", schemaPath: "#/properties/archived/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+          if (!(data6 === "ask_user" || data6 === "action_approval" || data6 === "action_recovery" || data6 === "blocked")) {
+            const err18 = { instancePath: instancePath + "/waitingFor", schemaPath: "#/properties/waitingFor/enum", keyword: "enum", params: { allowedValues: schema12.properties.waitingFor.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err18];
             } else {
@@ -394,12 +387,74 @@ var require_BrowserGoalListItem_validator = __commonJS({
             errors++;
           }
         }
+        if (data.execution !== void 0) {
+          if (!validate12(data.execution, { instancePath: instancePath + "/execution", parentData: data, parentDataProperty: "execution", rootData })) {
+            vErrors = vErrors === null ? validate12.errors : vErrors.concat(validate12.errors);
+            errors = vErrors.length;
+          }
+        }
+        if (data.updatedAt !== void 0) {
+          if (typeof data.updatedAt !== "string") {
+            const err19 = { instancePath: instancePath + "/updatedAt", schemaPath: "#/properties/updatedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err19];
+            } else {
+              vErrors.push(err19);
+            }
+            errors++;
+          }
+        }
+        if (data.recentArtifactPaths !== void 0) {
+          let data9 = data.recentArtifactPaths;
+          if (Array.isArray(data9)) {
+            if (data9.length > 3) {
+              const err20 = { instancePath: instancePath + "/recentArtifactPaths", schemaPath: "#/properties/recentArtifactPaths/maxItems", keyword: "maxItems", params: { limit: 3 }, message: "must NOT have more than 3 items" };
+              if (vErrors === null) {
+                vErrors = [err20];
+              } else {
+                vErrors.push(err20);
+              }
+              errors++;
+            }
+            const len0 = data9.length;
+            for (let i0 = 0; i0 < len0; i0++) {
+              if (typeof data9[i0] !== "string") {
+                const err21 = { instancePath: instancePath + "/recentArtifactPaths/" + i0, schemaPath: "#/properties/recentArtifactPaths/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err21];
+                } else {
+                  vErrors.push(err21);
+                }
+                errors++;
+              }
+            }
+          } else {
+            const err22 = { instancePath: instancePath + "/recentArtifactPaths", schemaPath: "#/properties/recentArtifactPaths/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            if (vErrors === null) {
+              vErrors = [err22];
+            } else {
+              vErrors.push(err22);
+            }
+            errors++;
+          }
+        }
+        if (data.archived !== void 0) {
+          if (typeof data.archived !== "boolean") {
+            const err23 = { instancePath: instancePath + "/archived", schemaPath: "#/properties/archived/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+            if (vErrors === null) {
+              vErrors = [err23];
+            } else {
+              vErrors.push(err23);
+            }
+            errors++;
+          }
+        }
       } else {
-        const err19 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err24 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err19];
+          vErrors = [err24];
         } else {
-          vErrors.push(err19);
+          vErrors.push(err24);
         }
         errors++;
       }
