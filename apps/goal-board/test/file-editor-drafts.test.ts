@@ -109,3 +109,26 @@ test("CodeMirror history and selection are scoped to the exact live draft and re
   assert.equal(store.loadPrevious(locator, path, replacement, "previous"), true);
   assert.equal(store.readView(locator, path, replacement.generation), undefined);
 });
+
+test("disk refresh rebases a saved buffer but never overwrites dirty or in-flight edits", () => {
+  const store = createFileEditorDrafts();
+  const scope = "scope";
+  const path = "code.ts";
+  const first = { text: "prior", version: "v1", hasPrevious: false };
+  store.change(scope, path, "mine", first);
+  const submitted = store.beginSave(scope, path)!;
+  store.adoptCleanDisk(scope, path, { text: "external", version: "v2", hasPrevious: false });
+  assert.equal(store.read(scope, path)?.save?.kind, "saving");
+  assert.equal(fileDraftText(store.read(scope, path)!), "mine");
+  store.acceptSave(scope, path, submitted, { ...first, text: "mine", version: "v2" });
+  assert.equal(isDirtyFileDraft(store.read(scope, path)), false);
+  store.adoptCleanDisk(scope, path, { text: "external", version: "v3", hasPrevious: true });
+  assert.equal(fileDraftText(store.read(scope, path)!), "external");
+  assert.equal(store.read(scope, path)?.version, "v3");
+  store.change(scope, path, "draft");
+  store.adoptCleanDisk(scope, path, undefined);
+  assert.equal(fileDraftText(store.read(scope, path)!), "draft");
+  store.change(scope, path, "external");
+  store.adoptCleanDisk(scope, path, undefined);
+  assert.equal(store.read(scope, path), undefined);
+});

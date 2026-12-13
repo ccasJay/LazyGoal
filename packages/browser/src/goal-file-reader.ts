@@ -1,5 +1,5 @@
-import type { BigIntStats } from "node:fs";
-import { lstat, opendir, readdir } from "node:fs/promises";
+import { watch, type BigIntStats, type FSWatcher, type WatchEventType } from "node:fs";
+import { lstat, opendir, readdir, realpath } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import { createHash } from "node:crypto";
 import type { BrowserGoalDirectoryPage } from "../../web-contracts/src/index";
@@ -125,6 +125,28 @@ export async function readWritableGoalText(root: BoundGoalFileRoot, path: string
         const stamp = [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs, stats.mode, stats.uid, stats.gid].map(String);
         return { text, parent, leaf: basename(path), stamp, digest: createHash("sha256").update(text).digest("hex") };
     }, true);
+}
+
+/** 只监听已验证目录的直接变化，文件原子替换后父目录的监听保持有效。 */
+export async function watchGoalDirectory(
+    root: BoundGoalFileRoot, path: string, changed: (event: WatchEventType, name: string | null) => void, failed: () => void,
+): Promise<{ close: () => void; valid: () => Promise<boolean> }> {
+    let watcher: FSWatcher | undefined;
+    try {
+        const valid = await withEntry(root, path, true, async ({ handle, path: full, stats }) => {
+            watcher = watch(process.platform === "linux" ? `/proc/self/fd/${handle.fd}` : full,
+                { persistent: false }, (event, name) => changed(event, name));
+            watcher.on("error", failed);
+            return async () => {
+                try { return await realpath(full) === full && sameNode(stats, await lstat(full, { bigint: true })); }
+                catch { return false; }
+            };
+        });
+        return { close: () => watcher?.close(), valid };
+    } catch (error) {
+        watcher?.close();
+        throw error;
+    }
 }
 
 export async function listGoalDirectory(root: BoundGoalFileRoot, path: string) {

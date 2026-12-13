@@ -32,6 +32,7 @@
 | 下一轮消息队列 | `session_input.message` 加 `delivery: queue`，管理用 `session_input.queue_control` | 当前 Run 运行或等待文本输入时可排队。成功结算后按 FIFO 启动后继 Run，失败或取消后等待显式继续。管理命令使用 `queueRevision`。 |
 | 只读审阅 Run 写入 | `GET /api/projects/{projectId}/goals/{goalId}/runs/{runId}/changes?through=…`；单文件使用 `changes/file?through=…&path=…` | 已结算 Run 才可读取，水位不符返回 409。按提交事实显示连续的写前与写后版本，不接受客户端提供根、Git 基准或摘要。缺口和不可用不解释为零改动。 |
 | 打开或定位 Run 产物 | `POST /api/goals/{goalId}/runs/{runId}/artifacts/{open\|reveal}` 携带 `path` | 项目服务核对 Run 的已提交文件结果和当前执行目录。`open` 在文本编辑器中打开，`reveal` 在 Finder 中定位。文件缺失、替换为符号链接或不属于该 Run 时返回 `404 artifact_not_found`。 |
+| 当前文件变化提示 | `GET /api/goals/{goalId}/files/changes` | 仅 Desktop。`directory` 可重复（最多 32），`file` 可选，路径相对 Goal 执行根。订阅和重连先提示重读；只发送失效提示，正文和列表仍走现有授权端口。 |
 | 会话状态和 SSE | `GET /api/goals/{goalId}/events` | WDIO 覆盖流式提示、切走后继续执行与切回后的最终正文。HTTP 测试覆盖订阅关闭、状态恢复和按项目隔离。 |
 | 审批、权限档位与豁免 | `GET /api/project/permission-profile`、`GET /api/goals/{goalId}/interaction-details`、`GET /api/goals/{goalId}/exemptions`、`POST /api/control` | 已挂载。桌面 HTTP 验证询问、审批及权限按项目隔离。 |
 | 项目模型选择器 | `GET /api/goals/{goalId}/models`、同路径下 `POST /model-selection` | 候选来自 Home 中已保存连接。当前 `blocked` 或 `ask_user` 等待点的请求携带 `commitRevision` 并由持有 Goal 的 Worker Runtime 提交；成功后保持同一 Run 与历史，恢复后的模型调用使用新选择。带修订的等待点请求在等待失效后拒绝。终态 Run 仍可在 Worker 释放后为下一轮预选。工作模型保存在 Goal 快照，新 Goal 首次发送须选择连接和模型；等待点选模不改 Home 默认值，新 Goal 默认模型仍在 Settings 修改。 |
