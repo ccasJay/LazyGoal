@@ -9,14 +9,18 @@
  */
 
 const fs = require("node:fs");
-const { STEER_MODEL, createSteerModelScenario } = require("./model-scenario.cjs");
+const {
+    STEER_MODEL, RECONNECT_MODEL, createSteerModelScenario, createReconnectModelScenario,
+} = require("./model-scenario.cjs");
 
 const RELEASE_POLL_MS = 100;
 const KEEP_ALIVE_MS = 5000;
 
 const scenario = loadScenario();
-const steerGoal = scenario.goals.find(goal => goal.model === STEER_MODEL);
-const steerScenario = steerGoal && createSteerModelScenario(steerGoal);
+const strictScenarios = [
+    [STEER_MODEL, createSteerModelScenario, scenario.goals.find(goal => goal.model === STEER_MODEL)],
+    [RECONNECT_MODEL, createReconnectModelScenario, scenario.reconnect],
+].filter(([, , spec]) => spec !== undefined).map(([id, create, spec]) => ({ id, spec, fixture: create(spec) }));
 let questionArtifactStep = 0;
 
 function loadScenario() {
@@ -167,7 +171,7 @@ function handle(body) {
             status: 200, headers: { "content-type": "text/event-stream" },
         });
     }
-    const goal = scenario.goals.find((candidate) => candidate !== steerGoal && (messages.includes(candidate.intent)
+    const goal = scenario.goals.find((candidate) => !strictScenarios.some(({ spec }) => candidate === spec) && (messages.includes(candidate.intent)
         || (typeof candidate.queuedMessage === "string" && messages.includes(candidate.queuedMessage))));
     if (toolNames.length === 0) {
         if (goal !== undefined) {
@@ -253,14 +257,15 @@ function install() {
             })) });
         }
         if (url === "http://127.0.0.1:9/v1/models") {
-            return Response.json({ data: ["harness-model", "harness-model-next", ...(steerScenario ? [STEER_MODEL] : [])].map(id => ({
+            return Response.json({ data: ["harness-model", "harness-model-next", ...strictScenarios.map(({ id }) => id)].map(id => ({
                 id,
                 max_context_length: 200_000,
                 capabilities: { completion_chat: true, function_calling: true },
             })) });
         }
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-        if (steerScenario?.owns(body)) return steerScenario.respond(url, init, body);
+        const strict = strictScenarios.find(({ fixture }) => fixture.owns(body));
+        if (strict !== undefined) return strict.fixture.respond(url, init, body);
         if (typeof body?.model !== "string") return originalFetch(input, init);
         return handle(body);
     };

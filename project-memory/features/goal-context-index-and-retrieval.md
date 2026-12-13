@@ -11,6 +11,8 @@ authorities: [packages/context-retrieval/src/goal-context-index.ts, packages/sto
 
 # Goal Context Index and Retrieval
 
+> 涉及早期无头评测或旧数据集的段落只记录历史；当前产品与优化器入口见边界切换规格。
+
 ## Purpose
 
 - 在同一 Goal 内建立跨 Run 的阶段与关键信息索引，让 Agent 在开始新 Run、恢复执行或长任务推进时先了解历史工作、决策与用户要求，再按稳定引用分层展开详情，避免重放全量历史或猜测事件序号。 [S1, S2, S3, S5]
@@ -50,5 +52,5 @@ authorities: [packages/context-retrieval/src/goal-context-index.ts, packages/sto
 - S11: `packages/runtime/test/context-notes.test.ts`
 - S12: `packages/context-retrieval/test/goal-context-query.test.ts`
 - S13: `packages/model-context/test/goal-context-navigation.test.ts`
-- S14: `benchmarks/context/test/goal-context-quality.test.ts`
-- S15: `benchmarks/context/src/goal-index-smoke.ts`
+- S14: `packages/model-context/test/goal-context-recovery-evidence.test.ts`
+- S15: `packages/runtime/test/goal-context-integration.test.ts`

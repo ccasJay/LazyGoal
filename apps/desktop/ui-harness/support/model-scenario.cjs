@@ -4,7 +4,8 @@ const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 
 const STEER_MODEL = "harness-steer-model";
-const STEER_ENDPOINT = "http://127.0.0.1:9/v1/chat/completions";
+const RECONNECT_MODEL = "harness-reconnect-model";
+const MODEL_ENDPOINT = "http://127.0.0.1:9/v1/chat/completions";
 const POLL_MS = 25;
 const KEEP_ALIVE_MS = 5_000;
 const DONE = "data: [DONE]\n\n";
@@ -71,22 +72,22 @@ function modelScenario(directory, steps) {
   };
 }
 
-function textChunk(delta, finishReason = null) {
+function textChunk(model, delta, finishReason = null) {
   return `data: ${JSON.stringify({
-    id: "harness-steer", object: "chat.completion.chunk", created: 0, model: STEER_MODEL,
+    id: model, object: "chat.completion.chunk", created: 0, model,
     choices: [{ index: 0, delta, finish_reason: finishReason }],
   })}\n\n`;
 }
 
-function finalFrames(text) {
-  return textChunk({ content: text }) + textChunk({}, "stop") + DONE;
+function finalFrames(model, text) {
+  return textChunk(model, { content: text }) + textChunk(model, {}, "stop") + DONE;
 }
 
 function streamResponse(body) {
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
 
-function holdText(goal, signal, settle, waitMs) {
+function holdText(model, frames, signal, settle, waitMs) {
   const encoder = new TextEncoder();
   let poll;
   let keepAlive;
@@ -110,16 +111,15 @@ function holdText(goal, signal, settle, waitMs) {
       };
       if (signal?.aborted) { onAbort(); return; }
       signal?.addEventListener("abort", onAbort, { once: true });
-      let partialSent = false;
+      let index = 0;
       poll = setInterval(() => {
-        if (!partialSent) {
-          if (!existsSync(goal.startMarker)) return;
-          controller.enqueue(encoder.encode(textChunk({ content: goal.partial })));
-          partialSent = true;
-          return;
-        }
-        if (!existsSync(goal.releaseMarker)) return;
-        controller.enqueue(encoder.encode(finalFrames(goal.rest)));
+        const frame = frames[index];
+        if (!existsSync(frame.release)) return;
+        index += 1;
+        const terminal = index === frames.length;
+        controller.enqueue(encoder.encode(terminal
+          ? finalFrames(model, frame.text) : textChunk(model, { content: frame.text })));
+        if (!terminal) return;
         finish("sent");
         controller.close();
       }, POLL_MS);
@@ -132,8 +132,8 @@ function holdText(goal, signal, settle, waitMs) {
   }));
 }
 
-function currentUser(body, expected, latestSteer) {
-  if (body?.model !== STEER_MODEL || body.stream !== true || !Array.isArray(body.tools) || body.tools.length === 0 || !Array.isArray(body.messages)) return false;
+function currentUser(body, model, expected, latestSteer) {
+  if (body?.model !== model || body.stream !== true || !Array.isArray(body.tools) || body.tools.length === 0 || !Array.isArray(body.messages)) return false;
   const last = body.messages.at(-1);
   if (last?.role !== "user" || typeof last.content !== "string") return false;
   // Dynamic-section messages use the user role but are not submitted conversation turns.
@@ -148,49 +148,72 @@ function currentUser(body, expected, latestSteer) {
   );
 }
 
-function createSteerModelScenario(goal, { waitMs = 90_000 } = {}) {
-  const scenario = modelScenario(goal.evidenceDirectory, [
-    {
-      id: "title",
-      accepts: body => body?.model === STEER_MODEL && (body.stream === undefined || body.stream === false)
-        && (body.tools === undefined || Array.isArray(body.tools) && body.tools.length === 0) && Array.isArray(body.messages)
-        && body.messages.at(-1)?.role === "user" && body.messages.at(-1).content === goal.intent,
-      reply(_signal, settle) {
-        const response = Response.json({
-          id: "harness-steer-title", object: "chat.completion", created: 0, model: STEER_MODEL,
-          choices: [{ index: 0, message: { role: "assistant", content: goal.title }, finish_reason: "stop" }],
-        });
-        settle("sent");
-        return response;
-      },
+function titleStep(model, goal) {
+  return {
+    id: "title",
+    accepts: body => body?.model === model && (body.stream === undefined || body.stream === false)
+      && (body.tools === undefined || Array.isArray(body.tools) && body.tools.length === 0) && Array.isArray(body.messages)
+      && body.messages.at(-1)?.role === "user" && body.messages.at(-1).content === goal.intent,
+    reply(_signal, settle) {
+      const response = Response.json({
+        id: model + "-title", object: "chat.completion", created: 0, model,
+        choices: [{ index: 0, message: { role: "assistant", content: goal.title }, finish_reason: "stop" }],
+      });
+      settle("sent");
+      return response;
     },
-    {
-      id: "initial",
-      accepts: body => currentUser(body, goal.intent),
-      reply(signal, settle) { return holdText(goal, signal, settle, waitMs); },
-    },
-    {
-      id: "continuation",
-      accepts: body => currentUser(body, goal.steerText, goal.steerText),
-      reply(_signal, settle) {
-        const response = streamResponse(finalFrames(goal.steerResponse));
-        settle("sent");
-        return response;
-      },
-    },
-  ]);
+  };
+}
+
+function scopedScenario(model, goal, steps) {
+  const scenario = modelScenario(goal.evidenceDirectory, [titleStep(model, goal), ...steps]);
   return {
     ...scenario,
     owns(body) {
-      return body?.model === STEER_MODEL || (Array.isArray(body?.messages) && body.messages.some(
+      return body?.model === model || (Array.isArray(body?.messages) && body.messages.some(
         message => message?.role === "user" && message.content === goal.intent,
       ));
     },
     respond(url, init, body) {
-      if (url !== STEER_ENDPOINT || init?.method !== "POST") return scenario.rejectTransport();
+      if (url !== MODEL_ENDPOINT || init?.method !== "POST") return scenario.rejectTransport();
       return scenario.respond({ body, signal: init.signal });
     },
   };
 }
 
-module.exports = { STEER_ENDPOINT, STEER_MODEL, createSteerModelScenario };
+function createSteerModelScenario(goal, { waitMs = 90_000 } = {}) {
+  return scopedScenario(STEER_MODEL, goal, [
+    {
+      id: "initial",
+      accepts: body => currentUser(body, STEER_MODEL, goal.intent),
+      reply(signal, settle) {
+        return holdText(STEER_MODEL, [
+          { release: goal.startMarker, text: goal.partial },
+          { release: goal.releaseMarker, text: goal.rest },
+        ], signal, settle, waitMs);
+      },
+    },
+    {
+      id: "continuation",
+      accepts: body => currentUser(body, STEER_MODEL, goal.steerText, goal.steerText),
+      reply(_signal, settle) {
+        const response = streamResponse(finalFrames(STEER_MODEL, goal.steerResponse));
+        settle("sent");
+        return response;
+      },
+    },
+  ]);
+}
+
+function createReconnectModelScenario(goal, { waitMs = 90_000 } = {}) {
+  return scopedScenario(RECONNECT_MODEL, goal, [{
+    id: "stream",
+    accepts: body => currentUser(body, RECONNECT_MODEL, goal.intent),
+    reply(signal, settle) { return holdText(RECONNECT_MODEL, goal.frames, signal, settle, waitMs); },
+  }]);
+}
+
+module.exports = {
+  MODEL_ENDPOINT, STEER_ENDPOINT: MODEL_ENDPOINT, STEER_MODEL, RECONNECT_MODEL,
+  createSteerModelScenario, createReconnectModelScenario,
+};

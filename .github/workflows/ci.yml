@@ -32,7 +32,6 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             apps/*/package-lock.json
-            benchmarks/package-lock.json
             packages/*/package-lock.json
 
       - name: Set up uv and Python
@@ -49,7 +48,7 @@ jobs:
       - name: Install npm dependencies
         run: |
           npm ci
-          for lockfile in apps/*/package-lock.json benchmarks/package-lock.json packages/*/package-lock.json; do
+          for lockfile in apps/*/package-lock.json packages/*/package-lock.json; do
             if [ -f "$lockfile" ]; then
               npm ci --prefix "${lockfile%/package-lock.json}"
             fi

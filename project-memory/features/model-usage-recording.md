@@ -6,10 +6,12 @@ source_spec: specs/model-usage-recording/
 distilled_at: 2026-09-21
 reviewed_at: 2026-10-17
 tags: [llm, usage, token, diagnostic-trace, benchmarks, reporting]
-authorities: [benchmarks/notes/overview.md, packages/llm/notes/overview.md, packages/llm-core/src/types.ts, benchmarks/src/headless-composition-root.ts, packages/model-call/src/llm-diagnostic-trace.ts]
+authorities: [packages/llm/notes/overview.md, packages/llm-core/src/types.ts, packages/model-call/src/llm-diagnostic-trace.ts]
 ---
 
 # Model Usage Recording
+
+> 涉及早期无头评测或旧数据集的段落只记录历史；当前产品与优化器入口见边界切换规格。
 
 ## Purpose
 
@@ -37,8 +39,8 @@ authorities: [benchmarks/notes/overview.md, packages/llm/notes/overview.md, pack
 - S1: `specs/model-usage-recording/requirements.md`
 - S2: `specs/model-usage-recording/design.md`
 - S3: `specs/model-usage-recording/tasks.md`
-- S4: `benchmarks/notes/overview.md`
+- S4: `specs/benchmark-ownership-cutover/spec.md`
 - S5: `packages/llm/notes/overview.md`
 - S6: `packages/llm-core/src/types.ts`
-- S7: `benchmarks/src/headless-composition-root.ts`
+- S7: `specs/benchmark-ownership-cutover/spec.md`
 - S8: `packages/model-call/src/llm-diagnostic-trace.ts`

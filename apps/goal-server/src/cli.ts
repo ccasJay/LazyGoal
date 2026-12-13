@@ -29,11 +29,7 @@ const USAGE = [
     "                                      snapshot for a workspace scope. Supported",
     "                                      scopes: packages/<name>, apps/goal-server",
     "                                      and apps/goal-board.",
-    "  lazygoal eval <suite> [options]     Run a benchmark evaluation",
-    "                                      (context, prompt, alfworld, swebench, gaia).",
-    "  lazygoal grade <suite> [options]    Grade benchmark output",
-    "                                      (alfworld, swebench, gaia).",
-    "  lazygoal load gaia [options]        Load a GAIA manifest.",
+    "  lazygoal eval prompt                Prompt Evaluation (execution currently unavailable).",
     "  lazygoal gepa <command>             Manage GEPA optimization runs.",
     "  lazygoal harness2 <command>         Manage Harness2 optimization runs.",
 ].join("\n");

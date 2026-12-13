@@ -170,8 +170,8 @@ class LifecycleControllerTests(unittest.TestCase):
         # 准备 task manifest
         self.manifest_path = self.workspace_root / "task_manifest.json"
         self.manifest_data = {
-            "benchmark": "alfworld",
-            "tasks": [{"taskId": "task-clean-001", "benchmark": "alfworld"}],
+            "benchmark": "synthetic-tasks",
+            "tasks": [{"taskId": "task-clean-001", "benchmark": "synthetic-tasks"}],
         }
         self.manifest_path.write_text(json.dumps(self.manifest_data), encoding="utf-8")
 
@@ -179,7 +179,7 @@ class LifecycleControllerTests(unittest.TestCase):
         self.request_path = self.workspace_root / "request.json"
         self.request_data = {
             "protocol": "gepa-run@1",
-            "benchmark": "alfworld",
+            "benchmark": "synthetic-tasks",
             "trainset": [
                 {
                     "sampleId": "sample-01",
@@ -345,9 +345,9 @@ class LifecycleControllerTests(unittest.TestCase):
 
     def test_profile_path_is_explicitly_selected_and_frozen(self) -> None:
         """preflight/start must use the requested profile and persist its identity."""
-        custom_profile_path = self.profile_dir / "gaia-worker.json"
+        custom_profile_path = self.profile_dir / "alternate-tasks-worker.json"
         custom_profile_data = dict(self.profile_data)
-        custom_profile_data["id"] = "gaia-worker-profile"
+        custom_profile_data["id"] = "alternate-tasks-worker-profile"
         custom_profile_path.write_text(
             json.dumps(custom_profile_data, indent=2, ensure_ascii=False),
             encoding="utf-8",
@@ -359,7 +359,7 @@ class LifecycleControllerTests(unittest.TestCase):
             runs_root=self.runs_dir,
             profile_path=custom_profile_path,
         )
-        self.assertEqual(preflight["targetProfile"]["profileId"], "gaia-worker-profile")
+        self.assertEqual(preflight["targetProfile"]["profileId"], "alternate-tasks-worker-profile")
         self.assertEqual(
             preflight["targetProfile"]["profilePath"],
             str(custom_profile_path.resolve()),
@@ -378,7 +378,7 @@ class LifecycleControllerTests(unittest.TestCase):
         )
         self._track_pid(result["workerPid"])
         manifest = self.store.read_manifest(result["runId"])
-        self.assertEqual(manifest.target_profile.profile_id, "gaia-worker-profile")
+        self.assertEqual(manifest.target_profile.profile_id, "alternate-tasks-worker-profile")
         self.assertEqual(
             manifest.target_profile.profile_path,
             str(custom_profile_path.resolve()),
@@ -389,280 +389,6 @@ class LifecycleControllerTests(unittest.TestCase):
         status = get_run_status(result["runId"], runs_root=self.runs_dir)
         self.assertEqual(status["runId"], result["runId"])
 
-    def test_tua_preflight_inspects_partitions_before_model_resolution_and_freezes_identity(self) -> None:
-        request_path = self.workspace_root / "tua-request.json"
-        request_data = {
-            "protocol": "gepa-run@1",
-            "benchmark": "tua-bench",
-            "maxMetricCalls": 20,
-            "tuaDataset": {
-                "repoRoot": str(self.workspace_root / "TUA-Bench"),
-                "trainTaskIds": ["train-doc"],
-                "validationTaskIds": ["validation-doc"],
-                "holdoutTaskIds": ["holdout-doc"],
-            },
-            "finalComparison": {"tuaHoldoutTrials": 3},
-            "publicationPolicy": "candidate-only",
-        }
-        request_path.write_text(json.dumps(request_data), encoding="utf-8")
-        inspection = _tua_inspection_fixture()
-        calls: list[str] = []
-        expected_dataset = request_data["tuaDataset"]
-
-        def inspect_cli(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-            self.assertEqual(command[1:4], ["gepa", "inspect-tua", "--request"])
-            inspector_request = json.loads(Path(command[4]).read_text(encoding="utf-8"))
-            self.assertEqual(inspector_request, {"tuaDataset": expected_dataset})
-            calls.append("inspect")
-            return subprocess.CompletedProcess(command, 0, json.dumps(inspection), "")
-
-        controller = LifecycleController(
-            workspace_root=self.workspace_root,
-            runs_dir=self.runs_dir,
-            profile_path=self.profile_path,
-            working_model=ModelIdentity("default", "working-model", "openai"),
-            reflection_model=ModelIdentity("reflection", "reflection-model", "openai"),
-            worker_cmd=[sys.executable, "-c", "pass"],
-        )
-        original_profile = self.profile_path.read_bytes()
-        original_models = controller._models
-
-        def resolve_models() -> tuple[ModelIdentity, ModelIdentity]:
-            calls.append("models")
-            return original_models()
-
-        with patch("lazygoal_gepa.controller.subprocess.run", side_effect=inspect_cli):
-            with patch.object(controller, "_models", side_effect=resolve_models):
-                preflight = controller.preflight(request_path)
-                self.assertEqual(calls, ["inspect", "models"])
-                self.assertEqual(preflight["sampleCount"], {"train": 1, "validation": 1})
-                self.assertEqual(preflight["tuaDatasetInspection"], inspection)
-                self.assertEqual(preflight["finalComparison"]["tuaHoldoutTrials"], 3)
-                self.assertEqual(preflight["executionLimits"]["maxMetricCalls"], 20)
-                self.assertEqual(preflight["executionLimits"]["reflectionMinibatchSize"], 1)
-                self.assertEqual(preflight["executionLimits"]["iterationEvaluationReserve"], 3)
-                self.assertEqual(preflight["executionLimits"]["gepaStopThreshold"], 18)
-                self.assertEqual(
-                    preflight["executionLimits"]["taskTimeouts"][0]["agentTimeoutSec"],
-                    600,
-                )
-                self.assertRegex(preflight["confirmationDigest"], r"^[0-9a-f]{64}$")
-                self.assertRegex(preflight["inputDigest"], r"^[0-9a-f]{64}$")
-                self.assertEqual(preflight["costEstimate"]["status"], "unknown")
-                self.assertFalse(preflight["estimatedSideEffects"]["willMutateProfile"])
-                self.assertEqual(self.profile_path.read_bytes(), original_profile)
-
-                with patch("lazygoal_gepa.controller.launch_detached_worker", return_value=12345):
-                    started = controller.start(
-                        request_path,
-                        yes=True,
-                        confirmation_digest=preflight["confirmationDigest"],
-                    )
-
-        manifest = controller.store.read_manifest(started["runId"])
-        self.assertEqual(manifest.tua_dataset_inspection, inspection)
-        self.assertEqual(manifest.preflight_input_digest, preflight["inputDigest"])
-        self.assertEqual(
-            calls,
-            ["inspect", "models", "inspect", "models", "models", "inspect"],
-        )
-
-    def test_tua_start_rechecks_inspector_identity_after_confirmation(self) -> None:
-        request_path = self.workspace_root / "tua-inspector-drift-request.json"
-        request_path.write_text(json.dumps({
-            "protocol": "gepa-run@1",
-            "benchmark": "tua-bench",
-            "maxMetricCalls": 20,
-            "tuaDataset": {
-                "repoRoot": str(self.workspace_root / "TUA-Bench"),
-                "trainTaskIds": ["train-doc"],
-                "validationTaskIds": ["validation-doc"],
-                "holdoutTaskIds": ["holdout-doc"],
-            },
-            "finalComparison": {"tuaHoldoutTrials": 3},
-            "publicationPolicy": "candidate-only",
-        }), encoding="utf-8")
-        inspection = _tua_inspection_fixture()
-        changed_inspection = dict(inspection)
-        changed_inspection["datasetDigest"] = "9" * 64
-        inspections = iter((inspection, inspection, changed_inspection))
-        controller = LifecycleController(
-            workspace_root=self.workspace_root,
-            runs_dir=self.runs_dir,
-            profile_path=self.profile_path,
-            working_model=ModelIdentity("default", "working-model", "openai"),
-            reflection_model=ModelIdentity("reflection", "reflection-model", "openai"),
-        )
-
-        with patch(
-            "lazygoal_gepa.controller.subprocess.run",
-            side_effect=lambda command, **kwargs: subprocess.CompletedProcess(
-                command, 0, json.dumps(next(inspections)), ""
-            ),
-        ):
-            preflight = controller.preflight(request_path)
-            with patch("lazygoal_gepa.controller.launch_detached_worker") as launch:
-                with self.assertRaisesRegex(ConfirmationRequiredError, "identity changed"):
-                    controller.start(
-                        request_path,
-                        yes=True,
-                        confirmation_digest=preflight["confirmationDigest"],
-                    )
-                launch.assert_not_called()
-
-    def test_tua_start_rejects_a_changed_preflight_summary(self) -> None:
-        request_path = self.workspace_root / "tua-request-drift.json"
-        request_data = {
-            "protocol": "gepa-run@1",
-            "benchmark": "tua-bench",
-            "maxMetricCalls": 20,
-            "tuaDataset": {
-                "repoRoot": str(self.workspace_root / "TUA-Bench"),
-                "trainTaskIds": ["train-doc"],
-                "validationTaskIds": ["validation-doc"],
-                "holdoutTaskIds": ["holdout-doc"],
-            },
-            "finalComparison": {"tuaHoldoutTrials": 3},
-            "publicationPolicy": "candidate-only",
-        }
-        request_path.write_text(json.dumps(request_data), encoding="utf-8")
-        controller = LifecycleController(
-            workspace_root=self.workspace_root,
-            runs_dir=self.runs_dir,
-            profile_path=self.profile_path,
-            working_model=ModelIdentity("default", "working-model", "openai"),
-            reflection_model=ModelIdentity("reflection", "reflection-model", "openai"),
-        )
-        inspection = _tua_inspection_fixture()
-        with patch(
-            "lazygoal_gepa.controller.subprocess.run",
-            side_effect=lambda command, **kwargs: subprocess.CompletedProcess(
-                command, 0, json.dumps(inspection), ""
-            ),
-        ):
-            confirmed = controller.preflight(request_path)
-            request_data["maxMetricCalls"] = 21
-            request_path.write_text(json.dumps(request_data), encoding="utf-8")
-            with patch("lazygoal_gepa.controller.launch_detached_worker") as launch:
-                with self.assertRaises(ConfirmationRequiredError):
-                    controller.start(
-                        request_path,
-                        yes=True,
-                        confirmation_digest=confirmed["confirmationDigest"],
-                    )
-                launch.assert_not_called()
-
-    def test_tua_resume_confirmation_tracks_run_state_and_rejects_data_drift(self) -> None:
-        request_path = self.workspace_root / "tua-resume-request.json"
-        request_path.write_text(json.dumps({
-            "protocol": "gepa-run@1",
-            "benchmark": "tua-bench",
-            "maxMetricCalls": 20,
-            "tuaDataset": {
-                "repoRoot": str(self.workspace_root / "TUA-Bench"),
-                "trainTaskIds": ["train-doc"],
-                "validationTaskIds": ["validation-doc"],
-                "holdoutTaskIds": ["holdout-doc"],
-            },
-            "finalComparison": {"tuaHoldoutTrials": 3},
-            "publicationPolicy": "candidate-only",
-        }), encoding="utf-8")
-        inspection = _tua_inspection_fixture()
-        controller = LifecycleController(
-            workspace_root=self.workspace_root,
-            runs_dir=self.runs_dir,
-            profile_path=self.profile_path,
-            working_model=ModelIdentity("default", "working-model", "openai"),
-            reflection_model=ModelIdentity("reflection", "reflection-model", "openai"),
-        )
-
-        with (
-            patch(
-                "lazygoal_gepa.controller.subprocess.run",
-                side_effect=lambda command, **kwargs: subprocess.CompletedProcess(
-                    command, 0, json.dumps(inspection), ""
-                ),
-            ),
-            patch("lazygoal_gepa.controller.launch_detached_worker", return_value=12345),
-        ):
-            start_preflight = controller.preflight(request_path)
-            started = controller.start(
-                request_path,
-                yes=True,
-                confirmation_digest=start_preflight["confirmationDigest"],
-            )
-
-        run_id = started["runId"]
-        self.store.update_state(run_id, lifecycle_status="stopped")
-        with patch(
-            "lazygoal_gepa.controller.subprocess.run",
-            side_effect=lambda command, **kwargs: subprocess.CompletedProcess(
-                command, 0, json.dumps(inspection), ""
-            ),
-        ):
-            resume_preflight = controller.preflight_resume(run_id)
-        self.assertEqual(resume_preflight["lifecycleStatus"], "stopped")
-        self.assertFalse(resume_preflight["estimatedSideEffects"]["willMutateProfile"])
-
-        self.store.update_state(run_id, metric_calls=1)
-        with patch(
-            "lazygoal_gepa.controller.subprocess.run",
-            side_effect=lambda command, **kwargs: subprocess.CompletedProcess(
-                command, 0, json.dumps(inspection), ""
-            ),
-        ):
-            with self.assertRaises(ConfirmationRequiredError):
-                controller.resume(
-                    run_id,
-                    yes=True,
-                    confirmation_digest=resume_preflight["confirmationDigest"],
-                )
-        self.assertEqual(self.store.read_state(run_id).metric_calls, 1)
-        self.assertFalse(self.store.has_stop_request(run_id))
-
-        changed_inspection = dict(inspection)
-        changed_inspection["datasetDigest"] = "9" * 64
-        with patch(
-            "lazygoal_gepa.controller.subprocess.run",
-            side_effect=lambda command, **kwargs: subprocess.CompletedProcess(
-                command, 0, json.dumps(changed_inspection), ""
-            ),
-        ):
-            with self.assertRaisesRegex(DatasetValidationError, "drifted"):
-                controller.preflight_resume(run_id)
-
-    def test_tua_preflight_rejects_inspector_failure_before_model_resolution(self) -> None:
-        request_path = self.workspace_root / "tua-invalid-request.json"
-        request_path.write_text(json.dumps({
-            "protocol": "gepa-run@1",
-            "benchmark": "tua-bench",
-            "maxMetricCalls": 20,
-            "tuaDataset": {
-                "repoRoot": str(self.workspace_root / "TUA-Bench"),
-                "trainTaskIds": ["missing-task"],
-                "validationTaskIds": ["validation-doc"],
-                "holdoutTaskIds": ["holdout-doc"],
-            },
-            "finalComparison": {"tuaHoldoutTrials": 3},
-            "publicationPolicy": "candidate-only",
-        }), encoding="utf-8")
-        controller = LifecycleController(
-            workspace_root=self.workspace_root,
-            runs_dir=self.runs_dir,
-            profile_path=self.profile_path,
-        )
-        failed = subprocess.CompletedProcess(
-            ["lazygoal", "gepa", "inspect-tua"], 2, "", "TUA task does not exist: missing-task"
-        )
-        with patch("lazygoal_gepa.controller.subprocess.run", return_value=failed):
-            with patch.object(controller, "_models") as resolve_models:
-                with self.assertRaisesRegex(DatasetValidationError, "missing-task"):
-                    controller.preflight(request_path)
-                resolve_models.assert_not_called()
-
-    # -------------------------------------------------------------------------
-    # 3. 只读 status 测试
-    # -------------------------------------------------------------------------
     def test_status_query_is_strictly_read_only(self) -> None:
         """status 查询完全只读，多次调用绝不改变磁盘上任何文件的哈希与修改时间。"""
         run_id = "run_readonly_check"
@@ -916,26 +642,14 @@ class LifecycleControllerTests(unittest.TestCase):
         self.assertEqual(code, 0)
         preflight_obj = json.loads(stdout_buf.getvalue())
         self.assertTrue(preflight_obj["valid"])
-        self.assertEqual(preflight_obj["benchmark"], "alfworld")
+        self.assertEqual(preflight_obj["benchmark"], "synthetic-tasks")
 
-        resume_preflight = MagicMock()
-        resume_preflight.preflight_resume.return_value = {"valid": True, "runId": "run-tua"}
-        stdout_buf = io.StringIO()
-        with patch("lazygoal_gepa.cli.LifecycleController", return_value=resume_preflight):
-            with patch("sys.stdout", stdout_buf):
-                self.assertEqual(cli_main([
-                    "preflight",
-                    "--run",
-                    "run-tua",
-                    "--workspace-root",
-                    str(self.workspace_root),
-                ]), 0)
-        resume_preflight.preflight_resume.assert_called_once_with("run-tua")
-        self.assertEqual(json.loads(stdout_buf.getvalue())["runId"], "run-tua")
+        with patch("sys.stderr", io.StringIO()):
+            self.assertEqual(cli_main(["preflight", "--run", "retired-form"]), 2)
 
         for command in (
             ["start", "--request", str(self.request_path), "--yes"],
-            ["resume", "--run", "run-tua", "--yes"],
+            ["resume", "--run", "run-offline", "--yes"],
             ["worker", "--run-dir", str(self.runs_dir)],
         ):
             stdout_buf = io.StringIO()

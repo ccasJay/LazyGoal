@@ -29,9 +29,27 @@ def redact_secrets(text: str) -> str:
     return result
 
 
-def read_committed_jsonl_trajectory(trajectory_locator: str | Path | None) -> tuple[dict[str, Any], ...]:
-    """Read all committed JSONL trajectory events from a file or trajectory directory."""
-    if trajectory_locator is None:
+def read_committed_jsonl_trajectory(
+    trajectory_locator: str | Path | None,
+    snapshot_locator: str | Path | None,
+) -> tuple[dict[str, Any], ...]:
+    """Read only events for the active Goal/Run at its authoritative committed sequence."""
+    if trajectory_locator is None or snapshot_locator is None:
+        return ()
+    try:
+        snapshot = json.loads(Path(snapshot_locator).read_text(encoding="utf-8"))
+        goal_id = snapshot["id"]
+        run = snapshot["state"]["run"]
+        run_id = run["id"]
+        watermark = run["committedThroughSequence"]
+        if (
+            snapshot["metadata"]["schemaVersion"] != 1
+            or not isinstance(goal_id, str) or not goal_id
+            or not isinstance(run_id, str) or not run_id
+            or type(watermark) is not int or watermark < 1
+        ):
+            return ()
+    except (OSError, UnicodeError, ValueError, KeyError, TypeError):
         return ()
     path = Path(trajectory_locator)
     if not path.exists():
@@ -52,12 +70,17 @@ def read_committed_jsonl_trajectory(trajectory_locator: str | Path | None) -> tu
                 continue
             try:
                 parsed = json.loads(stripped)
-                if isinstance(parsed, dict):
+                if (isinstance(parsed, dict)
+                    and parsed.get("goalId") == goal_id and parsed.get("runId") == run_id
+                    and type(parsed.get("sequence")) is int
+                    and 0 < parsed["sequence"] <= watermark):
                     events.append(parsed)
             except json.JSONDecodeError:
                 continue
 
-    events.sort(key=lambda e: int(e.get("sequence", 0)) if isinstance(e.get("sequence"), int) else 0)
+    events.sort(key=lambda e: e["sequence"])
+    if len(events) != watermark or any(event["sequence"] != index for index, event in enumerate(events, start=1)):
+        return ()
     return tuple(events)
 
 
@@ -85,18 +108,17 @@ def load_evaluation_trajectories(result_json_path: str | Path) -> CandidateEvalu
         task_id = str(item.get("taskId", ""))
         status = str(item.get("status", "failed"))
         domain = item.get("domainResult") or {}
-        health = domain.get("runtimeHealth") or {}
         locator = item.get("artifactLocator") or {}
         trajectory_dir = locator.get("trajectory")
-
-        committed_events = read_committed_jsonl_trajectory(trajectory_dir)
+        committed_events = read_committed_jsonl_trajectory(trajectory_dir, locator.get("goalSnapshot"))
+        health = (domain.get("runtimeHealth") or {}) if committed_events else {}
         runtime_score = float(
             health.get(
                 "runtimeScore",
                 item.get("metricScore", 1.0 if status == "passed" else 0.0),
             )
         )
-        zero_fault_pass = bool(health.get("zeroFaultPass", status == "passed"))
+        zero_fault_pass = bool(committed_events and health.get("zeroFaultPass") is True)
         call_error_rate = float(health.get("callErrorRate", 0.0 if zero_fault_pass else 1.0))
         repair_count = int(health.get("repairCount", 0))
         stage_rejection_count = int(health.get("stageRejectionCount", 0))
@@ -125,6 +147,8 @@ def load_evaluation_trajectories(result_json_path: str | Path) -> CandidateEvalu
             trajectory_path=str(trajectory_dir) if trajectory_dir else None,
             patch_path=domain.get("patchPath"),
         )
+        if not task_id or task_id in tasks_map:
+            raise ValueError("Prompt Evaluation returned invalid or duplicate task identity")
         tasks_map[task_id] = summary
         total_score += runtime_score
         if zero_fault_pass:
@@ -134,7 +158,9 @@ def load_evaluation_trajectories(result_json_path: str | Path) -> CandidateEvalu
         total_tool_faults += tool_fault_count
         total_terminal_faults += terminal_fault_count
 
-    count = max(1, len(tasks_map))
+    if not tasks_map:
+        raise ValueError("Prompt Evaluation returned no scored tasks")
+    count = len(tasks_map)
     total_faults = (
         total_repairs
         + total_stage_rejections

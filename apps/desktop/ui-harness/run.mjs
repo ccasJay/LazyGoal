@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { killProcessesContaining, processesContaining, waitFor } from "./support/processes.mjs";
 import {
   appBinary, buildHarness, createWorkspace, environmentWithoutLlmOverrides, freePort, gitValue,
@@ -9,88 +10,87 @@ import {
 } from "./support/workspace.mjs";
 import { reserveNative } from "./session/lease.mjs";
 
-const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-const artifacts = join(harnessRoot, ".artifacts", stamp);
-const reportPath = join(artifacts, "report.json");
 const preloadPath = join(harnessRoot, "support", "scripted-stream.cjs");
 
-const args = process.argv.slice(2);
-const unsupported = args.filter(arg => arg !== "--no-build");
-if (unsupported.length > 0) {
-  process.stderr.write(`Usage: node ui-harness/run.mjs [--no-build]\n`);
-  process.exit(2);
-}
+export async function runHarness({ reuseBundle = false, boardReconnectOnly = false, expectedBundle } = {}) {
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const artifacts = join(harnessRoot, ".artifacts", stamp);
+  const reportPath = join(artifacts, "report.json");
+  const releaseNative = await reserveNative();
+  try {
+    const previousBuild = reuseBundle ? await readBuildStamp() : null;
+    const worktreeStatus = gitValue(["status", "--porcelain"]);
+    const report = {
+      startedAt: new Date().toISOString(),
+      artifacts, reportPath, appBinary,
+      buildMode: reuseBundle ? "reuse" : "build",
+      bundle: previousBuild,
+      headSha: gitValue(["rev-parse", "HEAD"]),
+      workingTreeDirty: worktreeStatus === null ? null : worktreeStatus.length > 0,
+      specs: (boardReconnectOnly
+        ? [["board-sse-reconnect", "Board SSE reconnect"]]
+        : [["picker", "project picker"], ["flow", "project flow"]]).map(([id, name]) => ({
+          name, spec: join(harnessRoot, "test", id + ".spec.mjs"),
+          logs: join(artifacts, "wdio", id), status: "not-run",
+        })),
+      exitCode: 1,
+    };
+    let workspace;
+    try {
+      if (expectedBundle !== undefined && (
+        previousBuild?.builtAt !== expectedBundle.builtAt ||
+        previousBuild?.headSha !== expectedBundle.headSha
+      )) throw new Error("The benchmark bundle changed between samples.");
+      workspace = await createWorkspace(artifacts, { includeBoardReconnect: boardReconnectOnly });
+      if (reuseBundle) {
+        await reuseExistingBundle(previousBuild);
+      } else {
+        await buildHarness();
+        await writeBuildStamp();
+        report.bundle = await readBuildStamp();
+      }
+      await stopStaleProcesses();
 
-/** 不构建时复用 `src-tauri/target/ui-harness/` 中已有的测试应用，版本差异交给调用者判断。 */
-const reuseBundle = args.includes("--no-build");
-const previousBuild = reuseBundle ? await readBuildStamp() : null;
-
-// 固定回归会清理旧测试进程，绝不能和交互会话争用同一个测试应用。
-const releaseNative = await reserveNative();
-let workspace;
-let exitCode = 1;
-
-const report = {
-  startedAt: new Date().toISOString(),
-  artifacts,
-  appBinary,
-  buildMode: reuseBundle ? "reuse" : "build",
-  bundle: previousBuild,
-  headSha: gitValue(["rev-parse", "HEAD"]),
-  workingTreeDirty: (gitValue(["status", "--porcelain"]) ?? "").length > 0,
-  specs: [
-    ["picker", "project picker"],
-    ["flow", "project flow"],
-  ].map(([id, name]) => ({
-    name,
-    spec: join(harnessRoot, "test", `${id}.spec.mjs`),
-    logs: join(artifacts, "wdio", id),
-    status: "not-run",
-  })),
-  exitCode: 1,
-};
-
-try {
-  workspace = await createWorkspace(artifacts);
-  if (reuseBundle) {
-    await reuseExistingBundle(previousBuild);
-  } else {
-    await buildHarness();
-    await writeBuildStamp();
+      report.exitCode = 0;
+      for (const spec of report.specs) {
+        if (report.exitCode === 0) report.exitCode = await runSpec(spec, workspace, artifacts);
+        else spec.reason = "previous spec failed";
+      }
+    } catch (error) {
+      report.exitCode = 1;
+      report.error = error instanceof Error ? error.message : String(error);
+    } finally {
+      killProcessesContaining(appBinary);
+      killProcessesContaining(sidecarDirectory);
+      await mkdir(artifacts, { recursive: true });
+      if (report.exitCode !== 0) report.workspace = workspace?.root;
+      await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
+    }
+    if (report.exitCode === 0) await rm(workspace.root, { recursive: true, force: true });
+    return report;
+  } finally {
+    await releaseNative();
   }
-  await stopStaleProcesses();
-
-  const [picker, flow] = report.specs;
-  if (await runSpec(picker) === 0) exitCode = await runSpec(flow);
-  else flow.reason = "project picker failed";
-} catch (error) {
-  report.error = error instanceof Error ? error.message : String(error);
-} finally {
-  killProcessesContaining(appBinary);
-  killProcessesContaining(sidecarDirectory);
-  await mkdir(artifacts, { recursive: true });
-  report.exitCode = exitCode;
-  await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
 }
 
-if (exitCode === 0) {
-  await rm(workspace.root, { recursive: true, force: true });
-  process.stdout.write(`\nUI harness passed.\nReport: ${reportPath}\nArtifacts: ${artifacts}\n`);
-} else {
-  const failed = report.specs.find(spec => spec.status !== "not-run" && spec.status !== 0);
-  const problem = failed?.failure?.message ?? failed?.error ?? report.error ?? "The WDIO runner failed before reporting a test error.";
-  const firstLine = problem.split(/\r?\n/, 1)[0];
-  const step = failed?.failure?.step || failed?.name || "startup";
-  const screenshot = failed?.failure?.screenshot ?? "Not recorded";
-  const skipped = report.specs.filter(spec => spec.status === "not-run")
-    .map(spec => `Not run: ${spec.name} (${spec.reason ?? "regression did not start"})\n`).join("");
-  process.stderr.write(`\nUI harness failed at ${step}: ${firstLine}\nScreenshot: ${screenshot}\n`
-    + `Report: ${reportPath}\n`
-    + (failed ? `WDIO logs: ${failed.logs}\n` : "")
-    + skipped + `Workspace kept at ${workspace?.root ?? "(not created)"}\n`);
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  if (args.some(arg => arg !== "--no-build")) {
+    process.stderr.write("Usage: node ui-harness/run.mjs [--no-build]\n");
+    process.exitCode = 2;
+  } else {
+    const report = await runHarness({ reuseBundle: args.includes("--no-build") });
+    if (report.exitCode === 0) {
+      console.log("UI harness passed. Report:", report.reportPath);
+    } else {
+      const failed = report.specs.find(spec => spec.status !== "not-run" && spec.status !== 0);
+      console.error("UI harness failed:", failed?.failure?.message ?? failed?.error ?? report.error ?? "startup");
+      console.error("Report:", report.reportPath, "Workspace:", report.workspace ?? "(not created)");
+      if (failed?.failure?.screenshot) console.error("Screenshot:", failed.failure.screenshot);
+    }
+    process.exitCode = report.exitCode;
+  }
 }
-await releaseNative();
-process.exit(exitCode);
 
 /** 清理上一次运行可能留下的 harness 进程，避免单实例插件聚焦旧窗口。 */
 async function stopStaleProcesses() {
@@ -103,7 +103,7 @@ async function stopStaleProcesses() {
 }
 
 /** 用一条 WDIO 命令运行一个 spec，并使用独立的回环端口。 */
-async function runSpec(record) {
+async function runSpec(record, workspace, artifacts) {
   const { name, spec, logs } = record;
   const port = await freePort();
   await mkdir(logs, { recursive: true });

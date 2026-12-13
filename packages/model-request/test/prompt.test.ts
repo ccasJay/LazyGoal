@@ -21,12 +21,6 @@ import {
     WRITE_FILE_TOOL_ID,
     writeFileInputBinding,
 } from "../../tools/src/index";
-import {
-    ALFWORLD_RESET_TOOL_ID,
-    ALFWORLD_STEP_TOOL_ID,
-    alfworldResetInputBinding,
-    alfworldStepInputBinding,
-} from "../../../benchmarks/alfworld/src/alfworld-tools";
 import type { AgentProfile } from "../../runtime/src/agent-profile";
 import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../runtime/src/domain";
 import type {
@@ -41,7 +35,7 @@ import type {
 } from "../../runtime/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import type { AnyBoundToolDefinition } from "../../tool-core/src/index";
-import { createTestToolDefinition, objectInputSchema } from "../../tool-core/test/binding-fixtures";
+import { createTestToolDefinition, objectInputSchema, resourceProjectionFixtures } from "../../tool-core/test/binding-fixtures";
 import type {
     ModelConversationMessage,
     ModelContextLookupResult,
@@ -77,7 +71,7 @@ const profile: AgentProfile = {
     id: "profile-1",
     systemPrompt: "你是一个严谨的执行代理。",
     instructions: ["先检查输入", "再给出下一步"],
-    toolIds: ["alfworld_reset", "alfworld_step", "bash", "custom_doc_search", "edit_file", "read_file", "unknown_side_effect_tool", "web_search", "write_file"],
+    toolIds: ["reset_resource", "advance_resource", "bash", "custom_doc_search", "edit_file", "read_file", "unknown_side_effect_tool", "web_search", "write_file"],
 };
 
 function createUnapprovedGoal(
@@ -321,18 +315,7 @@ const CURRENT_TOOL_DEFINITIONS: readonly AnyBoundToolDefinition[] = [
         inputBinding: editFileInputBinding,
         isReadOnly: false,
     },
-    {
-        id: ALFWORLD_RESET_TOOL_ID,
-        description: "初始化固定 ALFWorld TextWorld 任务会话",
-        inputBinding: alfworldResetInputBinding,
-        isReadOnly: false,
-    },
-    {
-        id: ALFWORLD_STEP_TOOL_ID,
-        description: "向活动 ALFWorld TextWorld 会话提交一条命令",
-        inputBinding: alfworldStepInputBinding,
-        isReadOnly: false,
-    },
+    ...resourceProjectionFixtures,
 ];
 
 test("Prompt 使用 Contract 生成字符稳定且不含 AST 的 Tool Schema", async () => {

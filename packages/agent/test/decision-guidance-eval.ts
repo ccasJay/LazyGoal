@@ -49,7 +49,7 @@ export async function evaluationRenderers() {
 
 /** 使用生产 Renderer、输出契约和声明构造固定单步请求；业务工具仅声明，不执行。 */
 export function evaluationRequest(scenario: Scenario, renderer: PromptBundleRenderer,
-    oldDescriptions?: Readonly<Record<string, string>>) {
+    oldDescriptions?: Readonly<Record<string, string>>, profile?: PromptContext["profile"]) {
     const tools = decisionScenarioTools(scenario);
     const bundle: ModelOutputBundle<AgentDecision> = scenario.checkpoint
         ? createBoundModelOutputContractBundle({ kind: "checkpoint" }, modelOutputBindings)
@@ -60,7 +60,8 @@ export function evaluationRequest(scenario: Scenario, renderer: PromptBundleRend
     const declarations = scenario.checkpoint
         ? createBoundCheckpointToolDeclarations(modelOutputBindings)
         : createBoundUnifiedToolDeclarations(tools, modelOutputBindings);
-    const view = decisionScenarioView(scenario);
+    const baseView = decisionScenarioView(scenario);
+    const view = profile === undefined ? baseView : { ...baseView, prompt: { ...baseView.prompt, profile } };
     const requestRenderer: PromptBundleRenderer = oldDescriptions === undefined ? renderer : {
         render: () => renderer.render(Object.assign({}, view.prompt, {
             goalPlan: view.dynamicContext.goalPlan,

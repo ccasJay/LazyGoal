@@ -46,7 +46,7 @@ class RunStoreTests(unittest.TestCase):
         )
         request = GEPARunRequest(
             protocol="gepa-run@1",
-            benchmark="alfworld",
+            benchmark="synthetic-tasks",
             trainset=(
                 GEPAExampleRequest(
                     sample_id="s1",

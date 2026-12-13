@@ -75,6 +75,35 @@ class ProbeOutcome:
     library_entry: ImprovementEntry
 
 
+def _load_taskset(request: Harness2RunRequest, workspace_root: Path) -> dict[str, Any]:
+    """Load the declared taskset; every row belongs to exactly one requested partition."""
+    manifest_path = (workspace_root / request.manifest_path).resolve()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict) or manifest.get("benchmark") != request.benchmark_id:
+        raise ValueError("Harness2 taskset benchmark does not match the request")
+    rows = manifest.get("tasks")
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Harness2 taskset must contain tasks")
+    planned = {
+        tid: partition
+        for partition, ids in (
+            ("train", request.train_task_ids),
+            ("validation", request.validation_task_ids),
+            ("holdout", request.holdout_task_ids),
+        )
+        for tid in ids
+    }
+    seen: set[str] = set()
+    for row in rows:
+        task_id = row.get("taskId") if isinstance(row, dict) else None
+        if not isinstance(task_id, str) or task_id in seen or planned.get(task_id) != row.get("partition"):
+            raise ValueError("Harness2 taskset contains an unknown, duplicate or mispartitioned task")
+        seen.add(task_id)
+    if seen != planned.keys():
+        raise ValueError("Harness2 taskset is missing a requested task")
+    return manifest
+
+
 class SubprocessPromptEvalBridge:
     """Invokes `node bin/lazygoal.cjs eval prompt --request <path>`."""
 
@@ -92,31 +121,15 @@ class SubprocessPromptEvalBridge:
     ) -> CandidateEvaluationSummary:
         output_dir = output_dir.resolve()
         output_dir.mkdir(parents=True, exist_ok=True)
-        base_manifest_path = (
-            Path(request.manifest_path).resolve()
-            if Path(request.manifest_path).is_absolute()
-            else (self.workspace_root / request.manifest_path).resolve()
+        manifest = _load_taskset(request, self.workspace_root)
+        if task_ids not in (request.train_task_ids, request.validation_task_ids, request.holdout_task_ids):
+            raise ValueError("Harness2 evaluation must request a declared partition")
+        tasks = {row["taskId"]: row for row in manifest["tasks"]}
+        effective_manifest_path = output_dir / "subset-manifest.json"
+        effective_manifest_path.write_text(
+            json.dumps({**manifest, "tasks": [tasks[tid] for tid in task_ids]}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
         )
-        effective_manifest_path = base_manifest_path
-        if task_ids and base_manifest_path.is_file():
-            try:
-                raw_manifest = json.loads(base_manifest_path.read_text(encoding="utf-8"))
-                if (
-                    isinstance(raw_manifest, dict)
-                    and "instanceIds" in raw_manifest
-                    and list(raw_manifest["instanceIds"]) != list(task_ids)
-                ):
-                    subset_manifest = {
-                        **raw_manifest,
-                        "instanceIds": list(task_ids),
-                    }
-                    effective_manifest_path = output_dir / "subset-manifest.json"
-                    effective_manifest_path.write_text(
-                        json.dumps(subset_manifest, ensure_ascii=False, indent=2) + "\n",
-                        encoding="utf-8",
-                    )
-            except Exception:
-                effective_manifest_path = base_manifest_path
 
         req_payload = {
             "protocol": "prompt-evaluation@1",
@@ -157,12 +170,18 @@ class SubprocessPromptEvalBridge:
             except json.JSONDecodeError:
                 continue
 
-        if result_path is None:
+        if proc.returncode != 0 or result_path is None:
             stderr_msg = proc.stderr.strip() or proc.stdout.strip()
             raise RuntimeError(
                 f"Prompt Evaluation failed (exit={proc.returncode}): {stderr_msg}"
             )
-        return load_evaluation_trajectories(result_path)
+        path = Path(result_path).resolve()
+        if not Path(result_path).is_absolute() or not path.is_relative_to(output_dir):
+            raise RuntimeError("Prompt Evaluation result must be inside its output directory")
+        result = load_evaluation_trajectories(path)
+        if result.candidate_id != candidate.candidate_id or tuple(result.tasks) != task_ids:
+            raise RuntimeError("Prompt Evaluation result did not match the candidate or task partition")
+        return result
 
 
 class SubprocessReflectionBridge:
@@ -274,7 +293,7 @@ class ProposeProbeComposeEngine:
         prompt = (
             "You are the Harness2 Propose (Editor) agent for LazyGoal.\n"
             "Your objective is to eliminate Runtime protocol friction (repairs, stage rejections, "
-            "tool failures, unverified completions) and maximize SWE-bench runtime health.\n\n"
+            "tool failures, unverified completions) and maximize health in committed LazyGoal traces.\n\n"
             "## Mutable Framework Templates (Invariant Edits)\n"
             "Only these 5 Nunjucks templates may be edited; you MUST preserve all required `{{ ... }}` "
             "and `{% ... %}` interpolation variables and section headers:\n"
@@ -290,7 +309,7 @@ class ProposeProbeComposeEngine:
             "- `packages/model-response`: Decision/tool call unwrapping, schema tolerance, extra-field pruning\n"
             "- `packages/model-context`: Trajectory projection, output folding, budget allocation\n"
             "- `packages/sandbox`: Workspace path resolution, boundary normalization\n\n"
-            "## Current SWE-bench AgentProfile (Domain Edits)\n"
+            "## Current LazyGoal AgentProfile (Domain Edits)\n"
             "Must reference `/testbed` and all 4 tools (`read_file`, `write_file`, `edit_file`, `bash`); repository content searches use the Bash rg/grep/find-awk fallback policy.\n"
             f"```json\n{json.dumps({'systemPrompt': parent.system_prompt, 'instructions': list(parent.instructions)}, ensure_ascii=False, indent=2)}\n```\n\n"
             "## Full Committed Trajectory & Fault Report (Parent Candidate)\n"
@@ -622,7 +641,7 @@ class Harness2Controller:
         self.reflection_bridge = reflection_bridge or SubprocessReflectionBridge(self.workspace_root)
 
     def preflight(self, request_path: str | Path) -> dict[str, Any]:
-        """Validate request, workspace templates, and SWE-bench manifest before running."""
+        """Validate the request, workspace templates and exact task partitions before running."""
         req_file = Path(request_path).resolve()
         raw = json.loads(req_file.read_text(encoding="utf-8"))
         request = Harness2RunRequest.from_dict(raw)
@@ -633,13 +652,9 @@ class Harness2Controller:
             else workspace.create_baseline_candidate()
         )
 
-        manifest_path = (
-            Path(request.manifest_path)
-            if Path(request.manifest_path).is_absolute()
-            else (self.workspace_root / request.manifest_path).resolve()
-        )
-        if not manifest_path.is_file():
-            raise FileNotFoundError(f"Benchmark manifest not found: {manifest_path}")
+        _load_taskset(request, self.workspace_root)
+        if baseline.base_profile_id != request.base_profile_id or request.base_profile_id != workspace.base_profile["id"]:
+            raise ValueError("Harness2 candidate/base profile does not match the evaluation profile")
 
         return {
             "ok": True,
@@ -671,6 +686,11 @@ class Harness2Controller:
             if isinstance(raw["budget"], dict):
                 raw["budget"]["maxConcurrency"] = concurrency
         request = Harness2RunRequest.from_dict(raw)
+        _load_taskset(request, self.workspace_root)
+        workspace = HarnessWorkspace(self.workspace_root)
+        baseline = request.initial_candidate or workspace.create_baseline_candidate()
+        if baseline.base_profile_id != request.base_profile_id or request.base_profile_id != workspace.base_profile["id"]:
+            raise ValueError("Harness2 candidate/base profile does not match the evaluation profile")
         run_id = request.run_id or f"h2-{uuid.uuid4().hex[:12]}"
         run_dir = (self.runs_dir / run_id).resolve()
         run_dir.mkdir(parents=True, exist_ok=True)
@@ -679,12 +699,6 @@ class Harness2Controller:
         (run_dir / "request.json").write_text(
             json.dumps(persisted_req, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
-        )
-        workspace = HarnessWorkspace(self.workspace_root)
-        baseline = (
-            request.initial_candidate
-            if request.initial_candidate is not None
-            else workspace.create_baseline_candidate()
         )
         self._write_state(
             run_dir,
@@ -747,31 +761,27 @@ class Harness2Controller:
 
         try:
             best_candidate = Harness2Candidate.from_dict(state["bestCandidate"])
-            if state.get("baselineScore") is None:
-                baseline_dir = run_dir / "iter-00-baseline"
-                workspace.materialize_tree(best_candidate, baseline_dir / "workspace")
-                best_eval = self.eval_bridge.evaluate(
+            _load_taskset(request, self.workspace_root)
+            best_eval_path = state.get("bestEvaluation", {}).get("resultPath")
+            if best_eval_path and Path(best_eval_path).is_file():
+                best_validation = load_evaluation_trajectories(best_eval_path)
+                if best_validation.candidate_id != best_candidate.candidate_id or tuple(best_validation.tasks) != request.validation_task_ids:
+                    raise RuntimeError("Stored Harness2 evaluation does not match the selected candidate and validation partition")
+            else:
+                validation_dir = run_dir / "validation" / best_candidate.candidate_id
+                workspace.materialize_tree(best_candidate, validation_dir / "workspace")
+                best_validation = self.eval_bridge.evaluate(
                     candidate=best_candidate,
                     request=request,
-                    task_ids=request.train_task_ids,
-                    output_dir=baseline_dir / "eval",
+                    task_ids=request.validation_task_ids,
+                    output_dir=validation_dir / "eval",
                 )
-                state["baselineScore"] = round(best_eval.mean_runtime_score, 6)
-                state["bestScore"] = round(best_eval.mean_runtime_score, 6)
-                state["bestEvaluation"] = best_eval.to_dict()
-                self._write_state(run_dir, state)
-            else:
-                best_eval_path = state.get("bestEvaluation", {}).get("resultPath")
-                if best_eval_path and Path(best_eval_path).is_file():
-                    best_eval = load_evaluation_trajectories(best_eval_path)
-                else:
-                    baseline_dir = run_dir / "iter-00-baseline"
-                    best_eval = self.eval_bridge.evaluate(
-                        candidate=best_candidate,
-                        request=request,
-                        task_ids=request.train_task_ids,
-                        output_dir=baseline_dir / "eval",
-                    )
+            if state.get("baselineScore") is None:
+                state["baselineScore"] = round(best_validation.mean_runtime_score, 6)
+            state["bestScore"] = round(best_validation.mean_runtime_score, 6)
+            state["bestEvaluation"] = best_validation.to_dict()
+            self._write_state(run_dir, state)
+            training_evaluation: CandidateEvaluationSummary | None = None
 
             export_best_candidate(
                 run_dir=run_dir,
@@ -790,15 +800,22 @@ class Harness2Controller:
                 iter_dir = run_dir / f"iter-{iteration:02d}"
                 iter_dir.mkdir(parents=True, exist_ok=True)
 
+                if training_evaluation is None:
+                    training_evaluation = self.eval_bridge.evaluate(
+                        candidate=best_candidate,
+                        request=request,
+                        task_ids=request.train_task_ids,
+                        output_dir=iter_dir / "parent-train",
+                    )
                 proposals = engine.propose(
                     parent=best_candidate,
-                    parent_eval=best_eval,
+                    parent_eval=training_evaluation,
                     request=request,
                     iteration=iteration,
                 )
                 probe_outcomes = engine.probe(
                     parent=best_candidate,
-                    parent_eval=best_eval,
+                    parent_eval=training_evaluation,
                     proposals=proposals,
                     request=request,
                     iteration_dir=iter_dir,
@@ -806,7 +823,7 @@ class Harness2Controller:
 
                 composed = engine.compose(
                     parent=best_candidate,
-                    parent_eval=best_eval,
+                    parent_eval=training_evaluation,
                     outcomes=probe_outcomes,
                     request=request,
                     iteration=iteration,
@@ -815,35 +832,29 @@ class Harness2Controller:
                 promoted = False
                 composed_eval: CandidateEvaluationSummary | None = None
                 if composed is not None:
-                    matching_probe = next(
-                        (o for o in probe_outcomes if o.candidate.candidate_id == composed.candidate_id),
-                        None,
+                    compose_dir = iter_dir / f"compose-{composed.candidate_id}"
+                    workspace.materialize_tree(composed, compose_dir / "workspace")
+                    composed_eval = self.eval_bridge.evaluate(
+                        candidate=composed,
+                        request=request,
+                        task_ids=request.validation_task_ids,
+                        output_dir=compose_dir / "eval",
                     )
-                    if matching_probe is not None and request.validation_task_ids == request.train_task_ids:
-                        composed_eval = matching_probe.evaluation
-                    else:
-                        compose_dir = iter_dir / f"compose-{composed.candidate_id}"
-                        workspace.materialize_tree(composed, compose_dir / "workspace")
-                        composed_eval = self.eval_bridge.evaluate(
-                            candidate=composed,
-                            request=request,
-                            task_ids=request.validation_task_ids,
-                            output_dir=compose_dir / "eval",
-                        )
 
                     if (
-                        composed_eval.mean_runtime_score > best_eval.mean_runtime_score
+                        composed_eval.mean_runtime_score > best_validation.mean_runtime_score
                         or (
-                            composed_eval.mean_runtime_score == best_eval.mean_runtime_score
-                            and composed_eval.total_fault_count < best_eval.total_fault_count
+                            composed_eval.mean_runtime_score == best_validation.mean_runtime_score
+                            and composed_eval.total_fault_count < best_validation.total_fault_count
                         )
                     ):
                         best_candidate = composed
-                        best_eval = composed_eval
+                        best_validation = composed_eval
+                        training_evaluation = None
                         promoted = True
                         state["bestCandidate"] = best_candidate.to_dict()
-                        state["bestScore"] = round(best_eval.mean_runtime_score, 6)
-                        state["bestEvaluation"] = best_eval.to_dict()
+                        state["bestScore"] = round(best_validation.mean_runtime_score, 6)
+                        state["bestEvaluation"] = best_validation.to_dict()
 
                 state["currentIteration"] = iteration
                 state["history"].append(

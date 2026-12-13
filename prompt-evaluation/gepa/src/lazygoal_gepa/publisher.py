@@ -171,12 +171,6 @@ class ProfilePublisher:
             candidate_id=candidate_id,
         )
 
-    def save_candidate_artifact(self, best_candidate: Mapping[str, str]) -> str:
-        """Persist a candidate Profile artifact without reading or changing the target Profile."""
-        candidate_id, profile_data = self._candidate_profile_data(best_candidate)
-        _atomic_write_json(self.best_profile_path, profile_data)
-        return candidate_id
-
     def _candidate_profile_data(
         self,
         best_candidate: Mapping[str, str],

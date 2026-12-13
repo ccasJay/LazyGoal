@@ -69,8 +69,8 @@ class LifecycleReportTests(unittest.TestCase):
         # 准备 task manifest
         self.manifest_path = self.workspace_root / "task_manifest.json"
         self.manifest_data = {
-            "benchmark": "alfworld",
-            "tasks": [{"taskId": "task-clean-001", "benchmark": "alfworld"}],
+            "benchmark": "synthetic-tasks",
+            "tasks": [{"taskId": "task-clean-001", "benchmark": "synthetic-tasks"}],
         }
         self.manifest_path.write_text(json.dumps(self.manifest_data), encoding="utf-8")
 
@@ -92,7 +92,7 @@ class LifecycleReportTests(unittest.TestCase):
     ) -> FrozenRunManifest:
         req_data = {
             "protocol": "gepa-run@1",
-            "benchmark": "alfworld",
+            "benchmark": "synthetic-tasks",
             "trainset": [
                 {
                     "sampleId": "sample-01",
@@ -198,7 +198,7 @@ class LifecycleReportTests(unittest.TestCase):
         self.assertEqual(report["protocol"], "gepa-run@1")
         self.assertEqual(report["runId"], run_id)
         self.assertEqual(report["terminalStatus"], "succeeded")
-        self.assertEqual(report["benchmark"], "alfworld")
+        self.assertEqual(report["benchmark"], "synthetic-tasks")
 
         # 2. 预算统计
         self.assertIn("budget", report)

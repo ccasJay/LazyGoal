@@ -70,6 +70,26 @@ class TestTrajectoryReader(unittest.TestCase):
                 encoding="utf-8",
             )
 
+            def snapshot(name: str, watermark: int) -> Path:
+                path = root / name
+                path.write_text(json.dumps({
+                    "id": "goal-1", "metadata": {"schemaVersion": 1},
+                    "state": {"run": {"id": "run-1", "committedThroughSequence": watermark}},
+                }), encoding="utf-8")
+                return path
+
+            b_snapshot = snapshot("baseline_snapshot.json", 2)
+            p_snapshot = snapshot("probe_snapshot.json", 1)
+            with (p_traj_dir / "goal-1.jsonl").open("a", encoding="utf-8") as trajectory:
+                trajectory.write(json.dumps({
+                    "goalId": "goal-1", "runId": "run-1", "sequence": 2,
+                    "payload": {"type": "model_repair_feedback_recorded"},
+                }) + "\n")
+                trajectory.write(json.dumps({
+                    "goalId": "goal-1", "runId": "other-run", "sequence": 1,
+                    "payload": {"type": "model_repair_feedback_recorded"},
+                }) + "\n")
+
             b_res_path = root / "baseline_result.json"
             p_res_path = root / "probe_result.json"
 
@@ -83,7 +103,7 @@ class TestTrajectoryReader(unittest.TestCase):
                                 "taskId": "astropy__astropy-12907",
                                 "status": "failed",
                                 "metricScore": 0.45,
-                                "artifactLocator": {"trajectory": str(b_traj_dir)},
+                                "artifactLocator": {"trajectory": str(b_traj_dir), "goalSnapshot": str(b_snapshot)},
                                 "domainResult": {
                                     "patchBytes": 120,
                                     "runtimeHealth": {
@@ -124,7 +144,7 @@ class TestTrajectoryReader(unittest.TestCase):
                                 "taskId": "astropy__astropy-12907",
                                 "status": "passed",
                                 "metricScore": 1.0,
-                                "artifactLocator": {"trajectory": str(p_traj_dir)},
+                                "artifactLocator": {"trajectory": str(p_traj_dir), "goalSnapshot": str(p_snapshot)},
                                 "domainResult": {
                                     "patchBytes": 120,
                                     "runtimeHealth": {
@@ -168,6 +188,13 @@ class TestTrajectoryReader(unittest.TestCase):
             self.assertEqual(comparisons[0].fault_delta, -1)
             self.assertEqual(comparisons[0].resolved_fault_codes, ("INVALID_AGENT_DECISION",))
             self.assertEqual(comparisons[0].introduced_fault_codes, ())
+            probe_task = next(iter(probe_summary.tasks.values()))
+            self.assertEqual([event["sequence"] for event in probe_task.committed_events], [1])
+            self.assertTrue(probe_task.zero_fault_pass)
+            p_snapshot.unlink()
+            missing_evidence = next(iter(load_evaluation_trajectories(p_res_path).tasks.values()))
+            self.assertFalse(missing_evidence.zero_fault_pass)
+            self.assertEqual(missing_evidence.committed_events, ())
 
     def test_redact_secrets_masks_tokens(self) -> None:
         raw = "Authorization: Bearer abcdef1234567890ghijkl and sk-1234567890abcdef1234"

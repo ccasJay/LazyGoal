@@ -6,10 +6,12 @@ source_spec: specs/verifiable-completion-evidence/
 distilled_at: 2026-09-07
 reviewed_at: 2026-10-17
 tags: [runtime, runner, contracts, evidence-gate, completion-criterion, verifiable-completion, benchmarks]
-authorities: [packages/runtime/notes/overview.md, benchmarks/notes/overview.md, packages/model-contracts/src/model-output/schema-types.ts, packages/runtime/src/evidence-gate.ts, packages/runtime/src/runner.ts, packages/storage/src/goal-snapshot-codec.ts, benchmarks/src/headless-composition-root.ts]
+authorities: [packages/runtime/notes/overview.md, packages/model-contracts/src/model-output/schema-types.ts, packages/runtime/src/evidence-gate.ts, packages/runtime/src/runner.ts, packages/storage/src/goal-snapshot-codec.ts]
 ---
 
 # Verifiable Completion Evidence
+
+> 涉及早期无头评测或旧数据集的段落只记录历史；当前产品与优化器入口见边界切换规格。
 
 ## Purpose
 
@@ -44,11 +46,11 @@ authorities: [packages/runtime/notes/overview.md, benchmarks/notes/overview.md, 
 - S4: `packages/storage/src/goal-snapshot-codec.ts`
 - S5: `packages/runtime/src/evidence-gate.ts`
 - S6: `packages/runtime/src/runner.ts`
-- S7: `benchmarks/src/headless-composition-root.ts`
-- S8: `benchmarks/notes/overview.md`
+- S7: `specs/benchmark-ownership-cutover/spec.md`
+- S8: `specs/benchmark-ownership-cutover/spec.md`
 - S9: `packages/model-view/src/model-inference-view.ts`
 - S10: `packages/runtime/test/runner.test.ts`
 - S11: `packages/storage/test/goal-store.test.ts`
-- S12: `benchmarks/test/headless-composition-root.test.ts`
+- S12: `specs/benchmark-ownership-cutover/spec.md`
 - S13: `specs/mode-driven-task-proposal/requirements.md`
 - S14: `specs/mode-driven-task-proposal/design.md`

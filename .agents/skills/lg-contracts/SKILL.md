@@ -35,7 +35,6 @@ description: "在 LazyGoal 中新增或修改组件、模块、事件、命令�
 | 控制协议 | wire 控制段与 `apps/goal-board/src/control` | wire 部分登记；reducer 不登记 | intent、receipt、event 与纯 reducer |
 | 工具输入输出 | `packages/tools/src/<tool>.ts` | Catalog 登记；工具 JSON 边界 | 生成的 Schema 与 binding |
 | 模型输出 | `packages/model-contracts/src/model-output/` | Catalog 登记；模型 JSON 解码 | 生成的 Schema 与 binding |
-| 基准工具 | `benchmarks/<suite>/src/` | Catalog 登记 | 生成的 Schema |
 | Prompt 与配置 | `packages/prompt-bundle/src`、`packages/config/src` | 不登记 | 模板与 section 注册；TOML 解析时手写校验 |
 | UI 投影 | `apps/goal-board/src` | 不登记；同进程 | 类型、纯 selector 与映射测试 |
 | 文档与记忆 | 模块 `notes/` 与 `project-memory/` | 不适用 | semantics 表与 Capsule |

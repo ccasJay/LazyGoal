@@ -7,7 +7,7 @@ source_spec: specs/mode-driven-task-proposal/
 distilled_at: 2026-09-23
 reviewed_at: 2026-11-25
 tags: [runtime, run-mode, task-proposal, goal-plan, todo, recovery, tui, benchmark]
-authorities: [specs/remove-plan-mode/spec.md, packages/runtime/notes/overview.md, apps/goal-server/notes/overview.md, packages/runtime/src/domain.ts, packages/runtime/src/goal-coordinator.ts, packages/runtime/src/runner.ts, packages/model-contracts/src/model-output/bound-factory.ts, packages/storage/src/goal-snapshot-codec.ts, apps/goal-server/src/composition-root.ts, benchmarks/src/headless-composition-root.ts]
+authorities: [specs/remove-plan-mode/spec.md, packages/runtime/notes/overview.md, apps/goal-server/notes/overview.md, packages/runtime/src/domain.ts, packages/runtime/src/goal-coordinator.ts, packages/runtime/src/runner.ts, packages/model-contracts/src/model-output/bound-factory.ts, packages/storage/src/goal-snapshot-codec.ts, apps/goal-server/src/composition-root.ts]
 supersedes: [project-memory/features/goal-multi-run-session.md]
 ---
 
@@ -15,6 +15,8 @@ supersedes: [project-memory/features/goal-multi-run-session.md]
 
 > [!CAUTION]
 > **已废弃（Obsolete）**：本 Capsule 记录的 Plan Mode 执行链路（`Run.mode`、`/plan` 预约、`nextRunMode`、`task_proposal`、任务提案审批与 `approvedTask`）已由 [specs/remove-plan-mode/spec.md](../../specs/remove-plan-mode/spec.md) 整体移除。当前所有新 Run 均走统一普通执行流程，旧 Plan 快照在读取边界会被显式拒绝恢复。保留本文档仅作历史设计背景与负面护栏，**切勿恢复或重新引入 Plan Mode 路径**；普通 Run 仍保留独立 `GoalPlan`、Todo 进度与 Trajectory 隔离能力。
+
+> 涉及早期无头评测或旧数据集的段落只记录历史；当前产品与优化器入口见边界切换规格。
 
 ## Purpose
 

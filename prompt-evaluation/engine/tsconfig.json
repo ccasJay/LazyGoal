@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": [
+    "./*.ts",
+    "test/**/*.ts"
+  ],
+  "exclude": [],
+  "compilerOptions": {
+    "noEmit": true
+  }
+}

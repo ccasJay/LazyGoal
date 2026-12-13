@@ -123,7 +123,7 @@ class InvocationDirectoryTests(unittest.TestCase):
             invocation = manager.create_invocation(candidate_id)
             example = LazyGoalEvaluationExample(
                 sample_id="../../outside",
-                benchmark_id="alfworld",
+                benchmark_id="synthetic-tasks",
                 task_id="task/../../../outside",
                 manifest_path=root / "manifest.json",
             )
@@ -303,7 +303,7 @@ class ProfileSeedCandidateTests(unittest.TestCase):
         # Test FrozenRunManifest assembly and parsing
         req = GEPARunRequest(
             protocol="gepa-run@1",
-            benchmark="alfworld",
+            benchmark="synthetic-tasks",
             trainset=(
                 GEPAExampleRequest(
                     sample_id="s1",

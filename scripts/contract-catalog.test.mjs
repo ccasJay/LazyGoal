@@ -19,7 +19,25 @@ test("catalog registers only generated boundary roots and carries no migration l
     assert.deepEqual(Object.keys(catalog), ["schemaVersion", "boundaries", "dynamicCompositions", "entries"]);
     assert.ok(catalog.entries.length > 0);
     assert.equal(collectEnabledContractEntries(catalog).length, catalog.entries.length);
-    assert.equal(catalog.boundaries.length, 17);
+    assert.deepEqual(
+        catalog.boundaries.map(({ boundary, entry, root }) => `${boundary}: ${entry ?? root}`).sort(),
+        [
+            "web: Browser HTTP routes",
+            "web: Browser API",
+            "web: Metrics/Activity/Trajectory read",
+            "durable: Goal Snapshot",
+            "durable: Trajectory JSONL",
+            "durable: 模型输入记录",
+            "durable: Process Session",
+            "durable: Retrieval Index Sidecar",
+            "durable: Agent Profile 文件",
+            "durable: Tool / Sandbox Grant 账本",
+            "durable: Model Preference / Project Permission Profile",
+            "durable: Model Call Metrics JSONL",
+            "durable: Diagnostic Trace JSONL",
+            "durable: ACP 客户端/Agent",
+        ].sort(),
+    );
     assert.equal(catalog.dynamicCompositions.length, 3);
     for (const entry of catalog.entries) {
         assert.ok(!("status" in entry) && !("disposition" in entry) && !("inventory" in entry), entry.key);

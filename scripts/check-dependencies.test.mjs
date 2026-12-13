@@ -115,41 +115,41 @@ test("rejects outbound dependencies from contracts", async () => {
 
 test("rejects cross benchmark imports", async () => {
     const root = await fixtureProject({
-        "benchmarks/alfworld/src/index.ts":
-            'export { run } from "../../swebench/src/worker-runtime";\n',
-        "benchmarks/swebench/src/worker-runtime.ts": "export const run = true;\n",
+        "benchmarks/file-drag/src/index.ts":
+            'export { run } from "../../board-reconnect/src/runner";\n',
+        "benchmarks/board-reconnect/src/runner.ts": "export const run = true;\n",
     });
 
     assert.deepEqual(await analyzeDependencies(root), [
-        "禁止 benchmark 交叉依赖：benchmarks/alfworld 不得导入 benchmarks/swebench（benchmarks/alfworld/src/index.ts 引用 ../../swebench/src/worker-runtime）",
+        "禁止 benchmark 交叉依赖：benchmarks/file-drag 不得导入 benchmarks/board-reconnect（benchmarks/file-drag/src/index.ts 引用 ../../board-reconnect/src/runner）",
     ]);
 });
 
-test("rejects gaia cross benchmark imports with swebench and alfworld", async () => {
+test("rejects startup cross benchmark imports with board-reconnect and file-drag", async () => {
     const root = await fixtureProject({
-        "benchmarks/gaia/src/index.ts":
-            'export { run } from "../../swebench/src/worker-runtime";\nexport { alf } from "../../alfworld/src/index";\n',
-        "benchmarks/swebench/src/worker-runtime.ts": "export const run = true;\n",
-        "benchmarks/alfworld/src/index.ts": "export const alf = true;\n",
+        "benchmarks/startup/src/index.ts":
+            'export { run } from "../../board-reconnect/src/runner";\nexport { alf } from "../../file-drag/src/index";\n',
+        "benchmarks/board-reconnect/src/runner.ts": "export const run = true;\n",
+        "benchmarks/file-drag/src/index.ts": "export const alf = true;\n",
     });
 
     assert.deepEqual(await analyzeDependencies(root), [
-        "禁止 benchmark 交叉依赖：benchmarks/gaia 不得导入 benchmarks/alfworld（benchmarks/gaia/src/index.ts 引用 ../../alfworld/src/index）",
-        "禁止 benchmark 交叉依赖：benchmarks/gaia 不得导入 benchmarks/swebench（benchmarks/gaia/src/index.ts 引用 ../../swebench/src/worker-runtime）",
+        "禁止 benchmark 交叉依赖：benchmarks/startup 不得导入 benchmarks/board-reconnect（benchmarks/startup/src/index.ts 引用 ../../board-reconnect/src/runner）",
+        "禁止 benchmark 交叉依赖：benchmarks/startup 不得导入 benchmarks/file-drag（benchmarks/startup/src/index.ts 引用 ../../file-drag/src/index）",
     ]);
 });
 
-test("rejects tua-bench cross benchmark imports with other benchmarks", async () => {
+test("discovers new JavaScript product cases without a registration list", async () => {
     const root = await fixtureProject({
-        "benchmarks/tua-bench/src/index.ts":
-            'export { run } from "../../swebench/src/worker-runtime";\nexport { alf } from "../../alfworld/src/index";\n',
-        "benchmarks/swebench/src/worker-runtime.ts": "export const run = true;\n",
-        "benchmarks/alfworld/src/index.ts": "export const alf = true;\n",
+        "benchmarks/long-session/src/index.mjs":
+            'export { run } from "../../board-reconnect/src/runner";\nexport { alf } from "../../file-drag/src/index";\n',
+        "benchmarks/board-reconnect/src/runner.ts": "export const run = true;\n",
+        "benchmarks/file-drag/src/index.ts": "export const alf = true;\n",
     });
 
     assert.deepEqual(await analyzeDependencies(root), [
-        "禁止 benchmark 交叉依赖：benchmarks/tua-bench 不得导入 benchmarks/alfworld（benchmarks/tua-bench/src/index.ts 引用 ../../alfworld/src/index）",
-        "禁止 benchmark 交叉依赖：benchmarks/tua-bench 不得导入 benchmarks/swebench（benchmarks/tua-bench/src/index.ts 引用 ../../swebench/src/worker-runtime）",
+        "禁止 benchmark 交叉依赖：benchmarks/long-session 不得导入 benchmarks/board-reconnect（benchmarks/long-session/src/index.mjs 引用 ../../board-reconnect/src/runner）",
+        "禁止 benchmark 交叉依赖：benchmarks/long-session 不得导入 benchmarks/file-drag（benchmarks/long-session/src/index.mjs 引用 ../../file-drag/src/index）",
     ]);
 });
 
@@ -719,13 +719,13 @@ test("detects cross-package internal penetration from apps and benchmarks", asyn
         "packages/model-call/src/internal.ts": "export const hidden = true;\n",
         "apps/goal-server/src/composition-root.ts":
             'export { hidden } from "../../../packages/model-call/src/internal";\n',
-        "benchmarks/alfworld/src/worker.ts":
+        "benchmarks/file-drag/src/worker.ts":
             'export { hidden } from "../../../packages/model-call/src/internal";\n',
     });
 
     assert.deepEqual(await analyzeDependencies(root), [
         "入口穿透：apps/goal-server 必须经 packages/<目标>/src/index.ts 使用组件能力（apps/goal-server/src/composition-root.ts 引用 ../../../packages/model-call/src/internal）",
-        "入口穿透：benchmarks/alfworld 必须经 packages/<目标>/src/index.ts 使用组件能力（benchmarks/alfworld/src/worker.ts 引用 ../../../packages/model-call/src/internal）",
+        "入口穿透：benchmarks/file-drag 必须经 packages/<目标>/src/index.ts 使用组件能力（benchmarks/file-drag/src/worker.ts 引用 ../../../packages/model-call/src/internal）",
     ]);
 });
 
@@ -735,13 +735,13 @@ test("rejects project artifact imports from package, app and benchmark sources",
             'export { a } from "../../agent/dist/index.js";\n',
         "apps/goal-server/src/composition-root.ts":
             'export { v } from "../../../packages/model-view/dist/index.js";\n',
-        "benchmarks/alfworld/src/worker.ts":
+        "benchmarks/file-drag/src/worker.ts":
             'export { p } from "../../../packages/prompt-bundle/build/index.js";\n',
     });
 
     assert.deepEqual(await analyzeDependencies(root), [
         "禁止导入项目产物：apps/goal-server/src/composition-root.ts 引用 ../../../packages/model-view/dist/index.js（packages/model-view/dist/index.js）",
-        "禁止导入项目产物：benchmarks/alfworld/src/worker.ts 引用 ../../../packages/prompt-bundle/build/index.js（packages/prompt-bundle/build/index.js）",
+        "禁止导入项目产物：benchmarks/file-drag/src/worker.ts 引用 ../../../packages/prompt-bundle/build/index.js（packages/prompt-bundle/build/index.js）",
         "禁止导入项目产物：packages/runtime/src/index.ts 引用 ../../agent/dist/index.js（packages/agent/dist/index.js）",
     ]);
 });
@@ -1176,9 +1176,9 @@ test("文件级边界允许未禁止的包引用", async () => {
 
 test("allows benchmark shared-layer and same-benchmark imports", async () => {
     const root = await fixtureProject({
-        "benchmarks/gaia/src/index.ts":
+        "benchmarks/startup/src/index.ts":
             'export { run } from "./worker";\nexport { shared } from "../../src/shared";\n',
-        "benchmarks/gaia/src/worker.ts": "export const run = true;\n",
+        "benchmarks/startup/src/worker.ts": "export const run = true;\n",
         "benchmarks/src/shared.ts": "export const shared = true;\n",
     });
 

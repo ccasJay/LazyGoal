@@ -132,3 +132,13 @@ export function sandboxCommandSchema(): Record<string, unknown> {
         sandboxAccess: { type: "object", additionalProperties: true },
     }, ["command"]);
 }
+
+/** 两种中性闭合输入：无参数和一个非空字符串。用于模型投影与请求接线测试。 */
+export const resourceProjectionFixtures = [
+    createTestToolDefinition("reset_resource", objectInputSchema(), {
+        description: "Reset the test resource session.",
+    }),
+    createTestToolDefinition("advance_resource", objectInputSchema({ command: { type: "string", minLength: 1 } }), {
+        description: "Send a command to the test resource session.",
+    }),
+] as const;

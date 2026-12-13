@@ -12,9 +12,6 @@ from lazygoal_gepa.protocol import (
     parse_event_stream,
     parse_run_request,
     read_run_request,
-    gepa_metric_call_threshold,
-    gepa_reflection_minibatch_size,
-    validate_gaia_minimal_request,
 )
 
 
@@ -26,7 +23,7 @@ class GEPARunProtocolTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
-    def _write_manifest(self, filename: str, task_id: str, benchmark: str = "alfworld") -> Path:
+    def _write_manifest(self, filename: str, task_id: str, benchmark: str = "synthetic-tasks") -> Path:
         manifest_path = self.root / filename
         data = {
             "benchmark": benchmark,
@@ -39,7 +36,7 @@ class GEPARunProtocolTests(unittest.TestCase):
         manifest = self._write_manifest("m1.json", "task-1")
         data = {
             "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "alfworld",
+            "benchmark": "synthetic-tasks",
             "trainset": [
                 {
                     "sampleId": "s1",
@@ -54,7 +51,7 @@ class GEPARunProtocolTests(unittest.TestCase):
 
         self.assertIsInstance(request, GEPARunRequest)
         self.assertEqual(request.protocol, "gepa-run@1")
-        self.assertEqual(request.benchmark, "alfworld")
+        self.assertEqual(request.benchmark, "synthetic-tasks")
         self.assertEqual(request.max_metric_calls, 10)
         self.assertIsNone(request.valset)
         self.assertIsNone(request.reflection_minibatch_size)
@@ -69,7 +66,7 @@ class GEPARunProtocolTests(unittest.TestCase):
         val_m = self._write_manifest("val.json", "task-val")
         data = {
             "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "gaia",
+            "benchmark": "alternate-tasks",
             "trainset": [
                 {
                     "sampleId": "s-train",
@@ -92,7 +89,7 @@ class GEPARunProtocolTests(unittest.TestCase):
         request = parse_run_request(data)
 
         self.assertEqual(request.protocol, "gepa-run@1")
-        self.assertEqual(request.benchmark, "gaia")
+        self.assertEqual(request.benchmark, "alternate-tasks")
         self.assertEqual(request.max_metric_calls, 50)
         self.assertEqual(request.reflection_minibatch_size, 3)
         self.assertEqual(request.seed, 42)
@@ -101,214 +98,20 @@ class GEPARunProtocolTests(unittest.TestCase):
         self.assertEqual(len(request.valset), 1)
         self.assertEqual(request.valset[0].sample_id, "s-val")
 
-    def test_tua_gepa_metric_budget_reserves_both_reflection_batches(self) -> None:
-        request = parse_run_request({
-            "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "tua-bench",
-            "maxMetricCalls": 20,
-            "tuaDataset": {
-                "repoRoot": str(self.root / "TUA-Bench"),
-                "trainTaskIds": ["train-doc", "train-sheet", "train-web", "train-code"],
-                "validationTaskIds": ["validation-doc", "validation-sheet"],
-                "holdoutTaskIds": ["holdout-doc"],
-            },
-            "finalComparison": {},
-            "publicationPolicy": "candidate-only",
-        })
-
-        threshold, reserve = gepa_metric_call_threshold(
-            request,
-            train_count=4,
-            validation_count=2,
-        )
-
-        self.assertEqual(reserve, 8)
-        self.assertEqual(threshold, 13)
-
-    def test_tua_gepa_metric_budget_must_cover_seed_validation(self) -> None:
-        request = parse_run_request({
-            "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "tua-bench",
-            "maxMetricCalls": 1,
-            "tuaDataset": {
-                "repoRoot": str(self.root / "TUA-Bench"),
-                "trainTaskIds": ["train-doc"],
-                "validationTaskIds": ["validation-doc", "validation-sheet"],
-                "holdoutTaskIds": ["holdout-doc"],
-            },
-            "finalComparison": {"tuaHoldoutTrials": 3},
-            "publicationPolicy": "candidate-only",
-        })
-
-        with self.assertRaisesRegex(GEPARunProtocolError, "initial full validation"):
-            gepa_metric_call_threshold(request, train_count=1, validation_count=2)
-
-    def test_tua_default_reflection_batch_shrinks_to_trainset(self) -> None:
-        request = parse_run_request({
-            "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "tua-bench",
-            "maxMetricCalls": 20,
-            "tuaDataset": {
-                "repoRoot": str(self.root / "TUA-Bench"),
-                "trainTaskIds": ["train-doc"],
-                "validationTaskIds": ["validation-doc"],
-                "holdoutTaskIds": ["holdout-doc"],
-            },
-            "finalComparison": {"tuaHoldoutTrials": 3},
-            "publicationPolicy": "candidate-only",
-        })
-
-        self.assertEqual(
-            gepa_reflection_minibatch_size(request, train_count=1),
-            1,
-        )
-        self.assertEqual(
-            gepa_metric_call_threshold(request, train_count=1, validation_count=1),
-            (18, 3),
-        )
-
-    def test_tua_explicit_reflection_batch_cannot_exceed_trainset(self) -> None:
-        request = parse_run_request({
-            "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "tua-bench",
-            "maxMetricCalls": 20,
-            "reflectionMinibatchSize": 2,
-            "tuaDataset": {
-                "repoRoot": str(self.root / "TUA-Bench"),
-                "trainTaskIds": ["train-doc"],
-                "validationTaskIds": ["validation-doc"],
-                "holdoutTaskIds": ["holdout-doc"],
-            },
-            "finalComparison": {"tuaHoldoutTrials": 3},
-            "publicationPolicy": "candidate-only",
-        })
-
-        with self.assertRaisesRegex(GEPARunProtocolError, "cannot exceed"):
-            gepa_reflection_minibatch_size(request, train_count=1)
-
-    def test_parse_tua_gepa_request_and_default_holdout_trials(self) -> None:
-        data = {
-            "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "tua-bench",
-            "maxMetricCalls": 20,
-            "tuaDataset": {
-                "repoRoot": str(self.root / "TUA-Bench"),
-                "trainTaskIds": ["train-doc"],
-                "validationTaskIds": ["validation-doc"],
-                "holdoutTaskIds": ["holdout-doc"],
-            },
-            "finalComparison": {},
-            "publicationPolicy": "candidate-only",
-        }
-
-        request = parse_run_request(data)
-
-        self.assertEqual(request.benchmark, "tua-bench")
-        self.assertEqual(request.trainset, ())
-        self.assertEqual(request.valset, None)
-        self.assertIsNotNone(request.tua_dataset)
-        assert request.tua_dataset is not None
-        self.assertEqual(request.tua_dataset.repo_root, str((self.root / "TUA-Bench").resolve()))
-        self.assertEqual(request.tua_dataset.validation_task_ids, ("validation-doc",))
-        self.assertIsNotNone(request.final_comparison)
-        assert request.final_comparison is not None
-        self.assertEqual(request.final_comparison.tua_holdout_trials, 3)
-        self.assertEqual(request.publication_policy, "candidate-only")
-
-        explicit = dict(data)
-        explicit["finalComparison"] = {"tuaHoldoutTrials": 7}
-        overridden = parse_run_request(explicit)
-        assert overridden.final_comparison is not None
-        self.assertEqual(overridden.final_comparison.tua_holdout_trials, 7)
-
-    def test_tua_request_rejects_partition_overlap_and_invalid_trial_plan(self) -> None:
-        base = {
-            "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "tua-bench",
-            "maxMetricCalls": 20,
-            "tuaDataset": {
-                "repoRoot": str(self.root / "TUA-Bench"),
-                "trainTaskIds": ["same-task"],
-                "validationTaskIds": ["validation-doc"],
-                "holdoutTaskIds": ["holdout-doc"],
-            },
-            "finalComparison": {"tuaHoldoutTrials": 3},
-            "publicationPolicy": "candidate-only",
-        }
-        overlap = dict(base)
-        overlap["tuaDataset"] = {
-            **base["tuaDataset"],
-            "validationTaskIds": ["same-task"],
-        }
-        with self.assertRaisesRegex(DatasetValidationError, "both trainTaskIds and validationTaskIds"):
-            parse_run_request(overlap)
-
-        for trials in (0, -1, True, 1.5):
-            with self.subTest(trials=trials):
-                invalid = dict(base)
-                invalid["finalComparison"] = {"tuaHoldoutTrials": trials}
-                with self.assertRaisesRegex(GEPARunProtocolError, "positive integer"):
-                    parse_run_request(invalid)
-
-        invalid_policy = dict(base)
-        invalid_policy["publicationPolicy"] = "publish"
-        with self.assertRaisesRegex(GEPARunProtocolError, "candidate-only"):
-            parse_run_request(invalid_policy)
-
-    def test_tua_materialized_tasksets_must_match_the_explicit_ids(self) -> None:
-        train_m = self._write_manifest("tua-train.json", "wrong-task", benchmark="tua-bench")
-        val_m = self._write_manifest("tua-val.json", "validation-doc", benchmark="tua-bench")
-        data = {
-            "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "tua-bench",
-            "trainset": [{"sampleId": "s-train", "taskId": "wrong-task", "manifestPath": str(train_m)}],
-            "valset": [{"sampleId": "s-val", "taskId": "validation-doc", "manifestPath": str(val_m)}],
-            "maxMetricCalls": 20,
-            "tuaDataset": {
-                "repoRoot": str(self.root / "TUA-Bench"),
-                "trainTaskIds": ["train-doc"],
-                "validationTaskIds": ["validation-doc"],
-                "holdoutTaskIds": ["holdout-doc"],
-            },
-            "finalComparison": {"tuaHoldoutTrials": 3},
-            "publicationPolicy": "candidate-only",
-        }
-        with self.assertRaisesRegex(DatasetValidationError, "trainset does not match"):
-            parse_run_request(data)
-
-    def test_gaia_minimal_lifecycle_bounds(self) -> None:
-        train_m = self._write_manifest("train.json", "task-train")
-        val_m = self._write_manifest("val.json", "task-val")
-        base = {
-            "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "gaia",
-            "trainset": [{"sampleId": "s-train", "taskId": "task-train", "manifestPath": str(train_m)}],
-            "valset": [{"sampleId": "s-val", "taskId": "task-val", "manifestPath": str(val_m)}],
-            "maxMetricCalls": 4,
-        }
-        request = parse_run_request(base)
-        validate_gaia_minimal_request(request)
-
-        cases = (
-            ({"maxMetricCalls": 5}, "at most 4"),
-            ({"reflectionMinibatchSize": 2}, "reflectionMinibatchSize"),
-            ({"seed": 1}, "seed"),
-            ({"valset": None}, "validation sample"),
-        )
-        for overrides, expected in cases:
-            with self.subTest(overrides=overrides):
-                data = dict(base)
-                data.update(overrides)
-                parsed = parse_run_request(data)
-                with self.assertRaisesRegex((DatasetValidationError, GEPARunProtocolError), expected):
-                    validate_gaia_minimal_request(parsed)
+    def test_rejects_retired_suite_specific_request_fields_before_opening_manifests(self) -> None:
+        for field in ("tuaDataset", "finalComparison", "publicationPolicy"):
+            with self.subTest(field=field), self.assertRaisesRegex(GEPARunProtocolError, "unknown fields"):
+                parse_run_request({
+                    "protocol": "gepa-run@1", "benchmark": "neutral-fixture",
+                    "maxMetricCalls": 4, "trainset": [], field: {},
+                }, check_manifests=True)
 
     def test_rejects_train_and_validation_identity_overlap(self) -> None:
         train_m = self._write_manifest("train.json", "task-shared")
         val_m = self._write_manifest("val.json", "task-shared")
         data = {
             "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "gaia",
+            "benchmark": "alternate-tasks",
             "trainset": [{"sampleId": "s-train", "taskId": "task-shared", "manifestPath": str(train_m)}],
             "valset": [{"sampleId": "s-val", "taskId": "task-shared", "manifestPath": str(val_m)}],
             "maxMetricCalls": 4,
@@ -354,7 +157,7 @@ class GEPARunProtocolTests(unittest.TestCase):
             with self.subTest(protocol=invalid_protocol):
                 data = {
                     "protocol": invalid_protocol,
-                    "benchmark": "alfworld",
+                    "benchmark": "synthetic-tasks",
                     "trainset": [
                         {
                             "sampleId": "s1",
@@ -406,16 +209,16 @@ class GEPARunProtocolTests(unittest.TestCase):
         self.assertEqual(request.benchmark, "custom-benchmark")
 
     def test_reject_cross_benchmark_samples(self) -> None:
-        # Declares alfworld, but manifest declares gaia
-        gaia_manifest = self._write_manifest("gaia_m.json", "task-1", benchmark="gaia")
+        # Declares synthetic-tasks, but manifest declares alternate-tasks
+        alternate_tasks_manifest = self._write_manifest("alternate-tasks_m.json", "task-1", benchmark="alternate-tasks")
         data = {
             "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "alfworld",
+            "benchmark": "synthetic-tasks",
             "trainset": [
                 {
                     "sampleId": "s1",
                     "taskId": "task-1",
-                    "manifestPath": str(gaia_manifest),
+                    "manifestPath": str(alternate_tasks_manifest),
                 }
             ],
             "maxMetricCalls": 10,
@@ -431,7 +234,7 @@ class GEPARunProtocolTests(unittest.TestCase):
             with self.subTest(budget=budget):
                 data = {
                     "protocol": GEPA_RUN_PROTOCOL,
-                    "benchmark": "alfworld",
+                    "benchmark": "synthetic-tasks",
                     "trainset": [
                         {
                             "sampleId": "s1",
@@ -447,7 +250,7 @@ class GEPARunProtocolTests(unittest.TestCase):
         # 1 is the valid minimal positive boundary
         valid_data = {
             "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "alfworld",
+            "benchmark": "synthetic-tasks",
             "trainset": [
                 {
                     "sampleId": "s1",
@@ -468,7 +271,7 @@ class GEPARunProtocolTests(unittest.TestCase):
             parse_run_request(
                 {
                     "protocol": GEPA_RUN_PROTOCOL,
-                    "benchmark": "alfworld",
+                    "benchmark": "synthetic-tasks",
                     "maxMetricCalls": 10,
                 }
             )
@@ -478,7 +281,7 @@ class GEPARunProtocolTests(unittest.TestCase):
             parse_run_request(
                 {
                     "protocol": GEPA_RUN_PROTOCOL,
-                    "benchmark": "alfworld",
+                    "benchmark": "synthetic-tasks",
                     "trainset": [],
                     "maxMetricCalls": 10,
                 }
@@ -489,7 +292,7 @@ class GEPARunProtocolTests(unittest.TestCase):
             parse_run_request(
                 {
                     "protocol": GEPA_RUN_PROTOCOL,
-                    "benchmark": "alfworld",
+                    "benchmark": "synthetic-tasks",
                     "trainset": [{"sampleId": "s1", "manifestPath": str(manifest)}],
                     "maxMetricCalls": 10,
                 }
@@ -501,7 +304,7 @@ class GEPARunProtocolTests(unittest.TestCase):
         # Scenario A: valset is null
         data_null_valset = {
             "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "alfworld",
+            "benchmark": "synthetic-tasks",
             "trainset": [
                 {
                     "sampleId": "s1",
@@ -518,7 +321,7 @@ class GEPARunProtocolTests(unittest.TestCase):
         # Scenario B: valset is empty list -> should reject
         data_empty_valset = {
             "protocol": GEPA_RUN_PROTOCOL,
-            "benchmark": "alfworld",
+            "benchmark": "synthetic-tasks",
             "trainset": [
                 {
                     "sampleId": "s1",
@@ -537,7 +340,7 @@ class GEPARunProtocolTests(unittest.TestCase):
         sub_dir.mkdir()
         manifest_path = sub_dir / "task.json"
         manifest_path.write_text(
-            json.dumps({"benchmark": "alfworld", "tasks": [{"taskId": "task-sub"}]}),
+            json.dumps({"benchmark": "synthetic-tasks", "tasks": [{"taskId": "task-sub"}]}),
             encoding="utf-8",
         )
 
@@ -546,7 +349,7 @@ class GEPARunProtocolTests(unittest.TestCase):
             json.dumps(
                 {
                     "protocol": GEPA_RUN_PROTOCOL,
-                    "benchmark": "alfworld",
+                    "benchmark": "synthetic-tasks",
                     "trainset": [
                         {
                             "sampleId": "s1",
@@ -569,7 +372,7 @@ class GEPARunProtocolTests(unittest.TestCase):
             json.dumps(
                 {
                     "protocol": GEPA_RUN_PROTOCOL,
-                    "benchmark": "alfworld",
+                    "benchmark": "synthetic-tasks",
                     "trainset": [
                         {
                             "sampleId": "s1",

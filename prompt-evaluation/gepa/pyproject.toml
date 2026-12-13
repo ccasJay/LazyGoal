@@ -12,11 +12,6 @@ dependencies = [
     "jinja2>=3.1.0",
 ]
 
-[project.scripts]
-lazygoal-gepa-smoke = "lazygoal_gepa.smoke:main"
-lazygoal-gepa-lifecycle-smoke = "lazygoal_gepa.smoke:main"
-lazygoal-gepa-gaia-e2e = "lazygoal_gepa.gaia_e2e:main"
-
 [tool.setuptools.packages.find]
 where = ["src"]
 

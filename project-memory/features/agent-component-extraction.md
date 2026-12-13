@@ -11,6 +11,8 @@ authorities: [packages/agent/src/create-agent-executor.ts, packages/agent/src/in
 
 # Agent Component Extraction
 
+> 涉及早期无头评测或旧数据集的段落只记录历史；当前产品与优化器入口见边界切换规格。
+
 ## Purpose
 
 - 将 `packages/agent` 的能力拆为九个可独立消费的私有包（`context-budget`、`model-view`、`model-context`、`prompt-renderer`、`prompt-bundle`、`model-request`、`model-response`、`model-call`、`model-execution`），`agent` 只保留默认执行器装配；模型请求、输出接受条件、模板正文、预算与恢复行为在迁移中保持。 [S1, S2]
@@ -56,6 +58,6 @@ authorities: [packages/agent/src/create-agent-executor.ts, packages/agent/src/in
 - S13: `packages/prompt-bundle/src/default-bundles.ts`
 - S14: `packages/model-execution/test/component-extraction-baseline.test.ts`
 - S15: `packages/agent/test/create-agent-executor.test.ts`
-- S16: `benchmarks/test/agent-components-worker.integration.test.ts`
+- S16: `packages/agent/test/committed-recovery.integration.test.ts`
 - S17: `scripts/check-dependencies.mjs`
 - S18: `packages/model-execution/src/model-execution-binding.ts`

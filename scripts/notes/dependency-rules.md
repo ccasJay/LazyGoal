@@ -4,7 +4,7 @@
 
 `npm run check:dependencies` 是唯一的依赖边界检查入口，定义在根 [`package.json`](../../package.json)。[`npm test`](../../package.json) 通过[回归入口](../run-regression.mjs)执行同一命令，CI 只运行 `npm test`，因此不存在第二套检查命令、配置或报告器。
 
-检查器实现在 [`scripts/check-dependencies.mjs`](../check-dependencies.mjs)，只扫描各 `packages/<name>/src`、`apps/<name>/src`、`benchmarks/<name>/src`，以及组件目录规则单独纳入的消费型测试。规则常量、扫描根目录、违规文案与最终 `sort()` 排序不因引用提取方式改变。
+检查器实现在 [`scripts/check-dependencies.mjs`](../check-dependencies.mjs)，只扫描各 `packages/<name>/src`、`apps/<name>/src`、产品用例的 `benchmarks/<name>/src`（含 JavaScript），以及组件目录规则单独纳入的消费型测试。规则常量、扫描根目录、违规文案与最终 `sort()` 排序不因引用提取方式改变。
 
 ## 引用提取
 
@@ -30,7 +30,7 @@
 | 包出站方向 | 相对引用解析到另一个 package，且目标不在 `ALLOWED_PACKAGE_DEPENDENCIES` | `禁止依赖方向：packages/` | [`包依赖方向逐包拒绝未允许的出站边`](../check-dependencies.test.mjs) 为每个 package 覆盖至少一条未允许边；`rejects outbound dependencies from contracts` 等保留原断言 | `allows existing packages to depend on contracts`、`allows config to consume llm-core and rejects core SDK-style reverse edges` |
 | App 出站方向 | app 相对引用解析到 package，且目标不在 `ALLOWED_APP_DEPENDENCIES` | `禁止依赖方向：apps/` | [`app 依赖方向逐 app 拒绝未允许的包`](../check-dependencies.test.mjs)；`allows apps/goal-board to import web-contracts and rejects backend packages` | 同一测试的 goal-board → web-contracts 合法分支 |
 | App 交叉依赖 | app 相对引用解析到另一个 app | `禁止应用交叉依赖：` | [`rejects imports between different apps`](../check-dependencies.test.mjs) | 同一 goal-board 测试只引用 package，不触发交叉依赖 |
-| Benchmark 隔离 | benchmark 相对引用解析到另一个 benchmark | `禁止 benchmark 交叉依赖：` | `rejects cross benchmark imports`、`rejects gaia cross benchmark imports with swebench and alfworld`、`rejects tua-bench cross benchmark imports with other benchmarks` | [`allows benchmark shared-layer and same-benchmark imports`](../check-dependencies.test.mjs) |
+| Benchmark 隔离 | benchmark 相对引用解析到另一个 benchmark | `禁止 benchmark 交叉依赖：` | `rejects cross benchmark imports`、`discovers new JavaScript product cases without a registration list` | [`allows benchmark shared-layer and same-benchmark imports`](../check-dependencies.test.mjs) |
 | 供应商 SDK 泄漏 | `llm-core` 或 `config` 引用 `VENDOR_SDK_MODULES` 或其子路径 | `供应商 SDK 泄漏：` | `rejects vendor SDK leakage from llm-core and config across reference forms` | [`allows vendor SDK imports outside SDK-free packages`](../check-dependencies.test.mjs) |
 | 能力包入口穿透 | 跨包引用 `CAPABILITY_PACKAGES` 的内部路径而非 `src/index` | `跨能力包入口穿透：` | `allows capability entries and rejects cross-capability internal penetration` 的 llm → llm-core/types 分支 | 同一测试的 llm-openai → llm-core/index 分支 |
 | 组件包入口穿透 | 跨包引用九个 `COMPONENT_PACKAGES` 的内部路径而非 `src/index` | `入口穿透：` | `requires component packages to be consumed through public entries`、`detects cross-package internal penetration from apps and benchmarks`、`rejects roundtrip dependencies between component packages` | 同一测试中的 `src/index` 引用；`allows existing packages to depend on contracts` |

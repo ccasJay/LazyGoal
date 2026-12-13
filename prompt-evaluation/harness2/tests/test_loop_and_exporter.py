@@ -1,20 +1,34 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from lazygoal_harness2.loop import Harness2Controller
+from lazygoal_harness2.loop import Harness2Controller, SubprocessPromptEvalBridge
 from lazygoal_harness2.models import (
     CandidateEvaluationSummary,
     Harness2Candidate,
     Harness2RunRequest,
     TaskRuntimeSummary,
 )
-from lazygoal_harness2.workspace import HarnessWorkspace
+from lazygoal_harness2.workspace import HarnessWorkspace, MUTABLE_TEMPLATE_SOURCE_PATHS
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+TASKSET = REPO_ROOT / "prompt-evaluation/tasksets/decide-smoke.json"
+PARTITIONS = {
+    part: [row["taskId"] for row in json.loads(TASKSET.read_text())["tasks"] if row["partition"] == part]
+    for part in ("train", "validation", "holdout")
+}
+BENCHMARK = {
+    "id": "lazygoal-decide",
+    "manifestPath": str(TASKSET),
+    "trainTaskIds": PARTITIONS["train"],
+    "validationTaskIds": PARTITIONS["validation"],
+    "holdoutTaskIds": PARTITIONS["holdout"],
+}
 
 
 class FakeEvalBridge:
@@ -126,8 +140,7 @@ class FakeReflectionBridge:
         base_run_mode = self.workspace.base_templates["run-mode@1"]
         updated_run_mode = base_run_mode + "\nAlways ensure a Run stage is active before tool actions.\n"
         updated_instructions = [
-            "Use read_file, write_file, edit_file, and bash only; all paths are relative to /testbed. Search repository content with bash: diagnose LAZYGOAL_SEARCH_BACKEND first, then bundled rg, system grep -R, and find -print0 | xargs -0 awk fallback.",
-            "Do not access model configuration, credentials, or files outside /testbed.",
+            *self.workspace.base_profile["instructions"],
             "Read surrounding lines before edit_file and run pytest verification with bash before completion.",
         ]
         if "Composer agent" in prompt:
@@ -171,12 +184,7 @@ class TestHarness2LoopAndExporter(unittest.TestCase):
                     {
                         "protocol": "lazygoal-harness2-run@1",
                         "runId": "h2-test-run",
-                        "benchmark": {
-                            "id": "swebench",
-                            "manifestPath": "benchmarks/swebench/manifests/smoke.json",
-                            "trainTaskIds": ["astropy__astropy-12907"],
-                            "validationTaskIds": ["astropy__astropy-12907"],
-                        },
+                        "benchmark": BENCHMARK,
                         "agentModel": {"configId": "default", "modelId": "test-agent"},
                         "editorModel": {"configId": "default", "modelId": "test-editor"},
                         "budget": {
@@ -205,6 +213,8 @@ class TestHarness2LoopAndExporter(unittest.TestCase):
             self.assertAlmostEqual(report["bestScore"], 1.0)
             self.assertEqual(report["overriddenTemplateIds"], ["run-mode@1"])
             self.assertEqual(report["librarySize"], 2)
+            self.assertEqual(controller.status("h2-test-run")["lifecycleStatus"], "completed")
+            self.assertEqual(controller.report("h2-test-run"), report)
 
             exports = report["exports"]
             patch_path = Path(exports["promptBundlePatchPath"])
@@ -212,6 +222,92 @@ class TestHarness2LoopAndExporter(unittest.TestCase):
             patch_text = patch_path.read_text(encoding="utf-8")
             self.assertIn("diff --git a/packages/prompt-bundle/src/prompting/run-mode@1.njk", patch_text)
             self.assertIn("+Always ensure a Run stage is active before tool actions.", patch_text)
+
+            fixture_repo = tmp_root / "apply-fixture"
+            fixture_repo.mkdir()
+            for relative in MUTABLE_TEMPLATE_SOURCE_PATHS.values():
+                template = fixture_repo / relative
+                template.parent.mkdir(parents=True, exist_ok=True)
+                template.write_bytes((REPO_ROOT / relative).read_bytes())
+            subprocess.run(["git", "init", "-q", str(fixture_repo)], check=True)
+            subprocess.run(["git", "-C", str(fixture_repo), "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", str(fixture_repo), "-c", "user.name=Fixture", "-c",
+                 "user.email=fixture@example.invalid", "commit", "-qm", "template baseline"], check=True,
+            )
+            worktree = tmp_root / "apply-worktree"
+            subprocess.run(
+                ["git", "-C", str(fixture_repo), "worktree", "add", "--quiet", "--detach", str(worktree)],
+                check=True,
+            )
+            apply_controller = Harness2Controller(workspace_root=worktree, runs_dir=runs_dir)
+            # The exporter reports the resolved path, even when the user supplies a directory alias.
+            profile_dir = tmp_root.resolve() / "explicit-profile-destination"
+            profile_dir.mkdir()
+            profile_alias = tmp_root / "profile-alias"
+            profile_alias.symlink_to(profile_dir, target_is_directory=True)
+            profile_output = profile_alias / "explicit-profile.json"
+            canonical_output = profile_dir / profile_output.name
+            applied = apply_controller.apply("h2-test-run", profile_output_path=profile_output)
+            self.assertEqual(applied["appliedTemplates"], ["run-mode@1"])
+            self.assertEqual(applied["writtenProfilePath"], str(canonical_output))
+            self.assertEqual(canonical_output.read_bytes(), Path(exports["bestProfilePath"]).read_bytes())
+            relative = MUTABLE_TEMPLATE_SOURCE_PATHS["run-mode@1"]
+            self.assertIn("Always ensure a Run stage is active", (worktree / relative).read_text())
+            self.assertEqual((fixture_repo / relative).read_bytes(), (REPO_ROOT / relative).read_bytes())
+
+    def test_explicit_partitions_and_real_offline_evaluator(self) -> None:
+        request_payload = {
+            "benchmark": BENCHMARK,
+            "agentModel": {"configId": "offline", "modelId": "scripted"},
+        }
+        for key, values in (
+            ("validationTaskIds", []),
+            ("holdoutTaskIds", PARTITIONS["train"]),
+            ("trainTaskIds", ["inspect", "inspect"]),
+        ):
+            with self.subTest(key=key, values=values), self.assertRaises(ValueError):
+                Harness2RunRequest.from_dict({**request_payload, "benchmark": {**BENCHMARK, key: values}})
+
+        request = Harness2RunRequest.from_dict(request_payload)
+        workspace = HarnessWorkspace(REPO_ROOT)
+        baseline = workspace.create_baseline_candidate()
+        candidate = Harness2Candidate(
+            candidate_id=baseline.candidate_id,
+            base_profile_id=baseline.base_profile_id,
+            system_prompt="Verify the current state before reporting an outcome.",
+            instructions=baseline.instructions,
+        )
+        actual_run = subprocess.run
+        invocation_count = 0
+
+        def run_fixture(command, **kwargs):
+            nonlocal invocation_count
+            invocation_count += 1
+            self.assertEqual(command[2:5], ["eval", "prompt", "--request"])
+            fixture = REPO_ROOT / "prompt-evaluation/engine/test/fixture-evaluator.ts"
+            return actual_run(["node", "--import", "tsx", str(fixture), *command[2:]], **kwargs)
+
+        bridge = SubprocessPromptEvalBridge(REPO_ROOT)
+        with tempfile.TemporaryDirectory() as tmp, patch("lazygoal_harness2.loop.subprocess.run", side_effect=run_fixture):
+            output = Path(tmp)
+            scores = [
+                bridge.evaluate(candidate=value, request=request, task_ids=request.validation_task_ids,
+                                output_dir=output / label)
+                for label, value in (("baseline", baseline), ("candidate", candidate))
+            ]
+            self.assertEqual([score.mean_runtime_score for score in scores], [0.0, 1.0])
+            self.assertEqual([score.zero_fault_pass_rate for score in scores], [0.0, 0.0])
+            self.assertTrue(all(tuple(score.tasks) == request.validation_task_ids for score in scores))
+            for malformed in (
+                {**BENCHMARK, "trainTaskIds": ["unknown", "verify-change"]},
+                {**BENCHMARK, "trainTaskIds": ["inspect"]},
+            ):
+                other = Harness2RunRequest.from_dict({**request_payload, "benchmark": malformed})
+                with self.assertRaises(ValueError):
+                    bridge.evaluate(candidate=baseline, request=other, task_ids=other.train_task_ids,
+                                    output_dir=output / "invalid")
+            self.assertEqual(invocation_count, 2)
 
     def test_parallel_mode_execution_with_concurrency(self) -> None:
         ws = HarnessWorkspace(REPO_ROOT)
@@ -225,11 +321,7 @@ class TestHarness2LoopAndExporter(unittest.TestCase):
                         "protocol": "lazygoal-harness2-run@1",
                         "runId": "h2-test-parallel",
                         "mode": "parallel",
-                        "benchmark": {
-                            "id": "swebench",
-                            "manifestPath": "benchmarks/swebench/manifests/smoke.json",
-                            "trainTaskIds": ["astropy__astropy-12907"],
-                        },
+                        "benchmark": BENCHMARK,
                         "agentModel": {"configId": "default", "modelId": "test-agent"},
                         "editorModel": {"configId": "default", "modelId": "test-editor"},
                         "budget": {
@@ -261,7 +353,7 @@ class TestHarness2LoopAndExporter(unittest.TestCase):
             req_path = tmp_root / "request.json"
             initial_cand = Harness2Candidate(
                 candidate_id="cand-custom-seed",
-                base_profile_id="swebench-acp-profile",
+                base_profile_id="lazygoal-decide",
                 system_prompt="Custom system prompt",
                 instructions=("Custom instruction 1",),
                 template_overrides={"run-mode@1": "Custom run-mode template"},
@@ -272,11 +364,7 @@ class TestHarness2LoopAndExporter(unittest.TestCase):
                         "protocol": "lazygoal-harness2-run@1",
                         "runId": "h2-test-initial-cand",
                         "mode": "sequential",
-                        "benchmark": {
-                            "id": "swebench",
-                            "manifestPath": "benchmarks/swebench/manifests/smoke.json",
-                            "trainTaskIds": ["astropy__astropy-12907"],
-                        },
+                        "benchmark": BENCHMARK,
                         "agentModel": {"configId": "default", "modelId": "test-agent"},
                         "editorModel": {"configId": "default", "modelId": "test-editor"},
                         "initialCandidate": initial_cand.to_dict(),
@@ -306,7 +394,7 @@ class TestHarness2LoopAndExporter(unittest.TestCase):
     def test_framework_edits_preserved_and_exported(self) -> None:
         cand = Harness2Candidate(
             candidate_id="cand-fw-1",
-            base_profile_id="swebench-acp-profile",
+            base_profile_id="lazygoal-decide",
             system_prompt="sys",
             instructions=("inst",),
             framework_edits=(

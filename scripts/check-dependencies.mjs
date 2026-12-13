@@ -82,8 +82,6 @@ const COMPONENT_PACKAGES = [
 const AGENT_ENTRY_EXPORT_SOURCES = ["./create-agent-executor"];
 
 
-/** Benchmark 目录之间只允许通过 `benchmarks/src/` 共享层通信。 */
-const BENCHMARKS = ["alfworld", "swebench", "gaia", "tua-bench", "context"];
 
 /**
  * 生产源码禁止直接引用的供应商 SDK；llm-core 与 config 不得出现其运行时或类型引用。
@@ -425,7 +423,7 @@ function referenceBoundaryViolation(projectRoot, file, relativePath, sourcePacka
 }
 
 /** 递归收集源码目录内的 .ts/.tsx 文件；缺失目录按空处理。 */
-async function walkSourceFiles(dir, out) {
+async function walkSourceFiles(dir, out, extensions = /\.(ts|tsx)$/) {
     let entries;
     try {
         entries = await readdir(dir, { withFileTypes: true });
@@ -439,8 +437,8 @@ async function walkSourceFiles(dir, out) {
     for (const entry of entries) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
-            await walkSourceFiles(full, out);
-        } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+            await walkSourceFiles(full, out, extensions);
+        } else if (entry.isFile() && extensions.test(entry.name)) {
             out.push(full);
         }
     }
@@ -500,22 +498,28 @@ async function collectAppSourceFiles(projectRoot) {
     return files.sort();
 }
 
-/** 递归收集 benchmark 自己的 TypeScript 源文件。 */
+/** 产品用例独立发现，不列出退役的评测或扫描忽略产物。 */
 async function collectBenchmarkSourceFiles(projectRoot) {
+    const base = path.join(projectRoot, "benchmarks");
+    let entries;
+    try {
+        entries = await readdir(base, { withFileTypes: true });
+    } catch (error) {
+        if (error?.code === "ENOENT") return [];
+        throw error;
+    }
     const files = [];
-    for (const benchmarkName of BENCHMARKS) {
-        await walkSourceFiles(
-            path.join(projectRoot, "benchmarks", benchmarkName, "src"),
-            files,
-        );
+    for (const entry of entries) {
+        if (entry.isDirectory() && entry.name !== "src" && !entry.name.startsWith(".")) {
+            await walkSourceFiles(path.join(base, entry.name, "src"), files, /\.(ts|tsx|mjs|cjs|js)$/);
+        }
     }
     return files.sort();
 }
 
-/** 从 `benchmarks/<name>/src/...` 绝对路径提取 benchmark 名。 */
-function benchmarkNameOf(filePath) {
-    const match = /[/\\]benchmarks[/\\]([^/\\]+)[/\\]src(?:[/\\]|$)/.exec(filePath);
-    return match === null || !BENCHMARKS.includes(match[1]) ? null : match[1];
+function benchmarkNameOf(projectRoot, filePath) {
+    const match = /^benchmarks\/([^/]+)\/src(?:\/|$)/.exec(toProjectRelativePath(projectRoot, filePath));
+    return match?.[1] ?? null;
 }
 
 /** 收集组件边界、入口规则与消费型测试涉及的文件。 */
@@ -853,7 +857,7 @@ async function analyzeProject(projectRoot, scanner) {
     }
 
     for (const file of await collectBenchmarkSourceFiles(projectRoot)) {
-        const sourceBenchmark = benchmarkNameOf(file);
+        const sourceBenchmark = benchmarkNameOf(projectRoot, file);
         if (sourceBenchmark === null) continue;
         const relativePath = path.relative(projectRoot, file).split(path.sep).join("/");
         for (const specifier of await scanner.specifiers(file)) {
@@ -863,8 +867,8 @@ async function analyzeProject(projectRoot, scanner) {
                     violations.push(boundary);
                 }
             }
-            const targetBenchmark = benchmarkNameOf(
-                path.resolve(path.dirname(file), specifier),
+            const targetBenchmark = !isRelativeSpecifier(specifier) ? null : benchmarkNameOf(
+                projectRoot, path.resolve(path.dirname(file), specifier),
             );
             if (targetBenchmark !== null && targetBenchmark !== sourceBenchmark) {
                 violations.push(

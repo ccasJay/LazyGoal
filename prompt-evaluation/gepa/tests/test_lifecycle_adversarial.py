@@ -85,8 +85,8 @@ class LifecycleAdversarialTests(unittest.TestCase):
         # Task manifest
         self.manifest_path = self.workspace_root / "manifest.json"
         self.manifest_data = {
-            "benchmark": "alfworld",
-            "tasks": [{"taskId": "task-clean-adv", "benchmark": "alfworld"}],
+            "benchmark": "synthetic-tasks",
+            "tasks": [{"taskId": "task-clean-adv", "benchmark": "synthetic-tasks"}],
         }
         self.manifest_path.write_text(json.dumps(self.manifest_data), encoding="utf-8")
 
@@ -94,7 +94,7 @@ class LifecycleAdversarialTests(unittest.TestCase):
         self.request_path = self.workspace_root / "request.json"
         self.request_data = {
             "protocol": "gepa-run@1",
-            "benchmark": "alfworld",
+            "benchmark": "synthetic-tasks",
             "trainset": [
                 {
                     "sampleId": "sample-adv-01",

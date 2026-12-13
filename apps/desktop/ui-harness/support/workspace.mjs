@@ -21,7 +21,7 @@ export const wdioBin = join(appRoot, "node_modules", "@wdio", "cli", "bin", "wdi
 const buildStampPath = join(appRoot, "src-tauri", "target", "ui-harness", ".harness-build.json");
 
 /** 创建隔离的 Home、两个项目与脚本化场景。 */
-export async function createWorkspace(artifacts, { linkDependencies = true } = {}) {
+export async function createWorkspace(artifacts, { linkDependencies = true, includeBoardReconnect = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), "lazygoal-ui-harness-"));
   const home = join(root, "home");
   const projectA = join(root, "project-a");
@@ -127,8 +127,21 @@ export async function createWorkspace(artifacts, { linkDependencies = true } = {
   literalLines[9] += " This local draft must not send until asked.".repeat(30)
     .slice(0, 1184 - literalLines.join("\n").length);
   const steerEvidenceDirectory = join(root, "steer-model-evidence");
+  const reconnectEvidenceDirectory = join(root, "reconnect-model-evidence");
   await mkdir(steerEvidenceDirectory, { mode: 0o700 });
+  if (includeBoardReconnect) await mkdir(reconnectEvidenceDirectory, { mode: 0o700 });
   const scenario = {
+    ...(includeBoardReconnect ? { reconnect: {
+      model: modelScenario.RECONNECT_MODEL,
+      evidenceDirectory: reconnectEvidenceDirectory,
+      intent: "Harness Board reconnect while a Goal is running",
+      title: "Continue across a Board disconnection",
+      frames: [
+        { release: join(root, "reconnect-before-cut"), text: "Amber checkpoint reached." },
+        { release: join(root, "reconnect-during-gap"), text: " Cobalt passage continued." },
+        { release: join(root, "reconnect-after-link"), text: " Jade conclusion persisted." },
+      ],
+    } } : {}),
     composer: {
       literal: {
         intent: literalLines.join("\n"),
