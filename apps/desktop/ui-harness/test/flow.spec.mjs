@@ -67,6 +67,42 @@ async function composerBottomSpacing() {
   });
 }
 
+async function checkChatSplitRelease() {
+  const separator = '[role="separator"][aria-label="Resize Chat"]';
+  await ui.waitForDisplayed(separator);
+  const read = () => browser.execute(selector => {
+    const element = document.querySelector(selector);
+    if (!element) return null;
+    const bounds = element.getBoundingClientRect();
+    const chat = document.getElementById(element.getAttribute("aria-controls").split(" ")[0]);
+    return {
+      x: Math.round(bounds.x + bounds.width / 2), y: Math.round(bounds.y + bounds.height / 2),
+      left: element.parentElement.getBoundingClientRect().left,
+      width: Number(element.getAttribute("aria-valuenow")),
+      min: Number(element.getAttribute("aria-valuemin")), max: Number(element.getAttribute("aria-valuemax")),
+      chatWidth: chat.getBoundingClientRect().width, settling: element.getAttribute("aria-disabled") === "true",
+    };
+  }, separator);
+  async function dragAndWait(start, x, expected) {
+    const move = x => ({ type: "pointerMove", origin: "viewport", duration: 0, x: Math.round(x), y: start.y });
+    await browser.performActions([{ type: "pointer", id: "chat-split", parameters: { pointerType: "mouse" },
+      actions: [move(start.x), { type: "pointerDown", button: 0 }, move(x), { type: "pointerUp", button: 0 }] }]);
+    await browser.releaseActions();
+    await browser.waitUntil(async () => {
+      const split = await read();
+      return split !== null && !split.settling && Math.abs(split.chatWidth - expected) < 1;
+    }, { timeout: 5_000, timeoutMsg: `Released Chat split did not settle at ${expected}px` });
+    return read();
+  }
+  const initial = await read();
+  const middle = Math.round((initial.min + initial.max) / 2);
+  assert.ok(middle > initial.min + 1, "the fixture needs room to resize Chat");
+  const normal = await dragAndWait(initial, initial.x + middle - initial.width, middle);
+  const minPosition = normal.x + normal.min - normal.width;
+  const clamped = await dragAndWait(normal, (normal.left + minPosition) / 2, normal.min);
+  await dragAndWait(clamped, clamped.x + initial.width - clamped.width, initial.width);
+}
+
 async function checkFileSearchTheme(code) {
   await ui.click('button[aria-label="Find in file"]');
   const find = await ui.waitForDisplayed('input[aria-label="Find"]');
@@ -418,6 +454,7 @@ describe("desktop project flow", () => {
     await ui.waitForAttribute(architectureTab, "aria-selected", "true");
     await ui.click(ui.ARCHITECTURE_VIEW_BUTTON);
     assert.equal((await browser.$$(architectureTab)).length, 1, "relaunching Architecture must reuse its Main tab");
+    await checkChatSplitRelease();
     await ui.click('button[aria-label="Focus Architecture"]');
     await ui.waitForAttribute(".docked-app", "data-focus-region", "main");
     await ui.click('button[data-dock-toggle="preview"]');

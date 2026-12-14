@@ -591,8 +591,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
             }
           });
         };
-        const settleBack = (position: number) => {
-          const rest = from === null ? split.origin + split.chat.width : edgePosition;
+        const settleAt = (position: number, rest: number) => {
           if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || rest === position) {
             setSplitMotion(null);
             restoreGesture();
@@ -627,15 +626,16 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
             }
             if (from !== null) {
               if (next.focus === null) { setSplitMotion(null); leaveFocus(true); }
-              else if (previewed && position !== edgePosition) settleBack(position);
+              else if (previewed && position !== edgePosition) settleAt(position, edgePosition);
               else setSplitMotion(null);
-            } else if (next.focus !== null && !next.full) {
-              settleBack(position);
-            } else {
+            } else if (next.full && next.focus !== null) {
               setSplitMotion(null);
-              if (next.full && next.focus !== null) enterFocus(next.focus, opener, viewports);
+              enterFocus(next.focus, opener, viewports);
+            } else {
+              resize(next.chatWidth);
+              if (next.focus !== null) settleAt(position, split.origin + next.chatWidth);
               else {
-                resize(next.chatWidth);
+                setSplitMotion(null);
                 if (previewed) restoreGesture();
               }
             }
