@@ -17,6 +17,8 @@ coverage/
 apps/goal-board/dist-ui-harness/
 apps/desktop/src-tauri/binaries/
 apps/desktop/ui-harness/.artifacts/
+benchmarks/file-search/.artifacts/
+benchmarks/.lg-report/
 *.tsbuildinfo
 
 # Project-local LazyGoal runtime state

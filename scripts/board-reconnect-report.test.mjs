@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -165,6 +165,18 @@ test("正在运行的样本和停止后的原始证据已落盘，未运行的�
     assert.equal(saved.summary.observations.streamingAfterLinkPassed, 1);
     assert.equal((await json(saved.attempts[1].evidencePath)).phase, "disconnect");
     assert.equal(launched.length, 2);
+    const folder = join(artifactRoot, ".lg-report");
+    assert.deepEqual((await readdir(folder)).sort(), ["environment.json", "report.html", "results.jsonl"]);
+    const rows = (await readFile(join(folder, "results.jsonl"), "utf8")).trimEnd().split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(rows.map(row => row.status), ["passed", "failed"]);
+    assert.equal(rows[0].metrics.cutToLinkedMs, 12);
+    assert.equal(rows[1].metrics.cutToLinkedMs, null);
+    assert.ok(rows.every(row => row.elapsedMs >= 0 && row.peakRssBytes > 0));
+    const machines = await json(join(folder, "environment.json"));
+    assert.equal(machines[rows[0].environmentId].nodeVersion, process.version);
+    const html = await readFile(join(folder, "report.html"), "utf8");
+    assert.ok(html.includes(rows[0].batchId));
+    assert.ok(!html.includes(artifactRoot));
 });
 
 test("harness 在返回前抛错时仍保留已写出的 WDIO 诊断路径", async t => {

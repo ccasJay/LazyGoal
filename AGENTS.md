@@ -79,7 +79,6 @@ When performing a task, load and follow the matching skill under `.agents/skills
 * Contract placement, including whether a new component, module, event, command, persisted structure, or UI state needs a contract → [lg-contracts](.agents/skills/lg-contracts/SKILL.md)
 * SDK 提炼、可嵌入运行时契约与共享装配 → [lg-sdk-extraction](.agents/skills/lg-sdk-extraction/SKILL.md)
 * Simplification audits, including dead code, duplicate state or lifecycle logic, over-design, and dependency replacement → `lg-find-simplifications`
-* Benchmark integration, sandboxed worker packaging, evaluation runners, and troubleshooting → `lg-benchmark-integration`
 * 指定 GitHub PR 的代码评审与证据化问题报告 → `lg-code-review`
 * 在独立 worktree 执行已批准的 LazySpec `spec.md` → [lg-spec-worktree-execution](.agents/skills/lg-spec-worktree-execution/SKILL.md)
 * 本地功能分支合入就绪检查或按请求合入 → `lg-feature-integration`

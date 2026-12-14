@@ -16,6 +16,7 @@
     "check:docs": "node scripts/check-docs.mjs",
     "check:install": "node scripts/check-install.mjs",
     "change-scope": "node scripts/change-scope.mjs",
+    "benchmark:file-search": "node --import tsx benchmarks/file-search/file-search.run.ts",
     "benchmark:board-sse-reconnect": "node benchmarks/board-sse-reconnect/board-sse.run.mjs",
     "benchmark:context-retrieval": "tsx scripts/benchmark-context-retrieval.ts",
     "memory:check": "node scripts/project-memory.mjs check",

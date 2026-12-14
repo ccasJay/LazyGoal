@@ -1,0 +1,4 @@
+{
+  "extends": "../../apps/goal-server/tsconfig.json",
+  "include": ["*.ts"]
+}

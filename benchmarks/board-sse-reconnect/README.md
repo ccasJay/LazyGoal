@@ -41,7 +41,9 @@ npm run benchmark:board-sse-reconnect -- --samples 3
 
 ## 报告
 
-支持的宿主从启动时就输出 Desktop 忽略产物目录内的 `report.json` 路径。报告在每次尝试前后原子更新，区分 `running`、`passed`、`failed` 和未运行数；首个失败后停止，不补跑；即使 WDIO 退出 0，也要同时有合法原始样本与已验证场景的证据。若进程被打断，保留最后一次落盘状态，不能把运行中的样本当成成功或已判失败。
+打开 `benchmarks/.lg-report/report.html` 查看结果。每次已结算尝试在[统一测量记录](../notes/overview.md#运行结果)中占一行。只有证据通过校验的样本才写入重连与续流指标。评测进程的峰值 RSS 与页面堆采样分开记录。
+
+支持的宿主启动时输出 Desktop 忽略产物目录内的 `report.json` 证据路径。该文件在每次尝试前后原子更新，区分 `running`、`passed`、`failed` 和未运行数；首个失败后停止，不补跑；即使 WDIO 退出 0，也要同时有合法原始样本与已验证场景的证据。若进程被打断，保留最后一次落盘状态，不能把运行中的样本当成成功或已判失败。
 
 每个 `attempt-N/` 单独保留：
 

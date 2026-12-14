@@ -1,7 +1,8 @@
 import { mkdir, mkdtemp, readFile, rename, writeFile } from "node:fs/promises";
 import { release } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tsImport } from "tsx/esm/api";
 
 import { runHarness } from "../../apps/desktop/ui-harness/run.mjs";
 import { harnessRoot } from "../../apps/desktop/ui-harness/support/workspace.mjs";
@@ -87,7 +88,7 @@ async function runAttempt(attempt, firstBuild, launch) {
 
 export async function runBoardReconnectBenchmark(requestedSamples, {
   host = { platform: process.platform, architecture: process.arch, osRelease: release(), nodeVersion: process.version },
-  artifactRoot = join(harnessRoot, ".artifacts"),
+  artifactRoot,
   launch = runHarness,
   writeOutput = console.log,
 } = {}) {
@@ -103,13 +104,15 @@ export async function runBoardReconnectBenchmark(requestedSamples, {
     return { exitCode: 2, report };
   }
 
-  await mkdir(artifactRoot, { recursive: true });
-  const directory = await mkdtemp(join(artifactRoot, "board-sse-reconnect-"));
+  const { peakRssBytes, publishBatch } = await tsImport("../benchmark.report.ts", import.meta.url);
+  const root = artifactRoot ?? join(harnessRoot, ".artifacts");
+  await mkdir(root, { recursive: true });
+  const directory = await mkdtemp(join(root, "board-sse-reconnect-"));
   const reportPath = join(directory, "report.json");
   report.startedAt = new Date().toISOString();
   report.status = "running";
   await checkpointReport(reportPath, report);
-  writeOutput("Board SSE reconnect report: " + reportPath);
+  writeOutput("Board SSE reconnect evidence: " + reportPath);
 
   for (let index = 0; index < requestedSamples; index += 1) {
     const artifacts = join(directory, "attempt-" + (index + 1));
@@ -120,7 +123,10 @@ export async function runBoardReconnectBenchmark(requestedSamples, {
     };
     report.attempts.push(attempt);
     await checkpointReport(reportPath, report);
+    const started = performance.now();
     await runAttempt(attempt, index === 0 ? undefined : report.attempts[0].build, launch);
+    attempt.elapsedMs = Math.round(performance.now() - started);
+    attempt.peakRssBytes = peakRssBytes();
     attempt.finishedAt = new Date().toISOString();
 
     if (attempt.status === "failed" || index + 1 === requestedSamples) {
@@ -131,6 +137,26 @@ export async function runBoardReconnectBenchmark(requestedSamples, {
     await checkpointReport(reportPath, report);
     if (attempt.status === "failed") break;
   }
+  const first = report.attempts[0];
+  const html = await publishBatch({
+    suite: report.scenario, batchId: basename(directory), startedAt: report.startedAt,
+    mode: report.mode, model: report.model, requested: requestedSamples,
+    head: first.headSha ?? null, dirty: first.workingTreeDirty ?? null,
+  }, report.attempts.map(attempt => {
+    const sample = attempt.status === "passed" ? attempt.sample : undefined;
+    return {
+      caseId: String(attempt.number), status: attempt.status, reason: attempt.reason ?? null,
+      elapsedMs: attempt.elapsedMs, peakRssBytes: attempt.peakRssBytes,
+      metrics: {
+        cutToAllowMs: sample?.time.cutToAllow ?? null,
+        allowToLinkedMs: sample?.time.allowToLinked ?? null,
+        cutToLinkedMs: sample?.time.cutToLinked ?? null,
+        linkedToMiddleMs: sample?.time.linkedToMiddle ?? null,
+        streamingAfterLink: sample?.board.streamingAfterLink ?? null,
+      },
+    };
+  }), artifactRoot && join(artifactRoot, ".lg-report"));
+  writeOutput("Report: " + html);
   return { exitCode: report.status === "passed" ? 0 : 1, report, reportPath };
 }
 
