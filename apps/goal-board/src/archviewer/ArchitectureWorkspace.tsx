@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -8,6 +8,7 @@ import {
   Focus,
   Maximize2,
   Minus,
+  PanelRight,
   Plus,
   RefreshCw,
 } from "lucide-react";
@@ -61,6 +62,13 @@ export interface ArchitectureWorkspaceProps {
 
 type CanvasScroll = { readonly left: number; readonly top: number };
 
+type DrawerScroll = {
+  readonly target: CanvasScroll;
+  readonly applied: CanvasScroll;
+  readonly scopeId: string | null;
+  readonly zoom: number;
+};
+
 type PendingCanvasScroll =
   | CanvasScroll
   | { readonly firstRow: true }
@@ -69,7 +77,7 @@ type PendingCanvasScroll =
 const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
 
 /**
- * 承载架构层级导航、画布缩放与右侧连接明细。
+ * 承载架构层级导航、画布缩放与详情抽屉。
  *
  * @remarks
  * 当前层级、连接选择与缩放保存在页面状态中；刷新替换图数据时按稳定 `id` 保留仍
@@ -85,7 +93,8 @@ const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
  * 在重载或卸载时覆盖其他标签页的最新位置。
  * 保存的层级或连接已不存在时沿用同一套回退：层级回到最近仍存在的父层，连接清空，
  * 滚动偏移只在原层级仍存在时恢复。
- * 单击节点立即更新右侧详情并切换依赖聚焦；进入由独立按钮触发。单击空白处或使用
+ * 详情抽屉默认收起，展开时使用独立的右列或窄栏底行。单击节点更新选择并切换依赖聚焦，
+ * 不自动展开详情；收放与层级、选择、缩放及平移独立。进入由独立按钮触发。单击空白处或使用
  * **Clear focus** 恢复全图；拖拽画布和查看详情保留聚焦。键盘返回上层将焦点交给
  * 刚离开的节点入口；若入口已不存在则交给当前面包屑。刷新时只保留仍存在的
  * 聚焦节点，切换层级时清空。聚焦仅保存在当前页面内存，右侧详情独立保存。
@@ -103,7 +112,10 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
   const [zoom, setZoom] = useState(1);
   const wheelZoomRef = useRef(zoom);
   wheelZoomRef.current = zoom;
-  const details = useRef<HTMLElement>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsId = useId();
+  const detailsHeadingId = useId();
+  const detailsToggle = useRef<HTMLButtonElement>(null);
   const [showArrows, setShowArrows] = useState(true);
   const [qualityNodeId, setQualityNodeId] = useState<string | null>(null);
   const qualityTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -112,6 +124,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
   const [scrollRestoreToken, setScrollRestoreToken] = useState(0);
   const canvasRef = useRef<HTMLDivElement>(null);
   const pendingScrollRef = useRef<PendingCanvasScroll | null>(null);
+  const drawerScrollRef = useRef<DrawerScroll | null>(null);
   const scrollRef = useRef<CanvasScroll>({ left: 0, top: 0 });
   const viewportLock = useRef(transientViewport);
   useLayoutEffect(() => { viewportLock.current = transientViewport; }, [transientViewport]);
@@ -302,8 +315,15 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
         });
       }
     }
-    scrollRef.current = { left: canvas.scrollLeft, top: canvas.scrollTop };
-  }, [scrollRestoreToken, activeScopeId, zoom, layout]);
+    const applied = { left: canvas.scrollLeft, top: canvas.scrollTop };
+    scrollRef.current = applied;
+    const drawerScroll = drawerScrollRef.current;
+    if (drawerScroll?.target === pending) {
+      // 布局增宽可能暂时夹紧滚动范围；重新展开时恢复仍可到达的原偏移。
+      drawerScrollRef.current = drawerScroll.target.left === applied.left && drawerScroll.target.top === applied.top
+        ? null : { ...drawerScroll, applied };
+    }
+  }, [scrollRestoreToken, activeScopeId, zoom, layout, detailsOpen]);
 
   useEffect(() => {
     latestStateRef.current = { scopeId: activeScopeId, selection, zoom, showArrows };
@@ -318,6 +338,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
       const next = { left: canvas.scrollLeft, top: canvas.scrollTop };
       if (next.left === scrollRef.current.left && next.top === scrollRef.current.top) return;
       scrollRef.current = next;
+      drawerScrollRef.current = null;
       noteUserAction();
     };
     canvas.addEventListener("scroll", onScroll, { passive: true });
@@ -332,6 +353,21 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
       writePreference();
     };
   }, [writePreference]);
+
+  function toggleDetails(returnFocus = false) {
+    const canvas = canvasRef.current;
+    if (canvas !== null) {
+      const applied = { left: canvas.scrollLeft, top: canvas.scrollTop };
+      const previous = drawerScrollRef.current;
+      const target = previous?.scopeId === activeScopeId && previous.zoom === zoom
+        && previous.applied.left === applied.left && previous.applied.top === applied.top
+        ? previous.target : applied;
+      drawerScrollRef.current = { target, applied, scopeId: activeScopeId, zoom };
+      pendingScrollRef.current = target;
+    }
+    setDetailsOpen(open => !open);
+    if (returnFocus) detailsToggle.current?.focus({ preventScroll: true });
+  }
 
   const resetCanvasScroll = useCallback(() => {
     pendingScrollRef.current = { left: 0, top: 0 };
@@ -407,7 +443,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
   const restoreQualityFocus = () => {
     const trigger = qualityTriggerRef.current;
     qualityTriggerRef.current = null;
-    (trigger?.isConnected ? trigger : detailsHeadingRef.current ?? currentBreadcrumbRef.current)
+    (trigger?.isConnected ? trigger : (detailsOpen ? detailsHeadingRef.current : detailsToggle.current) ?? currentBreadcrumbRef.current)
       ?.focus({ preventScroll: true });
   };
 
@@ -632,6 +668,16 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
           <DockButton label="Refresh architecture" className="architecture-icon-button" onClick={onRefresh}>
             <RefreshCw aria-hidden="true" />
           </DockButton>
+          <DockButton ref={detailsToggle} label={detailsOpen ? "Hide architecture details" : "Show architecture details"}
+            className="architecture-inspector-toggle" aria-expanded={detailsOpen} aria-controls={detailsId}
+            onClick={event => {
+              toggleDetails();
+              if (!detailsOpen && event.detail === 0) requestAnimationFrame(() => {
+                if (document.activeElement === detailsToggle.current) detailsHeadingRef.current?.focus({ preventScroll: true });
+              });
+            }}>
+            <PanelRight aria-hidden="true" />
+          </DockButton>
         </div>
       </div>
 
@@ -653,7 +699,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
         </div>
       )}
 
-      <div className="architecture-body">
+      <p className="sr-only" aria-live="polite">{selectedSummary}</p>
+      <div className="architecture-body" data-details-open={detailsOpen}>
         <ArchitectureCanvas
           level={level}
           layout={layout}
@@ -670,15 +717,20 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
           onSelectConnection={selectConnection}
         />
 
-        <aside ref={details} tabIndex={-1} className="architecture-details" aria-labelledby="architecture-details-heading">
+        <aside id={detailsId} hidden={!detailsOpen} className="architecture-details" aria-labelledby={detailsHeadingId}
+          onKeyDown={event => {
+            if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing
+              || !event.currentTarget.contains(event.target as Node)) return;
+            event.preventDefault();
+            toggleDetails(true);
+          }}>
           <header className="architecture-inspector-header">
-            <h2 id="architecture-details-heading" ref={detailsHeadingRef} tabIndex={-1}>
+            <h2 id={detailsHeadingId} ref={detailsHeadingRef} tabIndex={-1}>
               {selectedExternal !== undefined ? "External crate"
                 : selectedFile !== undefined ? "File details"
                 : selectedNode !== undefined ? "Node details" : "Connection details"}
             </h2>
           </header>
-          <p className="sr-only" aria-live="polite">{selectedSummary}</p>
           <div key={detailsKey} className="architecture-detail-scroll">
             {structureDetails}
           </div>

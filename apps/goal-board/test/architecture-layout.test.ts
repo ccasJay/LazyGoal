@@ -358,9 +358,9 @@ function edgeSignature(
   };
 }
 
-test("stacked graph and inspector may both shrink; scrolling stays inside the detail pane", async () => {
+test("only an open inspector adds a narrow-layout row; scrolling stays inside the detail pane", async () => {
   const css = await readFile(new URL("../src/archviewer/architecture.css", import.meta.url), "utf8");
-  const stacked = css.match(/@media\s*\(max-width:\s*980px\)\s*\{\s*\.architecture-body\s*\{([^}]+)\}/)?.[1];
+  const stacked = css.match(/@media\s*\(max-width:\s*980px\)\s*\{\s*\.architecture-body\[data-details-open="true"\]\s*\{([^}]+)\}/)?.[1];
   assert.ok(stacked, "the stacked architecture layout");
   assert.match(stacked, /grid-template-rows:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*0\.6fr\)/);
   assert.match(css, /\.architecture-detail-scroll\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*auto/);
