@@ -204,7 +204,7 @@ Goal 的工作模型按其快照解析。连接不可用时明确拒绝执行，
 
 ## Provider 动作端点
 
-配置读写通过 `GET/PATCH /api/settings`。桌面 sidecar 从 Home 读取脱敏投影；文件缺失时 GET 返回空投影和首次写入令牌。PATCH 接受 Provider 字段，校验结果后按版本原子保存。若已有进程抢先创建文件或修改基线，返回冲突。桌面动作与 Web 共用[宿主设置端口](../src/host-settings-ports.ts)。
+配置读写通过 `GET/PATCH /api/settings`。桌面 sidecar 从 Home 读取脱敏投影；文件缺失时 GET 返回空投影和首次写入令牌。PATCH 接受 Provider 字段，校验结果后按版本原子保存。删除整条连接时，宿主在同一次写入中清除家族和连接名均匹配的 `selection` 和 `gepa.reflection`，保留其他选型。若已有进程抢先创建文件或修改基线，返回冲突。桌面动作与 Web 共用[宿主设置端口](../src/host-settings-ports.ts)。
 
 Desktop 的 [ChatGPT 套餐连接](../src/chatgpt-plan.ts) 通过独立回环回调完成授权。宿主校验 OAuth state、PKCE、OpenID Connect 身份与套餐授权，按 Home 保存一份账户注册、凭据以及已授权模型目录。宿主内串行刷新，工作进程通过独立认证的回环接口请求令牌。设置页只收到脱敏状态，`settings.json` 只保存连接与模型。设置页可显式刷新当前账户的目录，失败时保留上一份可用目录。模型容量和推理档位优先采用账户返回的元数据，已知模型可采用公开目录。项目目录与 Run 受理共用档位规则。
 

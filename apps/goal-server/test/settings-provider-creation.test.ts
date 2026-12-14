@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -60,5 +60,52 @@ test("connection creation is atomic, names are globally unique and updates are e
     } finally {
         await host.close();
         await rm(home, { recursive: true, force: true });
+    }
+});
+
+test("deleting a connection clears only its GEPA selections in the same write", async t => {
+    const home = await mkdtemp(join(tmpdir(), "provider-delete-"));
+    const env = { LAZYGOAL_HOME: home };
+    const host = new HostSettings(env, true);
+    t.after(async () => {
+        await host.close();
+        await rm(home, { recursive: true, force: true });
+    });
+    const { settings } = createHostSettingsPorts({
+        env,
+        mode: "desktop",
+        providerFamilyIds: () => ["openai-compatible"],
+        acceptsEndpointOverride: () => true,
+        hasProviderFamily: () => true,
+        discover: async () => { throw new Error("No external calls in settings tests"); },
+        writeSettings: request => host.write(request),
+    });
+    const family = "openai-compatible";
+    const connection = {
+        apiKey: "offline-fixture-key",
+        baseUrl: "https://gateway.example.invalid/v1",
+        models: [{ id: "model", contextWindow: 1000 }],
+    };
+    const selection = { family, name: "main", model: "model" };
+    for (const name of ["backup", "main"]) {
+        const reflection = { ...selection, name };
+        await writeFile(join(home, "settings.json"), JSON.stringify({
+            providers: { [family]: { main: connection, backup: connection } },
+            selection,
+            gepa: { reflection },
+        }));
+        const before = await settings.read();
+        assert.ok(before.ok);
+        const result = await settings.write({
+            expected: before.settings.version,
+            edits: [{ path: ["providers", family, "main"] }],
+        });
+        assert.ok(result.ok, JSON.stringify(result));
+        const after = await settings.read();
+        assert.ok(after.ok);
+        assert.deepEqual(after.settings.diagnostics, []);
+        assert.deepEqual(after.settings.providers.map(provider => provider.name), ["backup"]);
+        assert.equal(after.settings.selection, undefined);
+        assert.deepEqual(after.settings.gepa?.reflection, name === "backup" ? reflection : undefined);
     }
 });

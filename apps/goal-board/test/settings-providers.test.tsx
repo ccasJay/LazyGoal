@@ -608,13 +608,13 @@ test("删除仍然被引用的连接前点名引用来源", async () => {
 
   const unreferenced = deleteConnectionConfirmation([]);
   assert.match(unreferenced, /Goals that use it need another model selection on resume\./);
-  assert.doesNotMatch(unreferenced, /still reference it/);
+  assert.doesNotMatch(unreferenced, /also clear/);
 
   const referenced = deleteConnectionConfirmation([
-    "the default selection (selection)",
-    "the GEPA reflection selection (gepa.reflection)",
+    "the GEPA working model (selection)",
+    "the GEPA reflection model (gepa.reflection)",
   ]);
-  assert.match(referenced, /the default selection \(selection\)/);
-  assert.match(referenced, /the GEPA reflection selection \(gepa\.reflection\)/);
-  assert.match(referenced, /Settings that still reference it:/);
+  assert.match(referenced, /the GEPA working model \(selection\)/);
+  assert.match(referenced, /the GEPA reflection model \(gepa\.reflection\)/);
+  assert.match(referenced, /This will also clear/);
 });

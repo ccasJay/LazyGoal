@@ -32,6 +32,7 @@
 | Trigger 本地传输 | loopback 凭据映射到可信 Worker generation、externalId 或 Supervisor Actor；Supervisor 严格校验来源与 Goal 目标，Worker-target 控制消息经 WorkerScheduler 路由，Worker 间没有直接连接。 | [Goal Server](../README.md) | [传输组件](../src/runtime/trigger-wire-server.ts)、[认证与接收](../../../packages/storage/src/trigger-ingress.ts) |
 | 启动连接解析 | 显式环境变量或注入 Adapter 可绑定启动模型；Desktop 从 Home 读取连接声明与目录，执行时以 Goal 选型解析。 | [Goal Server](../README.md) | [Composition Root](../src/composition-root.ts) |
 | 桌面 Goal 模型选择 | 候选来自 Home 的连接声明；blocked 等待点提交带会话修订并交给当前 Worker Runtime，终态只在 Scheduler 已释放 Goal 后预选；等待点选择不写 Home 默认值。 | [Goal Server](../README.md) | [项目 Goal API](../src/project-goal-api.ts)、[管理服务](../../../packages/browser/src/browser-goal-command-service.ts) |
+| 连接删除 | 宿主按家族和连接名匹配 GEPA 选型，与连接一并原子删除。 | [Goal Server](../README.md) | [宿主设置端口](../src/host-settings-ports.ts) |
 | Provider 动作端点 | 在线列模型按目录策略返回可用候选；连接测试必须取得非空在线目录，不以静态回退判定连通。按连接名从设置文件取凭据，请求取消会结束在线查询，不写入设置文件。 | [Goal Server](../README.md) | [宿主设置端口](../src/host-settings-ports.ts) |
 | 模型来源清单 | 当前设置版本、连接与模型坐标的脱敏投影；不用读取供应商目录即可列出来源。 | [Goal Server](../README.md) | [项目 Goal API](../src/project-goal-api.ts) |
 | 动态模型选择与恢复 | 服务端验证官方预设的在线模型并记录协议与已知容量；按连接名恢复当前凭据和端点。自定义连接仍要求模型声明。 | [Goal Server](../README.md) | [运行时装配](../src/runtime/composition.ts) |

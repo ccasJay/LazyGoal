@@ -95,7 +95,7 @@
 | 不确定提交核验 | 受理结果不明时保留原 `inputId` 与冻结载荷，由统一核验按收据或资源身份结算；只有未应用允许原身份重试。 | [Goal Board](../README.md) | [控制核验](../src/control/verify.ts)、[运行命令](../src/hooks/useRunCommands.ts) |
 | 渲染错误边界 | 会话与轨迹视图的渲染异常被边界捕获，显示错误卡与重载入口，不整页白屏。 | [Goal Board](../README.md) | [SessionBoundary](../src/components/error-boundary.tsx) |
 | liveText 帧合并 | 打字机增量按帧合并后提交渲染；纯正文帧不重算已保存历史投影或活动分组，跟随与阅读锚点按布局变化统一恢复，流结束不丢字。 | [Goal Board](../README.md) | [live-text-batch](../src/live-text-batch.ts) |
-| 设置页 | 设置弹窗内的 AI 供应商预设与连接列表、就地编辑页，按字段路径提交设置文件修改并呈现冲突与结构诊断；预设模型清单包含已保存、待保存和不可用状态，凭据触发自动发现，保存时批量添加可运行的模型；自定义连接可手动添加或浏览模型。已保存密钥仅显示掩码。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx) |
+| 设置页 | 设置弹窗内的 AI 供应商预设与连接列表、就地编辑页，按字段路径提交设置文件修改并呈现冲突与结构诊断；预设模型清单包含已保存、待保存和不可用状态，凭据触发自动发现，保存时批量添加可运行的模型；自定义连接可手动添加或浏览模型。已保存密钥仅显示掩码。删除确认列出将清除的 GEPA 选型。 | [Goal Board](../README.md) | [SettingsPage](../src/components/SettingsPage.tsx) |
 | Desktop 消息队列 | 服务端持有待处理项、修订与暂停状态。会话输入框可提交下一轮消息，工具栏浮层只提供查看和管理。由队列启动的 Run 在标题处显示来源。 | [Goal Board](../README.md) | [会话队列](../src/components/GoalMessageQueue.tsx)、[时间线](../src/components/SessionTimeline.tsx) |
 | Desktop Run 产物 | 已结算 Run 的文件列表来自已提交的写入结果，点击文件名复用当前文件编辑器；外部打开和定位由本机项目服务复核。 | [Goal Board](../README.md) | [文件列表](../src/components/RunArtifacts.tsx)、[Desktop API](../../goal-server/notes/desktop-api.md#项目请求) |
 | Desktop Run 改动审阅 | 按 Run 展示有前后版本证据的只读文件差异。聊天按同一水位的净变更计数，删除仍可审阅，只有确认为零时用说明替代入口。跳至当前文件时保留已有草稿，定位须与写入后正文一致。 | [Goal Board](../README.md) | [审阅](../src/files/RunChanges.tsx)、[差异行定位](../src/files/ReadOnlyFileDiff.tsx) |

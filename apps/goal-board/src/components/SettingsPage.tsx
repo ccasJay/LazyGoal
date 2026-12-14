@@ -621,13 +621,7 @@ export function ProviderEditor(props: {
   );
 }
 
-/**
- * 列出仍引用该连接的设置字段。
- *
- * @remarks
- * 删除只看 `providers.<family>.<name>`；旧 `selection` 与 `gepa.reflection` 仍按连接坐标引用，
- * 因此删除前要点名来源。服务端保存时继续校验引用，悬空写入以 `settings_invalid` 与诊断拒绝。
- */
+/** 列出宿主删除连接时会一并清除的选型。 */
 function connectionReferences(
   settings: BrowserSettings | undefined,
   connection: BrowserSettingsConnection,
@@ -636,8 +630,8 @@ function connectionReferences(
   const references = (selection: BrowserSettingsSelection | undefined): boolean =>
     selection !== undefined && selection.family === connection.family && selection.name === connection.name;
   return [
-    references(settings.selection) ? "the default selection (selection)" : null,
-    references(settings.gepa?.reflection) ? "the GEPA reflection selection (gepa.reflection)" : null,
+    references(settings.selection) ? "the GEPA working model (selection)" : null,
+    references(settings.gepa?.reflection) ? "the GEPA reflection model (gepa.reflection)" : null,
   ].filter((entry): entry is string => entry !== null);
 }
 
@@ -648,14 +642,14 @@ function connectionReferences(
  * @returns 确认句；没有其它引用时只保留 Goal 恢复提示。
  * @example
  * ```ts
- * deleteConnectionConfirmation(["the default selection (selection)"]);
+ * deleteConnectionConfirmation(["the GEPA working model (selection)"]);
  * ```
  */
 export function deleteConnectionConfirmation(references: readonly string[]): string {
   const resumeNote = "Delete this connection? Goals that use it need another model selection on resume.";
   return references.length === 0
     ? resumeNote
-    : `${resumeNote} Settings that still reference it: ${references.join(" and ")}.`;
+    : `${resumeNote} This will also clear ${references.join(" and ")}.`;
 }
 
 /**

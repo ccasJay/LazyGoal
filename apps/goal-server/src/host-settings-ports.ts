@@ -7,6 +7,7 @@ import {
     readSettingsDocument,
     readSettingsSnapshot,
     resolveLazyGoalHomePaths,
+    type SettingsSelection,
     SettingsConfigurationError,
     SettingsFileError,
 } from "../../../packages/config/src/index";
@@ -42,7 +43,7 @@ type SettingsPortsOptions = {
  *
  * @param options - 宿主环境、注册的 Provider 能力、模型发现与设置写入入口。
  * @returns 脱敏设置读写以及无需项目实例的 Provider 发现与连接测试。
- * @remarks 桌面模式可从空 Home 创建设置并写入默认选择。Web 模式保留已有文件的 Provider 编辑。
+ * @remarks 桌面模式可从空 Home 创建设置。两种模式删除连接时一并清除指向它的 GEPA 选型。
  */
 export function createHostSettingsPorts(options: SettingsPortsOptions): {
     readonly settings: BrowserSettingsPort;
@@ -161,7 +162,18 @@ export function createHostSettingsPorts(options: SettingsPortsOptions): {
                         && !Object.hasOwn(record(registry[edit.path[1]]), edit.path[2]))) {
                         return { ok: false, error: "settings_conflict" };
                     }
-                    if (desktop || created.size > 0) {
+                    const deleted = edits.filter(edit => edit.path.length === 3 && edit.value === undefined);
+                    if (deleted.length > 0) {
+                        const document = parseSettingsDocument(snapshot.text, parseOptions());
+                        const referencesDeleted = (selection: SettingsSelection | undefined) =>
+                            selection !== undefined && deleted.some(({ path }) =>
+                                path[1] === selection.family && path[2] === selection.name);
+                        if (referencesDeleted(document.selection)) edits.push({ path: ["selection"], value: undefined });
+                        if (referencesDeleted(document.gepaReflection)) {
+                            edits.push({ path: ["gepa", "reflection"], value: undefined });
+                        }
+                    }
+                    if (desktop || created.size > 0 || deleted.length > 0) {
                         parseSettingsDocument(applySettingsEdits(snapshot.text, edits), parseOptions());
                     }
                 } catch (error) {
