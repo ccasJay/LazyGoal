@@ -281,3 +281,29 @@ test("已加载 Skill 时同时遵守模型硬窗口和更紧的绑定预算", a
     await assert.rejects(render(read),
         error => error instanceof ModelContextHardOverflowError && "contextSource" in error && error.contextSource === "skill");
 });
+
+test("附件在压缩后仍随本轮发出，预算不足不截断，也不自动带入下一 Run", async () => {
+    const file = { name: "example.ts", text: "attachment-budget-marker" };
+    const base = goal();
+    const current = { ...base, state: { ...base.state,
+        messages: base.state.messages.map(m => ({ ...m, textAttachments: [file] })),
+        run: { ...base.state.run, contextEpoch: { ...base.state.run.contextEpoch, conversationStartIndex: 1 } },
+    } };
+    const estimator = createTokenModelInputEstimator(value => JSON.stringify(value).includes(file.text) ? 1_500 : 500);
+    const capabilities = createModelCapabilities({ contextWindowTokens: 20_000, maxOutputTokens: 1_000, tokenEstimator: estimator });
+    const build = (value: Goal, budget: number) => buildStepRequest(value, [], renderer(), new DropOldestContextCompactor(), undefined,
+        createEmptyWorkingMemory(), assembler(), undefined, capabilities, "decide", undefined, undefined, [], undefined,
+        createModelContextBudgetPolicy({ modelInputBudget: budget, responseReserve: 1_000 }, estimator));
+    const plan = await build(current, 10_000);
+    assert.match(JSON.stringify(plan.request), /attachment-budget-marker/);
+    assert.doesNotMatch(JSON.stringify(plan.modelContextFrame), /attachment-budget-marker/);
+    await assert.rejects(build(current, 2_000),
+        error => error instanceof ModelContextHardOverflowError && "contextSource" in error && error.contextSource === "attachments");
+    const tightPolicy = createModelContextBudgetPolicy({ modelInputBudget: 2_000, responseReserve: 1_000 }, estimator);
+    const tightAssembler = new TrajectoryModelContextAssembler({ trajectoryStore: createInMemoryTrajectoryStore(), policy: tightPolicy });
+    await assert.rejects(buildStepRequest(current, [], renderer(), new DropOldestContextCompactor(), undefined,
+        createEmptyWorkingMemory(), tightAssembler, undefined, capabilities, "decide", undefined, undefined, [], undefined, tightPolicy),
+        error => error instanceof ModelContextHardOverflowError && "contextSource" in error && error.contextSource === "attachments");
+    const next = await build({ ...current, state: { ...current.state, run: { ...base.state.run, id: "next" } } }, 2_000);
+    assert.doesNotMatch(JSON.stringify(next.request), /attachment-budget-marker/);
+});

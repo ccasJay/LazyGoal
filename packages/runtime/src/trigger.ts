@@ -13,6 +13,38 @@ export interface SkillSelection {
 }
 
 /**
+ * 用户为一次普通 Run 提交的文本快照。name 只是标签，不能作为宿主访问文件的授权。
+ * @example
+ * ```ts
+ * const file: GoalTextAttachment = { name: "example.ts", text: "const n = 1;" };
+ * ```
+ */
+export interface GoalTextAttachment {
+    /** @minLength 1
+     * @maxLength 4096 */
+    readonly name: string;
+    /** @minLength 1
+     * @maxLength 32768 */
+    readonly text: string;
+}
+
+/** 校验 IPC 与持久化边界的文本快照，内容总量按 UTF-8 原始字节计。 */
+export function isGoalTextAttachments(value: unknown): value is readonly GoalTextAttachment[] {
+    if (!Array.isArray(value) || value.length < 1 || value.length > 4) return false;
+    let bytes = 0;
+    for (const item of value) {
+        if (!item || typeof item !== "object" || Object.keys(item).length !== 2
+            || typeof item.name !== "string" || !item.name.trim() || item.name.length > 4096
+            || /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(item.name)
+            || typeof item.text !== "string" || !item.text.length
+            || /[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f\ud800-\udfff]/u.test(item.text)) return false;
+        bytes += Buffer.byteLength(item.text, "utf8");
+        if (bytes > 32 * 1024) return false;
+    }
+    return true;
+}
+
+/**
  * GoalUserAction 中可提交的递归 JSON 值。
  *
  * @remarks
@@ -281,6 +313,13 @@ export type Trigger =
         readonly target: TriggerTarget;
         readonly payload: {
             readonly action: "continue";
+            /** 受理时已冻结的附件，重放不再访问磁盘原件。
+             * @minItems 1
+             * @maxItems 4 */
+            readonly textAttachments?: readonly GoalTextAttachment[];
+            /** 用户原始选择的摘要；仅用于重试去重，不进入模型上下文。
+             * @pattern ^[0-9a-f]{64}$ */
+            readonly textAttachmentsDigest?: string;
             readonly skillSelection?: SkillSelection | null;
             readonly runId: string;
             readonly content: string;

@@ -77,3 +77,5 @@
 ## Goal 测试验收契约
 
 `BrowserGoalVerification` 是独立只读投影，区分要求、当前版本的核验证据与历史执行；其中 Run ID、提交水位和序号可定位源记录。它不改变 Run 状态或控制请求。
+
+| 文本附件 | 普通用户消息随附的外部 UTF-8 文本、编辑器选区快照或当前 Goal 文件引用。 | [Web Contracts](../README.md) | [命令字段与错误](../src/wire.ts) |

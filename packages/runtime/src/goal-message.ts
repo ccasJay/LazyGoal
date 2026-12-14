@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import type {
     AssistantMessage,
@@ -135,6 +136,8 @@ export function findGoalMessageById(
  */
 export interface UserMessageDraft {
     readonly content: string;
+    /** 与指令一起冻结，顺序和正文均参与同源重试比较。 */
+    readonly textAttachments?: UserMessage["textAttachments"];
     readonly runId: string;
     readonly source: GoalMessageSource;
     /** 正式位置；统一追加器按当前快照边界推导，直接构造消息时必须提供。 */
@@ -214,6 +217,7 @@ export function createUserMessage(draft: UserMessageDraft): UserMessage {
     return {
         role: "user",
         content: draft.content,
+        ...(draft.textAttachments && { textAttachments: draft.textAttachments.map(file => ({ ...file })) }),
         messageId: draft.messageId ?? `msg-${randomUUID()}`,
         runId: draft.runId,
         position: { ...draft.position },
@@ -361,7 +365,9 @@ export function appendGoalMessage(
 ): AppendGoalMessageResult {
     const existing = findGoalMessageBySource(goal.state.messages, draft.source);
     if (existing !== undefined) {
-        if (existing.content !== draft.content) {
+        const oldFiles = existing.role === "user" ? existing.textAttachments : undefined;
+        const newFiles = draft.role === "user" ? draft.textAttachments : undefined;
+        if (existing.content !== draft.content || !isDeepStrictEqual(oldFiles, newFiles)) {
             throw new GoalMessageSourceConflictError(draft.source, existing.content, draft.content);
         }
         return { goal, message: existing, reused: true };
@@ -378,6 +384,7 @@ export function appendGoalMessage(
         })
         : createUserMessage({
             content: draft.content,
+            textAttachments: draft.textAttachments,
             runId: draft.runId,
             source: draft.source,
             position: draft.position ?? nextPosition(goal, draft.runId),

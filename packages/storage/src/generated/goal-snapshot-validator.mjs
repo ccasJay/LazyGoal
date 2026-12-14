@@ -1466,7 +1466,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
       validate17.errors = vErrors;
       return errors === 0;
     }
-    var schema23 = { "anyOf": [{ "type": "object", "properties": { "role": { "type": "string", "const": "user" }, "content": { "type": "string" }, "messageId": { "type": "string" }, "runId": { "type": "string" }, "position": { "$ref": "#/definitions/GoalSnapshotMessagePositionV1", "description": "\u6D88\u606F\u4E4B\u524D\u6700\u540E\u4E00\u6761\u5DF2\u63D0\u4EA4 Run \u4E8B\u5B9E\u53CA\u540C\u951A\u70B9 Snapshot \u6B21\u5E8F\u3002" }, "source": { "$ref": "#/definitions/GoalSnapshotMessageSourceV1" } }, "required": ["role", "content", "messageId", "runId", "position", "source"], "additionalProperties": false }, { "type": "object", "properties": { "role": { "type": "string", "const": "assistant" }, "assistant": { "type": "object", "properties": { "profileId": { "type": "string" } }, "required": ["profileId"], "additionalProperties": false }, "content": { "type": "string" }, "messageId": { "type": "string" }, "runId": { "type": "string" }, "position": { "$ref": "#/definitions/GoalSnapshotMessagePositionV1", "description": "\u6D88\u606F\u4E4B\u524D\u6700\u540E\u4E00\u6761\u5DF2\u63D0\u4EA4 Run \u4E8B\u5B9E\u53CA\u540C\u951A\u70B9 Snapshot \u6B21\u5E8F\u3002" }, "purpose": { "type": "string", "enum": ["process", "answer", "notice"] }, "source": { "$ref": "#/definitions/GoalSnapshotMessageSourceV1" } }, "required": ["role", "assistant", "content", "messageId", "runId", "position", "purpose", "source"], "additionalProperties": false }], "description": "Snapshot \u4E2D\u6309\u65F6\u95F4\u987A\u5E8F\u4FDD\u5B58\u7684\u771F\u5B9E\u4F1A\u8BDD\u6D88\u606F\u3002" };
+    var schema23 = { "anyOf": [{ "type": "object", "properties": { "role": { "type": "string", "const": "user" }, "textAttachments": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "text": { "type": "string" } }, "required": ["name", "text"], "additionalProperties": false }, "description": "\u5F53\u524D Run \u4F7F\u7528\u7684\u4E0D\u53EF\u53D8\u8F93\u5165\u8D44\u6599\uFF1B\u4E0D\u5305\u542B\u8BFB\u53D6\u6587\u4EF6\u6240\u9700\u7684\u6388\u6743\u3002", "minItems": 1, "maxItems": 4 }, "content": { "type": "string" }, "messageId": { "type": "string" }, "runId": { "type": "string" }, "position": { "$ref": "#/definitions/GoalSnapshotMessagePositionV1", "description": "\u6D88\u606F\u4E4B\u524D\u6700\u540E\u4E00\u6761\u5DF2\u63D0\u4EA4 Run \u4E8B\u5B9E\u53CA\u540C\u951A\u70B9 Snapshot \u6B21\u5E8F\u3002" }, "source": { "$ref": "#/definitions/GoalSnapshotMessageSourceV1" } }, "required": ["role", "content", "messageId", "runId", "position", "source"], "additionalProperties": false }, { "type": "object", "properties": { "role": { "type": "string", "const": "assistant" }, "assistant": { "type": "object", "properties": { "profileId": { "type": "string" } }, "required": ["profileId"], "additionalProperties": false }, "content": { "type": "string" }, "messageId": { "type": "string" }, "runId": { "type": "string" }, "position": { "$ref": "#/definitions/GoalSnapshotMessagePositionV1", "description": "\u6D88\u606F\u4E4B\u524D\u6700\u540E\u4E00\u6761\u5DF2\u63D0\u4EA4 Run \u4E8B\u5B9E\u53CA\u540C\u951A\u70B9 Snapshot \u6B21\u5E8F\u3002" }, "purpose": { "type": "string", "enum": ["process", "answer", "notice"] }, "source": { "$ref": "#/definitions/GoalSnapshotMessageSourceV1" } }, "required": ["role", "assistant", "content", "messageId", "runId", "position", "purpose", "source"], "additionalProperties": false }], "description": "Snapshot \u4E2D\u6309\u65F6\u95F4\u987A\u5E8F\u4FDD\u5B58\u7684\u771F\u5B9E\u4F1A\u8BDD\u6D88\u606F\u3002" };
     function validate19(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
@@ -1529,7 +1529,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!(key0 === "role" || key0 === "content" || key0 === "messageId" || key0 === "runId" || key0 === "position" || key0 === "source")) {
+          if (!(key0 === "role" || key0 === "textAttachments" || key0 === "content" || key0 === "messageId" || key0 === "runId" || key0 === "position" || key0 === "source")) {
             const err6 = { instancePath, schemaPath: "#/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err6];
@@ -1560,87 +1560,84 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
         }
-        if (data.content !== void 0) {
-          if (typeof data.content !== "string") {
-            const err9 = { instancePath: instancePath + "/content", schemaPath: "#/anyOf/0/properties/content/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-            if (vErrors === null) {
-              vErrors = [err9];
-            } else {
-              vErrors.push(err9);
-            }
-            errors++;
-          }
-        }
-        if (data.messageId !== void 0) {
-          if (typeof data.messageId !== "string") {
-            const err10 = { instancePath: instancePath + "/messageId", schemaPath: "#/anyOf/0/properties/messageId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-            if (vErrors === null) {
-              vErrors = [err10];
-            } else {
-              vErrors.push(err10);
-            }
-            errors++;
-          }
-        }
-        if (data.runId !== void 0) {
-          if (typeof data.runId !== "string") {
-            const err11 = { instancePath: instancePath + "/runId", schemaPath: "#/anyOf/0/properties/runId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-            if (vErrors === null) {
-              vErrors = [err11];
-            } else {
-              vErrors.push(err11);
-            }
-            errors++;
-          }
-        }
-        if (data.position !== void 0) {
-          let data4 = data.position;
-          if (data4 && typeof data4 == "object" && !Array.isArray(data4)) {
-            if (data4.afterSequence === void 0) {
-              const err12 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/required", keyword: "required", params: { missingProperty: "afterSequence" }, message: "must have required property 'afterSequence'" };
+        if (data.textAttachments !== void 0) {
+          let data1 = data.textAttachments;
+          if (Array.isArray(data1)) {
+            if (data1.length > 4) {
+              const err9 = { instancePath: instancePath + "/textAttachments", schemaPath: "#/anyOf/0/properties/textAttachments/maxItems", keyword: "maxItems", params: { limit: 4 }, message: "must NOT have more than 4 items" };
               if (vErrors === null) {
-                vErrors = [err12];
+                vErrors = [err9];
               } else {
-                vErrors.push(err12);
+                vErrors.push(err9);
               }
               errors++;
             }
-            if (data4.order === void 0) {
-              const err13 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/required", keyword: "required", params: { missingProperty: "order" }, message: "must have required property 'order'" };
+            if (data1.length < 1) {
+              const err10 = { instancePath: instancePath + "/textAttachments", schemaPath: "#/anyOf/0/properties/textAttachments/minItems", keyword: "minItems", params: { limit: 1 }, message: "must NOT have fewer than 1 items" };
               if (vErrors === null) {
-                vErrors = [err13];
+                vErrors = [err10];
               } else {
-                vErrors.push(err13);
+                vErrors.push(err10);
               }
               errors++;
             }
-            for (const key1 in data4) {
-              if (!(key1 === "afterSequence" || key1 === "order")) {
-                const err14 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
-                if (vErrors === null) {
-                  vErrors = [err14];
-                } else {
-                  vErrors.push(err14);
+            const len0 = data1.length;
+            for (let i0 = 0; i0 < len0; i0++) {
+              let data2 = data1[i0];
+              if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
+                if (data2.name === void 0) {
+                  const err11 = { instancePath: instancePath + "/textAttachments/" + i0, schemaPath: "#/anyOf/0/properties/textAttachments/items/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property 'name'" };
+                  if (vErrors === null) {
+                    vErrors = [err11];
+                  } else {
+                    vErrors.push(err11);
+                  }
+                  errors++;
                 }
-                errors++;
-              }
-            }
-            if (data4.afterSequence !== void 0) {
-              let data5 = data4.afterSequence;
-              if (!(typeof data5 == "number" && isFinite(data5))) {
-                const err15 = { instancePath: instancePath + "/position/afterSequence", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/properties/afterSequence/type", keyword: "type", params: { type: "number" }, message: "must be number" };
-                if (vErrors === null) {
-                  vErrors = [err15];
-                } else {
-                  vErrors.push(err15);
+                if (data2.text === void 0) {
+                  const err12 = { instancePath: instancePath + "/textAttachments/" + i0, schemaPath: "#/anyOf/0/properties/textAttachments/items/required", keyword: "required", params: { missingProperty: "text" }, message: "must have required property 'text'" };
+                  if (vErrors === null) {
+                    vErrors = [err12];
+                  } else {
+                    vErrors.push(err12);
+                  }
+                  errors++;
                 }
-                errors++;
-              }
-            }
-            if (data4.order !== void 0) {
-              let data6 = data4.order;
-              if (!(typeof data6 == "number" && isFinite(data6))) {
-                const err16 = { instancePath: instancePath + "/position/order", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/properties/order/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                for (const key1 in data2) {
+                  if (!(key1 === "name" || key1 === "text")) {
+                    const err13 = { instancePath: instancePath + "/textAttachments/" + i0, schemaPath: "#/anyOf/0/properties/textAttachments/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
+                    if (vErrors === null) {
+                      vErrors = [err13];
+                    } else {
+                      vErrors.push(err13);
+                    }
+                    errors++;
+                  }
+                }
+                if (data2.name !== void 0) {
+                  if (typeof data2.name !== "string") {
+                    const err14 = { instancePath: instancePath + "/textAttachments/" + i0 + "/name", schemaPath: "#/anyOf/0/properties/textAttachments/items/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err14];
+                    } else {
+                      vErrors.push(err14);
+                    }
+                    errors++;
+                  }
+                }
+                if (data2.text !== void 0) {
+                  if (typeof data2.text !== "string") {
+                    const err15 = { instancePath: instancePath + "/textAttachments/" + i0 + "/text", schemaPath: "#/anyOf/0/properties/textAttachments/items/properties/text/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err15];
+                    } else {
+                      vErrors.push(err15);
+                    }
+                    errors++;
+                  }
+                }
+              } else {
+                const err16 = { instancePath: instancePath + "/textAttachments/" + i0, schemaPath: "#/anyOf/0/properties/textAttachments/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
                   vErrors = [err16];
                 } else {
@@ -1650,7 +1647,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
               }
             }
           } else {
-            const err17 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            const err17 = { instancePath: instancePath + "/textAttachments", schemaPath: "#/anyOf/0/properties/textAttachments/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
               vErrors = [err17];
             } else {
@@ -1659,65 +1656,63 @@ var require_GoalSnapshotV1_validator = __commonJS({
             errors++;
           }
         }
-        if (data.source !== void 0) {
-          let data7 = data.source;
-          const _errs22 = errors;
-          let valid5 = false;
-          const _errs23 = errors;
-          if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
-            if (data7.kind === void 0) {
-              const err18 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+        if (data.content !== void 0) {
+          if (typeof data.content !== "string") {
+            const err18 = { instancePath: instancePath + "/content", schemaPath: "#/anyOf/0/properties/content/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err18];
+            } else {
+              vErrors.push(err18);
+            }
+            errors++;
+          }
+        }
+        if (data.messageId !== void 0) {
+          if (typeof data.messageId !== "string") {
+            const err19 = { instancePath: instancePath + "/messageId", schemaPath: "#/anyOf/0/properties/messageId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err19];
+            } else {
+              vErrors.push(err19);
+            }
+            errors++;
+          }
+        }
+        if (data.runId !== void 0) {
+          if (typeof data.runId !== "string") {
+            const err20 = { instancePath: instancePath + "/runId", schemaPath: "#/anyOf/0/properties/runId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err20];
+            } else {
+              vErrors.push(err20);
+            }
+            errors++;
+          }
+        }
+        if (data.position !== void 0) {
+          let data8 = data.position;
+          if (data8 && typeof data8 == "object" && !Array.isArray(data8)) {
+            if (data8.afterSequence === void 0) {
+              const err21 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/required", keyword: "required", params: { missingProperty: "afterSequence" }, message: "must have required property 'afterSequence'" };
               if (vErrors === null) {
-                vErrors = [err18];
+                vErrors = [err21];
               } else {
-                vErrors.push(err18);
+                vErrors.push(err21);
               }
               errors++;
             }
-            if (data7.goalId === void 0) {
-              const err19 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/required", keyword: "required", params: { missingProperty: "goalId" }, message: "must have required property 'goalId'" };
+            if (data8.order === void 0) {
+              const err22 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/required", keyword: "required", params: { missingProperty: "order" }, message: "must have required property 'order'" };
               if (vErrors === null) {
-                vErrors = [err19];
+                vErrors = [err22];
               } else {
-                vErrors.push(err19);
+                vErrors.push(err22);
               }
               errors++;
             }
-            for (const key2 in data7) {
-              if (!(key2 === "kind" || key2 === "goalId")) {
-                const err20 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
-                if (vErrors === null) {
-                  vErrors = [err20];
-                } else {
-                  vErrors.push(err20);
-                }
-                errors++;
-              }
-            }
-            if (data7.kind !== void 0) {
-              let data8 = data7.kind;
-              if (typeof data8 !== "string") {
-                const err21 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                if (vErrors === null) {
-                  vErrors = [err21];
-                } else {
-                  vErrors.push(err21);
-                }
-                errors++;
-              }
-              if ("goal_intent" !== data8) {
-                const err22 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/properties/kind/const", keyword: "const", params: { allowedValue: "goal_intent" }, message: "must be equal to constant" };
-                if (vErrors === null) {
-                  vErrors = [err22];
-                } else {
-                  vErrors.push(err22);
-                }
-                errors++;
-              }
-            }
-            if (data7.goalId !== void 0) {
-              if (typeof data7.goalId !== "string") {
-                const err23 = { instancePath: instancePath + "/source/goalId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/properties/goalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            for (const key2 in data8) {
+              if (!(key2 === "afterSequence" || key2 === "order")) {
+                const err23 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err23];
                 } else {
@@ -1726,22 +1721,22 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 errors++;
               }
             }
-          } else {
-            const err24 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-            if (vErrors === null) {
-              vErrors = [err24];
-            } else {
-              vErrors.push(err24);
+            if (data8.afterSequence !== void 0) {
+              let data9 = data8.afterSequence;
+              if (!(typeof data9 == "number" && isFinite(data9))) {
+                const err24 = { instancePath: instancePath + "/position/afterSequence", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/properties/afterSequence/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                if (vErrors === null) {
+                  vErrors = [err24];
+                } else {
+                  vErrors.push(err24);
+                }
+                errors++;
+              }
             }
-            errors++;
-          }
-          var _valid1 = _errs23 === errors;
-          valid5 = valid5 || _valid1;
-          if (!valid5) {
-            const _errs30 = errors;
-            if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
-              if (data7.kind === void 0) {
-                const err25 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+            if (data8.order !== void 0) {
+              let data10 = data8.order;
+              if (!(typeof data10 == "number" && isFinite(data10))) {
+                const err25 = { instancePath: instancePath + "/position/order", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/properties/order/type", keyword: "type", params: { type: "number" }, message: "must be number" };
                 if (vErrors === null) {
                   vErrors = [err25];
                 } else {
@@ -1749,561 +1744,662 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 }
                 errors++;
               }
-              if (data7.inputId === void 0) {
-                const err26 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/required", keyword: "required", params: { missingProperty: "inputId" }, message: "must have required property 'inputId'" };
+            }
+          } else {
+            const err26 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            if (vErrors === null) {
+              vErrors = [err26];
+            } else {
+              vErrors.push(err26);
+            }
+            errors++;
+          }
+        }
+        if (data.source !== void 0) {
+          let data11 = data.source;
+          const _errs31 = errors;
+          let valid8 = false;
+          const _errs32 = errors;
+          if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+            if (data11.kind === void 0) {
+              const err27 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+              if (vErrors === null) {
+                vErrors = [err27];
+              } else {
+                vErrors.push(err27);
+              }
+              errors++;
+            }
+            if (data11.goalId === void 0) {
+              const err28 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/required", keyword: "required", params: { missingProperty: "goalId" }, message: "must have required property 'goalId'" };
+              if (vErrors === null) {
+                vErrors = [err28];
+              } else {
+                vErrors.push(err28);
+              }
+              errors++;
+            }
+            for (const key3 in data11) {
+              if (!(key3 === "kind" || key3 === "goalId")) {
+                const err29 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
-                  vErrors = [err26];
+                  vErrors = [err29];
                 } else {
-                  vErrors.push(err26);
+                  vErrors.push(err29);
                 }
                 errors++;
               }
-              for (const key3 in data7) {
-                if (!(key3 === "kind" || key3 === "inputId")) {
-                  const err27 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
+            }
+            if (data11.kind !== void 0) {
+              let data12 = data11.kind;
+              if (typeof data12 !== "string") {
+                const err30 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err30];
+                } else {
+                  vErrors.push(err30);
+                }
+                errors++;
+              }
+              if ("goal_intent" !== data12) {
+                const err31 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/properties/kind/const", keyword: "const", params: { allowedValue: "goal_intent" }, message: "must be equal to constant" };
+                if (vErrors === null) {
+                  vErrors = [err31];
+                } else {
+                  vErrors.push(err31);
+                }
+                errors++;
+              }
+            }
+            if (data11.goalId !== void 0) {
+              if (typeof data11.goalId !== "string") {
+                const err32 = { instancePath: instancePath + "/source/goalId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/properties/goalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err32];
+                } else {
+                  vErrors.push(err32);
+                }
+                errors++;
+              }
+            }
+          } else {
+            const err33 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            if (vErrors === null) {
+              vErrors = [err33];
+            } else {
+              vErrors.push(err33);
+            }
+            errors++;
+          }
+          var _valid1 = _errs32 === errors;
+          valid8 = valid8 || _valid1;
+          if (!valid8) {
+            const _errs39 = errors;
+            if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+              if (data11.kind === void 0) {
+                const err34 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                if (vErrors === null) {
+                  vErrors = [err34];
+                } else {
+                  vErrors.push(err34);
+                }
+                errors++;
+              }
+              if (data11.inputId === void 0) {
+                const err35 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/required", keyword: "required", params: { missingProperty: "inputId" }, message: "must have required property 'inputId'" };
+                if (vErrors === null) {
+                  vErrors = [err35];
+                } else {
+                  vErrors.push(err35);
+                }
+                errors++;
+              }
+              for (const key4 in data11) {
+                if (!(key4 === "kind" || key4 === "inputId")) {
+                  const err36 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
                   if (vErrors === null) {
-                    vErrors = [err27];
+                    vErrors = [err36];
                   } else {
-                    vErrors.push(err27);
+                    vErrors.push(err36);
                   }
                   errors++;
                 }
               }
-              if (data7.kind !== void 0) {
-                let data10 = data7.kind;
-                if (typeof data10 !== "string") {
-                  const err28 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              if (data11.kind !== void 0) {
+                let data14 = data11.kind;
+                if (typeof data14 !== "string") {
+                  const err37 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                   if (vErrors === null) {
-                    vErrors = [err28];
+                    vErrors = [err37];
                   } else {
-                    vErrors.push(err28);
+                    vErrors.push(err37);
                   }
                   errors++;
                 }
-                if ("user_input" !== data10) {
-                  const err29 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/properties/kind/const", keyword: "const", params: { allowedValue: "user_input" }, message: "must be equal to constant" };
+                if ("user_input" !== data14) {
+                  const err38 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/properties/kind/const", keyword: "const", params: { allowedValue: "user_input" }, message: "must be equal to constant" };
                   if (vErrors === null) {
-                    vErrors = [err29];
+                    vErrors = [err38];
                   } else {
-                    vErrors.push(err29);
+                    vErrors.push(err38);
                   }
                   errors++;
                 }
               }
-              if (data7.inputId !== void 0) {
-                if (typeof data7.inputId !== "string") {
-                  const err30 = { instancePath: instancePath + "/source/inputId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/properties/inputId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              if (data11.inputId !== void 0) {
+                if (typeof data11.inputId !== "string") {
+                  const err39 = { instancePath: instancePath + "/source/inputId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/properties/inputId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                   if (vErrors === null) {
-                    vErrors = [err30];
+                    vErrors = [err39];
                   } else {
-                    vErrors.push(err30);
+                    vErrors.push(err39);
                   }
                   errors++;
                 }
               }
             } else {
-              const err31 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+              const err40 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
               if (vErrors === null) {
-                vErrors = [err31];
+                vErrors = [err40];
               } else {
-                vErrors.push(err31);
+                vErrors.push(err40);
               }
               errors++;
             }
-            var _valid1 = _errs30 === errors;
-            valid5 = valid5 || _valid1;
-            if (!valid5) {
-              const _errs37 = errors;
-              if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
-                if (data7.kind === void 0) {
-                  const err32 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+            var _valid1 = _errs39 === errors;
+            valid8 = valid8 || _valid1;
+            if (!valid8) {
+              const _errs46 = errors;
+              if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+                if (data11.kind === void 0) {
+                  const err41 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                   if (vErrors === null) {
-                    vErrors = [err32];
+                    vErrors = [err41];
                   } else {
-                    vErrors.push(err32);
+                    vErrors.push(err41);
                   }
                   errors++;
                 }
-                if (data7.requestId === void 0) {
-                  const err33 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/required", keyword: "required", params: { missingProperty: "requestId" }, message: "must have required property 'requestId'" };
+                if (data11.requestId === void 0) {
+                  const err42 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/required", keyword: "required", params: { missingProperty: "requestId" }, message: "must have required property 'requestId'" };
                   if (vErrors === null) {
-                    vErrors = [err33];
+                    vErrors = [err42];
                   } else {
-                    vErrors.push(err33);
+                    vErrors.push(err42);
                   }
                   errors++;
                 }
-                for (const key4 in data7) {
-                  if (!(key4 === "kind" || key4 === "requestId")) {
-                    const err34 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
+                for (const key5 in data11) {
+                  if (!(key5 === "kind" || key5 === "requestId")) {
+                    const err43 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
-                      vErrors = [err34];
+                      vErrors = [err43];
                     } else {
-                      vErrors.push(err34);
+                      vErrors.push(err43);
                     }
                     errors++;
                   }
                 }
-                if (data7.kind !== void 0) {
-                  let data12 = data7.kind;
-                  if (typeof data12 !== "string") {
-                    const err35 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (data11.kind !== void 0) {
+                  let data16 = data11.kind;
+                  if (typeof data16 !== "string") {
+                    const err44 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
-                      vErrors = [err35];
+                      vErrors = [err44];
                     } else {
-                      vErrors.push(err35);
+                      vErrors.push(err44);
                     }
                     errors++;
                   }
-                  if ("interaction_response" !== data12) {
-                    const err36 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/properties/kind/const", keyword: "const", params: { allowedValue: "interaction_response" }, message: "must be equal to constant" };
+                  if ("interaction_response" !== data16) {
+                    const err45 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/properties/kind/const", keyword: "const", params: { allowedValue: "interaction_response" }, message: "must be equal to constant" };
                     if (vErrors === null) {
-                      vErrors = [err36];
+                      vErrors = [err45];
                     } else {
-                      vErrors.push(err36);
+                      vErrors.push(err45);
                     }
                     errors++;
                   }
                 }
-                if (data7.requestId !== void 0) {
-                  if (typeof data7.requestId !== "string") {
-                    const err37 = { instancePath: instancePath + "/source/requestId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (data11.requestId !== void 0) {
+                  if (typeof data11.requestId !== "string") {
+                    const err46 = { instancePath: instancePath + "/source/requestId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
-                      vErrors = [err37];
+                      vErrors = [err46];
                     } else {
-                      vErrors.push(err37);
+                      vErrors.push(err46);
                     }
                     errors++;
                   }
                 }
               } else {
-                const err38 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                const err47 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err38];
+                  vErrors = [err47];
                 } else {
-                  vErrors.push(err38);
+                  vErrors.push(err47);
                 }
                 errors++;
               }
-              var _valid1 = _errs37 === errors;
-              valid5 = valid5 || _valid1;
-              if (!valid5) {
-                const _errs44 = errors;
-                if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
-                  if (data7.kind === void 0) {
-                    const err39 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+              var _valid1 = _errs46 === errors;
+              valid8 = valid8 || _valid1;
+              if (!valid8) {
+                const _errs53 = errors;
+                if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+                  if (data11.kind === void 0) {
+                    const err48 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                     if (vErrors === null) {
-                      vErrors = [err39];
+                      vErrors = [err48];
                     } else {
-                      vErrors.push(err39);
+                      vErrors.push(err48);
                     }
                     errors++;
                   }
-                  if (data7.modelCallId === void 0) {
-                    const err40 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/required", keyword: "required", params: { missingProperty: "modelCallId" }, message: "must have required property 'modelCallId'" };
+                  if (data11.modelCallId === void 0) {
+                    const err49 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/required", keyword: "required", params: { missingProperty: "modelCallId" }, message: "must have required property 'modelCallId'" };
                     if (vErrors === null) {
-                      vErrors = [err40];
+                      vErrors = [err49];
                     } else {
-                      vErrors.push(err40);
+                      vErrors.push(err49);
                     }
                     errors++;
                   }
-                  if (data7.blockIndex === void 0) {
-                    const err41 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/required", keyword: "required", params: { missingProperty: "blockIndex" }, message: "must have required property 'blockIndex'" };
+                  if (data11.blockIndex === void 0) {
+                    const err50 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/required", keyword: "required", params: { missingProperty: "blockIndex" }, message: "must have required property 'blockIndex'" };
                     if (vErrors === null) {
-                      vErrors = [err41];
+                      vErrors = [err50];
                     } else {
-                      vErrors.push(err41);
+                      vErrors.push(err50);
                     }
                     errors++;
                   }
-                  for (const key5 in data7) {
-                    if (!(key5 === "kind" || key5 === "modelCallId" || key5 === "blockIndex")) {
-                      const err42 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" };
+                  for (const key6 in data11) {
+                    if (!(key6 === "kind" || key6 === "modelCallId" || key6 === "blockIndex")) {
+                      const err51 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" };
                       if (vErrors === null) {
-                        vErrors = [err42];
+                        vErrors = [err51];
                       } else {
-                        vErrors.push(err42);
+                        vErrors.push(err51);
                       }
                       errors++;
                     }
                   }
-                  if (data7.kind !== void 0) {
-                    let data14 = data7.kind;
-                    if (typeof data14 !== "string") {
-                      const err43 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  if (data11.kind !== void 0) {
+                    let data18 = data11.kind;
+                    if (typeof data18 !== "string") {
+                      const err52 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                       if (vErrors === null) {
-                        vErrors = [err43];
+                        vErrors = [err52];
                       } else {
-                        vErrors.push(err43);
+                        vErrors.push(err52);
                       }
                       errors++;
                     }
-                    if ("model_text" !== data14) {
-                      const err44 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/kind/const", keyword: "const", params: { allowedValue: "model_text" }, message: "must be equal to constant" };
+                    if ("model_text" !== data18) {
+                      const err53 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/kind/const", keyword: "const", params: { allowedValue: "model_text" }, message: "must be equal to constant" };
                       if (vErrors === null) {
-                        vErrors = [err44];
+                        vErrors = [err53];
                       } else {
-                        vErrors.push(err44);
-                      }
-                      errors++;
-                    }
-                  }
-                  if (data7.modelCallId !== void 0) {
-                    if (typeof data7.modelCallId !== "string") {
-                      const err45 = { instancePath: instancePath + "/source/modelCallId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/modelCallId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                      if (vErrors === null) {
-                        vErrors = [err45];
-                      } else {
-                        vErrors.push(err45);
+                        vErrors.push(err53);
                       }
                       errors++;
                     }
                   }
-                  if (data7.blockIndex !== void 0) {
-                    let data16 = data7.blockIndex;
-                    if (!(typeof data16 == "number" && isFinite(data16))) {
-                      const err46 = { instancePath: instancePath + "/source/blockIndex", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/blockIndex/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                  if (data11.modelCallId !== void 0) {
+                    if (typeof data11.modelCallId !== "string") {
+                      const err54 = { instancePath: instancePath + "/source/modelCallId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/modelCallId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                       if (vErrors === null) {
-                        vErrors = [err46];
+                        vErrors = [err54];
                       } else {
-                        vErrors.push(err46);
+                        vErrors.push(err54);
+                      }
+                      errors++;
+                    }
+                  }
+                  if (data11.blockIndex !== void 0) {
+                    let data20 = data11.blockIndex;
+                    if (!(typeof data20 == "number" && isFinite(data20))) {
+                      const err55 = { instancePath: instancePath + "/source/blockIndex", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/blockIndex/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                      if (vErrors === null) {
+                        vErrors = [err55];
+                      } else {
+                        vErrors.push(err55);
                       }
                       errors++;
                     }
                   }
                 } else {
-                  const err47 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                  const err56 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                   if (vErrors === null) {
-                    vErrors = [err47];
+                    vErrors = [err56];
                   } else {
-                    vErrors.push(err47);
+                    vErrors.push(err56);
                   }
                   errors++;
                 }
-                var _valid1 = _errs44 === errors;
-                valid5 = valid5 || _valid1;
-                if (!valid5) {
-                  const _errs53 = errors;
-                  if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
-                    if (data7.kind === void 0) {
-                      const err48 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                var _valid1 = _errs53 === errors;
+                valid8 = valid8 || _valid1;
+                if (!valid8) {
+                  const _errs62 = errors;
+                  if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+                    if (data11.kind === void 0) {
+                      const err57 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                       if (vErrors === null) {
-                        vErrors = [err48];
+                        vErrors = [err57];
                       } else {
-                        vErrors.push(err48);
+                        vErrors.push(err57);
                       }
                       errors++;
                     }
-                    if (data7.executionUnitId === void 0) {
-                      const err49 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/required", keyword: "required", params: { missingProperty: "executionUnitId" }, message: "must have required property 'executionUnitId'" };
+                    if (data11.executionUnitId === void 0) {
+                      const err58 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/required", keyword: "required", params: { missingProperty: "executionUnitId" }, message: "must have required property 'executionUnitId'" };
                       if (vErrors === null) {
-                        vErrors = [err49];
+                        vErrors = [err58];
                       } else {
-                        vErrors.push(err49);
+                        vErrors.push(err58);
                       }
                       errors++;
                     }
-                    if (data7.blockIndex === void 0) {
-                      const err50 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/required", keyword: "required", params: { missingProperty: "blockIndex" }, message: "must have required property 'blockIndex'" };
+                    if (data11.blockIndex === void 0) {
+                      const err59 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/required", keyword: "required", params: { missingProperty: "blockIndex" }, message: "must have required property 'blockIndex'" };
                       if (vErrors === null) {
-                        vErrors = [err50];
+                        vErrors = [err59];
                       } else {
-                        vErrors.push(err50);
+                        vErrors.push(err59);
                       }
                       errors++;
                     }
-                    for (const key6 in data7) {
-                      if (!(key6 === "kind" || key6 === "executionUnitId" || key6 === "blockIndex")) {
-                        const err51 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" };
+                    for (const key7 in data11) {
+                      if (!(key7 === "kind" || key7 === "executionUnitId" || key7 === "blockIndex")) {
+                        const err60 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" };
                         if (vErrors === null) {
-                          vErrors = [err51];
+                          vErrors = [err60];
                         } else {
-                          vErrors.push(err51);
+                          vErrors.push(err60);
                         }
                         errors++;
                       }
                     }
-                    if (data7.kind !== void 0) {
-                      let data17 = data7.kind;
-                      if (typeof data17 !== "string") {
-                        const err52 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (data11.kind !== void 0) {
+                      let data21 = data11.kind;
+                      if (typeof data21 !== "string") {
+                        const err61 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                         if (vErrors === null) {
-                          vErrors = [err52];
+                          vErrors = [err61];
                         } else {
-                          vErrors.push(err52);
+                          vErrors.push(err61);
                         }
                         errors++;
                       }
-                      if ("stage_output" !== data17) {
-                        const err53 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/kind/const", keyword: "const", params: { allowedValue: "stage_output" }, message: "must be equal to constant" };
+                      if ("stage_output" !== data21) {
+                        const err62 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/kind/const", keyword: "const", params: { allowedValue: "stage_output" }, message: "must be equal to constant" };
                         if (vErrors === null) {
-                          vErrors = [err53];
+                          vErrors = [err62];
                         } else {
-                          vErrors.push(err53);
-                        }
-                        errors++;
-                      }
-                    }
-                    if (data7.executionUnitId !== void 0) {
-                      if (typeof data7.executionUnitId !== "string") {
-                        const err54 = { instancePath: instancePath + "/source/executionUnitId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/executionUnitId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        if (vErrors === null) {
-                          vErrors = [err54];
-                        } else {
-                          vErrors.push(err54);
+                          vErrors.push(err62);
                         }
                         errors++;
                       }
                     }
-                    if (data7.blockIndex !== void 0) {
-                      let data19 = data7.blockIndex;
-                      if (!(typeof data19 == "number" && isFinite(data19))) {
-                        const err55 = { instancePath: instancePath + "/source/blockIndex", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/blockIndex/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                    if (data11.executionUnitId !== void 0) {
+                      if (typeof data11.executionUnitId !== "string") {
+                        const err63 = { instancePath: instancePath + "/source/executionUnitId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/executionUnitId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                         if (vErrors === null) {
-                          vErrors = [err55];
+                          vErrors = [err63];
                         } else {
-                          vErrors.push(err55);
+                          vErrors.push(err63);
+                        }
+                        errors++;
+                      }
+                    }
+                    if (data11.blockIndex !== void 0) {
+                      let data23 = data11.blockIndex;
+                      if (!(typeof data23 == "number" && isFinite(data23))) {
+                        const err64 = { instancePath: instancePath + "/source/blockIndex", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/blockIndex/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                        if (vErrors === null) {
+                          vErrors = [err64];
+                        } else {
+                          vErrors.push(err64);
                         }
                         errors++;
                       }
                     }
                   } else {
-                    const err56 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                    const err65 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                     if (vErrors === null) {
-                      vErrors = [err56];
+                      vErrors = [err65];
                     } else {
-                      vErrors.push(err56);
+                      vErrors.push(err65);
                     }
                     errors++;
                   }
-                  var _valid1 = _errs53 === errors;
-                  valid5 = valid5 || _valid1;
-                  if (!valid5) {
-                    const _errs62 = errors;
-                    if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
-                      if (data7.kind === void 0) {
-                        const err57 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                  var _valid1 = _errs62 === errors;
+                  valid8 = valid8 || _valid1;
+                  if (!valid8) {
+                    const _errs71 = errors;
+                    if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+                      if (data11.kind === void 0) {
+                        const err66 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                         if (vErrors === null) {
-                          vErrors = [err57];
+                          vErrors = [err66];
                         } else {
-                          vErrors.push(err57);
+                          vErrors.push(err66);
                         }
                         errors++;
                       }
-                      if (data7.candidateId === void 0) {
-                        const err58 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/required", keyword: "required", params: { missingProperty: "candidateId" }, message: "must have required property 'candidateId'" };
+                      if (data11.candidateId === void 0) {
+                        const err67 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/required", keyword: "required", params: { missingProperty: "candidateId" }, message: "must have required property 'candidateId'" };
                         if (vErrors === null) {
-                          vErrors = [err58];
+                          vErrors = [err67];
                         } else {
-                          vErrors.push(err58);
+                          vErrors.push(err67);
                         }
                         errors++;
                       }
-                      for (const key7 in data7) {
-                        if (!(key7 === "kind" || key7 === "candidateId")) {
-                          const err59 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" };
+                      for (const key8 in data11) {
+                        if (!(key8 === "kind" || key8 === "candidateId")) {
+                          const err68 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key8 }, message: "must NOT have additional properties" };
                           if (vErrors === null) {
-                            vErrors = [err59];
+                            vErrors = [err68];
                           } else {
-                            vErrors.push(err59);
+                            vErrors.push(err68);
                           }
                           errors++;
                         }
                       }
-                      if (data7.kind !== void 0) {
-                        let data20 = data7.kind;
-                        if (typeof data20 !== "string") {
-                          const err60 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                      if (data11.kind !== void 0) {
+                        let data24 = data11.kind;
+                        if (typeof data24 !== "string") {
+                          const err69 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                           if (vErrors === null) {
-                            vErrors = [err60];
+                            vErrors = [err69];
                           } else {
-                            vErrors.push(err60);
+                            vErrors.push(err69);
                           }
                           errors++;
                         }
-                        if ("completion_candidate" !== data20) {
-                          const err61 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/properties/kind/const", keyword: "const", params: { allowedValue: "completion_candidate" }, message: "must be equal to constant" };
+                        if ("completion_candidate" !== data24) {
+                          const err70 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/properties/kind/const", keyword: "const", params: { allowedValue: "completion_candidate" }, message: "must be equal to constant" };
                           if (vErrors === null) {
-                            vErrors = [err61];
+                            vErrors = [err70];
                           } else {
-                            vErrors.push(err61);
+                            vErrors.push(err70);
                           }
                           errors++;
                         }
                       }
-                      if (data7.candidateId !== void 0) {
-                        if (typeof data7.candidateId !== "string") {
-                          const err62 = { instancePath: instancePath + "/source/candidateId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/properties/candidateId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                      if (data11.candidateId !== void 0) {
+                        if (typeof data11.candidateId !== "string") {
+                          const err71 = { instancePath: instancePath + "/source/candidateId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/properties/candidateId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                           if (vErrors === null) {
-                            vErrors = [err62];
+                            vErrors = [err71];
                           } else {
-                            vErrors.push(err62);
+                            vErrors.push(err71);
                           }
                           errors++;
                         }
                       }
                     } else {
-                      const err63 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                      const err72 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                       if (vErrors === null) {
-                        vErrors = [err63];
+                        vErrors = [err72];
                       } else {
-                        vErrors.push(err63);
+                        vErrors.push(err72);
                       }
                       errors++;
                     }
-                    var _valid1 = _errs62 === errors;
-                    valid5 = valid5 || _valid1;
-                    if (!valid5) {
-                      const _errs69 = errors;
-                      if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
-                        if (data7.kind === void 0) {
-                          const err64 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                    var _valid1 = _errs71 === errors;
+                    valid8 = valid8 || _valid1;
+                    if (!valid8) {
+                      const _errs78 = errors;
+                      if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+                        if (data11.kind === void 0) {
+                          const err73 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                           if (vErrors === null) {
-                            vErrors = [err64];
+                            vErrors = [err73];
                           } else {
-                            vErrors.push(err64);
+                            vErrors.push(err73);
                           }
                           errors++;
                         }
-                        if (data7.actionId === void 0) {
-                          const err65 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
+                        if (data11.actionId === void 0) {
+                          const err74 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
                           if (vErrors === null) {
-                            vErrors = [err65];
+                            vErrors = [err74];
                           } else {
-                            vErrors.push(err65);
+                            vErrors.push(err74);
                           }
                           errors++;
                         }
-                        for (const key8 in data7) {
-                          if (!(key8 === "kind" || key8 === "actionId")) {
-                            const err66 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key8 }, message: "must NOT have additional properties" };
+                        for (const key9 in data11) {
+                          if (!(key9 === "kind" || key9 === "actionId")) {
+                            const err75 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key9 }, message: "must NOT have additional properties" };
                             if (vErrors === null) {
-                              vErrors = [err66];
+                              vErrors = [err75];
                             } else {
-                              vErrors.push(err66);
+                              vErrors.push(err75);
                             }
                             errors++;
                           }
                         }
-                        if (data7.kind !== void 0) {
-                          let data22 = data7.kind;
-                          if (typeof data22 !== "string") {
-                            const err67 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (data11.kind !== void 0) {
+                          let data26 = data11.kind;
+                          if (typeof data26 !== "string") {
+                            const err76 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                             if (vErrors === null) {
-                              vErrors = [err67];
+                              vErrors = [err76];
                             } else {
-                              vErrors.push(err67);
+                              vErrors.push(err76);
                             }
                             errors++;
                           }
-                          if ("host_execution" !== data22) {
-                            const err68 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/properties/kind/const", keyword: "const", params: { allowedValue: "host_execution" }, message: "must be equal to constant" };
+                          if ("host_execution" !== data26) {
+                            const err77 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/properties/kind/const", keyword: "const", params: { allowedValue: "host_execution" }, message: "must be equal to constant" };
                             if (vErrors === null) {
-                              vErrors = [err68];
+                              vErrors = [err77];
                             } else {
-                              vErrors.push(err68);
+                              vErrors.push(err77);
                             }
                             errors++;
                           }
                         }
-                        if (data7.actionId !== void 0) {
-                          if (typeof data7.actionId !== "string") {
-                            const err69 = { instancePath: instancePath + "/source/actionId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (data11.actionId !== void 0) {
+                          if (typeof data11.actionId !== "string") {
+                            const err78 = { instancePath: instancePath + "/source/actionId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                             if (vErrors === null) {
-                              vErrors = [err69];
+                              vErrors = [err78];
                             } else {
-                              vErrors.push(err69);
+                              vErrors.push(err78);
                             }
                             errors++;
                           }
                         }
                       } else {
-                        const err70 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                        const err79 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                         if (vErrors === null) {
-                          vErrors = [err70];
+                          vErrors = [err79];
                         } else {
-                          vErrors.push(err70);
+                          vErrors.push(err79);
                         }
                         errors++;
                       }
-                      var _valid1 = _errs69 === errors;
-                      valid5 = valid5 || _valid1;
-                      if (!valid5) {
-                        const _errs76 = errors;
-                        if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
-                          if (data7.kind === void 0) {
-                            const err71 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                      var _valid1 = _errs78 === errors;
+                      valid8 = valid8 || _valid1;
+                      if (!valid8) {
+                        const _errs85 = errors;
+                        if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
+                          if (data11.kind === void 0) {
+                            const err80 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                             if (vErrors === null) {
-                              vErrors = [err71];
+                              vErrors = [err80];
                             } else {
-                              vErrors.push(err71);
+                              vErrors.push(err80);
                             }
                             errors++;
                           }
-                          if (data7.noticeId === void 0) {
-                            const err72 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/required", keyword: "required", params: { missingProperty: "noticeId" }, message: "must have required property 'noticeId'" };
+                          if (data11.noticeId === void 0) {
+                            const err81 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/required", keyword: "required", params: { missingProperty: "noticeId" }, message: "must have required property 'noticeId'" };
                             if (vErrors === null) {
-                              vErrors = [err72];
+                              vErrors = [err81];
                             } else {
-                              vErrors.push(err72);
+                              vErrors.push(err81);
                             }
                             errors++;
                           }
-                          for (const key9 in data7) {
-                            if (!(key9 === "kind" || key9 === "noticeId")) {
-                              const err73 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key9 }, message: "must NOT have additional properties" };
+                          for (const key10 in data11) {
+                            if (!(key10 === "kind" || key10 === "noticeId")) {
+                              const err82 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key10 }, message: "must NOT have additional properties" };
                               if (vErrors === null) {
-                                vErrors = [err73];
+                                vErrors = [err82];
                               } else {
-                                vErrors.push(err73);
+                                vErrors.push(err82);
                               }
                               errors++;
                             }
                           }
-                          if (data7.kind !== void 0) {
-                            let data24 = data7.kind;
-                            if (typeof data24 !== "string") {
-                              const err74 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                          if (data11.kind !== void 0) {
+                            let data28 = data11.kind;
+                            if (typeof data28 !== "string") {
+                              const err83 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                               if (vErrors === null) {
-                                vErrors = [err74];
+                                vErrors = [err83];
                               } else {
-                                vErrors.push(err74);
+                                vErrors.push(err83);
                               }
                               errors++;
                             }
-                            if ("runtime_notice" !== data24) {
-                              const err75 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/properties/kind/const", keyword: "const", params: { allowedValue: "runtime_notice" }, message: "must be equal to constant" };
+                            if ("runtime_notice" !== data28) {
+                              const err84 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/properties/kind/const", keyword: "const", params: { allowedValue: "runtime_notice" }, message: "must be equal to constant" };
                               if (vErrors === null) {
-                                vErrors = [err75];
+                                vErrors = [err84];
                               } else {
-                                vErrors.push(err75);
+                                vErrors.push(err84);
                               }
                               errors++;
                             }
                           }
-                          if (data7.noticeId !== void 0) {
-                            if (typeof data7.noticeId !== "string") {
-                              const err76 = { instancePath: instancePath + "/source/noticeId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/properties/noticeId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                          if (data11.noticeId !== void 0) {
+                            if (typeof data11.noticeId !== "string") {
+                              const err85 = { instancePath: instancePath + "/source/noticeId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/properties/noticeId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                               if (vErrors === null) {
-                                vErrors = [err76];
+                                vErrors = [err85];
                               } else {
-                                vErrors.push(err76);
+                                vErrors.push(err85);
                               }
                               errors++;
                             }
                           }
                         } else {
-                          const err77 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                          const err86 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                           if (vErrors === null) {
-                            vErrors = [err77];
+                            vErrors = [err86];
                           } else {
-                            vErrors.push(err77);
+                            vErrors.push(err86);
                           }
                           errors++;
                         }
-                        var _valid1 = _errs76 === errors;
-                        valid5 = valid5 || _valid1;
+                        var _valid1 = _errs85 === errors;
+                        valid8 = valid8 || _valid1;
                       }
                     }
                   }
@@ -2311,19 +2407,19 @@ var require_GoalSnapshotV1_validator = __commonJS({
               }
             }
           }
-          if (!valid5) {
-            const err78 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+          if (!valid8) {
+            const err87 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
             if (vErrors === null) {
-              vErrors = [err78];
+              vErrors = [err87];
             } else {
-              vErrors.push(err78);
+              vErrors.push(err87);
             }
             errors++;
           } else {
-            errors = _errs22;
+            errors = _errs31;
             if (vErrors !== null) {
-              if (_errs22) {
-                vErrors.length = _errs22;
+              if (_errs31) {
+                vErrors.length = _errs31;
               } else {
                 vErrors = null;
               }
@@ -2331,192 +2427,94 @@ var require_GoalSnapshotV1_validator = __commonJS({
           }
         }
       } else {
-        const err79 = { instancePath, schemaPath: "#/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err88 = { instancePath, schemaPath: "#/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err79];
+          vErrors = [err88];
         } else {
-          vErrors.push(err79);
+          vErrors.push(err88);
         }
         errors++;
       }
       var _valid0 = _errs1 === errors;
       valid0 = valid0 || _valid0;
       if (!valid0) {
-        const _errs83 = errors;
+        const _errs92 = errors;
         if (data && typeof data == "object" && !Array.isArray(data)) {
           if (data.role === void 0) {
-            const err80 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
+            const err89 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
             if (vErrors === null) {
-              vErrors = [err80];
+              vErrors = [err89];
             } else {
-              vErrors.push(err80);
+              vErrors.push(err89);
             }
             errors++;
           }
           if (data.assistant === void 0) {
-            const err81 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "assistant" }, message: "must have required property 'assistant'" };
+            const err90 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "assistant" }, message: "must have required property 'assistant'" };
             if (vErrors === null) {
-              vErrors = [err81];
+              vErrors = [err90];
             } else {
-              vErrors.push(err81);
+              vErrors.push(err90);
             }
             errors++;
           }
           if (data.content === void 0) {
-            const err82 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "content" }, message: "must have required property 'content'" };
+            const err91 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "content" }, message: "must have required property 'content'" };
             if (vErrors === null) {
-              vErrors = [err82];
+              vErrors = [err91];
             } else {
-              vErrors.push(err82);
+              vErrors.push(err91);
             }
             errors++;
           }
           if (data.messageId === void 0) {
-            const err83 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "messageId" }, message: "must have required property 'messageId'" };
+            const err92 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "messageId" }, message: "must have required property 'messageId'" };
             if (vErrors === null) {
-              vErrors = [err83];
+              vErrors = [err92];
             } else {
-              vErrors.push(err83);
+              vErrors.push(err92);
             }
             errors++;
           }
           if (data.runId === void 0) {
-            const err84 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "runId" }, message: "must have required property 'runId'" };
+            const err93 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "runId" }, message: "must have required property 'runId'" };
             if (vErrors === null) {
-              vErrors = [err84];
+              vErrors = [err93];
             } else {
-              vErrors.push(err84);
+              vErrors.push(err93);
             }
             errors++;
           }
           if (data.position === void 0) {
-            const err85 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "position" }, message: "must have required property 'position'" };
+            const err94 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "position" }, message: "must have required property 'position'" };
             if (vErrors === null) {
-              vErrors = [err85];
+              vErrors = [err94];
             } else {
-              vErrors.push(err85);
+              vErrors.push(err94);
             }
             errors++;
           }
           if (data.purpose === void 0) {
-            const err86 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "purpose" }, message: "must have required property 'purpose'" };
+            const err95 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "purpose" }, message: "must have required property 'purpose'" };
             if (vErrors === null) {
-              vErrors = [err86];
+              vErrors = [err95];
             } else {
-              vErrors.push(err86);
+              vErrors.push(err95);
             }
             errors++;
           }
           if (data.source === void 0) {
-            const err87 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
+            const err96 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
             if (vErrors === null) {
-              vErrors = [err87];
+              vErrors = [err96];
             } else {
-              vErrors.push(err87);
+              vErrors.push(err96);
             }
             errors++;
           }
-          for (const key10 in data) {
-            if (!(key10 === "role" || key10 === "assistant" || key10 === "content" || key10 === "messageId" || key10 === "runId" || key10 === "position" || key10 === "purpose" || key10 === "source")) {
-              const err88 = { instancePath, schemaPath: "#/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key10 }, message: "must NOT have additional properties" };
-              if (vErrors === null) {
-                vErrors = [err88];
-              } else {
-                vErrors.push(err88);
-              }
-              errors++;
-            }
-          }
-          if (data.role !== void 0) {
-            let data26 = data.role;
-            if (typeof data26 !== "string") {
-              const err89 = { instancePath: instancePath + "/role", schemaPath: "#/anyOf/1/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-              if (vErrors === null) {
-                vErrors = [err89];
-              } else {
-                vErrors.push(err89);
-              }
-              errors++;
-            }
-            if ("assistant" !== data26) {
-              const err90 = { instancePath: instancePath + "/role", schemaPath: "#/anyOf/1/properties/role/const", keyword: "const", params: { allowedValue: "assistant" }, message: "must be equal to constant" };
-              if (vErrors === null) {
-                vErrors = [err90];
-              } else {
-                vErrors.push(err90);
-              }
-              errors++;
-            }
-          }
-          if (data.assistant !== void 0) {
-            let data27 = data.assistant;
-            if (data27 && typeof data27 == "object" && !Array.isArray(data27)) {
-              if (data27.profileId === void 0) {
-                const err91 = { instancePath: instancePath + "/assistant", schemaPath: "#/anyOf/1/properties/assistant/required", keyword: "required", params: { missingProperty: "profileId" }, message: "must have required property 'profileId'" };
-                if (vErrors === null) {
-                  vErrors = [err91];
-                } else {
-                  vErrors.push(err91);
-                }
-                errors++;
-              }
-              for (const key11 in data27) {
-                if (!(key11 === "profileId")) {
-                  const err92 = { instancePath: instancePath + "/assistant", schemaPath: "#/anyOf/1/properties/assistant/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key11 }, message: "must NOT have additional properties" };
-                  if (vErrors === null) {
-                    vErrors = [err92];
-                  } else {
-                    vErrors.push(err92);
-                  }
-                  errors++;
-                }
-              }
-              if (data27.profileId !== void 0) {
-                if (typeof data27.profileId !== "string") {
-                  const err93 = { instancePath: instancePath + "/assistant/profileId", schemaPath: "#/anyOf/1/properties/assistant/properties/profileId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                  if (vErrors === null) {
-                    vErrors = [err93];
-                  } else {
-                    vErrors.push(err93);
-                  }
-                  errors++;
-                }
-              }
-            } else {
-              const err94 = { instancePath: instancePath + "/assistant", schemaPath: "#/anyOf/1/properties/assistant/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-              if (vErrors === null) {
-                vErrors = [err94];
-              } else {
-                vErrors.push(err94);
-              }
-              errors++;
-            }
-          }
-          if (data.content !== void 0) {
-            if (typeof data.content !== "string") {
-              const err95 = { instancePath: instancePath + "/content", schemaPath: "#/anyOf/1/properties/content/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-              if (vErrors === null) {
-                vErrors = [err95];
-              } else {
-                vErrors.push(err95);
-              }
-              errors++;
-            }
-          }
-          if (data.messageId !== void 0) {
-            if (typeof data.messageId !== "string") {
-              const err96 = { instancePath: instancePath + "/messageId", schemaPath: "#/anyOf/1/properties/messageId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-              if (vErrors === null) {
-                vErrors = [err96];
-              } else {
-                vErrors.push(err96);
-              }
-              errors++;
-            }
-          }
-          if (data.runId !== void 0) {
-            if (typeof data.runId !== "string") {
-              const err97 = { instancePath: instancePath + "/runId", schemaPath: "#/anyOf/1/properties/runId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+          for (const key11 in data) {
+            if (!(key11 === "role" || key11 === "assistant" || key11 === "content" || key11 === "messageId" || key11 === "runId" || key11 === "position" || key11 === "purpose" || key11 === "source")) {
+              const err97 = { instancePath, schemaPath: "#/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key11 }, message: "must NOT have additional properties" };
               if (vErrors === null) {
                 vErrors = [err97];
               } else {
@@ -2525,42 +2523,42 @@ var require_GoalSnapshotV1_validator = __commonJS({
               errors++;
             }
           }
-          if (data.position !== void 0) {
-            let data32 = data.position;
-            if (data32 && typeof data32 == "object" && !Array.isArray(data32)) {
-              if (data32.afterSequence === void 0) {
-                const err98 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/required", keyword: "required", params: { missingProperty: "afterSequence" }, message: "must have required property 'afterSequence'" };
+          if (data.role !== void 0) {
+            let data30 = data.role;
+            if (typeof data30 !== "string") {
+              const err98 = { instancePath: instancePath + "/role", schemaPath: "#/anyOf/1/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              if (vErrors === null) {
+                vErrors = [err98];
+              } else {
+                vErrors.push(err98);
+              }
+              errors++;
+            }
+            if ("assistant" !== data30) {
+              const err99 = { instancePath: instancePath + "/role", schemaPath: "#/anyOf/1/properties/role/const", keyword: "const", params: { allowedValue: "assistant" }, message: "must be equal to constant" };
+              if (vErrors === null) {
+                vErrors = [err99];
+              } else {
+                vErrors.push(err99);
+              }
+              errors++;
+            }
+          }
+          if (data.assistant !== void 0) {
+            let data31 = data.assistant;
+            if (data31 && typeof data31 == "object" && !Array.isArray(data31)) {
+              if (data31.profileId === void 0) {
+                const err100 = { instancePath: instancePath + "/assistant", schemaPath: "#/anyOf/1/properties/assistant/required", keyword: "required", params: { missingProperty: "profileId" }, message: "must have required property 'profileId'" };
                 if (vErrors === null) {
-                  vErrors = [err98];
+                  vErrors = [err100];
                 } else {
-                  vErrors.push(err98);
+                  vErrors.push(err100);
                 }
                 errors++;
               }
-              if (data32.order === void 0) {
-                const err99 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/required", keyword: "required", params: { missingProperty: "order" }, message: "must have required property 'order'" };
-                if (vErrors === null) {
-                  vErrors = [err99];
-                } else {
-                  vErrors.push(err99);
-                }
-                errors++;
-              }
-              for (const key12 in data32) {
-                if (!(key12 === "afterSequence" || key12 === "order")) {
-                  const err100 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key12 }, message: "must NOT have additional properties" };
-                  if (vErrors === null) {
-                    vErrors = [err100];
-                  } else {
-                    vErrors.push(err100);
-                  }
-                  errors++;
-                }
-              }
-              if (data32.afterSequence !== void 0) {
-                let data33 = data32.afterSequence;
-                if (!(typeof data33 == "number" && isFinite(data33))) {
-                  const err101 = { instancePath: instancePath + "/position/afterSequence", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/properties/afterSequence/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+              for (const key12 in data31) {
+                if (!(key12 === "profileId")) {
+                  const err101 = { instancePath: instancePath + "/assistant", schemaPath: "#/anyOf/1/properties/assistant/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key12 }, message: "must NOT have additional properties" };
                   if (vErrors === null) {
                     vErrors = [err101];
                   } else {
@@ -2569,10 +2567,9 @@ var require_GoalSnapshotV1_validator = __commonJS({
                   errors++;
                 }
               }
-              if (data32.order !== void 0) {
-                let data34 = data32.order;
-                if (!(typeof data34 == "number" && isFinite(data34))) {
-                  const err102 = { instancePath: instancePath + "/position/order", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/properties/order/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+              if (data31.profileId !== void 0) {
+                if (typeof data31.profileId !== "string") {
+                  const err102 = { instancePath: instancePath + "/assistant/profileId", schemaPath: "#/anyOf/1/properties/assistant/properties/profileId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                   if (vErrors === null) {
                     vErrors = [err102];
                   } else {
@@ -2582,7 +2579,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 }
               }
             } else {
-              const err103 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+              const err103 = { instancePath: instancePath + "/assistant", schemaPath: "#/anyOf/1/properties/assistant/type", keyword: "type", params: { type: "object" }, message: "must be object" };
               if (vErrors === null) {
                 vErrors = [err103];
               } else {
@@ -2591,10 +2588,9 @@ var require_GoalSnapshotV1_validator = __commonJS({
               errors++;
             }
           }
-          if (data.purpose !== void 0) {
-            let data35 = data.purpose;
-            if (typeof data35 !== "string") {
-              const err104 = { instancePath: instancePath + "/purpose", schemaPath: "#/anyOf/1/properties/purpose/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+          if (data.content !== void 0) {
+            if (typeof data.content !== "string") {
+              const err104 = { instancePath: instancePath + "/content", schemaPath: "#/anyOf/1/properties/content/type", keyword: "type", params: { type: "string" }, message: "must be string" };
               if (vErrors === null) {
                 vErrors = [err104];
               } else {
@@ -2602,8 +2598,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
               }
               errors++;
             }
-            if (!(data35 === "process" || data35 === "answer" || data35 === "notice")) {
-              const err105 = { instancePath: instancePath + "/purpose", schemaPath: "#/anyOf/1/properties/purpose/enum", keyword: "enum", params: { allowedValues: schema23.anyOf[1].properties.purpose.enum }, message: "must be equal to one of the allowed values" };
+          }
+          if (data.messageId !== void 0) {
+            if (typeof data.messageId !== "string") {
+              const err105 = { instancePath: instancePath + "/messageId", schemaPath: "#/anyOf/1/properties/messageId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
               if (vErrors === null) {
                 vErrors = [err105];
               } else {
@@ -2612,23 +2610,22 @@ var require_GoalSnapshotV1_validator = __commonJS({
               errors++;
             }
           }
-          if (data.source !== void 0) {
-            let data36 = data.source;
-            const _errs111 = errors;
-            let valid19 = false;
-            const _errs112 = errors;
-            if (data36 && typeof data36 == "object" && !Array.isArray(data36)) {
-              if (data36.kind === void 0) {
-                const err106 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                if (vErrors === null) {
-                  vErrors = [err106];
-                } else {
-                  vErrors.push(err106);
-                }
-                errors++;
+          if (data.runId !== void 0) {
+            if (typeof data.runId !== "string") {
+              const err106 = { instancePath: instancePath + "/runId", schemaPath: "#/anyOf/1/properties/runId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              if (vErrors === null) {
+                vErrors = [err106];
+              } else {
+                vErrors.push(err106);
               }
-              if (data36.goalId === void 0) {
-                const err107 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/required", keyword: "required", params: { missingProperty: "goalId" }, message: "must have required property 'goalId'" };
+              errors++;
+            }
+          }
+          if (data.position !== void 0) {
+            let data36 = data.position;
+            if (data36 && typeof data36 == "object" && !Array.isArray(data36)) {
+              if (data36.afterSequence === void 0) {
+                const err107 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/required", keyword: "required", params: { missingProperty: "afterSequence" }, message: "must have required property 'afterSequence'" };
                 if (vErrors === null) {
                   vErrors = [err107];
                 } else {
@@ -2636,21 +2633,18 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 }
                 errors++;
               }
-              for (const key13 in data36) {
-                if (!(key13 === "kind" || key13 === "goalId")) {
-                  const err108 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key13 }, message: "must NOT have additional properties" };
-                  if (vErrors === null) {
-                    vErrors = [err108];
-                  } else {
-                    vErrors.push(err108);
-                  }
-                  errors++;
+              if (data36.order === void 0) {
+                const err108 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/required", keyword: "required", params: { missingProperty: "order" }, message: "must have required property 'order'" };
+                if (vErrors === null) {
+                  vErrors = [err108];
+                } else {
+                  vErrors.push(err108);
                 }
+                errors++;
               }
-              if (data36.kind !== void 0) {
-                let data37 = data36.kind;
-                if (typeof data37 !== "string") {
-                  const err109 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              for (const key13 in data36) {
+                if (!(key13 === "afterSequence" || key13 === "order")) {
+                  const err109 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key13 }, message: "must NOT have additional properties" };
                   if (vErrors === null) {
                     vErrors = [err109];
                   } else {
@@ -2658,8 +2652,11 @@ var require_GoalSnapshotV1_validator = __commonJS({
                   }
                   errors++;
                 }
-                if ("goal_intent" !== data37) {
-                  const err110 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/properties/kind/const", keyword: "const", params: { allowedValue: "goal_intent" }, message: "must be equal to constant" };
+              }
+              if (data36.afterSequence !== void 0) {
+                let data37 = data36.afterSequence;
+                if (!(typeof data37 == "number" && isFinite(data37))) {
+                  const err110 = { instancePath: instancePath + "/position/afterSequence", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/properties/afterSequence/type", keyword: "type", params: { type: "number" }, message: "must be number" };
                   if (vErrors === null) {
                     vErrors = [err110];
                   } else {
@@ -2668,9 +2665,10 @@ var require_GoalSnapshotV1_validator = __commonJS({
                   errors++;
                 }
               }
-              if (data36.goalId !== void 0) {
-                if (typeof data36.goalId !== "string") {
-                  const err111 = { instancePath: instancePath + "/source/goalId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/properties/goalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              if (data36.order !== void 0) {
+                let data38 = data36.order;
+                if (!(typeof data38 == "number" && isFinite(data38))) {
+                  const err111 = { instancePath: instancePath + "/position/order", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/properties/order/type", keyword: "type", params: { type: "number" }, message: "must be number" };
                   if (vErrors === null) {
                     vErrors = [err111];
                   } else {
@@ -2680,7 +2678,7 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 }
               }
             } else {
-              const err112 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+              const err112 = { instancePath: instancePath + "/position", schemaPath: "#/definitions/GoalSnapshotMessagePositionV1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
               if (vErrors === null) {
                 vErrors = [err112];
               } else {
@@ -2688,575 +2686,673 @@ var require_GoalSnapshotV1_validator = __commonJS({
               }
               errors++;
             }
-            var _valid2 = _errs112 === errors;
-            valid19 = valid19 || _valid2;
-            if (!valid19) {
-              const _errs119 = errors;
-              if (data36 && typeof data36 == "object" && !Array.isArray(data36)) {
-                if (data36.kind === void 0) {
-                  const err113 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+          }
+          if (data.purpose !== void 0) {
+            let data39 = data.purpose;
+            if (typeof data39 !== "string") {
+              const err113 = { instancePath: instancePath + "/purpose", schemaPath: "#/anyOf/1/properties/purpose/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              if (vErrors === null) {
+                vErrors = [err113];
+              } else {
+                vErrors.push(err113);
+              }
+              errors++;
+            }
+            if (!(data39 === "process" || data39 === "answer" || data39 === "notice")) {
+              const err114 = { instancePath: instancePath + "/purpose", schemaPath: "#/anyOf/1/properties/purpose/enum", keyword: "enum", params: { allowedValues: schema23.anyOf[1].properties.purpose.enum }, message: "must be equal to one of the allowed values" };
+              if (vErrors === null) {
+                vErrors = [err114];
+              } else {
+                vErrors.push(err114);
+              }
+              errors++;
+            }
+          }
+          if (data.source !== void 0) {
+            let data40 = data.source;
+            const _errs120 = errors;
+            let valid22 = false;
+            const _errs121 = errors;
+            if (data40 && typeof data40 == "object" && !Array.isArray(data40)) {
+              if (data40.kind === void 0) {
+                const err115 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                if (vErrors === null) {
+                  vErrors = [err115];
+                } else {
+                  vErrors.push(err115);
+                }
+                errors++;
+              }
+              if (data40.goalId === void 0) {
+                const err116 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/required", keyword: "required", params: { missingProperty: "goalId" }, message: "must have required property 'goalId'" };
+                if (vErrors === null) {
+                  vErrors = [err116];
+                } else {
+                  vErrors.push(err116);
+                }
+                errors++;
+              }
+              for (const key14 in data40) {
+                if (!(key14 === "kind" || key14 === "goalId")) {
+                  const err117 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key14 }, message: "must NOT have additional properties" };
                   if (vErrors === null) {
-                    vErrors = [err113];
+                    vErrors = [err117];
                   } else {
-                    vErrors.push(err113);
+                    vErrors.push(err117);
                   }
                   errors++;
                 }
-                if (data36.inputId === void 0) {
-                  const err114 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/required", keyword: "required", params: { missingProperty: "inputId" }, message: "must have required property 'inputId'" };
+              }
+              if (data40.kind !== void 0) {
+                let data41 = data40.kind;
+                if (typeof data41 !== "string") {
+                  const err118 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                   if (vErrors === null) {
-                    vErrors = [err114];
+                    vErrors = [err118];
                   } else {
-                    vErrors.push(err114);
+                    vErrors.push(err118);
                   }
                   errors++;
                 }
-                for (const key14 in data36) {
-                  if (!(key14 === "kind" || key14 === "inputId")) {
-                    const err115 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key14 }, message: "must NOT have additional properties" };
+                if ("goal_intent" !== data41) {
+                  const err119 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/properties/kind/const", keyword: "const", params: { allowedValue: "goal_intent" }, message: "must be equal to constant" };
+                  if (vErrors === null) {
+                    vErrors = [err119];
+                  } else {
+                    vErrors.push(err119);
+                  }
+                  errors++;
+                }
+              }
+              if (data40.goalId !== void 0) {
+                if (typeof data40.goalId !== "string") {
+                  const err120 = { instancePath: instancePath + "/source/goalId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/properties/goalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  if (vErrors === null) {
+                    vErrors = [err120];
+                  } else {
+                    vErrors.push(err120);
+                  }
+                  errors++;
+                }
+              }
+            } else {
+              const err121 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+              if (vErrors === null) {
+                vErrors = [err121];
+              } else {
+                vErrors.push(err121);
+              }
+              errors++;
+            }
+            var _valid2 = _errs121 === errors;
+            valid22 = valid22 || _valid2;
+            if (!valid22) {
+              const _errs128 = errors;
+              if (data40 && typeof data40 == "object" && !Array.isArray(data40)) {
+                if (data40.kind === void 0) {
+                  const err122 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                  if (vErrors === null) {
+                    vErrors = [err122];
+                  } else {
+                    vErrors.push(err122);
+                  }
+                  errors++;
+                }
+                if (data40.inputId === void 0) {
+                  const err123 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/required", keyword: "required", params: { missingProperty: "inputId" }, message: "must have required property 'inputId'" };
+                  if (vErrors === null) {
+                    vErrors = [err123];
+                  } else {
+                    vErrors.push(err123);
+                  }
+                  errors++;
+                }
+                for (const key15 in data40) {
+                  if (!(key15 === "kind" || key15 === "inputId")) {
+                    const err124 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key15 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
-                      vErrors = [err115];
+                      vErrors = [err124];
                     } else {
-                      vErrors.push(err115);
+                      vErrors.push(err124);
                     }
                     errors++;
                   }
                 }
-                if (data36.kind !== void 0) {
-                  let data39 = data36.kind;
-                  if (typeof data39 !== "string") {
-                    const err116 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (data40.kind !== void 0) {
+                  let data43 = data40.kind;
+                  if (typeof data43 !== "string") {
+                    const err125 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
-                      vErrors = [err116];
+                      vErrors = [err125];
                     } else {
-                      vErrors.push(err116);
+                      vErrors.push(err125);
                     }
                     errors++;
                   }
-                  if ("user_input" !== data39) {
-                    const err117 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/properties/kind/const", keyword: "const", params: { allowedValue: "user_input" }, message: "must be equal to constant" };
+                  if ("user_input" !== data43) {
+                    const err126 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/properties/kind/const", keyword: "const", params: { allowedValue: "user_input" }, message: "must be equal to constant" };
                     if (vErrors === null) {
-                      vErrors = [err117];
+                      vErrors = [err126];
                     } else {
-                      vErrors.push(err117);
+                      vErrors.push(err126);
                     }
                     errors++;
                   }
                 }
-                if (data36.inputId !== void 0) {
-                  if (typeof data36.inputId !== "string") {
-                    const err118 = { instancePath: instancePath + "/source/inputId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/properties/inputId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (data40.inputId !== void 0) {
+                  if (typeof data40.inputId !== "string") {
+                    const err127 = { instancePath: instancePath + "/source/inputId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/properties/inputId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
-                      vErrors = [err118];
+                      vErrors = [err127];
                     } else {
-                      vErrors.push(err118);
+                      vErrors.push(err127);
                     }
                     errors++;
                   }
                 }
               } else {
-                const err119 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                const err128 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err119];
+                  vErrors = [err128];
                 } else {
-                  vErrors.push(err119);
+                  vErrors.push(err128);
                 }
                 errors++;
               }
-              var _valid2 = _errs119 === errors;
-              valid19 = valid19 || _valid2;
-              if (!valid19) {
-                const _errs126 = errors;
-                if (data36 && typeof data36 == "object" && !Array.isArray(data36)) {
-                  if (data36.kind === void 0) {
-                    const err120 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+              var _valid2 = _errs128 === errors;
+              valid22 = valid22 || _valid2;
+              if (!valid22) {
+                const _errs135 = errors;
+                if (data40 && typeof data40 == "object" && !Array.isArray(data40)) {
+                  if (data40.kind === void 0) {
+                    const err129 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                     if (vErrors === null) {
-                      vErrors = [err120];
+                      vErrors = [err129];
                     } else {
-                      vErrors.push(err120);
+                      vErrors.push(err129);
                     }
                     errors++;
                   }
-                  if (data36.requestId === void 0) {
-                    const err121 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/required", keyword: "required", params: { missingProperty: "requestId" }, message: "must have required property 'requestId'" };
+                  if (data40.requestId === void 0) {
+                    const err130 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/required", keyword: "required", params: { missingProperty: "requestId" }, message: "must have required property 'requestId'" };
                     if (vErrors === null) {
-                      vErrors = [err121];
+                      vErrors = [err130];
                     } else {
-                      vErrors.push(err121);
+                      vErrors.push(err130);
                     }
                     errors++;
                   }
-                  for (const key15 in data36) {
-                    if (!(key15 === "kind" || key15 === "requestId")) {
-                      const err122 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key15 }, message: "must NOT have additional properties" };
+                  for (const key16 in data40) {
+                    if (!(key16 === "kind" || key16 === "requestId")) {
+                      const err131 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key16 }, message: "must NOT have additional properties" };
                       if (vErrors === null) {
-                        vErrors = [err122];
+                        vErrors = [err131];
                       } else {
-                        vErrors.push(err122);
+                        vErrors.push(err131);
                       }
                       errors++;
                     }
                   }
-                  if (data36.kind !== void 0) {
-                    let data41 = data36.kind;
-                    if (typeof data41 !== "string") {
-                      const err123 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  if (data40.kind !== void 0) {
+                    let data45 = data40.kind;
+                    if (typeof data45 !== "string") {
+                      const err132 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                       if (vErrors === null) {
-                        vErrors = [err123];
+                        vErrors = [err132];
                       } else {
-                        vErrors.push(err123);
+                        vErrors.push(err132);
                       }
                       errors++;
                     }
-                    if ("interaction_response" !== data41) {
-                      const err124 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/properties/kind/const", keyword: "const", params: { allowedValue: "interaction_response" }, message: "must be equal to constant" };
+                    if ("interaction_response" !== data45) {
+                      const err133 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/properties/kind/const", keyword: "const", params: { allowedValue: "interaction_response" }, message: "must be equal to constant" };
                       if (vErrors === null) {
-                        vErrors = [err124];
+                        vErrors = [err133];
                       } else {
-                        vErrors.push(err124);
+                        vErrors.push(err133);
                       }
                       errors++;
                     }
                   }
-                  if (data36.requestId !== void 0) {
-                    if (typeof data36.requestId !== "string") {
-                      const err125 = { instancePath: instancePath + "/source/requestId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  if (data40.requestId !== void 0) {
+                    if (typeof data40.requestId !== "string") {
+                      const err134 = { instancePath: instancePath + "/source/requestId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                       if (vErrors === null) {
-                        vErrors = [err125];
+                        vErrors = [err134];
                       } else {
-                        vErrors.push(err125);
+                        vErrors.push(err134);
                       }
                       errors++;
                     }
                   }
                 } else {
-                  const err126 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                  const err135 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                   if (vErrors === null) {
-                    vErrors = [err126];
+                    vErrors = [err135];
                   } else {
-                    vErrors.push(err126);
+                    vErrors.push(err135);
                   }
                   errors++;
                 }
-                var _valid2 = _errs126 === errors;
-                valid19 = valid19 || _valid2;
-                if (!valid19) {
-                  const _errs133 = errors;
-                  if (data36 && typeof data36 == "object" && !Array.isArray(data36)) {
-                    if (data36.kind === void 0) {
-                      const err127 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                var _valid2 = _errs135 === errors;
+                valid22 = valid22 || _valid2;
+                if (!valid22) {
+                  const _errs142 = errors;
+                  if (data40 && typeof data40 == "object" && !Array.isArray(data40)) {
+                    if (data40.kind === void 0) {
+                      const err136 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                       if (vErrors === null) {
-                        vErrors = [err127];
+                        vErrors = [err136];
                       } else {
-                        vErrors.push(err127);
+                        vErrors.push(err136);
                       }
                       errors++;
                     }
-                    if (data36.modelCallId === void 0) {
-                      const err128 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/required", keyword: "required", params: { missingProperty: "modelCallId" }, message: "must have required property 'modelCallId'" };
+                    if (data40.modelCallId === void 0) {
+                      const err137 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/required", keyword: "required", params: { missingProperty: "modelCallId" }, message: "must have required property 'modelCallId'" };
                       if (vErrors === null) {
-                        vErrors = [err128];
+                        vErrors = [err137];
                       } else {
-                        vErrors.push(err128);
+                        vErrors.push(err137);
                       }
                       errors++;
                     }
-                    if (data36.blockIndex === void 0) {
-                      const err129 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/required", keyword: "required", params: { missingProperty: "blockIndex" }, message: "must have required property 'blockIndex'" };
+                    if (data40.blockIndex === void 0) {
+                      const err138 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/required", keyword: "required", params: { missingProperty: "blockIndex" }, message: "must have required property 'blockIndex'" };
                       if (vErrors === null) {
-                        vErrors = [err129];
+                        vErrors = [err138];
                       } else {
-                        vErrors.push(err129);
+                        vErrors.push(err138);
                       }
                       errors++;
                     }
-                    for (const key16 in data36) {
-                      if (!(key16 === "kind" || key16 === "modelCallId" || key16 === "blockIndex")) {
-                        const err130 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key16 }, message: "must NOT have additional properties" };
+                    for (const key17 in data40) {
+                      if (!(key17 === "kind" || key17 === "modelCallId" || key17 === "blockIndex")) {
+                        const err139 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key17 }, message: "must NOT have additional properties" };
                         if (vErrors === null) {
-                          vErrors = [err130];
+                          vErrors = [err139];
                         } else {
-                          vErrors.push(err130);
+                          vErrors.push(err139);
                         }
                         errors++;
                       }
                     }
-                    if (data36.kind !== void 0) {
-                      let data43 = data36.kind;
-                      if (typeof data43 !== "string") {
-                        const err131 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (data40.kind !== void 0) {
+                      let data47 = data40.kind;
+                      if (typeof data47 !== "string") {
+                        const err140 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                         if (vErrors === null) {
-                          vErrors = [err131];
+                          vErrors = [err140];
                         } else {
-                          vErrors.push(err131);
+                          vErrors.push(err140);
                         }
                         errors++;
                       }
-                      if ("model_text" !== data43) {
-                        const err132 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/kind/const", keyword: "const", params: { allowedValue: "model_text" }, message: "must be equal to constant" };
+                      if ("model_text" !== data47) {
+                        const err141 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/kind/const", keyword: "const", params: { allowedValue: "model_text" }, message: "must be equal to constant" };
                         if (vErrors === null) {
-                          vErrors = [err132];
+                          vErrors = [err141];
                         } else {
-                          vErrors.push(err132);
-                        }
-                        errors++;
-                      }
-                    }
-                    if (data36.modelCallId !== void 0) {
-                      if (typeof data36.modelCallId !== "string") {
-                        const err133 = { instancePath: instancePath + "/source/modelCallId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/modelCallId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        if (vErrors === null) {
-                          vErrors = [err133];
-                        } else {
-                          vErrors.push(err133);
+                          vErrors.push(err141);
                         }
                         errors++;
                       }
                     }
-                    if (data36.blockIndex !== void 0) {
-                      let data45 = data36.blockIndex;
-                      if (!(typeof data45 == "number" && isFinite(data45))) {
-                        const err134 = { instancePath: instancePath + "/source/blockIndex", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/blockIndex/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                    if (data40.modelCallId !== void 0) {
+                      if (typeof data40.modelCallId !== "string") {
+                        const err142 = { instancePath: instancePath + "/source/modelCallId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/modelCallId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                         if (vErrors === null) {
-                          vErrors = [err134];
+                          vErrors = [err142];
                         } else {
-                          vErrors.push(err134);
+                          vErrors.push(err142);
+                        }
+                        errors++;
+                      }
+                    }
+                    if (data40.blockIndex !== void 0) {
+                      let data49 = data40.blockIndex;
+                      if (!(typeof data49 == "number" && isFinite(data49))) {
+                        const err143 = { instancePath: instancePath + "/source/blockIndex", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/properties/blockIndex/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                        if (vErrors === null) {
+                          vErrors = [err143];
+                        } else {
+                          vErrors.push(err143);
                         }
                         errors++;
                       }
                     }
                   } else {
-                    const err135 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                    const err144 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/3/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                     if (vErrors === null) {
-                      vErrors = [err135];
+                      vErrors = [err144];
                     } else {
-                      vErrors.push(err135);
+                      vErrors.push(err144);
                     }
                     errors++;
                   }
-                  var _valid2 = _errs133 === errors;
-                  valid19 = valid19 || _valid2;
-                  if (!valid19) {
-                    const _errs142 = errors;
-                    if (data36 && typeof data36 == "object" && !Array.isArray(data36)) {
-                      if (data36.kind === void 0) {
-                        const err136 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                  var _valid2 = _errs142 === errors;
+                  valid22 = valid22 || _valid2;
+                  if (!valid22) {
+                    const _errs151 = errors;
+                    if (data40 && typeof data40 == "object" && !Array.isArray(data40)) {
+                      if (data40.kind === void 0) {
+                        const err145 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                         if (vErrors === null) {
-                          vErrors = [err136];
+                          vErrors = [err145];
                         } else {
-                          vErrors.push(err136);
+                          vErrors.push(err145);
                         }
                         errors++;
                       }
-                      if (data36.executionUnitId === void 0) {
-                        const err137 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/required", keyword: "required", params: { missingProperty: "executionUnitId" }, message: "must have required property 'executionUnitId'" };
+                      if (data40.executionUnitId === void 0) {
+                        const err146 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/required", keyword: "required", params: { missingProperty: "executionUnitId" }, message: "must have required property 'executionUnitId'" };
                         if (vErrors === null) {
-                          vErrors = [err137];
+                          vErrors = [err146];
                         } else {
-                          vErrors.push(err137);
+                          vErrors.push(err146);
                         }
                         errors++;
                       }
-                      if (data36.blockIndex === void 0) {
-                        const err138 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/required", keyword: "required", params: { missingProperty: "blockIndex" }, message: "must have required property 'blockIndex'" };
+                      if (data40.blockIndex === void 0) {
+                        const err147 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/required", keyword: "required", params: { missingProperty: "blockIndex" }, message: "must have required property 'blockIndex'" };
                         if (vErrors === null) {
-                          vErrors = [err138];
+                          vErrors = [err147];
                         } else {
-                          vErrors.push(err138);
+                          vErrors.push(err147);
                         }
                         errors++;
                       }
-                      for (const key17 in data36) {
-                        if (!(key17 === "kind" || key17 === "executionUnitId" || key17 === "blockIndex")) {
-                          const err139 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key17 }, message: "must NOT have additional properties" };
+                      for (const key18 in data40) {
+                        if (!(key18 === "kind" || key18 === "executionUnitId" || key18 === "blockIndex")) {
+                          const err148 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key18 }, message: "must NOT have additional properties" };
                           if (vErrors === null) {
-                            vErrors = [err139];
+                            vErrors = [err148];
                           } else {
-                            vErrors.push(err139);
+                            vErrors.push(err148);
                           }
                           errors++;
                         }
                       }
-                      if (data36.kind !== void 0) {
-                        let data46 = data36.kind;
-                        if (typeof data46 !== "string") {
-                          const err140 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                      if (data40.kind !== void 0) {
+                        let data50 = data40.kind;
+                        if (typeof data50 !== "string") {
+                          const err149 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                           if (vErrors === null) {
-                            vErrors = [err140];
+                            vErrors = [err149];
                           } else {
-                            vErrors.push(err140);
+                            vErrors.push(err149);
                           }
                           errors++;
                         }
-                        if ("stage_output" !== data46) {
-                          const err141 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/kind/const", keyword: "const", params: { allowedValue: "stage_output" }, message: "must be equal to constant" };
+                        if ("stage_output" !== data50) {
+                          const err150 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/kind/const", keyword: "const", params: { allowedValue: "stage_output" }, message: "must be equal to constant" };
                           if (vErrors === null) {
-                            vErrors = [err141];
+                            vErrors = [err150];
                           } else {
-                            vErrors.push(err141);
-                          }
-                          errors++;
-                        }
-                      }
-                      if (data36.executionUnitId !== void 0) {
-                        if (typeof data36.executionUnitId !== "string") {
-                          const err142 = { instancePath: instancePath + "/source/executionUnitId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/executionUnitId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                          if (vErrors === null) {
-                            vErrors = [err142];
-                          } else {
-                            vErrors.push(err142);
+                            vErrors.push(err150);
                           }
                           errors++;
                         }
                       }
-                      if (data36.blockIndex !== void 0) {
-                        let data48 = data36.blockIndex;
-                        if (!(typeof data48 == "number" && isFinite(data48))) {
-                          const err143 = { instancePath: instancePath + "/source/blockIndex", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/blockIndex/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                      if (data40.executionUnitId !== void 0) {
+                        if (typeof data40.executionUnitId !== "string") {
+                          const err151 = { instancePath: instancePath + "/source/executionUnitId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/executionUnitId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                           if (vErrors === null) {
-                            vErrors = [err143];
+                            vErrors = [err151];
                           } else {
-                            vErrors.push(err143);
+                            vErrors.push(err151);
+                          }
+                          errors++;
+                        }
+                      }
+                      if (data40.blockIndex !== void 0) {
+                        let data52 = data40.blockIndex;
+                        if (!(typeof data52 == "number" && isFinite(data52))) {
+                          const err152 = { instancePath: instancePath + "/source/blockIndex", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/properties/blockIndex/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                          if (vErrors === null) {
+                            vErrors = [err152];
+                          } else {
+                            vErrors.push(err152);
                           }
                           errors++;
                         }
                       }
                     } else {
-                      const err144 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                      const err153 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/4/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                       if (vErrors === null) {
-                        vErrors = [err144];
+                        vErrors = [err153];
                       } else {
-                        vErrors.push(err144);
+                        vErrors.push(err153);
                       }
                       errors++;
                     }
-                    var _valid2 = _errs142 === errors;
-                    valid19 = valid19 || _valid2;
-                    if (!valid19) {
-                      const _errs151 = errors;
-                      if (data36 && typeof data36 == "object" && !Array.isArray(data36)) {
-                        if (data36.kind === void 0) {
-                          const err145 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                    var _valid2 = _errs151 === errors;
+                    valid22 = valid22 || _valid2;
+                    if (!valid22) {
+                      const _errs160 = errors;
+                      if (data40 && typeof data40 == "object" && !Array.isArray(data40)) {
+                        if (data40.kind === void 0) {
+                          const err154 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                           if (vErrors === null) {
-                            vErrors = [err145];
+                            vErrors = [err154];
                           } else {
-                            vErrors.push(err145);
+                            vErrors.push(err154);
                           }
                           errors++;
                         }
-                        if (data36.candidateId === void 0) {
-                          const err146 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/required", keyword: "required", params: { missingProperty: "candidateId" }, message: "must have required property 'candidateId'" };
+                        if (data40.candidateId === void 0) {
+                          const err155 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/required", keyword: "required", params: { missingProperty: "candidateId" }, message: "must have required property 'candidateId'" };
                           if (vErrors === null) {
-                            vErrors = [err146];
+                            vErrors = [err155];
                           } else {
-                            vErrors.push(err146);
+                            vErrors.push(err155);
                           }
                           errors++;
                         }
-                        for (const key18 in data36) {
-                          if (!(key18 === "kind" || key18 === "candidateId")) {
-                            const err147 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key18 }, message: "must NOT have additional properties" };
+                        for (const key19 in data40) {
+                          if (!(key19 === "kind" || key19 === "candidateId")) {
+                            const err156 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key19 }, message: "must NOT have additional properties" };
                             if (vErrors === null) {
-                              vErrors = [err147];
+                              vErrors = [err156];
                             } else {
-                              vErrors.push(err147);
+                              vErrors.push(err156);
                             }
                             errors++;
                           }
                         }
-                        if (data36.kind !== void 0) {
-                          let data49 = data36.kind;
-                          if (typeof data49 !== "string") {
-                            const err148 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (data40.kind !== void 0) {
+                          let data53 = data40.kind;
+                          if (typeof data53 !== "string") {
+                            const err157 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                             if (vErrors === null) {
-                              vErrors = [err148];
+                              vErrors = [err157];
                             } else {
-                              vErrors.push(err148);
+                              vErrors.push(err157);
                             }
                             errors++;
                           }
-                          if ("completion_candidate" !== data49) {
-                            const err149 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/properties/kind/const", keyword: "const", params: { allowedValue: "completion_candidate" }, message: "must be equal to constant" };
+                          if ("completion_candidate" !== data53) {
+                            const err158 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/properties/kind/const", keyword: "const", params: { allowedValue: "completion_candidate" }, message: "must be equal to constant" };
                             if (vErrors === null) {
-                              vErrors = [err149];
+                              vErrors = [err158];
                             } else {
-                              vErrors.push(err149);
+                              vErrors.push(err158);
                             }
                             errors++;
                           }
                         }
-                        if (data36.candidateId !== void 0) {
-                          if (typeof data36.candidateId !== "string") {
-                            const err150 = { instancePath: instancePath + "/source/candidateId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/properties/candidateId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (data40.candidateId !== void 0) {
+                          if (typeof data40.candidateId !== "string") {
+                            const err159 = { instancePath: instancePath + "/source/candidateId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/properties/candidateId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                             if (vErrors === null) {
-                              vErrors = [err150];
+                              vErrors = [err159];
                             } else {
-                              vErrors.push(err150);
+                              vErrors.push(err159);
                             }
                             errors++;
                           }
                         }
                       } else {
-                        const err151 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                        const err160 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/5/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                         if (vErrors === null) {
-                          vErrors = [err151];
+                          vErrors = [err160];
                         } else {
-                          vErrors.push(err151);
+                          vErrors.push(err160);
                         }
                         errors++;
                       }
-                      var _valid2 = _errs151 === errors;
-                      valid19 = valid19 || _valid2;
-                      if (!valid19) {
-                        const _errs158 = errors;
-                        if (data36 && typeof data36 == "object" && !Array.isArray(data36)) {
-                          if (data36.kind === void 0) {
-                            const err152 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                      var _valid2 = _errs160 === errors;
+                      valid22 = valid22 || _valid2;
+                      if (!valid22) {
+                        const _errs167 = errors;
+                        if (data40 && typeof data40 == "object" && !Array.isArray(data40)) {
+                          if (data40.kind === void 0) {
+                            const err161 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                             if (vErrors === null) {
-                              vErrors = [err152];
+                              vErrors = [err161];
                             } else {
-                              vErrors.push(err152);
+                              vErrors.push(err161);
                             }
                             errors++;
                           }
-                          if (data36.actionId === void 0) {
-                            const err153 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
+                          if (data40.actionId === void 0) {
+                            const err162 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/required", keyword: "required", params: { missingProperty: "actionId" }, message: "must have required property 'actionId'" };
                             if (vErrors === null) {
-                              vErrors = [err153];
+                              vErrors = [err162];
                             } else {
-                              vErrors.push(err153);
+                              vErrors.push(err162);
                             }
                             errors++;
                           }
-                          for (const key19 in data36) {
-                            if (!(key19 === "kind" || key19 === "actionId")) {
-                              const err154 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key19 }, message: "must NOT have additional properties" };
+                          for (const key20 in data40) {
+                            if (!(key20 === "kind" || key20 === "actionId")) {
+                              const err163 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key20 }, message: "must NOT have additional properties" };
                               if (vErrors === null) {
-                                vErrors = [err154];
+                                vErrors = [err163];
                               } else {
-                                vErrors.push(err154);
+                                vErrors.push(err163);
                               }
                               errors++;
                             }
                           }
-                          if (data36.kind !== void 0) {
-                            let data51 = data36.kind;
-                            if (typeof data51 !== "string") {
-                              const err155 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                          if (data40.kind !== void 0) {
+                            let data55 = data40.kind;
+                            if (typeof data55 !== "string") {
+                              const err164 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                               if (vErrors === null) {
-                                vErrors = [err155];
+                                vErrors = [err164];
                               } else {
-                                vErrors.push(err155);
+                                vErrors.push(err164);
                               }
                               errors++;
                             }
-                            if ("host_execution" !== data51) {
-                              const err156 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/properties/kind/const", keyword: "const", params: { allowedValue: "host_execution" }, message: "must be equal to constant" };
+                            if ("host_execution" !== data55) {
+                              const err165 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/properties/kind/const", keyword: "const", params: { allowedValue: "host_execution" }, message: "must be equal to constant" };
                               if (vErrors === null) {
-                                vErrors = [err156];
+                                vErrors = [err165];
                               } else {
-                                vErrors.push(err156);
+                                vErrors.push(err165);
                               }
                               errors++;
                             }
                           }
-                          if (data36.actionId !== void 0) {
-                            if (typeof data36.actionId !== "string") {
-                              const err157 = { instancePath: instancePath + "/source/actionId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                          if (data40.actionId !== void 0) {
+                            if (typeof data40.actionId !== "string") {
+                              const err166 = { instancePath: instancePath + "/source/actionId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/properties/actionId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                               if (vErrors === null) {
-                                vErrors = [err157];
+                                vErrors = [err166];
                               } else {
-                                vErrors.push(err157);
+                                vErrors.push(err166);
                               }
                               errors++;
                             }
                           }
                         } else {
-                          const err158 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                          const err167 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/6/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                           if (vErrors === null) {
-                            vErrors = [err158];
+                            vErrors = [err167];
                           } else {
-                            vErrors.push(err158);
+                            vErrors.push(err167);
                           }
                           errors++;
                         }
-                        var _valid2 = _errs158 === errors;
-                        valid19 = valid19 || _valid2;
-                        if (!valid19) {
-                          const _errs165 = errors;
-                          if (data36 && typeof data36 == "object" && !Array.isArray(data36)) {
-                            if (data36.kind === void 0) {
-                              const err159 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                        var _valid2 = _errs167 === errors;
+                        valid22 = valid22 || _valid2;
+                        if (!valid22) {
+                          const _errs174 = errors;
+                          if (data40 && typeof data40 == "object" && !Array.isArray(data40)) {
+                            if (data40.kind === void 0) {
+                              const err168 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                               if (vErrors === null) {
-                                vErrors = [err159];
+                                vErrors = [err168];
                               } else {
-                                vErrors.push(err159);
+                                vErrors.push(err168);
                               }
                               errors++;
                             }
-                            if (data36.noticeId === void 0) {
-                              const err160 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/required", keyword: "required", params: { missingProperty: "noticeId" }, message: "must have required property 'noticeId'" };
+                            if (data40.noticeId === void 0) {
+                              const err169 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/required", keyword: "required", params: { missingProperty: "noticeId" }, message: "must have required property 'noticeId'" };
                               if (vErrors === null) {
-                                vErrors = [err160];
+                                vErrors = [err169];
                               } else {
-                                vErrors.push(err160);
+                                vErrors.push(err169);
                               }
                               errors++;
                             }
-                            for (const key20 in data36) {
-                              if (!(key20 === "kind" || key20 === "noticeId")) {
-                                const err161 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key20 }, message: "must NOT have additional properties" };
+                            for (const key21 in data40) {
+                              if (!(key21 === "kind" || key21 === "noticeId")) {
+                                const err170 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key21 }, message: "must NOT have additional properties" };
                                 if (vErrors === null) {
-                                  vErrors = [err161];
+                                  vErrors = [err170];
                                 } else {
-                                  vErrors.push(err161);
+                                  vErrors.push(err170);
                                 }
                                 errors++;
                               }
                             }
-                            if (data36.kind !== void 0) {
-                              let data53 = data36.kind;
-                              if (typeof data53 !== "string") {
-                                const err162 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                            if (data40.kind !== void 0) {
+                              let data57 = data40.kind;
+                              if (typeof data57 !== "string") {
+                                const err171 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                 if (vErrors === null) {
-                                  vErrors = [err162];
+                                  vErrors = [err171];
                                 } else {
-                                  vErrors.push(err162);
+                                  vErrors.push(err171);
                                 }
                                 errors++;
                               }
-                              if ("runtime_notice" !== data53) {
-                                const err163 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/properties/kind/const", keyword: "const", params: { allowedValue: "runtime_notice" }, message: "must be equal to constant" };
+                              if ("runtime_notice" !== data57) {
+                                const err172 = { instancePath: instancePath + "/source/kind", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/properties/kind/const", keyword: "const", params: { allowedValue: "runtime_notice" }, message: "must be equal to constant" };
                                 if (vErrors === null) {
-                                  vErrors = [err163];
+                                  vErrors = [err172];
                                 } else {
-                                  vErrors.push(err163);
+                                  vErrors.push(err172);
                                 }
                                 errors++;
                               }
                             }
-                            if (data36.noticeId !== void 0) {
-                              if (typeof data36.noticeId !== "string") {
-                                const err164 = { instancePath: instancePath + "/source/noticeId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/properties/noticeId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                            if (data40.noticeId !== void 0) {
+                              if (typeof data40.noticeId !== "string") {
+                                const err173 = { instancePath: instancePath + "/source/noticeId", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/properties/noticeId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                 if (vErrors === null) {
-                                  vErrors = [err164];
+                                  vErrors = [err173];
                                 } else {
-                                  vErrors.push(err164);
+                                  vErrors.push(err173);
                                 }
                                 errors++;
                               }
                             }
                           } else {
-                            const err165 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                            const err174 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf/7/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                             if (vErrors === null) {
-                              vErrors = [err165];
+                              vErrors = [err174];
                             } else {
-                              vErrors.push(err165);
+                              vErrors.push(err174);
                             }
                             errors++;
                           }
-                          var _valid2 = _errs165 === errors;
-                          valid19 = valid19 || _valid2;
+                          var _valid2 = _errs174 === errors;
+                          valid22 = valid22 || _valid2;
                         }
                       }
                     }
@@ -3264,19 +3360,19 @@ var require_GoalSnapshotV1_validator = __commonJS({
                 }
               }
             }
-            if (!valid19) {
-              const err166 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+            if (!valid22) {
+              const err175 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/GoalSnapshotMessageSourceV1/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
               if (vErrors === null) {
-                vErrors = [err166];
+                vErrors = [err175];
               } else {
-                vErrors.push(err166);
+                vErrors.push(err175);
               }
               errors++;
             } else {
-              errors = _errs111;
+              errors = _errs120;
               if (vErrors !== null) {
-                if (_errs111) {
-                  vErrors.length = _errs111;
+                if (_errs120) {
+                  vErrors.length = _errs120;
                 } else {
                   vErrors = null;
                 }
@@ -3284,23 +3380,23 @@ var require_GoalSnapshotV1_validator = __commonJS({
             }
           }
         } else {
-          const err167 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+          const err176 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
           if (vErrors === null) {
-            vErrors = [err167];
+            vErrors = [err176];
           } else {
-            vErrors.push(err167);
+            vErrors.push(err176);
           }
           errors++;
         }
-        var _valid0 = _errs83 === errors;
+        var _valid0 = _errs92 === errors;
         valid0 = valid0 || _valid0;
       }
       if (!valid0) {
-        const err168 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+        const err177 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
         if (vErrors === null) {
-          vErrors = [err168];
+          vErrors = [err177];
         } else {
-          vErrors.push(err168);
+          vErrors.push(err177);
         }
         errors++;
       } else {

@@ -14,7 +14,7 @@ import type {
 } from "./domain";
 import type { AgentProfile } from "./agent-profile";
 import { applyUserSkillSelection, createRun, isRunEnded, resolveWaitingFor, type SkillSelection } from "./domain";
-import type { GoalUserAction } from "./trigger";
+import type { GoalTextAttachment, GoalUserAction } from "./trigger";
 export type { GoalUserAction } from "./trigger";
 import type { GoalStore } from "./goal-store";
 import type {
@@ -829,7 +829,12 @@ export class GoalCoordinator {
         ref: RunRef,
         newInput: string,
         control?: ExecutionControl,
-        continuation?: { readonly messageId: string; readonly reasoningEffort?: GoalModelSelection["reasoningEffort"]; readonly skillSelection?: SkillSelection | null | undefined },
+        continuation?: {
+            readonly messageId: string;
+            readonly reasoningEffort?: GoalModelSelection["reasoningEffort"];
+            readonly skillSelection?: SkillSelection | null | undefined;
+            readonly textAttachments?: readonly GoalTextAttachment[] | undefined;
+        },
         queueBinding?: ContinuationQueueBinding,
         purpose?: "spec",
         requireEmptyQueue = false,
@@ -983,6 +988,7 @@ export class GoalCoordinator {
                         {
                             role: "user",
                             content: newInput,
+                            textAttachments: continuation?.textAttachments,
                             runId,
                             source: {
                                 kind: "user_input",
@@ -1106,6 +1112,7 @@ export class GoalCoordinator {
      * @param reasoningEffort - 已由宿主验证的下一 Run 推理档位。省略时采用供应商默认值。
      * @param purpose - 指定下一 Run 的写作目的；省略时按输入账本推导。
      * @param queue - 消费已受理队首，或要求直接续接之前清空已有队列。
+     * @param textAttachments - 仅普通直接续聊可用，随本次用户消息提交，重试读同一版本。
      * @returns 新 Run 身份，或输入/状态非法时的稳定拒绝。
      * @throws GoalStore、Trajectory 或模型输入记录失败时传播原始异常。
      * @example
@@ -1122,15 +1129,19 @@ export class GoalCoordinator {
         purpose?: "spec",
         queue?: { readonly binding?: ContinuationQueueBinding; readonly requireEmpty?: boolean },
         skillSelection?: SkillSelection | null,
+        textAttachments?: readonly GoalTextAttachment[],
     ): Promise<
         | { readonly ok: true; readonly goalId: string; readonly runId: string }
         | { readonly ok: false; readonly code: string; readonly message: string }
     > {
+        if (textAttachments && (purpose !== undefined || queue?.binding !== undefined)) {
+            return { ok: false, code: "INVALID_GOAL_INPUT", message: "Only ordinary messages can have attachments" };
+        }
         const preparation = await this.commitNextRun(
             ref,
             newInput,
             control,
-            { messageId: inputId, reasoningEffort, skillSelection },
+            { messageId: inputId, reasoningEffort, skillSelection, textAttachments },
             queue?.binding,
             purpose,
             queue?.requireEmpty,

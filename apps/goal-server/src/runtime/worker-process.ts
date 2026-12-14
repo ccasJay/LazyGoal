@@ -12,6 +12,7 @@ import { goalSnapshotCodec, type GoalSnapshotV1 } from "../../../../packages/sto
 import { JsonFileGoalStore } from "../../../../packages/storage/src/goal-store";
 import { TriggerStore } from "../../../../packages/storage/src/trigger-store";
 import { SupervisorOwnership } from "../../../../packages/storage/src/supervisor-ownership";
+import type { GoalTextAttachment } from "../../../../packages/runtime/src/index";
 import type { Goal, GoalModelSelection } from "../../../../packages/runtime/src/domain";
 import type { GoalModelSelectionErrorCode } from "../../../../packages/runtime/src/goal-model-selection-coordinator";
 import { isWorkerQueueInputOutcome, type WorkerQueueInput, type WorkerQueueInputOutcome } from "./worker-queue-input";
@@ -54,7 +55,7 @@ type WorkerMessage =
 
 type WorkerCommand =
     | { readonly kind: "probe"; readonly requestId: string }
-    | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly modelSelection?: GoalModelSelection }
+    | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly modelSelection?: GoalModelSelection; readonly textAttachments?: readonly GoalTextAttachment[] }
     | { readonly kind: "advance"; readonly requestId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "cancel"; readonly requestId: string; readonly interruptId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "steer"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly messageId: string; readonly content: string }
@@ -128,6 +129,8 @@ export type WorkerModelSelectionOutcome =
 export interface WorkerGoalCreationRequest {
     readonly goalId: string;
     readonly intent: string;
+    /** 首条用户消息已校验的内容快照，不能作为宿主文件访问凭据。 */
+    readonly textAttachments?: readonly GoalTextAttachment[];
     readonly modelSelection?: GoalModelSelection;
 }
 

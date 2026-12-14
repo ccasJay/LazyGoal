@@ -1,5 +1,5 @@
 import { isRecord } from "../../contracts/src/index";
-import type { Trigger } from "../../runtime/src/trigger";
+import { isGoalTextAttachments, type Trigger } from "../../runtime/src/trigger";
 import { triggerBinding } from "./generated/trigger-binding";
 
 /**
@@ -23,6 +23,7 @@ export interface TriggerWireRequest {
  * 严格解析不可变 Trigger，并使用生成绑定校验封闭消息分支。
  *
  * @param input - 不可信的持久化、IPC 或适配器值。
+ * @param boundary - 已路由的存储记录允许仅保留摘要；新提交的请求必须携带完整快照。
  * @returns 完整 Trigger 有效时返回规范化值；缺失、额外或无效字段返回 `undefined`。
  * @example
  * ```ts
@@ -30,9 +31,20 @@ export interface TriggerWireRequest {
  * if (trigger !== undefined) await handle(trigger);
  * ```
  */
-export function readTrigger(input: unknown): Trigger | undefined {
+export function readTrigger(input: unknown, boundary: "record" | "submission" = "record"): Trigger | undefined {
     const parsed = triggerBinding.read(input, "reject");
-    return parsed.ok ? parsed.data : undefined;
+    if (!parsed.ok) return undefined;
+    const trigger = parsed.data;
+    if (trigger.type === "instruction" && trigger.payload.action === "continue") {
+        const { textAttachments, textAttachmentsDigest, purpose } = trigger.payload;
+        if (textAttachments !== undefined && (textAttachmentsDigest === undefined || !isGoalTextAttachments(textAttachments))) {
+            return undefined;
+        }
+        if (textAttachmentsDigest !== undefined && (purpose !== undefined || (boundary === "submission" && textAttachments === undefined))) {
+            return undefined;
+        }
+    }
+    return trigger;
 }
 
 /**
@@ -48,7 +60,7 @@ export function readTrigger(input: unknown): Trigger | undefined {
  */
 export function readTriggerWireRequest(input: unknown): TriggerWireRequest | undefined {
     if (!isRecord(input) || !hasExactKeys(input, ["secret", "trigger"]) || typeof input.secret !== "string") return undefined;
-    const trigger = readTrigger(input.trigger);
+    const trigger = readTrigger(input.trigger, "submission");
     return trigger === undefined ? undefined : { secret: input.secret, trigger };
 }
 

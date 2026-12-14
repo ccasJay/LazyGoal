@@ -64,3 +64,5 @@
 | ChatGPT 套餐连接 | Desktop 宿主拥有授权尝试、账户令牌、模型目录刷新与断开。项目按连接选模，并根据该模型目录校验推理档位。 | [Goal Server](../README.md) | [套餐连接](../src/chatgpt-plan.ts) |
 | Run 文件取证 | Desktop 在授权执行根内核验写入前后文本，保存有限的 Run 私有版本；归属以轨迹正式提交为准。 | [Goal Server](../README.md) | [版本采集](../src/run-change-recorder.ts)、[项目查询](./desktop-api.md) |
 | Files 执行根 | 由当前项目登记及指定 Goal 的工作区授权共同确认；不回退当前主目录。 | [Goal 服务](../README.md) | [项目文件根](../src/project-file-root.ts) |
+
+| Chat 文本附件 | 用户提交的有界文本快照或需要复核版本的当前 Goal 文件引用；解析后写入普通用户消息，不改变工作区授权。 | [Goal Server](../README.md) | [附件受理](../src/text-attachments.ts)、[浏览器会话端口](../src/browser-session-port.ts) |

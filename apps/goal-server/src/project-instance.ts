@@ -17,6 +17,7 @@ import type {
     GoalCatalogScan,
     GoalInteractionView,
     GoalModelSelection,
+    GoalTextAttachment,
     SkillSelection,
     GoalSessionState,
     GoalUserAction,
@@ -158,6 +159,8 @@ export interface CreateGoalRequest {
     /** 调用方持有的稳定输入标识，用于持久化 Trigger 身份。 */
     readonly inputId: string;
     readonly intent: string;
+    /** 已验证并随首条用户消息冻结的文本附件。 */
+    readonly textAttachments?: readonly GoalTextAttachment[];
     /** 已在宿主边界解析的模型选择；省略时使用实例默认选择。 */
     readonly modelSelection?: GoalModelSelection;
 }
@@ -721,6 +724,7 @@ export class ProjectInstance {
                         goalId: id,
                         intent,
                         modelSelection,
+                        ...(request.textAttachments === undefined ? {} : { textAttachments: request.textAttachments }),
                         workspaceMode,
                         projectRoot: await resolveGoalProjectRoot({
                             registry: this.registry,
@@ -1932,9 +1936,9 @@ export async function startProject(options: {
                     ? { ok: true, existing: admitted.existing }
                     : { ok: false, code: admitted.code, message: admitted.message };
             },
-            commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort, purpose, queueBinding, skillSelection }) =>
+            commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort, purpose, queueBinding, skillSelection, textAttachments }) =>
                 projectRuntime.commands.commitContinuation({ goalId, runId }, content, inputId, undefined, reasoningEffort, purpose,
-                    queueBinding === undefined ? { requireEmpty: desktop } : { binding: queueBinding }, skillSelection),
+                    queueBinding === undefined ? { requireEmpty: desktop } : { binding: queueBinding }, skillSelection, textAttachments),
         });
         scheduler = workerScheduler;
         const startupScan = await scanStartupGoalSnapshots({
@@ -2022,6 +2026,7 @@ async function createGoalThroughWorker(input: {
     readonly projectRoot: string;
     readonly goalId: string;
     readonly intent: string;
+    readonly textAttachments?: readonly GoalTextAttachment[];
     readonly modelSelection: GoalModelSelection | undefined;
     readonly workspaceMode: "shared" | "worktree";
 }): Promise<{ readonly goal: Goal; readonly authorization: GoalTriggerContext["authorization"] }> {
@@ -2034,6 +2039,7 @@ async function createGoalThroughWorker(input: {
     const goal = await input.scheduler.createGoal({
         goalId: input.goalId,
         intent: input.intent,
+        ...(input.textAttachments === undefined ? {} : { textAttachments: input.textAttachments }),
         ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
     }, workspace);
     return {

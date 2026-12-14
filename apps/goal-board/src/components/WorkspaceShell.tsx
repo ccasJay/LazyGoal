@@ -10,7 +10,8 @@ import markOnLight from "../assets/lazygoal/mark-on-light.svg?no-inline";
 import logoOnLight from "../assets/lazygoal/logo-on-light.svg?no-inline";
 import { GoalSessionProvider } from "../context/GoalSessionContext";
 import { RunControlProvider } from "../context/RunControlContext";
-import type { createFollowUpDrafts } from "../follow-up-drafts";
+import { TextAttachments, useTextAttachments } from "../text-attachments";
+import { useFollowUpDraft, type createFollowUpDrafts } from "../follow-up-drafts";
 import { useGoalBoardApp } from "../hooks/useGoalBoardApp";
 import { goalDisplayTitle, statusClass, statusFromRun, type SessionTab } from "../types";
 import {
@@ -800,6 +801,21 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
     });
   }
 
+  const followUp = useFollowUpDraft(followUpDrafts, selectedProjectId ?? "", session?.goalId ?? null);
+  const recovery = app.runControlContextValue.draftStartRecovery;
+  const attachmentDraft = useTextAttachments(
+    app.draftSessionOpen ? "draft" : filesScopeKey, filesScope,
+    sessionVisible && !app.runControlContextValue.commandBusy && !scopeBlock && (app.draftSessionOpen
+      ? !recovery || recovery.needsOriginalText
+      : filesScope !== null && session?.continuation?.available === true),
+    app.draftSessionOpen ? app.draftAttachments : followUp.attachments,
+    app.draftSessionOpen ? app.setDraftAttachments : followUp.setAttachments,
+    () => {
+      if (!chatVisible) activateDock("chat");
+      requestAnimationFrame(() => chatPane.current?.querySelector("textarea")?.focus({ preventScroll: true }));
+    },
+  );
+
   const retryGoalList = async () => { if (registry.error) registry.refresh(); else await refreshGoals(); };
   const openOverview = () => {
     setOverviewTarget("heading");
@@ -919,6 +935,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                 {navigation}
               </section>
               {divider("workspace", "Workspace navigation")}
+              <TextAttachments.Provider value={attachmentDraft}>
               <FilesContext.Provider value={filesScope ? { scope: filesScope, open: openFiles, watermarks: app.sessionContextValue.activityPage?.window ?? [] } : null}>
                 <section id="dock-chat" ref={chatPane} className="docked-slot docked-chat" data-dock-slot="chat" aria-label="Chat" hidden={!chatVisible} inert={collapsing("chat")}>
                   <header className="dock-header dock-chat-header" tabIndex={-1}>
@@ -939,6 +956,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                         onSelectGoal={selectGoal} onViewArchitecture={() => openTool("architecture")} onChangeArchive={app.onChangeArchive}
                         renderPermissionControl={app.renderPermissionControl} onRevokeExemption={app.revokeExemption}
                         onDeleteGoal={goal => app.onDeleteGoal(goal, () => {
+                          followUpDrafts.discard(selectedProjectId ?? "", goal.goalId);
                           openOverview();
                           setOverviewTarget("goals");
                         })} manageBusyId={app.manageBusyId} visibleTab={visibleSessionTab}
@@ -1077,6 +1095,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                   <div ref={setDetailsTarget} className="docked-details-body" />
                 </section>
               </FilesContext.Provider>
+              </TextAttachments.Provider>
               {sessionVisible && app.manageError && <div className="manage-error-overlay" role="alert">{app.manageError}
                 <DockButton label="Dismiss Goal error" onClick={app.onClearManageError}><X aria-hidden="true" /></DockButton></div>}
             </main>

@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| Run 文本附件 | 创建 Goal 或直接续聊时，附件快照跟随本次用户消息，不并入 Goal 意图。 | [Goal Runtime](../README.md) | [源码](../src/goal-message.ts) |
 | Run 推理档位 | 当前 Run 的档位随快照恢复，新 Run 使用本次续接输入的档位。 | [Goal Runtime](../README.md) | [源码](../src/goal-coordinator.ts) |
 | Goal | 可恢复的会话聚合。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
 | Context Lookup | 同一 Goal 内的有界历史查询；来源展开只访问已提交且可展开的内容，不重新执行工具。 | [Goal Runtime](../README.md) | [查询与提交](../src/context-retrieval.ts) |

@@ -467,6 +467,16 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .composer-skill-option .command-candidate-description { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .composer-skill-unavailable { display: flex; align-items: center; gap: var(--space-2); justify-content: space-between; }
 .composer-skill-chips { flex-wrap: wrap; }
+.attachment-list { display: flex; min-inline-size: 0; gap: var(--space-1); flex-wrap: wrap; }
+.attachment-chip { display: inline-flex; align-items: center; max-inline-size: 100%; min-inline-size: 0; background: var(--surface-hover); border-radius: var(--radius-control); }
+.attachment-chip > button { height: 26px; min-inline-size: 0; padding-inline: 6px; gap: var(--space-1); font-size: var(--font-size-xs); color: var(--text); }
+.attachment-chip > button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-chip > button:last-child { flex: none; color: var(--text-secondary); }
+.attachment-status, .attachment-error { font-size: var(--font-size-xs); color: var(--muted); }
+.attachment-error { display: flex; align-items: center; justify-content: space-between; color: var(--danger); }
+.attachment-preview, .attachment-file-picker { width: min(600px, 94vw); max-inline-size: 94vw; grid-template-columns: minmax(0, 1fr); }
+.attachment-preview h2, .attachment-file-picker h2 { overflow-wrap: anywhere; padding-inline-end: var(--space-4); }
+.attachment-file-picker .docked-tree { height: min(420px, 60dvh); min-height: 0; }
 .composer-skill-chips .composer-mode-chip { flex-wrap: wrap; height: auto; min-height: 24px; max-width: 100%; padding-block: 2px; }
 .composer-skill-chips svg, .composer-skill-trigger { flex-shrink: 0; }
 .composer-skill-chips strong { max-width: 100%; overflow-wrap: anywhere; }

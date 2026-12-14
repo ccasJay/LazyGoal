@@ -36,13 +36,16 @@ export type TriggerIngressPrincipal =
  * ```
  */
 export function validateAuthorizedTrigger(input: unknown, principal: TriggerIngressPrincipal): Trigger {
-    const trigger = readTrigger(input);
+    const trigger = readTrigger(input, "submission");
     if (trigger === undefined) throw new Error("Invalid Trigger");
     const goalId = "goalId" in trigger ? trigger.goalId : undefined;
     const expectedRole = principal.role === "user" ? "external" : principal.role;
     if (trigger.source.role !== expectedRole) throw new Error("Trigger source role does not match the authenticated principal");
     if ("skillSelection" in trigger.payload && principal.role !== "user") {
         throw new Error("Explicit Skill selection requires an authenticated user");
+    }
+    if ("textAttachments" in trigger.payload && principal.role !== "user") {
+        throw new Error("Text attachments require an authenticated user");
     }
     if (principal.role === "worker") {
         if (trigger.source.role !== "worker" || trigger.source.workerId !== principal.workerId

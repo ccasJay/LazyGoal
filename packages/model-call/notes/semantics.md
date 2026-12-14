@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 附件诊断投影 | 附件与 Skill 可在同次调用中分别脱敏。 | [模型调用](../README.md) | [源码](../src/model-call.ts) |
 | callModel | 一次 Adapter 调用、记录与流收集的完整生命周期。 | [模型调用](../README.md) | [调用实现](../src/model-call.ts) |
 | ModelCallContext | 收窄后的调用身份、会话与来源上下文。 | [模型调用](../README.md) | [调用实现](../src/model-call.ts) |
 | 调用输入记录 | Adapter 调用前保存消息正文与来源的诊断投影，助手历史只保留正文和工具调用。 | [模型调用](../README.md) | [调用实现](../src/model-call.ts) |

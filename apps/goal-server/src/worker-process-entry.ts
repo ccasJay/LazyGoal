@@ -10,6 +10,7 @@ import { createRuntimeComposition, decodeWorkerInteractionPayload, DESKTOP_PROJE
 import { isRecord } from "../../../packages/contracts/src/index";
 import { projectInteractionView } from "../../../packages/runtime/src/interaction-view";
 import type { GoalStore } from "../../../packages/runtime/src/goal-store";
+import { isGoalTextAttachments, type GoalTextAttachment } from "../../../packages/runtime/src/index";
 import { createGoal, type Goal, type GoalModelSelection } from "../../../packages/runtime/src/domain";
 import { computeSessionInputDigest, isAskUserDecisionAction, SessionInputAdmission } from "../../../packages/runtime/src/index";
 import type { SteerInputResult } from "../../../packages/runtime/src/runner";
@@ -19,7 +20,7 @@ import type { Trigger } from "../../../packages/runtime/src/trigger";
 
 type ParentMessage =
     | { readonly kind: "probe"; readonly requestId: string }
-    | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly modelSelection?: GoalModelSelection }
+    | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly modelSelection?: GoalModelSelection; readonly textAttachments?: readonly GoalTextAttachment[] }
     | { readonly kind: "advance"; readonly requestId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "cancel"; readonly requestId: string; readonly interruptId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "steer"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly messageId: string; readonly content: string }
@@ -383,6 +384,7 @@ async function executeGoalCreation(message: Extract<ParentMessage, { readonly ki
         const goal = createGoal({
             id: message.goalId,
             intent: message.intent,
+            ...(message.textAttachments === undefined ? {} : { textAttachments: message.textAttachments }),
             promptBundleVersion: 1,
             memoryProtocol: { kind: "structured", version: 1 },
             modelContextProtocol: { kind: "trajectory-layered", version: 1 },
@@ -807,16 +809,19 @@ function parseAttachRequest(value: unknown): { readonly workerId: string; readon
 function parseParentMessage(value: unknown): ParentMessage | undefined {
     if (typeof value !== "object" || value === null || !("kind" in value) || typeof value.kind !== "string") return undefined;
     if (value.kind === "probe" && "requestId" in value && typeof value.requestId === "string") return value as ParentMessage;
-    if (value.kind === "create-goal" && hasExactKeys(value, ["kind", "requestId", "goalId", "intent"], ["modelSelection"])) {
+    if (value.kind === "create-goal" && hasExactKeys(value, ["kind", "requestId", "goalId", "intent"], ["modelSelection", "textAttachments"])) {
         const fields = value as Record<string, unknown>;
         const requestId = fields.requestId;
         const goalId = fields.goalId;
         const intent = fields.intent;
         const modelSelection = fields.modelSelection;
+        const textAttachments = fields.textAttachments;
         if (typeof requestId !== "string" || typeof goalId !== "string" || typeof intent !== "string"
-            || (modelSelection !== undefined && !isGoalModelSelection(modelSelection))) return undefined;
+            || (modelSelection !== undefined && !isGoalModelSelection(modelSelection))
+            || (textAttachments !== undefined && !isGoalTextAttachments(textAttachments))) return undefined;
         return {
             kind: "create-goal", requestId, goalId, intent,
+            ...(textAttachments === undefined ? {} : { textAttachments }),
             ...(modelSelection === undefined ? {} : { modelSelection: modelSelection as GoalModelSelection }),
         };
     }

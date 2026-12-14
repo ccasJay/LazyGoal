@@ -254,6 +254,44 @@ test("Goal creation origin persists with the work Trigger and rejects other Trig
     } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test("published Goal and routed continuation retain receipts but not staging copies of attachments", () => {
+    const store = new TriggerStore(":memory:");
+    try {
+        const textAttachments = [{ name: "private.log", text: "temporary attachment body" }];
+        const work = workTrigger("attachment-create", "work");
+        store.receive(work, "web-manual");
+        store.reserveGoal(work.id, "attachment-goal");
+        const goal = createGoal({
+            ...currentProtocols, id: "attachment-goal", runId: "run-first", intent: "work", promptBundleVersion: 1,
+            profile: { id: "profile", systemPrompt: "", instructions: [], toolIds: [] },
+            textAttachments,
+        });
+        store.freezeGoal(work.id, goal);
+        assert.match(JSON.stringify(store.frozenGoal(work.id)), /temporary attachment body/);
+        store.acceptGoal(work.id);
+        const initial = store.frozenGoal(work.id);
+        assert.equal(initial?.state.run.id, "run-first");
+        assert.doesNotMatch(JSON.stringify(initial), /temporary attachment body/);
+        assert.equal(store.queuedGoalForTrigger(work.id), goal.id);
+
+        const continuation = store.receive({
+            id: "attachment-next", name: "Continue", type: "instruction",
+            source: { role: "external", externalId: "local" }, target: "supervisor",
+            payload: { action: "continue", runId: "run-first", content: "follow up",
+                textAttachments, textAttachmentsDigest: "c".repeat(64) },
+            sentAt: new Date().toISOString(), goalId: goal.id, replyTo: "terminal-report",
+        });
+        assert.match(JSON.stringify(store.read(continuation.id)), /temporary attachment body/);
+        store.markRouted(continuation.id);
+        store.markRouted(continuation.id);
+        const settled = store.read(continuation.id);
+        assert.equal(store.routeStatus(continuation.id), "routed");
+        assert.doesNotMatch(JSON.stringify(settled), /temporary attachment body/);
+        assert.equal(settled?.type === "instruction" && settled.payload.action === "continue"
+            && settled.payload.textAttachmentsDigest, "c".repeat(64));
+    } finally { store.close(); }
+});
+
 test("同一终态只接受一个续接输入，并可按受理顺序重新排队", async () => {
     const dir = await mkdtemp(join(tmpdir(), "lazygoal-trigger-store-"));
     const owner = new SupervisorOwnership(join(dir, "owner.db"));

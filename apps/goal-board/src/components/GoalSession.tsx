@@ -5,7 +5,8 @@ import { BrowserApiError, browserApi } from "../api";
 import { isDesktopRuntime } from "../api-connection";
 import { dispatchBrowserInput, goalDisplayTitle, isInterruptedRun, type SessionTab } from "../types";
 import { Input } from "./ui/input";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { TextAttachments } from "../text-attachments";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { useFollowUpDraft, type createFollowUpDrafts } from "../follow-up-drafts";
 import { useActivityScroll } from "../hooks/useActivityScroll";
@@ -140,6 +141,8 @@ export function GoalSession({
   /** 按当前 Goal 视图重新订阅实时事件。 */
   onReconnectLive: () => void;
 }) {
+  const attachmentDraft = useContext(TextAttachments);
+  const textAttachments = attachmentDraft?.items.map(item => item.input);
   const draftInput = useRef<HTMLTextAreaElement>(null);
   const {
     session,
@@ -315,7 +318,7 @@ export function GoalSession({
         return false;
       }
     }
-    return onSubmitContinuation(content, thinkingEffort.value, skillSelection);
+    return onSubmitContinuation(content, thinkingEffort.value, skillSelection, textAttachments);
   };
 
   const stopFacts = selectStopFacts({
@@ -648,6 +651,7 @@ export function GoalSession({
             <div className={desktop ? "desktop-composer" : undefined}>
               <MessageComposer
                 key="new-goal-draft"
+                attachmentMode="message"
                 textareaRef={draftInput}
                 draftValue={draftText}
                 onDraftChange={onDraftTextChange}
@@ -676,7 +680,7 @@ export function GoalSession({
                   <div className="desktop-stop-slot" />
                 </>}
                 skills={newGoalSkills}
-                onSubmit={(content, skillSelection) => onSubmitDraftMessage(content, thinkingEffort.value, skillSelection)}
+                onSubmit={(content, skillSelection) => onSubmitDraftMessage(content, thinkingEffort.value, skillSelection, textAttachments)}
                 onDraftSent={(includedSkill) => {
                   onDraftTextChange(current => current === draftText ? "" : current);
                   if (includedSkill) onDraftSkillChange(current => current === draftSkill ? undefined : current);
@@ -1109,6 +1113,7 @@ export function GoalSession({
                   )}
                   <MessageComposer
                     busy={commandBusy || (delivery === "queue" && queue.busy)}
+                    attachmentMode={delivery === "continue" ? "message" : "unavailable"}
                     submitBlocked={desktopSubmitBlocked || scopeBlocked}
                     submitBlockedReason={delivery === "steer" && !workbench.steer.available
                       ? workbenchReasonText(workbench.steer.reason)

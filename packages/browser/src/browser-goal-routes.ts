@@ -835,7 +835,7 @@ export function createBrowserGoalRoutes(source: BrowserGoalApiPort): Hono {
                     : result.error === "goal_busy" || result.error === "goal_id_conflict" || result.error === "input_conflict" || result.error === "skill_unavailable" ? 409
                         : result.error === "profile_not_found" ? 500
                             : 400;
-            return context.json({ error: result.error }, status);
+            return context.json({ error: result.error }, result.error.startsWith("ATTACHMENT_") ? controlErrorStatus(result.error) : status);
         } catch {
             return context.json({ error: "create_failed" }, 500);
         }
@@ -1239,7 +1239,9 @@ function controlErrorStatus(error: string): ControlHttpStatus {
         || error === "permissions_unavailable" || error === "review_unavailable"
         || error === "goal_management_unavailable" || error === "model_catalog_unavailable"
         || error === "execution_unavailable") return 503;
-    if (error === "invalid_control_command" || error === "intent_id_mismatch" || error === "invalid_tool_input") return 400;
+    if (error === "ATTACHMENT_TOO_LARGE") return 413;
+    if (error === "ATTACHMENT_STALE" || error === "ATTACHMENT_UNAVAILABLE") return 409;
+    if (error === "ATTACHMENT_INVALID" || error === "invalid_control_command" || error === "intent_id_mismatch" || error === "invalid_tool_input") return 400;
     if (error === "stale_run" || error === "stale_revision" || error === "goal_busy" || error === "conflict"
         || error === "model_switch_not_allowed" || error === "model_not_selectable"
         || error === "input_conflict" || error === "goal_id_conflict" || error === "skill_unavailable" || error === "goal_not_terminal"
@@ -1593,8 +1595,8 @@ function continuesExecution(command: BrowserSessionInputCommand): boolean {
  * 关闭期间与不确定保存是 503；状态码不改变 wire 错误码的稳定性。
  */
 function sessionInputErrorStatus(error: BrowserSessionInputErrorCode): 400 | 404 | 409 | 413 | 503 {
-    if (error === "INVALID_INPUT") return 400;
-    if (error === "TEXT_TOO_LARGE" || error === "QUEUE_TEXT_TOO_LARGE") return 413;
+    if (error === "INVALID_INPUT" || error === "ATTACHMENT_INVALID") return 400;
+    if (error === "ATTACHMENT_TOO_LARGE" || error === "TEXT_TOO_LARGE" || error === "QUEUE_TEXT_TOO_LARGE") return 413;
     if (error === "GOAL_NOT_FOUND") return 404;
     if (error === "input_admission_failed" || error === "session_unavailable") return 503;
     if (error === "SPEC_CHECKER_UNAVAILABLE") return 503;

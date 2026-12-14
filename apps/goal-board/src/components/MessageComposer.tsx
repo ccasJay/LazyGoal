@@ -10,7 +10,9 @@ import { Command, CommandList, CommandItem } from "./ui/command";
 import { Button } from "./ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "./ui/input-group";
 import { PopoverTrigger } from "./ui/popover";
-import { useEffect, useId, useRef, useState } from "react";
+import { AttachmentButton, AttachmentChips } from "./ComposerAttachments";
+import { TextAttachments } from "../text-attachments";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 
 import { supervisorReleaseBoundary } from "../supervisor-boundary";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
@@ -227,7 +229,10 @@ export function MessageComposer({
   textareaRef,
   skills,
   activeSkills,
+  attachmentMode,
 }: {
+  /** 仅首条和终态续聊可附加文本；其他投递模式下已选内容可移除但不可静默丢弃。 */
+  attachmentMode?: "message" | "unavailable";
   busy: boolean;
   /** 为 `true` 时隐藏提交按钮，供运行态空输入时由 Stop 按钮原地承接主动作槽位，避免工具栏横向位移。 */
   hideSendButton?: boolean;
@@ -283,7 +288,15 @@ export function MessageComposer({
   useEffect(() => {
     if (!submitBlocked) setBlockedAttempt(false);
   }, [submitBlocked]);
-  const menu = resolveSlashMenuState(draftValue, commandMenuClosed, composerMode, allowedCommands);
+  const draft = useContext(TextAttachments);
+  const attachments = attachmentMode ? draft : null;
+  const hasAttachments = Boolean(attachments?.items.length);
+  const canAttach = attachments?.editable && attachmentMode === "message" && composerMode !== "spec";
+  const slash = draftValue.trimStart().startsWith("/") && !draftValue.trimStart().startsWith("//");
+  const attachmentBlock = !hasAttachments ? undefined
+    : attachmentMode === "unavailable" || composerMode === "spec" ? "Remove attachments to send in this mode."
+    : slash ? "Remove attachments to run a command." : undefined;
+  const menu = resolveSlashMenuState(draftValue, commandMenuClosed || hasAttachments, composerMode, allowedCommands);
   const candidates = menu.candidates;
   const activeIndex = candidates.length > 0 ? Math.min(selectedCommand, candidates.length - 1) : 0;
   const activeCandidate = candidates[activeIndex];
@@ -310,7 +323,7 @@ export function MessageComposer({
       : (submitLabels?.idle ?? "Start Goal");
 
   async function submit(content = draftValue) {
-    if (busy || !content.trim()) return;
+    if (busy || !content.trim() || attachments?.loading || attachmentBlock) return;
     if (submitBlocked) {
       setBlockedAttempt(true);
       return;
@@ -501,7 +514,19 @@ export function MessageComposer({
         method="post"
         onSubmit={event => event.preventDefault()}
       >
-        <InputGroup className={`composer${specMode ? " composer-spec-mode" : ""}`}>
+        <InputGroup className={`composer${specMode ? " composer-spec-mode" : ""}`}
+          onDragOver={event => {
+            if (event.dataTransfer.types.includes("Files")) {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = canAttach ? "copy" : "none";
+            }
+          }}
+          onDrop={event => {
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            if (canAttach && event.dataTransfer.files.length) void attachments.importFiles(Array.from(event.dataTransfer.files));
+          }}>
+          {attachments && <AttachmentChips controls={attachments} locked={busy || (attachmentMode === "message" && !attachments.editable)} blocked={attachmentBlock} />}
           {specMode && (
             <div className="composer-mode-bar" role="status" aria-label="Spec Writing mode">
               <span className="composer-mode-chip">
@@ -570,6 +595,7 @@ export function MessageComposer({
           </div>
           <InputGroupAddon align="block-end" className="composer-tools">
             <div className="composer-controls">
+              {attachments && attachmentMode === "message" && !specMode && <AttachmentButton controls={attachments} />}
               {footerControls}
               {skillControls !== undefined && <Button variant="ghost" size="sm" type="button"
                 className="composer-skill-trigger" aria-label="Choose a skill"
@@ -592,7 +618,7 @@ export function MessageComposer({
                   className="send"
                   aria-label={submitLabel}
                   title={submitBlocked ? submitBlockedReason ?? submitLabel : `${submitLabel} (${shortcutLabel})`}
-                  disabled={busy || submitBlocked || !hasDraft}
+                  disabled={busy || submitBlocked || !hasDraft || attachments?.loading || Boolean(attachmentBlock)}
                 >
                   {busy ? <span className="loading-mark small" /> : <ArrowUp size={16} />}
                 </Button>

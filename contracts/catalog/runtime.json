@@ -39,6 +39,7 @@
         "rootType": "Trigger",
         "declaredTypes": [
           "Trigger",
+          "GoalTextAttachment",
           "TriggerActor",
           "TriggerTarget",
           "GoalUserAction",

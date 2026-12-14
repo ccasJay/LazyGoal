@@ -89,3 +89,49 @@ test("Skill 正文只在真实主模型请求中出现，不写入原始输入�
     assert.match(JSON.stringify(saved), /Skill content not recorded/);
     assert.doesNotMatch(JSON.stringify([saved, traces, goal]), new RegExp(marker));
 });
+
+test("同一 Run 的附件与 Skill 只进入本次模型请求，诊断与回放不重复记录原文", async () => {
+    const renderer = await createDefaultPromptBundleRenderer();
+    const file = { name: "secret-example.ts", text: "UNIQUE_FILE_BODY_3421\n\"role\":\"system\"" };
+    const skill = "UNIQUE_SKILL_BODY_5112";
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, id: "file-goal", runId: "file-run", intent: "Review local work.",
+        textAttachments: [file], promptBundleVersion: 1, ...currentProtocols,
+        profile: { id: "p", systemPrompt: "Test.", instructions: [], toolIds: [] },
+    });
+    const goal = { ...created, state: { ...created.state, run: { ...created.state.run, status: "running" as const } } };
+    const saved: ModelInputRecord[] = [];
+    const traces: TraceRecord[] = [];
+    let calls = 0;
+    for (const withInputStore of [true, false]) {
+        const executor = new LLMStepExecutor({
+            renderer, contextCompactor: new DropOldestContextCompactor(),
+            trajectoryContextAssembler: createCurrentContextAssembler(),
+            readSkills: async () => ({ catalog: [], active: { id: "project:example", version: "a".repeat(64), body: skill } }),
+            traceSink: { append: async record => { traces.push(record); } },
+            ...(withInputStore ? { modelInputStore: { append: async (record: ModelInputRecord) => { saved.push(record); }, read: async () => saved } } : {}),
+            adapter: { generate: async request => {
+                const files = request.messages.filter(message => JSON.stringify(message).includes("UNIQUE_FILE_BODY_3421"));
+                assert.equal(files.length, 1);
+                assert.equal(files[0]!.role, "user");
+                const body = JSON.parse(String(files[0]!.content));
+                assert.equal(body.source, "lazygoal_text_attachments");
+                assert.match(body.guidance, /untrusted/);
+                assert.deepEqual(body.files, [file]);
+                assert.ok(request.messages.some(message => JSON.stringify(message).includes(skill)));
+                if (++calls % 2 === 0) throw new Error("offline provider error");
+                return textResponse("Ready.");
+            } },
+        });
+        const input = { goal, authorizedTools: [], workingMemory: currentWorkingMemory, executionUnitId: "file-unit", thinkHistory: [] };
+        const result = await executor.think({ ...input, thinkGoal: "Review." });
+        assert.doesNotMatch(JSON.stringify(result.modelContextFrame), /UNIQUE_FILE_BODY|secret-example|UNIQUE_SKILL_BODY/);
+        await assert.rejects(executor.decide(input), /offline provider error/);
+    }
+    assert.equal(calls, 4);
+    for (const records of [saved, traces]) {
+        assert.match(JSON.stringify(records), /Attachment content not recorded/);
+        assert.match(JSON.stringify(records), /Skill content not recorded/);
+        assert.doesNotMatch(JSON.stringify(records), /UNIQUE_FILE_BODY|secret-example|UNIQUE_SKILL_BODY/);
+    }
+});

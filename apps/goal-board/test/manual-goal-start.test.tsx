@@ -87,7 +87,13 @@ test("首次发送丢失响应时只查原收据；明确未受理才原样重�
 
   const second = board("restored-model");
   post = "lost"; query = "offline";
-  await second.submitDraftMessage("another private fixture", "high", skill);
+  const attachments = [
+    { kind: "upload" as const, name: "private.txt", text: "secret sample" },
+    { kind: "upload" as const, name: "notes.md", text: "second sample" },
+  ];
+  await second.submitDraftMessage("another private fixture", "high", skill, attachments);
+  assert.deepEqual(starts.at(-1)?.textAttachments, attachments);
+  assert.doesNotMatch([...journal.values()][0]!, /another private fixture|secret sample|private\.txt|notes\.md|second sample/);
   const frozen = starts.at(-1)!;
   const reloaded = board(null);
   assert.equal(reloaded.draftStartRecovery?.modelId, "restored-model");
@@ -96,10 +102,12 @@ test("首次发送丢失响应时只查原收据；明确未受理才原样重�
   assert.equal(starts.length, 4);
   query = "missing";
   await reloaded.recoverDraftStart();
-  assert.equal(await reloaded.submitDraftMessage("wrong after reload", "low", null), false);
+  assert.equal(await reloaded.submitDraftMessage("wrong after reload", "low", null, attachments), false);
+  assert.equal(await reloaded.submitDraftMessage("another private fixture", "low", null), false);
+  assert.equal(await reloaded.submitDraftMessage("another private fixture", "low", null, [...attachments].reverse()), false);
   assert.equal(starts.length, 4);
   post = "accepted";
-  assert.equal(await reloaded.submitDraftMessage("another private fixture", "low", null), true);
+  assert.equal(await reloaded.submitDraftMessage("another private fixture", "low", null, attachments), true);
   assert.deepEqual(starts.at(-1), frozen, "刷新后由原配置重建，不采用新草稿的模型、Skill 或推理设置");
 
   post = "500"; query = "pending";

@@ -44,6 +44,7 @@ import type {
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { listRuntimeSkills } from "./skill-catalog";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
+import { resolveTextAttachments, textAttachmentsDigest } from "./text-attachments";
 import { projectGoalExecutionState } from "./project-execution";
 
 const OPENAI_STANDARD_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -340,6 +341,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
 
         if (input.kind === "queue_control" || (input.kind === "message" && input.delivery === "queue")) {
             if (!dependencies.desktopMessageQueue) return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+            if (input.kind === "message" && input.textAttachments?.length) return { ok: false, error: "ATTACHMENT_UNAVAILABLE" };
             if (input.kind === "message" && input.reasoningEffort !== undefined) return { ok: false, error: "INVALID_INPUT" };
             try {
                 const result = await project.submitQueueInput(goalId, input.kind === "queue_control" ? input : {
@@ -551,6 +553,11 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             }
             const replyTo = latestTerminalResponse(goalId, input.runId);
             if (replyTo === undefined) return { ok: false, error: "CONTINUATION_UNAVAILABLE" };
+            const attachmentDigest = textAttachmentsDigest(input.textAttachments);
+            const attachments = await resolveTextAttachments(input.textAttachments, attachmentDigest === undefined ? undefined : {
+                goalId, resolveRoot: project.createReadApiDependencies().goalFileRoot,
+            });
+            if (!attachments.ok) return attachments;
             const trigger: Trigger = {
                 id: input.inputId,
                 name: "Continue goal",
@@ -563,6 +570,8 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                     action: "continue",
                     runId: input.runId,
                     content: input.content,
+                    ...(attachments.attachments === undefined ? {} : { textAttachments: attachments.attachments }),
+                    ...(attachmentDigest === undefined ? {} : { textAttachmentsDigest: attachmentDigest }),
                     ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
                     ...(input.skillSelection === undefined ? {} : { skillSelection: input.skillSelection }),
                 },
@@ -668,6 +677,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             || !("goalId" in stored) || stored.goalId !== goalId
             || stored.payload.purpose !== undefined || stored.payload.runId !== input.runId || stored.payload.content !== input.content
             || stored.payload.reasoningEffort !== input.reasoningEffort
+            || stored.payload.textAttachmentsDigest !== textAttachmentsDigest(input.textAttachments)
             || (stored.payload.skillSelection === null) !== (input.skillSelection === null)
             || stored.payload.skillSelection?.id !== input.skillSelection?.id || stored.payload.skillSelection?.version !== input.skillSelection?.version) {
             return undefined;
@@ -691,9 +701,12 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
 
     // 摘要只包含公开的创建命令。之后移除提供商或更改当前模型，不能改变已受理的收据。
     function createKey(command: BrowserCreateSessionCommand): string {
+        const attachmentDigest = textAttachmentsDigest(command.textAttachments);
         return createHash("sha256").update(canonicalJson({ goalId: command.goalId, intent: command.intent,
             modelId: command.modelId ?? null, name: command.name ?? null, reasoningEffort: command.reasoningEffort ?? null,
-            skillSelection: command.skillSelection ?? null })).digest("hex");
+            skillSelection: command.skillSelection ?? null,
+            ...(attachmentDigest === undefined ? {} : { textAttachments: attachmentDigest }),
+        })).digest("hex");
     }
     async function previousCreate(command: BrowserCreateSessionCommand): Promise<BrowserCreateSessionResult | undefined> {
         const saved = triggers.read(command.inputId);
@@ -741,12 +754,15 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                 : command.reasoningEffort === undefined
                     ? selected
                     : { ...selected, reasoningEffort: command.reasoningEffort };
+            const attachments = await resolveTextAttachments(command.textAttachments);
+            if (!attachments.ok) return attachments;
             try {
                 const goal = await project.createGoal({
                     goalId: command.goalId,
                     requestKey: createKey(command),
                     inputId: command.inputId,
                     intent: command.intent,
+                    ...(attachments.attachments === undefined ? {} : { textAttachments: attachments.attachments }),
                     ...(command.skillSelection === undefined ? {} : { skillSelection: command.skillSelection }),
                     ...(modelSelection === undefined ? {} : { modelSelection }),
                 });

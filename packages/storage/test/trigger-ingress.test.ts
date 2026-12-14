@@ -94,3 +94,16 @@ test("Worker work creation requires an explicit host grant", async () => {
         store.close();
     } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("仅已认证的用户能提交附件，已精简为摘要的续聊收据不可重放", () => {
+    const principal = { role: "user", externalId: "browser", mayCreateGoal: true, goalIds: ["goal-1"] } as const;
+    const receipt = {
+        id: "input", name: "Continue goal", type: "instruction", target: "supervisor", goalId: "goal-1",
+        source: { role: "external", externalId: "browser" }, sentAt: "2026-11-09T00:00:00.000Z", replyTo: "terminal",
+        payload: { action: "continue", runId: "r", content: "review", textAttachmentsDigest: "a".repeat(64) },
+    };
+    const trigger = { ...receipt, payload: { ...receipt.payload, textAttachments: [{ name: "a.txt", text: "example" }] } };
+    assert.deepEqual(validateAuthorizedTrigger(trigger, principal), trigger);
+    assert.throws(() => validateAuthorizedTrigger(trigger, { ...principal, role: "external" }), /authenticated user/);
+    assert.throws(() => validateAuthorizedTrigger(receipt, principal), /Invalid Trigger/);
+});

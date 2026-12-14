@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 本轮附件输入 | 请求构造器把当前 Run 的文本快照作为不可信参考资料，放在独立的 user 消息中。 | [模型请求准备](../README.md) | [源码](../src/prompt.ts) |
 | buildStepRequest | 组装与本次请求绑定的 LLM 请求、契约与 frame。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
 | 阶段临时消息 | Think 历史、目标、发现结果与纠错反馈的来源标记消息。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
 | 请求预算回退 | Warm → 旧 Conversation → Hot 的整体单元回退与检查点切换。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |

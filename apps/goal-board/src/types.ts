@@ -372,6 +372,10 @@ export function errorMessage(error: unknown): string {
       case "INPUT_CONFLICT": return "A request with this identity was already submitted. Reload the board before retrying.";
       case "SPEC_UNAVAILABLE": return "Finish the current Run before starting a Spec Run.";
       case "SPEC_CHECKER_UNAVAILABLE": return "Spec writing is unavailable because the local Python checker could not be started.";
+      case "ATTACHMENT_INVALID": return "Only ordinary UTF-8 text files and code selections are supported.";
+      case "ATTACHMENT_STALE": return "A project file changed. Remove it and attach the current version.";
+      case "ATTACHMENT_UNAVAILABLE": return "An attachment is no longer available in this Goal. Remove it or choose it again.";
+      case "ATTACHMENT_TOO_LARGE": return "Use up to four attachments, 32 KiB in total.";
       case "skill_unavailable":
       case "SKILL_UNAVAILABLE": return "This skill is unavailable or has changed. Choose it again or remove the skill before sending.";
       case "activity_read_failed": return "This Goal's saved Activity could not be read. Its local history may be from an incompatible version.";

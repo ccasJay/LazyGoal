@@ -13,7 +13,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
     module.exports = validate10;
     module.exports.default = validate10;
     var schema12 = { "anyOf": [{ "type": "object", "properties": { "intentId": { "type": "string" }, "status": { "type": "string", "enum": ["accepted", "existing"] }, "result": { "$ref": "#/definitions/BrowserControlIntentResult" } }, "required": ["intentId", "status", "result"], "additionalProperties": false }, { "type": "object", "properties": { "intentId": { "type": "string" }, "status": { "type": "string", "const": "rejected" }, "error": { "type": "string" }, "refresh": { "type": "boolean" }, "actualRevision": { "type": "integer", "maximum": 9007199254740991 } }, "required": ["intentId", "status", "error"], "additionalProperties": false }, { "type": "object", "properties": { "intentId": { "type": "string" }, "status": { "type": "string", "const": "unknown" } }, "required": ["intentId", "status"], "additionalProperties": false }], "description": "\u63A7\u5236\u547D\u4EE4\u7684\u53D7\u7406\u6536\u636E\uFF1B\u53EA\u8868\u8FBE\u53D7\u7406\u7ED3\u679C\uFF0C\u4E0D\u8868\u8FBE Runtime \u4E8B\u5B9E\u3002" };
-    var schema14 = { "anyOf": [{ "type": "object", "properties": { "ok": { "type": "boolean", "const": true }, "existing": { "type": "boolean" }, "goalId": { "type": "string", "pattern": "\\S" }, "runId": { "type": "string", "pattern": "\\S" }, "receipt": { "$ref": "#/definitions/BrowserSessionInputReceipt" } }, "required": ["ok", "existing", "goalId", "runId", "receipt"], "additionalProperties": false }, { "type": "object", "properties": { "ok": { "type": "boolean", "const": false }, "error": { "type": "string", "enum": ["goal_id_conflict", "input_conflict", "goal_busy", "model_not_selectable", "reasoning_effort_unsupported", "model_catalog_unavailable", "profile_not_found", "invalid_goal_input", "goal_unreadable", "service_shutting_down", "execution_unavailable", "skill_unavailable", "create_failed"] } }, "required": ["ok", "error"], "additionalProperties": false }], "description": "\u521B\u5EFA Session \u7684 wire \u7ED3\u679C\u3002" };
+    var schema18 = { "type": "string", "enum": ["ATTACHMENT_INVALID", "ATTACHMENT_TOO_LARGE", "ATTACHMENT_STALE", "ATTACHMENT_UNAVAILABLE"], "description": "\u9644\u4EF6\u53D7\u7406\u9519\u8BEF\uFF0C\u4E0D\u643A\u5E26\u5BBF\u4E3B\u8DEF\u5F84\u6216\u6587\u4EF6\u6B63\u6587\u3002" };
     var pattern0 = new RegExp("\\S", "u");
     var schema15 = { "type": "object", "properties": { "goalId": { "type": "string", "pattern": "\\S" }, "inputId": { "type": "string", "pattern": "\\S" }, "kind": { "$ref": "#/definitions/BrowserSessionInputKind" }, "sequence": { "type": "integer", "maximum": 9007199254740991, "minimum": 1 }, "status": { "$ref": "#/definitions/BrowserSessionInputStatus" }, "rejection": { "type": "string", "enum": ["RUN_NOT_FOUND", "RUN_NOT_RUNNING", "INTERRUPT_CONFLICT"], "description": "\u4EC5\u8868\u793A\u5DF2\u53D7\u7406\u4E2D\u65AD\u7684\u660E\u786E\u62D2\u7EDD\uFF0C\u4E0D\u7528\u4E8E\u8D85\u65F6\u6216\u8BFB\u53D6\u5931\u8D25\u3002" }, "admittedAtRevision": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 }, "targetRunId": { "type": "string", "pattern": "\\S" }, "appliedRunId": { "type": "string", "pattern": "\\S" }, "messageIndex": { "type": "integer", "maximum": 9007199254740991, "minimum": 0 } }, "required": ["goalId", "inputId", "kind", "sequence", "status", "admittedAtRevision"], "additionalProperties": false, "description": "\u4E00\u6761\u5DF2\u6301\u4E45\u5316\u8F93\u5165\u7684\u6536\u636E\u6295\u5F71\u3002" };
     var schema16 = { "type": "string", "enum": ["message", "spec", "steer", "interrupt", "respond", "resume", "retry", "queue_control", "compact"], "description": "\u4F1A\u8BDD\u8F93\u5165\u79CD\u7C7B\u3002" };
@@ -558,8 +558,11 @@ var require_BrowserControlReceipt_validator = __commonJS({
           }
           if (data.error !== void 0) {
             let data6 = data.error;
+            const _errs19 = errors;
+            let valid3 = false;
+            const _errs20 = errors;
             if (typeof data6 !== "string") {
-              const err19 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              const err19 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/0/type", keyword: "type", params: { type: "string" }, message: "must be string" };
               if (vErrors === null) {
                 vErrors = [err19];
               } else {
@@ -567,8 +570,8 @@ var require_BrowserControlReceipt_validator = __commonJS({
               }
               errors++;
             }
-            if (!(data6 === "goal_id_conflict" || data6 === "input_conflict" || data6 === "goal_busy" || data6 === "model_not_selectable" || data6 === "reasoning_effort_unsupported" || data6 === "model_catalog_unavailable" || data6 === "profile_not_found" || data6 === "invalid_goal_input" || data6 === "goal_unreadable" || data6 === "service_shutting_down" || data6 === "execution_unavailable" || data6 === "skill_unavailable" || data6 === "create_failed")) {
-              const err20 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/enum", keyword: "enum", params: { allowedValues: schema14.anyOf[1].properties.error.enum }, message: "must be equal to one of the allowed values" };
+            if ("goal_id_conflict" !== data6) {
+              const err20 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/0/const", keyword: "const", params: { allowedValue: "goal_id_conflict" }, message: "must be equal to constant" };
               if (vErrors === null) {
                 vErrors = [err20];
               } else {
@@ -576,13 +579,332 @@ var require_BrowserControlReceipt_validator = __commonJS({
               }
               errors++;
             }
+            var _valid1 = _errs20 === errors;
+            valid3 = valid3 || _valid1;
+            if (!valid3) {
+              const _errs22 = errors;
+              if (typeof data6 !== "string") {
+                const err21 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/1/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err21];
+                } else {
+                  vErrors.push(err21);
+                }
+                errors++;
+              }
+              if ("input_conflict" !== data6) {
+                const err22 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/1/const", keyword: "const", params: { allowedValue: "input_conflict" }, message: "must be equal to constant" };
+                if (vErrors === null) {
+                  vErrors = [err22];
+                } else {
+                  vErrors.push(err22);
+                }
+                errors++;
+              }
+              var _valid1 = _errs22 === errors;
+              valid3 = valid3 || _valid1;
+              if (!valid3) {
+                const _errs24 = errors;
+                if (typeof data6 !== "string") {
+                  const err23 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/2/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  if (vErrors === null) {
+                    vErrors = [err23];
+                  } else {
+                    vErrors.push(err23);
+                  }
+                  errors++;
+                }
+                if ("goal_busy" !== data6) {
+                  const err24 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/2/const", keyword: "const", params: { allowedValue: "goal_busy" }, message: "must be equal to constant" };
+                  if (vErrors === null) {
+                    vErrors = [err24];
+                  } else {
+                    vErrors.push(err24);
+                  }
+                  errors++;
+                }
+                var _valid1 = _errs24 === errors;
+                valid3 = valid3 || _valid1;
+                if (!valid3) {
+                  const _errs26 = errors;
+                  if (typeof data6 !== "string") {
+                    const err25 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/3/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err25];
+                    } else {
+                      vErrors.push(err25);
+                    }
+                    errors++;
+                  }
+                  if ("model_not_selectable" !== data6) {
+                    const err26 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/3/const", keyword: "const", params: { allowedValue: "model_not_selectable" }, message: "must be equal to constant" };
+                    if (vErrors === null) {
+                      vErrors = [err26];
+                    } else {
+                      vErrors.push(err26);
+                    }
+                    errors++;
+                  }
+                  var _valid1 = _errs26 === errors;
+                  valid3 = valid3 || _valid1;
+                  if (!valid3) {
+                    const _errs28 = errors;
+                    if (typeof data6 !== "string") {
+                      const err27 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/4/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                      if (vErrors === null) {
+                        vErrors = [err27];
+                      } else {
+                        vErrors.push(err27);
+                      }
+                      errors++;
+                    }
+                    if ("reasoning_effort_unsupported" !== data6) {
+                      const err28 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/4/const", keyword: "const", params: { allowedValue: "reasoning_effort_unsupported" }, message: "must be equal to constant" };
+                      if (vErrors === null) {
+                        vErrors = [err28];
+                      } else {
+                        vErrors.push(err28);
+                      }
+                      errors++;
+                    }
+                    var _valid1 = _errs28 === errors;
+                    valid3 = valid3 || _valid1;
+                    if (!valid3) {
+                      const _errs30 = errors;
+                      if (typeof data6 !== "string") {
+                        const err29 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/5/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (vErrors === null) {
+                          vErrors = [err29];
+                        } else {
+                          vErrors.push(err29);
+                        }
+                        errors++;
+                      }
+                      if ("model_catalog_unavailable" !== data6) {
+                        const err30 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/5/const", keyword: "const", params: { allowedValue: "model_catalog_unavailable" }, message: "must be equal to constant" };
+                        if (vErrors === null) {
+                          vErrors = [err30];
+                        } else {
+                          vErrors.push(err30);
+                        }
+                        errors++;
+                      }
+                      var _valid1 = _errs30 === errors;
+                      valid3 = valid3 || _valid1;
+                      if (!valid3) {
+                        const _errs32 = errors;
+                        if (typeof data6 !== "string") {
+                          const err31 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/6/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                          if (vErrors === null) {
+                            vErrors = [err31];
+                          } else {
+                            vErrors.push(err31);
+                          }
+                          errors++;
+                        }
+                        if ("profile_not_found" !== data6) {
+                          const err32 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/6/const", keyword: "const", params: { allowedValue: "profile_not_found" }, message: "must be equal to constant" };
+                          if (vErrors === null) {
+                            vErrors = [err32];
+                          } else {
+                            vErrors.push(err32);
+                          }
+                          errors++;
+                        }
+                        var _valid1 = _errs32 === errors;
+                        valid3 = valid3 || _valid1;
+                        if (!valid3) {
+                          const _errs34 = errors;
+                          if (typeof data6 !== "string") {
+                            const err33 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/7/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                            if (vErrors === null) {
+                              vErrors = [err33];
+                            } else {
+                              vErrors.push(err33);
+                            }
+                            errors++;
+                          }
+                          if ("invalid_goal_input" !== data6) {
+                            const err34 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/7/const", keyword: "const", params: { allowedValue: "invalid_goal_input" }, message: "must be equal to constant" };
+                            if (vErrors === null) {
+                              vErrors = [err34];
+                            } else {
+                              vErrors.push(err34);
+                            }
+                            errors++;
+                          }
+                          var _valid1 = _errs34 === errors;
+                          valid3 = valid3 || _valid1;
+                          if (!valid3) {
+                            const _errs36 = errors;
+                            if (typeof data6 !== "string") {
+                              const err35 = { instancePath: instancePath + "/error", schemaPath: "#/definitions/BrowserTextAttachmentError/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                              if (vErrors === null) {
+                                vErrors = [err35];
+                              } else {
+                                vErrors.push(err35);
+                              }
+                              errors++;
+                            }
+                            if (!(data6 === "ATTACHMENT_INVALID" || data6 === "ATTACHMENT_TOO_LARGE" || data6 === "ATTACHMENT_STALE" || data6 === "ATTACHMENT_UNAVAILABLE")) {
+                              const err36 = { instancePath: instancePath + "/error", schemaPath: "#/definitions/BrowserTextAttachmentError/enum", keyword: "enum", params: { allowedValues: schema18.enum }, message: "must be equal to one of the allowed values" };
+                              if (vErrors === null) {
+                                vErrors = [err36];
+                              } else {
+                                vErrors.push(err36);
+                              }
+                              errors++;
+                            }
+                            var _valid1 = _errs36 === errors;
+                            valid3 = valid3 || _valid1;
+                            if (!valid3) {
+                              const _errs39 = errors;
+                              if (typeof data6 !== "string") {
+                                const err37 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/9/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                if (vErrors === null) {
+                                  vErrors = [err37];
+                                } else {
+                                  vErrors.push(err37);
+                                }
+                                errors++;
+                              }
+                              if ("goal_unreadable" !== data6) {
+                                const err38 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/9/const", keyword: "const", params: { allowedValue: "goal_unreadable" }, message: "must be equal to constant" };
+                                if (vErrors === null) {
+                                  vErrors = [err38];
+                                } else {
+                                  vErrors.push(err38);
+                                }
+                                errors++;
+                              }
+                              var _valid1 = _errs39 === errors;
+                              valid3 = valid3 || _valid1;
+                              if (!valid3) {
+                                const _errs41 = errors;
+                                if (typeof data6 !== "string") {
+                                  const err39 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/10/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                  if (vErrors === null) {
+                                    vErrors = [err39];
+                                  } else {
+                                    vErrors.push(err39);
+                                  }
+                                  errors++;
+                                }
+                                if ("service_shutting_down" !== data6) {
+                                  const err40 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/10/const", keyword: "const", params: { allowedValue: "service_shutting_down" }, message: "must be equal to constant" };
+                                  if (vErrors === null) {
+                                    vErrors = [err40];
+                                  } else {
+                                    vErrors.push(err40);
+                                  }
+                                  errors++;
+                                }
+                                var _valid1 = _errs41 === errors;
+                                valid3 = valid3 || _valid1;
+                                if (!valid3) {
+                                  const _errs43 = errors;
+                                  if (typeof data6 !== "string") {
+                                    const err41 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/11/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                    if (vErrors === null) {
+                                      vErrors = [err41];
+                                    } else {
+                                      vErrors.push(err41);
+                                    }
+                                    errors++;
+                                  }
+                                  if ("execution_unavailable" !== data6) {
+                                    const err42 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/11/const", keyword: "const", params: { allowedValue: "execution_unavailable" }, message: "must be equal to constant" };
+                                    if (vErrors === null) {
+                                      vErrors = [err42];
+                                    } else {
+                                      vErrors.push(err42);
+                                    }
+                                    errors++;
+                                  }
+                                  var _valid1 = _errs43 === errors;
+                                  valid3 = valid3 || _valid1;
+                                  if (!valid3) {
+                                    const _errs45 = errors;
+                                    if (typeof data6 !== "string") {
+                                      const err43 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/12/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                      if (vErrors === null) {
+                                        vErrors = [err43];
+                                      } else {
+                                        vErrors.push(err43);
+                                      }
+                                      errors++;
+                                    }
+                                    if ("skill_unavailable" !== data6) {
+                                      const err44 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/12/const", keyword: "const", params: { allowedValue: "skill_unavailable" }, message: "must be equal to constant" };
+                                      if (vErrors === null) {
+                                        vErrors = [err44];
+                                      } else {
+                                        vErrors.push(err44);
+                                      }
+                                      errors++;
+                                    }
+                                    var _valid1 = _errs45 === errors;
+                                    valid3 = valid3 || _valid1;
+                                    if (!valid3) {
+                                      const _errs47 = errors;
+                                      if (typeof data6 !== "string") {
+                                        const err45 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/13/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        if (vErrors === null) {
+                                          vErrors = [err45];
+                                        } else {
+                                          vErrors.push(err45);
+                                        }
+                                        errors++;
+                                      }
+                                      if ("create_failed" !== data6) {
+                                        const err46 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf/13/const", keyword: "const", params: { allowedValue: "create_failed" }, message: "must be equal to constant" };
+                                        if (vErrors === null) {
+                                          vErrors = [err46];
+                                        } else {
+                                          vErrors.push(err46);
+                                        }
+                                        errors++;
+                                      }
+                                      var _valid1 = _errs47 === errors;
+                                      valid3 = valid3 || _valid1;
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            if (!valid3) {
+              const err47 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+              if (vErrors === null) {
+                vErrors = [err47];
+              } else {
+                vErrors.push(err47);
+              }
+              errors++;
+            } else {
+              errors = _errs19;
+              if (vErrors !== null) {
+                if (_errs19) {
+                  vErrors.length = _errs19;
+                } else {
+                  vErrors = null;
+                }
+              }
+            }
           }
         } else {
-          const err21 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+          const err48 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
           if (vErrors === null) {
-            vErrors = [err21];
+            vErrors = [err48];
           } else {
-            vErrors.push(err21);
+            vErrors.push(err48);
           }
           errors++;
         }
@@ -590,11 +912,11 @@ var require_BrowserControlReceipt_validator = __commonJS({
         valid0 = valid0 || _valid0;
       }
       if (!valid0) {
-        const err22 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+        const err49 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
         if (vErrors === null) {
-          vErrors = [err22];
+          vErrors = [err49];
         } else {
-          vErrors.push(err22);
+          vErrors.push(err49);
         }
         errors++;
       } else {
@@ -610,7 +932,743 @@ var require_BrowserControlReceipt_validator = __commonJS({
       validate13.errors = vErrors;
       return errors === 0;
     }
-    var schema19 = { "type": "string", "enum": ["SKILL_UNAVAILABLE", "INVALID_INPUT", "SPEC_UNAVAILABLE", "SPEC_CHECKER_UNAVAILABLE", "model_selection_required", "reasoning_effort_unsupported", "INPUT_CONFLICT", "INPUT_NOT_FOUND", "GOAL_NOT_FOUND", "BUSY", "STEER_CONFLICT", "INTERRUPT_CONFLICT", "STALE_REVISION", "INTERACTION_MISMATCH", "INTERACTION_REQUIRED", "QUEUE_PAUSED", "RUN_NOT_RESUMABLE", "QUEUE_FULL", "QUEUE_TEXT_TOO_LARGE", "TEXT_TOO_LARGE", "QUEUE_NOT_PAUSED", "QUEUE_REVISION_MISMATCH", "QUEUED_MESSAGE_NOT_FOUND", "RUN_NOT_FOUND", "RUN_NOT_RUNNING", "CONTINUATION_UNAVAILABLE", "RUN_CONTROL_UNAVAILABLE", "CONTEXT_COMPACTION_UNAVAILABLE", "input_admission_failed", "session_unavailable"], "description": "\u8F93\u5165\u53D7\u7406\u4E0E\u67E5\u8BE2\u7684\u7A33\u5B9A wire \u62D2\u7EDD\u4EE3\u7801\u3002" };
+    function validate19(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+      let vErrors = null;
+      let errors = 0;
+      const _errs0 = errors;
+      let valid0 = false;
+      const _errs1 = errors;
+      if (typeof data !== "string") {
+        const err0 = { instancePath, schemaPath: "#/definitions/BrowserTextAttachmentError/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err0];
+        } else {
+          vErrors.push(err0);
+        }
+        errors++;
+      }
+      if (!(data === "ATTACHMENT_INVALID" || data === "ATTACHMENT_TOO_LARGE" || data === "ATTACHMENT_STALE" || data === "ATTACHMENT_UNAVAILABLE")) {
+        const err1 = { instancePath, schemaPath: "#/definitions/BrowserTextAttachmentError/enum", keyword: "enum", params: { allowedValues: schema18.enum }, message: "must be equal to one of the allowed values" };
+        if (vErrors === null) {
+          vErrors = [err1];
+        } else {
+          vErrors.push(err1);
+        }
+        errors++;
+      }
+      var _valid0 = _errs1 === errors;
+      valid0 = valid0 || _valid0;
+      if (!valid0) {
+        const _errs4 = errors;
+        if (typeof data !== "string") {
+          const err2 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+          if (vErrors === null) {
+            vErrors = [err2];
+          } else {
+            vErrors.push(err2);
+          }
+          errors++;
+        }
+        if ("SKILL_UNAVAILABLE" !== data) {
+          const err3 = { instancePath, schemaPath: "#/anyOf/1/const", keyword: "const", params: { allowedValue: "SKILL_UNAVAILABLE" }, message: "must be equal to constant" };
+          if (vErrors === null) {
+            vErrors = [err3];
+          } else {
+            vErrors.push(err3);
+          }
+          errors++;
+        }
+        var _valid0 = _errs4 === errors;
+        valid0 = valid0 || _valid0;
+        if (!valid0) {
+          const _errs6 = errors;
+          if (typeof data !== "string") {
+            const err4 = { instancePath, schemaPath: "#/anyOf/2/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err4];
+            } else {
+              vErrors.push(err4);
+            }
+            errors++;
+          }
+          if ("INVALID_INPUT" !== data) {
+            const err5 = { instancePath, schemaPath: "#/anyOf/2/const", keyword: "const", params: { allowedValue: "INVALID_INPUT" }, message: "must be equal to constant" };
+            if (vErrors === null) {
+              vErrors = [err5];
+            } else {
+              vErrors.push(err5);
+            }
+            errors++;
+          }
+          var _valid0 = _errs6 === errors;
+          valid0 = valid0 || _valid0;
+          if (!valid0) {
+            const _errs8 = errors;
+            if (typeof data !== "string") {
+              const err6 = { instancePath, schemaPath: "#/anyOf/3/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+              if (vErrors === null) {
+                vErrors = [err6];
+              } else {
+                vErrors.push(err6);
+              }
+              errors++;
+            }
+            if ("SPEC_UNAVAILABLE" !== data) {
+              const err7 = { instancePath, schemaPath: "#/anyOf/3/const", keyword: "const", params: { allowedValue: "SPEC_UNAVAILABLE" }, message: "must be equal to constant" };
+              if (vErrors === null) {
+                vErrors = [err7];
+              } else {
+                vErrors.push(err7);
+              }
+              errors++;
+            }
+            var _valid0 = _errs8 === errors;
+            valid0 = valid0 || _valid0;
+            if (!valid0) {
+              const _errs10 = errors;
+              if (typeof data !== "string") {
+                const err8 = { instancePath, schemaPath: "#/anyOf/4/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err8];
+                } else {
+                  vErrors.push(err8);
+                }
+                errors++;
+              }
+              if ("SPEC_CHECKER_UNAVAILABLE" !== data) {
+                const err9 = { instancePath, schemaPath: "#/anyOf/4/const", keyword: "const", params: { allowedValue: "SPEC_CHECKER_UNAVAILABLE" }, message: "must be equal to constant" };
+                if (vErrors === null) {
+                  vErrors = [err9];
+                } else {
+                  vErrors.push(err9);
+                }
+                errors++;
+              }
+              var _valid0 = _errs10 === errors;
+              valid0 = valid0 || _valid0;
+              if (!valid0) {
+                const _errs12 = errors;
+                if (typeof data !== "string") {
+                  const err10 = { instancePath, schemaPath: "#/anyOf/5/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  if (vErrors === null) {
+                    vErrors = [err10];
+                  } else {
+                    vErrors.push(err10);
+                  }
+                  errors++;
+                }
+                if ("model_selection_required" !== data) {
+                  const err11 = { instancePath, schemaPath: "#/anyOf/5/const", keyword: "const", params: { allowedValue: "model_selection_required" }, message: "must be equal to constant" };
+                  if (vErrors === null) {
+                    vErrors = [err11];
+                  } else {
+                    vErrors.push(err11);
+                  }
+                  errors++;
+                }
+                var _valid0 = _errs12 === errors;
+                valid0 = valid0 || _valid0;
+                if (!valid0) {
+                  const _errs14 = errors;
+                  if (typeof data !== "string") {
+                    const err12 = { instancePath, schemaPath: "#/anyOf/6/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    if (vErrors === null) {
+                      vErrors = [err12];
+                    } else {
+                      vErrors.push(err12);
+                    }
+                    errors++;
+                  }
+                  if ("reasoning_effort_unsupported" !== data) {
+                    const err13 = { instancePath, schemaPath: "#/anyOf/6/const", keyword: "const", params: { allowedValue: "reasoning_effort_unsupported" }, message: "must be equal to constant" };
+                    if (vErrors === null) {
+                      vErrors = [err13];
+                    } else {
+                      vErrors.push(err13);
+                    }
+                    errors++;
+                  }
+                  var _valid0 = _errs14 === errors;
+                  valid0 = valid0 || _valid0;
+                  if (!valid0) {
+                    const _errs16 = errors;
+                    if (typeof data !== "string") {
+                      const err14 = { instancePath, schemaPath: "#/anyOf/7/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                      if (vErrors === null) {
+                        vErrors = [err14];
+                      } else {
+                        vErrors.push(err14);
+                      }
+                      errors++;
+                    }
+                    if ("INPUT_CONFLICT" !== data) {
+                      const err15 = { instancePath, schemaPath: "#/anyOf/7/const", keyword: "const", params: { allowedValue: "INPUT_CONFLICT" }, message: "must be equal to constant" };
+                      if (vErrors === null) {
+                        vErrors = [err15];
+                      } else {
+                        vErrors.push(err15);
+                      }
+                      errors++;
+                    }
+                    var _valid0 = _errs16 === errors;
+                    valid0 = valid0 || _valid0;
+                    if (!valid0) {
+                      const _errs18 = errors;
+                      if (typeof data !== "string") {
+                        const err16 = { instancePath, schemaPath: "#/anyOf/8/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (vErrors === null) {
+                          vErrors = [err16];
+                        } else {
+                          vErrors.push(err16);
+                        }
+                        errors++;
+                      }
+                      if ("INPUT_NOT_FOUND" !== data) {
+                        const err17 = { instancePath, schemaPath: "#/anyOf/8/const", keyword: "const", params: { allowedValue: "INPUT_NOT_FOUND" }, message: "must be equal to constant" };
+                        if (vErrors === null) {
+                          vErrors = [err17];
+                        } else {
+                          vErrors.push(err17);
+                        }
+                        errors++;
+                      }
+                      var _valid0 = _errs18 === errors;
+                      valid0 = valid0 || _valid0;
+                      if (!valid0) {
+                        const _errs20 = errors;
+                        if (typeof data !== "string") {
+                          const err18 = { instancePath, schemaPath: "#/anyOf/9/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                          if (vErrors === null) {
+                            vErrors = [err18];
+                          } else {
+                            vErrors.push(err18);
+                          }
+                          errors++;
+                        }
+                        if ("GOAL_NOT_FOUND" !== data) {
+                          const err19 = { instancePath, schemaPath: "#/anyOf/9/const", keyword: "const", params: { allowedValue: "GOAL_NOT_FOUND" }, message: "must be equal to constant" };
+                          if (vErrors === null) {
+                            vErrors = [err19];
+                          } else {
+                            vErrors.push(err19);
+                          }
+                          errors++;
+                        }
+                        var _valid0 = _errs20 === errors;
+                        valid0 = valid0 || _valid0;
+                        if (!valid0) {
+                          const _errs22 = errors;
+                          if (typeof data !== "string") {
+                            const err20 = { instancePath, schemaPath: "#/anyOf/10/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                            if (vErrors === null) {
+                              vErrors = [err20];
+                            } else {
+                              vErrors.push(err20);
+                            }
+                            errors++;
+                          }
+                          if ("BUSY" !== data) {
+                            const err21 = { instancePath, schemaPath: "#/anyOf/10/const", keyword: "const", params: { allowedValue: "BUSY" }, message: "must be equal to constant" };
+                            if (vErrors === null) {
+                              vErrors = [err21];
+                            } else {
+                              vErrors.push(err21);
+                            }
+                            errors++;
+                          }
+                          var _valid0 = _errs22 === errors;
+                          valid0 = valid0 || _valid0;
+                          if (!valid0) {
+                            const _errs24 = errors;
+                            if (typeof data !== "string") {
+                              const err22 = { instancePath, schemaPath: "#/anyOf/11/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                              if (vErrors === null) {
+                                vErrors = [err22];
+                              } else {
+                                vErrors.push(err22);
+                              }
+                              errors++;
+                            }
+                            if ("STEER_CONFLICT" !== data) {
+                              const err23 = { instancePath, schemaPath: "#/anyOf/11/const", keyword: "const", params: { allowedValue: "STEER_CONFLICT" }, message: "must be equal to constant" };
+                              if (vErrors === null) {
+                                vErrors = [err23];
+                              } else {
+                                vErrors.push(err23);
+                              }
+                              errors++;
+                            }
+                            var _valid0 = _errs24 === errors;
+                            valid0 = valid0 || _valid0;
+                            if (!valid0) {
+                              const _errs26 = errors;
+                              if (typeof data !== "string") {
+                                const err24 = { instancePath, schemaPath: "#/anyOf/12/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                if (vErrors === null) {
+                                  vErrors = [err24];
+                                } else {
+                                  vErrors.push(err24);
+                                }
+                                errors++;
+                              }
+                              if ("INTERRUPT_CONFLICT" !== data) {
+                                const err25 = { instancePath, schemaPath: "#/anyOf/12/const", keyword: "const", params: { allowedValue: "INTERRUPT_CONFLICT" }, message: "must be equal to constant" };
+                                if (vErrors === null) {
+                                  vErrors = [err25];
+                                } else {
+                                  vErrors.push(err25);
+                                }
+                                errors++;
+                              }
+                              var _valid0 = _errs26 === errors;
+                              valid0 = valid0 || _valid0;
+                              if (!valid0) {
+                                const _errs28 = errors;
+                                if (typeof data !== "string") {
+                                  const err26 = { instancePath, schemaPath: "#/anyOf/13/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                  if (vErrors === null) {
+                                    vErrors = [err26];
+                                  } else {
+                                    vErrors.push(err26);
+                                  }
+                                  errors++;
+                                }
+                                if ("STALE_REVISION" !== data) {
+                                  const err27 = { instancePath, schemaPath: "#/anyOf/13/const", keyword: "const", params: { allowedValue: "STALE_REVISION" }, message: "must be equal to constant" };
+                                  if (vErrors === null) {
+                                    vErrors = [err27];
+                                  } else {
+                                    vErrors.push(err27);
+                                  }
+                                  errors++;
+                                }
+                                var _valid0 = _errs28 === errors;
+                                valid0 = valid0 || _valid0;
+                                if (!valid0) {
+                                  const _errs30 = errors;
+                                  if (typeof data !== "string") {
+                                    const err28 = { instancePath, schemaPath: "#/anyOf/14/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                    if (vErrors === null) {
+                                      vErrors = [err28];
+                                    } else {
+                                      vErrors.push(err28);
+                                    }
+                                    errors++;
+                                  }
+                                  if ("INTERACTION_MISMATCH" !== data) {
+                                    const err29 = { instancePath, schemaPath: "#/anyOf/14/const", keyword: "const", params: { allowedValue: "INTERACTION_MISMATCH" }, message: "must be equal to constant" };
+                                    if (vErrors === null) {
+                                      vErrors = [err29];
+                                    } else {
+                                      vErrors.push(err29);
+                                    }
+                                    errors++;
+                                  }
+                                  var _valid0 = _errs30 === errors;
+                                  valid0 = valid0 || _valid0;
+                                  if (!valid0) {
+                                    const _errs32 = errors;
+                                    if (typeof data !== "string") {
+                                      const err30 = { instancePath, schemaPath: "#/anyOf/15/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                      if (vErrors === null) {
+                                        vErrors = [err30];
+                                      } else {
+                                        vErrors.push(err30);
+                                      }
+                                      errors++;
+                                    }
+                                    if ("INTERACTION_REQUIRED" !== data) {
+                                      const err31 = { instancePath, schemaPath: "#/anyOf/15/const", keyword: "const", params: { allowedValue: "INTERACTION_REQUIRED" }, message: "must be equal to constant" };
+                                      if (vErrors === null) {
+                                        vErrors = [err31];
+                                      } else {
+                                        vErrors.push(err31);
+                                      }
+                                      errors++;
+                                    }
+                                    var _valid0 = _errs32 === errors;
+                                    valid0 = valid0 || _valid0;
+                                    if (!valid0) {
+                                      const _errs34 = errors;
+                                      if (typeof data !== "string") {
+                                        const err32 = { instancePath, schemaPath: "#/anyOf/16/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        if (vErrors === null) {
+                                          vErrors = [err32];
+                                        } else {
+                                          vErrors.push(err32);
+                                        }
+                                        errors++;
+                                      }
+                                      if ("QUEUE_PAUSED" !== data) {
+                                        const err33 = { instancePath, schemaPath: "#/anyOf/16/const", keyword: "const", params: { allowedValue: "QUEUE_PAUSED" }, message: "must be equal to constant" };
+                                        if (vErrors === null) {
+                                          vErrors = [err33];
+                                        } else {
+                                          vErrors.push(err33);
+                                        }
+                                        errors++;
+                                      }
+                                      var _valid0 = _errs34 === errors;
+                                      valid0 = valid0 || _valid0;
+                                      if (!valid0) {
+                                        const _errs36 = errors;
+                                        if (typeof data !== "string") {
+                                          const err34 = { instancePath, schemaPath: "#/anyOf/17/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          if (vErrors === null) {
+                                            vErrors = [err34];
+                                          } else {
+                                            vErrors.push(err34);
+                                          }
+                                          errors++;
+                                        }
+                                        if ("RUN_NOT_RESUMABLE" !== data) {
+                                          const err35 = { instancePath, schemaPath: "#/anyOf/17/const", keyword: "const", params: { allowedValue: "RUN_NOT_RESUMABLE" }, message: "must be equal to constant" };
+                                          if (vErrors === null) {
+                                            vErrors = [err35];
+                                          } else {
+                                            vErrors.push(err35);
+                                          }
+                                          errors++;
+                                        }
+                                        var _valid0 = _errs36 === errors;
+                                        valid0 = valid0 || _valid0;
+                                        if (!valid0) {
+                                          const _errs38 = errors;
+                                          if (typeof data !== "string") {
+                                            const err36 = { instancePath, schemaPath: "#/anyOf/18/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                            if (vErrors === null) {
+                                              vErrors = [err36];
+                                            } else {
+                                              vErrors.push(err36);
+                                            }
+                                            errors++;
+                                          }
+                                          if ("QUEUE_FULL" !== data) {
+                                            const err37 = { instancePath, schemaPath: "#/anyOf/18/const", keyword: "const", params: { allowedValue: "QUEUE_FULL" }, message: "must be equal to constant" };
+                                            if (vErrors === null) {
+                                              vErrors = [err37];
+                                            } else {
+                                              vErrors.push(err37);
+                                            }
+                                            errors++;
+                                          }
+                                          var _valid0 = _errs38 === errors;
+                                          valid0 = valid0 || _valid0;
+                                          if (!valid0) {
+                                            const _errs40 = errors;
+                                            if (typeof data !== "string") {
+                                              const err38 = { instancePath, schemaPath: "#/anyOf/19/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                              if (vErrors === null) {
+                                                vErrors = [err38];
+                                              } else {
+                                                vErrors.push(err38);
+                                              }
+                                              errors++;
+                                            }
+                                            if ("QUEUE_TEXT_TOO_LARGE" !== data) {
+                                              const err39 = { instancePath, schemaPath: "#/anyOf/19/const", keyword: "const", params: { allowedValue: "QUEUE_TEXT_TOO_LARGE" }, message: "must be equal to constant" };
+                                              if (vErrors === null) {
+                                                vErrors = [err39];
+                                              } else {
+                                                vErrors.push(err39);
+                                              }
+                                              errors++;
+                                            }
+                                            var _valid0 = _errs40 === errors;
+                                            valid0 = valid0 || _valid0;
+                                            if (!valid0) {
+                                              const _errs42 = errors;
+                                              if (typeof data !== "string") {
+                                                const err40 = { instancePath, schemaPath: "#/anyOf/20/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err40];
+                                                } else {
+                                                  vErrors.push(err40);
+                                                }
+                                                errors++;
+                                              }
+                                              if ("TEXT_TOO_LARGE" !== data) {
+                                                const err41 = { instancePath, schemaPath: "#/anyOf/20/const", keyword: "const", params: { allowedValue: "TEXT_TOO_LARGE" }, message: "must be equal to constant" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err41];
+                                                } else {
+                                                  vErrors.push(err41);
+                                                }
+                                                errors++;
+                                              }
+                                              var _valid0 = _errs42 === errors;
+                                              valid0 = valid0 || _valid0;
+                                              if (!valid0) {
+                                                const _errs44 = errors;
+                                                if (typeof data !== "string") {
+                                                  const err42 = { instancePath, schemaPath: "#/anyOf/21/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                  if (vErrors === null) {
+                                                    vErrors = [err42];
+                                                  } else {
+                                                    vErrors.push(err42);
+                                                  }
+                                                  errors++;
+                                                }
+                                                if ("QUEUE_NOT_PAUSED" !== data) {
+                                                  const err43 = { instancePath, schemaPath: "#/anyOf/21/const", keyword: "const", params: { allowedValue: "QUEUE_NOT_PAUSED" }, message: "must be equal to constant" };
+                                                  if (vErrors === null) {
+                                                    vErrors = [err43];
+                                                  } else {
+                                                    vErrors.push(err43);
+                                                  }
+                                                  errors++;
+                                                }
+                                                var _valid0 = _errs44 === errors;
+                                                valid0 = valid0 || _valid0;
+                                                if (!valid0) {
+                                                  const _errs46 = errors;
+                                                  if (typeof data !== "string") {
+                                                    const err44 = { instancePath, schemaPath: "#/anyOf/22/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                    if (vErrors === null) {
+                                                      vErrors = [err44];
+                                                    } else {
+                                                      vErrors.push(err44);
+                                                    }
+                                                    errors++;
+                                                  }
+                                                  if ("QUEUE_REVISION_MISMATCH" !== data) {
+                                                    const err45 = { instancePath, schemaPath: "#/anyOf/22/const", keyword: "const", params: { allowedValue: "QUEUE_REVISION_MISMATCH" }, message: "must be equal to constant" };
+                                                    if (vErrors === null) {
+                                                      vErrors = [err45];
+                                                    } else {
+                                                      vErrors.push(err45);
+                                                    }
+                                                    errors++;
+                                                  }
+                                                  var _valid0 = _errs46 === errors;
+                                                  valid0 = valid0 || _valid0;
+                                                  if (!valid0) {
+                                                    const _errs48 = errors;
+                                                    if (typeof data !== "string") {
+                                                      const err46 = { instancePath, schemaPath: "#/anyOf/23/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                      if (vErrors === null) {
+                                                        vErrors = [err46];
+                                                      } else {
+                                                        vErrors.push(err46);
+                                                      }
+                                                      errors++;
+                                                    }
+                                                    if ("QUEUED_MESSAGE_NOT_FOUND" !== data) {
+                                                      const err47 = { instancePath, schemaPath: "#/anyOf/23/const", keyword: "const", params: { allowedValue: "QUEUED_MESSAGE_NOT_FOUND" }, message: "must be equal to constant" };
+                                                      if (vErrors === null) {
+                                                        vErrors = [err47];
+                                                      } else {
+                                                        vErrors.push(err47);
+                                                      }
+                                                      errors++;
+                                                    }
+                                                    var _valid0 = _errs48 === errors;
+                                                    valid0 = valid0 || _valid0;
+                                                    if (!valid0) {
+                                                      const _errs50 = errors;
+                                                      if (typeof data !== "string") {
+                                                        const err48 = { instancePath, schemaPath: "#/anyOf/24/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                        if (vErrors === null) {
+                                                          vErrors = [err48];
+                                                        } else {
+                                                          vErrors.push(err48);
+                                                        }
+                                                        errors++;
+                                                      }
+                                                      if ("RUN_NOT_FOUND" !== data) {
+                                                        const err49 = { instancePath, schemaPath: "#/anyOf/24/const", keyword: "const", params: { allowedValue: "RUN_NOT_FOUND" }, message: "must be equal to constant" };
+                                                        if (vErrors === null) {
+                                                          vErrors = [err49];
+                                                        } else {
+                                                          vErrors.push(err49);
+                                                        }
+                                                        errors++;
+                                                      }
+                                                      var _valid0 = _errs50 === errors;
+                                                      valid0 = valid0 || _valid0;
+                                                      if (!valid0) {
+                                                        const _errs52 = errors;
+                                                        if (typeof data !== "string") {
+                                                          const err50 = { instancePath, schemaPath: "#/anyOf/25/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                          if (vErrors === null) {
+                                                            vErrors = [err50];
+                                                          } else {
+                                                            vErrors.push(err50);
+                                                          }
+                                                          errors++;
+                                                        }
+                                                        if ("RUN_NOT_RUNNING" !== data) {
+                                                          const err51 = { instancePath, schemaPath: "#/anyOf/25/const", keyword: "const", params: { allowedValue: "RUN_NOT_RUNNING" }, message: "must be equal to constant" };
+                                                          if (vErrors === null) {
+                                                            vErrors = [err51];
+                                                          } else {
+                                                            vErrors.push(err51);
+                                                          }
+                                                          errors++;
+                                                        }
+                                                        var _valid0 = _errs52 === errors;
+                                                        valid0 = valid0 || _valid0;
+                                                        if (!valid0) {
+                                                          const _errs54 = errors;
+                                                          if (typeof data !== "string") {
+                                                            const err52 = { instancePath, schemaPath: "#/anyOf/26/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                            if (vErrors === null) {
+                                                              vErrors = [err52];
+                                                            } else {
+                                                              vErrors.push(err52);
+                                                            }
+                                                            errors++;
+                                                          }
+                                                          if ("CONTINUATION_UNAVAILABLE" !== data) {
+                                                            const err53 = { instancePath, schemaPath: "#/anyOf/26/const", keyword: "const", params: { allowedValue: "CONTINUATION_UNAVAILABLE" }, message: "must be equal to constant" };
+                                                            if (vErrors === null) {
+                                                              vErrors = [err53];
+                                                            } else {
+                                                              vErrors.push(err53);
+                                                            }
+                                                            errors++;
+                                                          }
+                                                          var _valid0 = _errs54 === errors;
+                                                          valid0 = valid0 || _valid0;
+                                                          if (!valid0) {
+                                                            const _errs56 = errors;
+                                                            if (typeof data !== "string") {
+                                                              const err54 = { instancePath, schemaPath: "#/anyOf/27/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                              if (vErrors === null) {
+                                                                vErrors = [err54];
+                                                              } else {
+                                                                vErrors.push(err54);
+                                                              }
+                                                              errors++;
+                                                            }
+                                                            if ("RUN_CONTROL_UNAVAILABLE" !== data) {
+                                                              const err55 = { instancePath, schemaPath: "#/anyOf/27/const", keyword: "const", params: { allowedValue: "RUN_CONTROL_UNAVAILABLE" }, message: "must be equal to constant" };
+                                                              if (vErrors === null) {
+                                                                vErrors = [err55];
+                                                              } else {
+                                                                vErrors.push(err55);
+                                                              }
+                                                              errors++;
+                                                            }
+                                                            var _valid0 = _errs56 === errors;
+                                                            valid0 = valid0 || _valid0;
+                                                            if (!valid0) {
+                                                              const _errs58 = errors;
+                                                              if (typeof data !== "string") {
+                                                                const err56 = { instancePath, schemaPath: "#/anyOf/28/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                                if (vErrors === null) {
+                                                                  vErrors = [err56];
+                                                                } else {
+                                                                  vErrors.push(err56);
+                                                                }
+                                                                errors++;
+                                                              }
+                                                              if ("CONTEXT_COMPACTION_UNAVAILABLE" !== data) {
+                                                                const err57 = { instancePath, schemaPath: "#/anyOf/28/const", keyword: "const", params: { allowedValue: "CONTEXT_COMPACTION_UNAVAILABLE" }, message: "must be equal to constant" };
+                                                                if (vErrors === null) {
+                                                                  vErrors = [err57];
+                                                                } else {
+                                                                  vErrors.push(err57);
+                                                                }
+                                                                errors++;
+                                                              }
+                                                              var _valid0 = _errs58 === errors;
+                                                              valid0 = valid0 || _valid0;
+                                                              if (!valid0) {
+                                                                const _errs60 = errors;
+                                                                if (typeof data !== "string") {
+                                                                  const err58 = { instancePath, schemaPath: "#/anyOf/29/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                                  if (vErrors === null) {
+                                                                    vErrors = [err58];
+                                                                  } else {
+                                                                    vErrors.push(err58);
+                                                                  }
+                                                                  errors++;
+                                                                }
+                                                                if ("input_admission_failed" !== data) {
+                                                                  const err59 = { instancePath, schemaPath: "#/anyOf/29/const", keyword: "const", params: { allowedValue: "input_admission_failed" }, message: "must be equal to constant" };
+                                                                  if (vErrors === null) {
+                                                                    vErrors = [err59];
+                                                                  } else {
+                                                                    vErrors.push(err59);
+                                                                  }
+                                                                  errors++;
+                                                                }
+                                                                var _valid0 = _errs60 === errors;
+                                                                valid0 = valid0 || _valid0;
+                                                                if (!valid0) {
+                                                                  const _errs62 = errors;
+                                                                  if (typeof data !== "string") {
+                                                                    const err60 = { instancePath, schemaPath: "#/anyOf/30/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                                    if (vErrors === null) {
+                                                                      vErrors = [err60];
+                                                                    } else {
+                                                                      vErrors.push(err60);
+                                                                    }
+                                                                    errors++;
+                                                                  }
+                                                                  if ("session_unavailable" !== data) {
+                                                                    const err61 = { instancePath, schemaPath: "#/anyOf/30/const", keyword: "const", params: { allowedValue: "session_unavailable" }, message: "must be equal to constant" };
+                                                                    if (vErrors === null) {
+                                                                      vErrors = [err61];
+                                                                    } else {
+                                                                      vErrors.push(err61);
+                                                                    }
+                                                                    errors++;
+                                                                  }
+                                                                  var _valid0 = _errs62 === errors;
+                                                                  valid0 = valid0 || _valid0;
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      if (!valid0) {
+        const err62 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+        if (vErrors === null) {
+          vErrors = [err62];
+        } else {
+          vErrors.push(err62);
+        }
+        errors++;
+      } else {
+        errors = _errs0;
+        if (vErrors !== null) {
+          if (_errs0) {
+            vErrors.length = _errs0;
+          } else {
+            vErrors = null;
+          }
+        }
+      }
+      validate19.errors = vErrors;
+      return errors === 0;
+    }
     function validate17(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
@@ -759,32 +1817,17 @@ var require_BrowserControlReceipt_validator = __commonJS({
             }
           }
           if (data.error !== void 0) {
-            let data4 = data.error;
-            if (typeof data4 !== "string") {
-              const err13 = { instancePath: instancePath + "/error", schemaPath: "#/definitions/BrowserSessionInputErrorCode/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-              if (vErrors === null) {
-                vErrors = [err13];
-              } else {
-                vErrors.push(err13);
-              }
-              errors++;
-            }
-            if (!(data4 === "SKILL_UNAVAILABLE" || data4 === "INVALID_INPUT" || data4 === "SPEC_UNAVAILABLE" || data4 === "SPEC_CHECKER_UNAVAILABLE" || data4 === "model_selection_required" || data4 === "reasoning_effort_unsupported" || data4 === "INPUT_CONFLICT" || data4 === "INPUT_NOT_FOUND" || data4 === "GOAL_NOT_FOUND" || data4 === "BUSY" || data4 === "STEER_CONFLICT" || data4 === "INTERRUPT_CONFLICT" || data4 === "STALE_REVISION" || data4 === "INTERACTION_MISMATCH" || data4 === "INTERACTION_REQUIRED" || data4 === "QUEUE_PAUSED" || data4 === "RUN_NOT_RESUMABLE" || data4 === "QUEUE_FULL" || data4 === "QUEUE_TEXT_TOO_LARGE" || data4 === "TEXT_TOO_LARGE" || data4 === "QUEUE_NOT_PAUSED" || data4 === "QUEUE_REVISION_MISMATCH" || data4 === "QUEUED_MESSAGE_NOT_FOUND" || data4 === "RUN_NOT_FOUND" || data4 === "RUN_NOT_RUNNING" || data4 === "CONTINUATION_UNAVAILABLE" || data4 === "RUN_CONTROL_UNAVAILABLE" || data4 === "CONTEXT_COMPACTION_UNAVAILABLE" || data4 === "input_admission_failed" || data4 === "session_unavailable")) {
-              const err14 = { instancePath: instancePath + "/error", schemaPath: "#/definitions/BrowserSessionInputErrorCode/enum", keyword: "enum", params: { allowedValues: schema19.enum }, message: "must be equal to one of the allowed values" };
-              if (vErrors === null) {
-                vErrors = [err14];
-              } else {
-                vErrors.push(err14);
-              }
-              errors++;
+            if (!validate19(data.error, { instancePath: instancePath + "/error", parentData: data, parentDataProperty: "error", rootData })) {
+              vErrors = vErrors === null ? validate19.errors : vErrors.concat(validate19.errors);
+              errors = vErrors.length;
             }
           }
         } else {
-          const err15 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+          const err13 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
           if (vErrors === null) {
-            vErrors = [err15];
+            vErrors = [err13];
           } else {
-            vErrors.push(err15);
+            vErrors.push(err13);
           }
           errors++;
         }
@@ -792,11 +1835,11 @@ var require_BrowserControlReceipt_validator = __commonJS({
         valid0 = valid0 || _valid0;
       }
       if (!valid0) {
-        const err16 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+        const err14 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
         if (vErrors === null) {
-          vErrors = [err16];
+          vErrors = [err14];
         } else {
-          vErrors.push(err16);
+          vErrors.push(err14);
         }
         errors++;
       } else {
@@ -812,8 +1855,8 @@ var require_BrowserControlReceipt_validator = __commonJS({
       validate17.errors = vErrors;
       return errors === 0;
     }
-    var schema20 = { "anyOf": [{ "type": "object", "properties": { "ok": { "type": "boolean", "const": true }, "goalId": { "type": "string", "pattern": "\\S" }, "runId": { "type": "string", "pattern": "\\S" }, "selection": { "$ref": "#/definitions/BrowserModelSelectionCommit" }, "defaultPreference": { "$ref": "#/definitions/BrowserModelPreferenceOutcome", "description": "\u53EA\u5728\u8BF7\u6C42\u4FDD\u5B58\u9ED8\u8BA4\u504F\u597D\u65F6\u62A5\u544A\uFF1B\u6A21\u578B\u5207\u6362\u5DF2\u6210\u529F\u65F6\u4ECD\u53EF\u5355\u72EC\u5931\u8D25\u3002" } }, "required": ["ok", "goalId", "runId", "selection"], "additionalProperties": false }, { "type": "object", "properties": { "ok": { "type": "boolean", "const": false }, "error": { "type": "string", "enum": ["goal_not_found", "stale_run", "stale_revision", "goal_busy", "model_switch_not_allowed", "model_not_selectable", "model_catalog_unavailable", "model_selection_failed", "service_shutting_down"] } }, "required": ["ok", "error"], "additionalProperties": false }], "description": "\u6A21\u578B\u9009\u62E9\u7ED3\u679C\u3002" };
-    function validate20(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema22 = { "anyOf": [{ "type": "object", "properties": { "ok": { "type": "boolean", "const": true }, "goalId": { "type": "string", "pattern": "\\S" }, "runId": { "type": "string", "pattern": "\\S" }, "selection": { "$ref": "#/definitions/BrowserModelSelectionCommit" }, "defaultPreference": { "$ref": "#/definitions/BrowserModelPreferenceOutcome", "description": "\u53EA\u5728\u8BF7\u6C42\u4FDD\u5B58\u9ED8\u8BA4\u504F\u597D\u65F6\u62A5\u544A\uFF1B\u6A21\u578B\u5207\u6362\u5DF2\u6210\u529F\u65F6\u4ECD\u53EF\u5355\u72EC\u5931\u8D25\u3002" } }, "required": ["ok", "goalId", "runId", "selection"], "additionalProperties": false }, { "type": "object", "properties": { "ok": { "type": "boolean", "const": false }, "error": { "type": "string", "enum": ["goal_not_found", "stale_run", "stale_revision", "goal_busy", "model_switch_not_allowed", "model_not_selectable", "model_catalog_unavailable", "model_selection_failed", "service_shutting_down"] } }, "required": ["ok", "error"], "additionalProperties": false }], "description": "\u6A21\u578B\u9009\u62E9\u7ED3\u679C\u3002" };
+    function validate22(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       const _errs0 = errors;
@@ -1248,7 +2291,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
               errors++;
             }
             if (!(data11 === "goal_not_found" || data11 === "stale_run" || data11 === "stale_revision" || data11 === "goal_busy" || data11 === "model_switch_not_allowed" || data11 === "model_not_selectable" || data11 === "model_catalog_unavailable" || data11 === "model_selection_failed" || data11 === "service_shutting_down")) {
-              const err39 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/enum", keyword: "enum", params: { allowedValues: schema20.anyOf[1].properties.error.enum }, message: "must be equal to one of the allowed values" };
+              const err39 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/enum", keyword: "enum", params: { allowedValues: schema22.anyOf[1].properties.error.enum }, message: "must be equal to one of the allowed values" };
               if (vErrors === null) {
                 vErrors = [err39];
               } else {
@@ -1287,12 +2330,12 @@ var require_BrowserControlReceipt_validator = __commonJS({
           }
         }
       }
-      validate20.errors = vErrors;
+      validate22.errors = vErrors;
       return errors === 0;
     }
-    var schema23 = { "anyOf": [{ "type": "object", "properties": { "ok": { "type": "boolean", "const": true }, "profile": { "$ref": "#/definitions/BrowserPermissionProfile" }, "revision": { "type": "integer", "maximum": 9007199254740991 } }, "required": ["ok", "profile", "revision"], "additionalProperties": false }, { "type": "object", "properties": { "ok": { "type": "boolean", "const": false }, "error": { "type": "string", "enum": ["permissions_unavailable", "conflict", "service_shutting_down"] }, "profile": { "$ref": "#/definitions/BrowserPermissionProfile", "description": "\u51B2\u7A81\u65F6\u5F53\u524D\u5DF2\u6301\u4E45\u5316\u7684\u6863\u4F4D\u3002" }, "revision": { "type": "integer", "description": "\u51B2\u7A81\u65F6\u5F53\u524D\u5DF2\u6301\u4E45\u5316\u7684\u7248\u672C\u3002", "maximum": 9007199254740991 } }, "required": ["ok", "error"], "additionalProperties": false }], "description": "\u6743\u9650\u6863\u4F4D\u67E5\u8BE2\u6216\u8BBE\u7F6E\u7ED3\u679C\u3002" };
-    var schema24 = { "type": "object", "properties": { "sandbox": { "type": "string", "enum": ["read-only", "workspace-write", "danger-full-access"] }, "approvals": { "type": "string", "enum": ["on-request", "never"] }, "reviewer": { "type": "string", "enum": ["user", "auto_review"] }, "writableRoots": { "type": "array", "items": { "type": "string" }, "description": "\u5DE5\u4F5C\u533A\u6811\u4E4B\u5916\u989D\u5916\u5141\u8BB8\u8BFB\u5199\u7684\u5DE5\u4F5C\u533A\u5916\u6839\u76EE\u5F55\uFF0C\u5143\u7D20\u4E3A\u7EDD\u5BF9\u8DEF\u5F84\u3002" } }, "required": ["sandbox", "approvals", "reviewer", "writableRoots"], "additionalProperties": false, "description": "\u5DE5\u4F5C\u533A\u6743\u9650\u6863\u4F4D\u7684 wire \u5F62\u72B6\u3002" };
-    function validate22(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema25 = { "anyOf": [{ "type": "object", "properties": { "ok": { "type": "boolean", "const": true }, "profile": { "$ref": "#/definitions/BrowserPermissionProfile" }, "revision": { "type": "integer", "maximum": 9007199254740991 } }, "required": ["ok", "profile", "revision"], "additionalProperties": false }, { "type": "object", "properties": { "ok": { "type": "boolean", "const": false }, "error": { "type": "string", "enum": ["permissions_unavailable", "conflict", "service_shutting_down"] }, "profile": { "$ref": "#/definitions/BrowserPermissionProfile", "description": "\u51B2\u7A81\u65F6\u5F53\u524D\u5DF2\u6301\u4E45\u5316\u7684\u6863\u4F4D\u3002" }, "revision": { "type": "integer", "description": "\u51B2\u7A81\u65F6\u5F53\u524D\u5DF2\u6301\u4E45\u5316\u7684\u7248\u672C\u3002", "maximum": 9007199254740991 } }, "required": ["ok", "error"], "additionalProperties": false }], "description": "\u6743\u9650\u6863\u4F4D\u67E5\u8BE2\u6216\u8BBE\u7F6E\u7ED3\u679C\u3002" };
+    var schema26 = { "type": "object", "properties": { "sandbox": { "type": "string", "enum": ["read-only", "workspace-write", "danger-full-access"] }, "approvals": { "type": "string", "enum": ["on-request", "never"] }, "reviewer": { "type": "string", "enum": ["user", "auto_review"] }, "writableRoots": { "type": "array", "items": { "type": "string" }, "description": "\u5DE5\u4F5C\u533A\u6811\u4E4B\u5916\u989D\u5916\u5141\u8BB8\u8BFB\u5199\u7684\u5DE5\u4F5C\u533A\u5916\u6839\u76EE\u5F55\uFF0C\u5143\u7D20\u4E3A\u7EDD\u5BF9\u8DEF\u5F84\u3002" } }, "required": ["sandbox", "approvals", "reviewer", "writableRoots"], "additionalProperties": false, "description": "\u5DE5\u4F5C\u533A\u6743\u9650\u6863\u4F4D\u7684 wire \u5F62\u72B6\u3002" };
+    function validate24(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       const _errs0 = errors;
@@ -1420,7 +2463,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                 errors++;
               }
               if (!(data2 === "read-only" || data2 === "workspace-write" || data2 === "danger-full-access")) {
-                const err12 = { instancePath: instancePath + "/profile/sandbox", schemaPath: "#/definitions/BrowserPermissionProfile/properties/sandbox/enum", keyword: "enum", params: { allowedValues: schema24.properties.sandbox.enum }, message: "must be equal to one of the allowed values" };
+                const err12 = { instancePath: instancePath + "/profile/sandbox", schemaPath: "#/definitions/BrowserPermissionProfile/properties/sandbox/enum", keyword: "enum", params: { allowedValues: schema26.properties.sandbox.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err12];
                 } else {
@@ -1441,7 +2484,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                 errors++;
               }
               if (!(data3 === "on-request" || data3 === "never")) {
-                const err14 = { instancePath: instancePath + "/profile/approvals", schemaPath: "#/definitions/BrowserPermissionProfile/properties/approvals/enum", keyword: "enum", params: { allowedValues: schema24.properties.approvals.enum }, message: "must be equal to one of the allowed values" };
+                const err14 = { instancePath: instancePath + "/profile/approvals", schemaPath: "#/definitions/BrowserPermissionProfile/properties/approvals/enum", keyword: "enum", params: { allowedValues: schema26.properties.approvals.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err14];
                 } else {
@@ -1462,7 +2505,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                 errors++;
               }
               if (!(data4 === "user" || data4 === "auto_review")) {
-                const err16 = { instancePath: instancePath + "/profile/reviewer", schemaPath: "#/definitions/BrowserPermissionProfile/properties/reviewer/enum", keyword: "enum", params: { allowedValues: schema24.properties.reviewer.enum }, message: "must be equal to one of the allowed values" };
+                const err16 = { instancePath: instancePath + "/profile/reviewer", schemaPath: "#/definitions/BrowserPermissionProfile/properties/reviewer/enum", keyword: "enum", params: { allowedValues: schema26.properties.reviewer.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err16];
                 } else {
@@ -1605,7 +2648,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
               errors++;
             }
             if (!(data9 === "permissions_unavailable" || data9 === "conflict" || data9 === "service_shutting_down")) {
-              const err29 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/enum", keyword: "enum", params: { allowedValues: schema23.anyOf[1].properties.error.enum }, message: "must be equal to one of the allowed values" };
+              const err29 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/enum", keyword: "enum", params: { allowedValues: schema25.anyOf[1].properties.error.enum }, message: "must be equal to one of the allowed values" };
               if (vErrors === null) {
                 vErrors = [err29];
               } else {
@@ -1676,7 +2719,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                   errors++;
                 }
                 if (!(data11 === "read-only" || data11 === "workspace-write" || data11 === "danger-full-access")) {
-                  const err36 = { instancePath: instancePath + "/profile/sandbox", schemaPath: "#/definitions/BrowserPermissionProfile/properties/sandbox/enum", keyword: "enum", params: { allowedValues: schema24.properties.sandbox.enum }, message: "must be equal to one of the allowed values" };
+                  const err36 = { instancePath: instancePath + "/profile/sandbox", schemaPath: "#/definitions/BrowserPermissionProfile/properties/sandbox/enum", keyword: "enum", params: { allowedValues: schema26.properties.sandbox.enum }, message: "must be equal to one of the allowed values" };
                   if (vErrors === null) {
                     vErrors = [err36];
                   } else {
@@ -1697,7 +2740,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                   errors++;
                 }
                 if (!(data12 === "on-request" || data12 === "never")) {
-                  const err38 = { instancePath: instancePath + "/profile/approvals", schemaPath: "#/definitions/BrowserPermissionProfile/properties/approvals/enum", keyword: "enum", params: { allowedValues: schema24.properties.approvals.enum }, message: "must be equal to one of the allowed values" };
+                  const err38 = { instancePath: instancePath + "/profile/approvals", schemaPath: "#/definitions/BrowserPermissionProfile/properties/approvals/enum", keyword: "enum", params: { allowedValues: schema26.properties.approvals.enum }, message: "must be equal to one of the allowed values" };
                   if (vErrors === null) {
                     vErrors = [err38];
                   } else {
@@ -1718,7 +2761,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                   errors++;
                 }
                 if (!(data13 === "user" || data13 === "auto_review")) {
-                  const err40 = { instancePath: instancePath + "/profile/reviewer", schemaPath: "#/definitions/BrowserPermissionProfile/properties/reviewer/enum", keyword: "enum", params: { allowedValues: schema24.properties.reviewer.enum }, message: "must be equal to one of the allowed values" };
+                  const err40 = { instancePath: instancePath + "/profile/reviewer", schemaPath: "#/definitions/BrowserPermissionProfile/properties/reviewer/enum", keyword: "enum", params: { allowedValues: schema26.properties.reviewer.enum }, message: "must be equal to one of the allowed values" };
                   if (vErrors === null) {
                     vErrors = [err40];
                   } else {
@@ -1815,13 +2858,13 @@ var require_BrowserControlReceipt_validator = __commonJS({
           }
         }
       }
-      validate22.errors = vErrors;
+      validate24.errors = vErrors;
       return errors === 0;
     }
-    var schema26 = { "anyOf": [{ "type": "object", "properties": { "ok": { "type": "boolean", "const": true }, "goalId": { "type": "string", "pattern": "\\S" }, "runId": { "type": "string", "pattern": "\\S" }, "exemptions": { "type": "array", "items": { "$ref": "#/definitions/BrowserPermissionExemptionSummary" } } }, "required": ["ok", "goalId", "runId", "exemptions"], "additionalProperties": false }, { "type": "object", "properties": { "ok": { "type": "boolean", "const": false }, "error": { "type": "string", "enum": ["goal_not_found", "stale_run", "permissions_unavailable", "exemption_failed", "service_shutting_down"] } }, "required": ["ok", "error"], "additionalProperties": false }], "description": "\u8FB9\u754C\u8C41\u514D\u67E5\u8BE2\u6216\u64A4\u9500\u7ED3\u679C\u3002" };
-    var schema27 = { "type": "object", "properties": { "id": { "type": "string", "pattern": "\\S" }, "scope": { "type": "string", "enum": ["goal", "workspace"] }, "network": { "type": "string", "enum": ["none", "all_outbound"] }, "extraFiles": { "type": "array", "items": { "$ref": "#/definitions/BrowserPermissionExtraFile" } }, "status": { "type": "string", "enum": ["pending", "active", "revoked"] } }, "required": ["id", "scope", "network", "extraFiles", "status"], "additionalProperties": false, "description": "\u4E00\u6761\u8FB9\u754C\u8D8A\u754C\u8C41\u514D\u3002" };
-    var schema28 = { "type": "object", "properties": { "canonicalPath": { "type": "string", "pattern": "\\S" }, "access": { "type": "string", "enum": ["read", "write"] }, "kind": { "type": "string", "enum": ["file", "directory_tree"] } }, "required": ["canonicalPath", "access", "kind"], "additionalProperties": false, "description": "\u6743\u9650\u8FB9\u754C\u4E2D\u7684\u5355\u4E2A\u5916\u90E8\u6587\u4EF6/\u76EE\u5F55\u6761\u76EE\u3002" };
-    function validate25(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema28 = { "anyOf": [{ "type": "object", "properties": { "ok": { "type": "boolean", "const": true }, "goalId": { "type": "string", "pattern": "\\S" }, "runId": { "type": "string", "pattern": "\\S" }, "exemptions": { "type": "array", "items": { "$ref": "#/definitions/BrowserPermissionExemptionSummary" } } }, "required": ["ok", "goalId", "runId", "exemptions"], "additionalProperties": false }, { "type": "object", "properties": { "ok": { "type": "boolean", "const": false }, "error": { "type": "string", "enum": ["goal_not_found", "stale_run", "permissions_unavailable", "exemption_failed", "service_shutting_down"] } }, "required": ["ok", "error"], "additionalProperties": false }], "description": "\u8FB9\u754C\u8C41\u514D\u67E5\u8BE2\u6216\u64A4\u9500\u7ED3\u679C\u3002" };
+    var schema29 = { "type": "object", "properties": { "id": { "type": "string", "pattern": "\\S" }, "scope": { "type": "string", "enum": ["goal", "workspace"] }, "network": { "type": "string", "enum": ["none", "all_outbound"] }, "extraFiles": { "type": "array", "items": { "$ref": "#/definitions/BrowserPermissionExtraFile" } }, "status": { "type": "string", "enum": ["pending", "active", "revoked"] } }, "required": ["id", "scope", "network", "extraFiles", "status"], "additionalProperties": false, "description": "\u4E00\u6761\u8FB9\u754C\u8D8A\u754C\u8C41\u514D\u3002" };
+    var schema30 = { "type": "object", "properties": { "canonicalPath": { "type": "string", "pattern": "\\S" }, "access": { "type": "string", "enum": ["read", "write"] }, "kind": { "type": "string", "enum": ["file", "directory_tree"] } }, "required": ["canonicalPath", "access", "kind"], "additionalProperties": false, "description": "\u6743\u9650\u8FB9\u754C\u4E2D\u7684\u5355\u4E2A\u5916\u90E8\u6587\u4EF6/\u76EE\u5F55\u6761\u76EE\u3002" };
+    function validate27(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -1915,7 +2958,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
             errors++;
           }
           if (!(data1 === "goal" || data1 === "workspace")) {
-            const err9 = { instancePath: instancePath + "/scope", schemaPath: "#/properties/scope/enum", keyword: "enum", params: { allowedValues: schema27.properties.scope.enum }, message: "must be equal to one of the allowed values" };
+            const err9 = { instancePath: instancePath + "/scope", schemaPath: "#/properties/scope/enum", keyword: "enum", params: { allowedValues: schema29.properties.scope.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err9];
             } else {
@@ -1936,7 +2979,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
             errors++;
           }
           if (!(data2 === "none" || data2 === "all_outbound")) {
-            const err11 = { instancePath: instancePath + "/network", schemaPath: "#/properties/network/enum", keyword: "enum", params: { allowedValues: schema27.properties.network.enum }, message: "must be equal to one of the allowed values" };
+            const err11 = { instancePath: instancePath + "/network", schemaPath: "#/properties/network/enum", keyword: "enum", params: { allowedValues: schema29.properties.network.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err11];
             } else {
@@ -2024,7 +3067,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                     errors++;
                   }
                   if (!(data6 === "read" || data6 === "write")) {
-                    const err19 = { instancePath: instancePath + "/extraFiles/" + i0 + "/access", schemaPath: "#/definitions/BrowserPermissionExtraFile/properties/access/enum", keyword: "enum", params: { allowedValues: schema28.properties.access.enum }, message: "must be equal to one of the allowed values" };
+                    const err19 = { instancePath: instancePath + "/extraFiles/" + i0 + "/access", schemaPath: "#/definitions/BrowserPermissionExtraFile/properties/access/enum", keyword: "enum", params: { allowedValues: schema30.properties.access.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err19];
                     } else {
@@ -2045,7 +3088,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                     errors++;
                   }
                   if (!(data7 === "file" || data7 === "directory_tree")) {
-                    const err21 = { instancePath: instancePath + "/extraFiles/" + i0 + "/kind", schemaPath: "#/definitions/BrowserPermissionExtraFile/properties/kind/enum", keyword: "enum", params: { allowedValues: schema28.properties.kind.enum }, message: "must be equal to one of the allowed values" };
+                    const err21 = { instancePath: instancePath + "/extraFiles/" + i0 + "/kind", schemaPath: "#/definitions/BrowserPermissionExtraFile/properties/kind/enum", keyword: "enum", params: { allowedValues: schema30.properties.kind.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err21];
                     } else {
@@ -2086,7 +3129,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
             errors++;
           }
           if (!(data8 === "pending" || data8 === "active" || data8 === "revoked")) {
-            const err25 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema27.properties.status.enum }, message: "must be equal to one of the allowed values" };
+            const err25 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema29.properties.status.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err25];
             } else {
@@ -2104,10 +3147,10 @@ var require_BrowserControlReceipt_validator = __commonJS({
         }
         errors++;
       }
-      validate25.errors = vErrors;
+      validate27.errors = vErrors;
       return errors === 0;
     }
-    function validate24(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate26(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       const _errs0 = errors;
@@ -2231,8 +3274,8 @@ var require_BrowserControlReceipt_validator = __commonJS({
           if (Array.isArray(data3)) {
             const len0 = data3.length;
             for (let i0 = 0; i0 < len0; i0++) {
-              if (!validate25(data3[i0], { instancePath: instancePath + "/exemptions/" + i0, parentData: data3, parentDataProperty: i0, rootData })) {
-                vErrors = vErrors === null ? validate25.errors : vErrors.concat(validate25.errors);
+              if (!validate27(data3[i0], { instancePath: instancePath + "/exemptions/" + i0, parentData: data3, parentDataProperty: i0, rootData })) {
+                vErrors = vErrors === null ? validate27.errors : vErrors.concat(validate27.errors);
                 errors = vErrors.length;
               }
             }
@@ -2322,7 +3365,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
               errors++;
             }
             if (!(data6 === "goal_not_found" || data6 === "stale_run" || data6 === "permissions_unavailable" || data6 === "exemption_failed" || data6 === "service_shutting_down")) {
-              const err19 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/enum", keyword: "enum", params: { allowedValues: schema26.anyOf[1].properties.error.enum }, message: "must be equal to one of the allowed values" };
+              const err19 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/enum", keyword: "enum", params: { allowedValues: schema28.anyOf[1].properties.error.enum }, message: "must be equal to one of the allowed values" };
               if (vErrors === null) {
                 vErrors = [err19];
               } else {
@@ -2361,15 +3404,15 @@ var require_BrowserControlReceipt_validator = __commonJS({
           }
         }
       }
-      validate24.errors = vErrors;
+      validate26.errors = vErrors;
       return errors === 0;
     }
-    var schema31 = { "anyOf": [{ "type": "object", "properties": { "ok": { "type": "boolean", "const": true }, "goalId": { "type": "string", "pattern": "\\S" }, "runId": { "type": "string", "pattern": "\\S" }, "review": { "$ref": "#/definitions/BrowserActionReview" } }, "required": ["ok", "goalId", "runId", "review"], "additionalProperties": false }, { "type": "object", "properties": { "ok": { "type": "boolean", "const": false }, "error": { "type": "string", "enum": ["goal_not_found", "stale_run", "action_not_waiting", "action_id_mismatch", "tool_not_found", "invalid_tool_input", "scope_unavailable", "sandbox_scope_unavailable", "review_unavailable"] }, "issues": { "type": "array", "items": { "$ref": "#/definitions/BrowserActionReviewIssue" } } }, "required": ["ok", "error"], "additionalProperties": false }], "description": "\u53EA\u8BFB\u5BA1\u6279\u9884\u68C0\u7684 wire \u7ED3\u679C\u3002" };
-    var schema37 = { "type": "object", "properties": { "path": { "type": "array", "items": { "type": ["string", "number"] } }, "message": { "type": "string" } }, "required": ["path", "message"], "additionalProperties": false, "description": "\u53EF\u5B9A\u4F4D\u7684\u5B57\u6BB5\u7EA7\u95EE\u9898\u3002" };
-    var schema32 = { "type": "object", "properties": { "actionId": { "type": "string", "pattern": "\\S" }, "toolId": { "type": "string", "pattern": "\\S" }, "originalInput": {}, "finalInput": {}, "changed": { "type": "boolean" }, "scope": { "$ref": "#/definitions/BrowserActionReviewScope" }, "availableScopes": { "type": "array", "items": { "$ref": "#/definitions/BrowserActionReviewScope" } }, "capability": { "$ref": "#/definitions/BrowserActionCapability" }, "requiresSandboxApproval": { "type": "boolean" }, "reviewRef": { "type": "string", "pattern": "\\S" } }, "required": ["actionId", "toolId", "originalInput", "finalInput", "changed", "scope", "availableScopes", "capability", "requiresSandboxApproval", "reviewRef"], "additionalProperties": false, "description": "\u53EA\u8BFB\u5BA1\u6279\u9884\u68C0\u8FD4\u56DE\u7684\u53EF\u5BA1\u9605\u5185\u5BB9\u3002" };
-    var schema33 = { "type": "string", "enum": ["action", "goal", "workspace"], "description": "Action \u5BA1\u9605\u53EF\u7533\u8BF7\u7684\u6388\u6743\u671F\u9650\u3002" };
-    var schema35 = { "type": "object", "properties": { "network": { "type": "string", "enum": ["none", "all_outbound"] }, "extraFiles": { "type": "array", "items": { "$ref": "#/definitions/BrowserPermissionExtraFile" } }, "targetPaths": { "type": "array", "items": { "type": "string" } } }, "required": ["network", "extraFiles", "targetPaths"], "additionalProperties": false, "description": "\u91CD\u65B0\u8BA1\u7B97\u51FA\u7684\u5B9E\u9645\u80FD\u529B\u8303\u56F4\u3002" };
-    function validate30(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    var schema33 = { "anyOf": [{ "type": "object", "properties": { "ok": { "type": "boolean", "const": true }, "goalId": { "type": "string", "pattern": "\\S" }, "runId": { "type": "string", "pattern": "\\S" }, "review": { "$ref": "#/definitions/BrowserActionReview" } }, "required": ["ok", "goalId", "runId", "review"], "additionalProperties": false }, { "type": "object", "properties": { "ok": { "type": "boolean", "const": false }, "error": { "type": "string", "enum": ["goal_not_found", "stale_run", "action_not_waiting", "action_id_mismatch", "tool_not_found", "invalid_tool_input", "scope_unavailable", "sandbox_scope_unavailable", "review_unavailable"] }, "issues": { "type": "array", "items": { "$ref": "#/definitions/BrowserActionReviewIssue" } } }, "required": ["ok", "error"], "additionalProperties": false }], "description": "\u53EA\u8BFB\u5BA1\u6279\u9884\u68C0\u7684 wire \u7ED3\u679C\u3002" };
+    var schema39 = { "type": "object", "properties": { "path": { "type": "array", "items": { "type": ["string", "number"] } }, "message": { "type": "string" } }, "required": ["path", "message"], "additionalProperties": false, "description": "\u53EF\u5B9A\u4F4D\u7684\u5B57\u6BB5\u7EA7\u95EE\u9898\u3002" };
+    var schema34 = { "type": "object", "properties": { "actionId": { "type": "string", "pattern": "\\S" }, "toolId": { "type": "string", "pattern": "\\S" }, "originalInput": {}, "finalInput": {}, "changed": { "type": "boolean" }, "scope": { "$ref": "#/definitions/BrowserActionReviewScope" }, "availableScopes": { "type": "array", "items": { "$ref": "#/definitions/BrowserActionReviewScope" } }, "capability": { "$ref": "#/definitions/BrowserActionCapability" }, "requiresSandboxApproval": { "type": "boolean" }, "reviewRef": { "type": "string", "pattern": "\\S" } }, "required": ["actionId", "toolId", "originalInput", "finalInput", "changed", "scope", "availableScopes", "capability", "requiresSandboxApproval", "reviewRef"], "additionalProperties": false, "description": "\u53EA\u8BFB\u5BA1\u6279\u9884\u68C0\u8FD4\u56DE\u7684\u53EF\u5BA1\u9605\u5185\u5BB9\u3002" };
+    var schema35 = { "type": "string", "enum": ["action", "goal", "workspace"], "description": "Action \u5BA1\u9605\u53EF\u7533\u8BF7\u7684\u6388\u6743\u671F\u9650\u3002" };
+    var schema37 = { "type": "object", "properties": { "network": { "type": "string", "enum": ["none", "all_outbound"] }, "extraFiles": { "type": "array", "items": { "$ref": "#/definitions/BrowserPermissionExtraFile" } }, "targetPaths": { "type": "array", "items": { "type": "string" } } }, "required": ["network", "extraFiles", "targetPaths"], "additionalProperties": false, "description": "\u91CD\u65B0\u8BA1\u7B97\u51FA\u7684\u5B9E\u9645\u80FD\u529B\u8303\u56F4\u3002" };
+    function validate32(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -2423,7 +3466,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
             errors++;
           }
           if (!(data0 === "none" || data0 === "all_outbound")) {
-            const err5 = { instancePath: instancePath + "/network", schemaPath: "#/properties/network/enum", keyword: "enum", params: { allowedValues: schema35.properties.network.enum }, message: "must be equal to one of the allowed values" };
+            const err5 = { instancePath: instancePath + "/network", schemaPath: "#/properties/network/enum", keyword: "enum", params: { allowedValues: schema37.properties.network.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err5];
             } else {
@@ -2511,7 +3554,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                     errors++;
                   }
                   if (!(data4 === "read" || data4 === "write")) {
-                    const err13 = { instancePath: instancePath + "/extraFiles/" + i0 + "/access", schemaPath: "#/definitions/BrowserPermissionExtraFile/properties/access/enum", keyword: "enum", params: { allowedValues: schema28.properties.access.enum }, message: "must be equal to one of the allowed values" };
+                    const err13 = { instancePath: instancePath + "/extraFiles/" + i0 + "/access", schemaPath: "#/definitions/BrowserPermissionExtraFile/properties/access/enum", keyword: "enum", params: { allowedValues: schema30.properties.access.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err13];
                     } else {
@@ -2532,7 +3575,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                     errors++;
                   }
                   if (!(data5 === "file" || data5 === "directory_tree")) {
-                    const err15 = { instancePath: instancePath + "/extraFiles/" + i0 + "/kind", schemaPath: "#/definitions/BrowserPermissionExtraFile/properties/kind/enum", keyword: "enum", params: { allowedValues: schema28.properties.kind.enum }, message: "must be equal to one of the allowed values" };
+                    const err15 = { instancePath: instancePath + "/extraFiles/" + i0 + "/kind", schemaPath: "#/definitions/BrowserPermissionExtraFile/properties/kind/enum", keyword: "enum", params: { allowedValues: schema30.properties.kind.enum }, message: "must be equal to one of the allowed values" };
                     if (vErrors === null) {
                       vErrors = [err15];
                     } else {
@@ -2595,10 +3638,10 @@ var require_BrowserControlReceipt_validator = __commonJS({
         }
         errors++;
       }
-      validate30.errors = vErrors;
+      validate32.errors = vErrors;
       return errors === 0;
     }
-    function validate29(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate31(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -2693,7 +3736,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
           errors++;
         }
         for (const key0 in data) {
-          if (!func2.call(schema32.properties, key0)) {
+          if (!func2.call(schema34.properties, key0)) {
             const err10 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err10];
@@ -2770,7 +3813,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
             errors++;
           }
           if (!(data3 === "action" || data3 === "goal" || data3 === "workspace")) {
-            const err17 = { instancePath: instancePath + "/scope", schemaPath: "#/definitions/BrowserActionReviewScope/enum", keyword: "enum", params: { allowedValues: schema33.enum }, message: "must be equal to one of the allowed values" };
+            const err17 = { instancePath: instancePath + "/scope", schemaPath: "#/definitions/BrowserActionReviewScope/enum", keyword: "enum", params: { allowedValues: schema35.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err17];
             } else {
@@ -2795,7 +3838,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                 errors++;
               }
               if (!(data5 === "action" || data5 === "goal" || data5 === "workspace")) {
-                const err19 = { instancePath: instancePath + "/availableScopes/" + i0, schemaPath: "#/definitions/BrowserActionReviewScope/enum", keyword: "enum", params: { allowedValues: schema33.enum }, message: "must be equal to one of the allowed values" };
+                const err19 = { instancePath: instancePath + "/availableScopes/" + i0, schemaPath: "#/definitions/BrowserActionReviewScope/enum", keyword: "enum", params: { allowedValues: schema35.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err19];
                 } else {
@@ -2815,8 +3858,8 @@ var require_BrowserControlReceipt_validator = __commonJS({
           }
         }
         if (data.capability !== void 0) {
-          if (!validate30(data.capability, { instancePath: instancePath + "/capability", parentData: data, parentDataProperty: "capability", rootData })) {
-            vErrors = vErrors === null ? validate30.errors : vErrors.concat(validate30.errors);
+          if (!validate32(data.capability, { instancePath: instancePath + "/capability", parentData: data, parentDataProperty: "capability", rootData })) {
+            vErrors = vErrors === null ? validate32.errors : vErrors.concat(validate32.errors);
             errors = vErrors.length;
           }
         }
@@ -2862,10 +3905,10 @@ var require_BrowserControlReceipt_validator = __commonJS({
         }
         errors++;
       }
-      validate29.errors = vErrors;
+      validate31.errors = vErrors;
       return errors === 0;
     }
-    function validate28(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+    function validate30(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
       const _errs0 = errors;
@@ -2985,8 +4028,8 @@ var require_BrowserControlReceipt_validator = __commonJS({
           }
         }
         if (data.review !== void 0) {
-          if (!validate29(data.review, { instancePath: instancePath + "/review", parentData: data, parentDataProperty: "review", rootData })) {
-            vErrors = vErrors === null ? validate29.errors : vErrors.concat(validate29.errors);
+          if (!validate31(data.review, { instancePath: instancePath + "/review", parentData: data, parentDataProperty: "review", rootData })) {
+            vErrors = vErrors === null ? validate31.errors : vErrors.concat(validate31.errors);
             errors = vErrors.length;
           }
         }
@@ -3066,7 +4109,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
               errors++;
             }
             if (!(data5 === "goal_not_found" || data5 === "stale_run" || data5 === "action_not_waiting" || data5 === "action_id_mismatch" || data5 === "tool_not_found" || data5 === "invalid_tool_input" || data5 === "scope_unavailable" || data5 === "sandbox_scope_unavailable" || data5 === "review_unavailable")) {
-              const err18 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/enum", keyword: "enum", params: { allowedValues: schema31.anyOf[1].properties.error.enum }, message: "must be equal to one of the allowed values" };
+              const err18 = { instancePath: instancePath + "/error", schemaPath: "#/anyOf/1/properties/error/enum", keyword: "enum", params: { allowedValues: schema33.anyOf[1].properties.error.enum }, message: "must be equal to one of the allowed values" };
               if (vErrors === null) {
                 vErrors = [err18];
               } else {
@@ -3118,7 +4161,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
                       for (let i1 = 0; i1 < len1; i1++) {
                         let data9 = data8[i1];
                         if (typeof data9 !== "string" && !(typeof data9 == "number" && isFinite(data9))) {
-                          const err22 = { instancePath: instancePath + "/issues/" + i0 + "/path/" + i1, schemaPath: "#/definitions/BrowserActionReviewIssue/properties/path/items/type", keyword: "type", params: { type: schema37.properties.path.items.type }, message: "must be string,number" };
+                          const err22 = { instancePath: instancePath + "/issues/" + i0 + "/path/" + i1, schemaPath: "#/definitions/BrowserActionReviewIssue/properties/path/items/type", keyword: "type", params: { type: schema39.properties.path.items.type }, message: "must be string,number" };
                           if (vErrors === null) {
                             vErrors = [err22];
                           } else {
@@ -3198,7 +4241,7 @@ var require_BrowserControlReceipt_validator = __commonJS({
           }
         }
       }
-      validate28.errors = vErrors;
+      validate30.errors = vErrors;
       return errors === 0;
     }
     function validate12(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
@@ -3399,8 +4442,8 @@ var require_BrowserControlReceipt_validator = __commonJS({
               }
             }
             if (data.result !== void 0) {
-              if (!validate20(data.result, { instancePath: instancePath + "/result", parentData: data, parentDataProperty: "result", rootData })) {
-                vErrors = vErrors === null ? validate20.errors : vErrors.concat(validate20.errors);
+              if (!validate22(data.result, { instancePath: instancePath + "/result", parentData: data, parentDataProperty: "result", rootData })) {
+                vErrors = vErrors === null ? validate22.errors : vErrors.concat(validate22.errors);
                 errors = vErrors.length;
               }
             }
@@ -3469,8 +4512,8 @@ var require_BrowserControlReceipt_validator = __commonJS({
                 }
               }
               if (data.result !== void 0) {
-                if (!validate22(data.result, { instancePath: instancePath + "/result", parentData: data, parentDataProperty: "result", rootData })) {
-                  vErrors = vErrors === null ? validate22.errors : vErrors.concat(validate22.errors);
+                if (!validate24(data.result, { instancePath: instancePath + "/result", parentData: data, parentDataProperty: "result", rootData })) {
+                  vErrors = vErrors === null ? validate24.errors : vErrors.concat(validate24.errors);
                   errors = vErrors.length;
                 }
               }
@@ -3539,8 +4582,8 @@ var require_BrowserControlReceipt_validator = __commonJS({
                   }
                 }
                 if (data.result !== void 0) {
-                  if (!validate24(data.result, { instancePath: instancePath + "/result", parentData: data, parentDataProperty: "result", rootData })) {
-                    vErrors = vErrors === null ? validate24.errors : vErrors.concat(validate24.errors);
+                  if (!validate26(data.result, { instancePath: instancePath + "/result", parentData: data, parentDataProperty: "result", rootData })) {
+                    vErrors = vErrors === null ? validate26.errors : vErrors.concat(validate26.errors);
                     errors = vErrors.length;
                   }
                 }
@@ -4093,8 +5136,8 @@ var require_BrowserControlReceipt_validator = __commonJS({
                         }
                       }
                       if (data.result !== void 0) {
-                        if (!validate28(data.result, { instancePath: instancePath + "/result", parentData: data, parentDataProperty: "result", rootData })) {
-                          vErrors = vErrors === null ? validate28.errors : vErrors.concat(validate28.errors);
+                        if (!validate30(data.result, { instancePath: instancePath + "/result", parentData: data, parentDataProperty: "result", rootData })) {
+                          vErrors = vErrors === null ? validate30.errors : vErrors.concat(validate30.errors);
                           errors = vErrors.length;
                         }
                       }

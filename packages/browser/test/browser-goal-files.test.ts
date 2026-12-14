@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { GoalFileError, listGoalDirectory, readGoalText } from "../src/goal-file-reader";
 import { createBrowserGoalFiles } from "../src/browser-goal-files";
 import { atomicWriteJson } from "../../storage/src/json-file-write";
-import type { BrowserGoalDirectoryPage } from "../../web-contracts/src/index";
+import type { BrowserGoalDirectoryPage, BrowserGoalFileInvalidation } from "../../web-contracts/src/index";
 
 async function fixture(run: (root: string) => Promise<void>) {
     const home = await realpath(await mkdtemp(join(tmpdir(), "lg-files-")));
@@ -98,15 +98,20 @@ test("Goal change hints cover repeated atomic replacements without publishing ra
         const data = new TextDecoder().decode(value);
         assert.match(data, /event: invalidate/u);
         assert.ok(!data.includes(root));
-        return JSON.parse(data.split("\n").find(line => line.startsWith("data: "))!.slice(6));
+        const change: BrowserGoalFileInvalidation = JSON.parse(data.split("\n").find(line => line.startsWith("data: "))!.slice(6));
+        return { ...change, directories: [...change.directories].sort() };
     };
     try {
         assert.deepEqual(await hint(), { directories: ["", "sub"], file: true });
         for (const text of ["two", "three"]) {
             await writeFile(join(root, "sub", "replace.tmp"), text);
             await rename(join(root, "sub", "replace.tmp"), join(root, "sub", "note.txt"));
-            assert.deepEqual(await hint(), { directories: ["sub"], file: true });
-            assert.equal(await readFile(join(root, "sub", "note.txt"), "utf8"), text);
+            const change = await hint();
+            // 已订阅的根目录通知也可能与子目录变化合并，事件不承诺目录顺序。
+            assert.deepEqual(change, { directories: change.directories.includes("") ? ["", "sub"] : ["sub"], file: true });
+            const current = await routes.request("/goals/a/files/text?path=sub%2Fnote.txt");
+            assert.equal(current.status, 200);
+            assert.deepEqual(await current.json(), { path: "sub/note.txt", text });
         }
         allowed = false;
         await writeFile(join(root, "create.txt"), "");

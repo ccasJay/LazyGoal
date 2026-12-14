@@ -105,6 +105,8 @@ export {
 
 export type {
     BrowserCreateSessionCommand,
+    BrowserTextAttachment,
+    BrowserTextAttachmentError,
     BrowserCreateSessionResult,
     BrowserGoalSessionEnvelope,
     BrowserGoalSessionStateEnvelope,

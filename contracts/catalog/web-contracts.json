@@ -37,6 +37,7 @@
           "BrowserControlIntentCommand",
           "BrowserReasoningEffort",
           "BrowserSessionInputCommand",
+          "BrowserTextAttachment",
           "BrowserQueueBinding",
           "BrowserSessionInteractionResponse",
           "BrowserGrantScope",
@@ -127,6 +128,7 @@
           "BrowserSessionInputStatus",
           "BrowserSessionInputKind",
           "BrowserSessionInputErrorCode",
+          "BrowserTextAttachmentError",
           "BrowserActionReviewIssue",
           "BrowserActionReviewScope"
         ],
@@ -922,6 +924,7 @@
         "rootType": "BrowserCreateSessionCommand",
         "declaredTypes": [
           "BrowserCreateSessionCommand",
+          "BrowserTextAttachment",
           "BrowserReasoningEffort",
           "BrowserSkillSelection"
         ],
@@ -983,6 +986,7 @@
         "rootType": "BrowserCreateSessionResult",
         "declaredTypes": [
           "BrowserCreateSessionResult",
+          "BrowserTextAttachmentError",
           "BrowserSessionInputReceipt",
           "BrowserSessionInputKind",
           "BrowserSessionInputStatus"
@@ -1045,6 +1049,7 @@
         "rootType": "BrowserSessionInputCommand",
         "declaredTypes": [
           "BrowserSessionInputCommand",
+          "BrowserTextAttachment",
           "BrowserReasoningEffort",
           "BrowserQueueBinding",
           "BrowserSessionInteractionResponse",
@@ -1112,7 +1117,8 @@
           "BrowserSessionInputReceipt",
           "BrowserSessionInputKind",
           "BrowserSessionInputStatus",
-          "BrowserSessionInputErrorCode"
+          "BrowserSessionInputErrorCode",
+          "BrowserTextAttachmentError"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
         "artifacts": {
@@ -3906,6 +3912,7 @@
           "BrowserSessionInputReceipt",
           "BrowserSessionInputStatus",
           "BrowserSessionInputErrorCode",
+          "BrowserTextAttachmentError",
           "BrowserGoalActivityEvent",
           "BrowserControlScope",
           "BrowserControlSnapshot",

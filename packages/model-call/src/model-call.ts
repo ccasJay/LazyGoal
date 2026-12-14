@@ -115,8 +115,8 @@ export interface ModelCallDependencies {
  * ```
  */
 export interface ModelCallInput {
-    /** 宿主构造的临时 Skill 消息在诊断副本中的替代；不影响真正的模型请求。 */
-    readonly diagnosticSkill?: { readonly index: number; readonly recorded: string };
+    /** 按请求计划标记的消息位置对附件与 Skill 脱敏；不影响真正的模型请求。 */
+    readonly diagnosticReplacements?: readonly { readonly index: number; readonly recorded: string }[];
     /** 收窄后的调用上下文。 */
     readonly context: ModelCallContext;
     /** 已准备完成的最终请求。 */
@@ -176,7 +176,8 @@ export async function callModel(
         ...(input.maxOutputTokens === undefined ? {} : { maxOutputTokens: input.maxOutputTokens }),
     };
     const diagnosticMessages = providerRequest.messages.map((message, index) => {
-        if (input.diagnosticSkill?.index === index) return { role: "user" as const, content: input.diagnosticSkill.recorded };
+        const replacement = input.diagnosticReplacements?.find(item => item.index === index);
+        if (replacement) return { role: "user" as const, content: replacement.recorded };
         if (message.role !== "assistant") return message;
         const toolCalls = readModelToolCalls(message);
         return {
