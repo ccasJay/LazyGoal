@@ -100,11 +100,10 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  const [searchMode, setSearchMode] = useState<"all" | "archived" | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [drawerDestination, setDrawerDestination] = useState<Exclude<ProjectIntent, { kind: "overview" }> | null>(null);
   const [retryingDrawerGoal, setRetryingDrawerGoal] = useState<string | null>(null);
   const searchReturnTarget = useRef<HTMLElement | null>(null);
-  const searchOpen = searchMode !== null;
   const [searchShortcut, setSearchShortcut] = useState("Ctrl K");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activityWidth, setActivityWidth] = useState<"standard" | "wide">("standard");
@@ -154,7 +153,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
     conversation: conversationAvailable,
     architecture: architectureAvailable,
   });
-  const showingGoalLists = searchMode === "all" || (currentProject?.state === "opened" && activeView === "project");
+  const showingGoalLists = searchOpen || (currentProject?.state === "opened" && activeView === "project");
   const previouslyShowingGoalLists = useRef(showingGoalLists);
   useEffect(() => {
     // 只在重新进入 Goal 列表时刷新；首次加载由 useGoals 负责。
@@ -170,12 +169,12 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
     setActivityWidth(width);
   };
 
-  const openGoalSearch = useCallback((mode: "all" | "archived", opener: EventTarget | null) => {
+  const openGoalSearch = useCallback((opener: EventTarget | null) => {
     if (mobile && !collapsed) {
       setCollapsed(true);
       searchReturnTarget.current = sidebarToggle.current;
     } else searchReturnTarget.current = opener instanceof HTMLElement && opener !== document.body ? opener : sidebarToggle.current;
-    setSearchMode(mode);
+    setSearchOpen(true);
   }, [mobile, collapsed]);
 
   const restoreSearchFocus = () => {
@@ -190,8 +189,8 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k") return;
       if (document.querySelector('[role="dialog"]') && !searchOpen) return;
       event.preventDefault();
-      if (searchOpen) setSearchMode(null);
-      else openGoalSearch("all", document.activeElement);
+      if (searchOpen) setSearchOpen(false);
+      else openGoalSearch(document.activeElement);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -885,7 +884,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
               <span className="project-name-text sidebar-label">{workspaceName}</span>
             </Button>
             <div className="workspace-quick-actions">
-              <Button variant="ghost" size="sm" className="workspace-search" title={`Search project goals (${searchShortcut})`} aria-label="Search project goals" aria-haspopup="dialog" aria-expanded={searchOpen} aria-keyshortcuts="Meta+K Control+K" onClick={event => openGoalSearch("all", event.currentTarget)}>
+              <Button variant="ghost" size="sm" className="workspace-search" title={`Search project goals (${searchShortcut})`} aria-label="Search project goals" aria-haspopup="dialog" aria-expanded={searchOpen} aria-keyshortcuts="Meta+K Control+K" onClick={event => openGoalSearch(event.currentTarget)}>
                 <Search size={16} /><span className="sidebar-label">Search project goals</span><kbd className="sidebar-label">{searchShortcut}</kbd>
               </Button>
               <Button variant="ghost" size="sm" className="workspace-new-goal primary" aria-current={!settingsOpen && app.draftSessionOpen ? "page" : undefined} aria-label={setup ? "Set up project folders" : "New goal"} title={setup ?? "New goal"} onClick={() => void startNewGoal()} disabled={!browserApi.hasAccessToken || (isDesktopRuntime() && currentProject === null)}>
@@ -909,6 +908,8 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                   pendingGoalId={pendingIntentOfKind(app.runControlContextValue.control.state, "create_session")?.goalId}
                   selectedGoals={app.goalsLoaded ? app.goals : undefined}
                   selectedGoalId={app.selectedGoalId}
+                  archiveBusy={app.archiveBusy}
+                  onArchiveGoal={(projectId, goal) => app.onChangeArchive(goal, true, projectId)}
                 />
               : <div className="workspace-projects">
                 <span className="sidebar-section-toggle" aria-hidden="true"><ChevronRight size={12} /><span>Goals</span></span>
@@ -1000,7 +1001,8 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                       {openError && <p className="project-overview-error" role="alert">{openError}</p>}
                       <ProjectOverview landing={overviewTarget} onLanded={() => setOverviewTarget(null)} project={currentProject} goals={app.goals} goalsError={app.goalsError}
                         goalsLoading={currentProject?.state === "opened" && !app.goalsLoaded} onRetryGoals={retryGoalList} onSelectGoal={selectGoal}
-                        onNewGoal={() => void startNewGoal()} onViewArchivedGoals={() => openGoalSearch("archived", document.activeElement)} />
+                        onNewGoal={() => void startNewGoal()} archiveBusy={app.archiveBusy}
+                        onUnarchiveGoal={goal => app.onChangeArchive(goal, false)} />
                     </>}
                   </section>
                   <Tabs className="main-work-area" hidden={!sessionVisible} value={tabs.active ?? ""} activationMode="manual" onValueChange={id => {
@@ -1096,7 +1098,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                 </section>
               </FilesContext.Provider>
               </TextAttachments.Provider>
-              {sessionVisible && app.manageError && <div className="manage-error-overlay" role="alert">{app.manageError}
+              {app.manageError && <div className="manage-error-overlay" role="alert">{app.manageError}
                 <DockButton label="Dismiss Goal error" onClick={app.onClearManageError}><X aria-hidden="true" /></DockButton></div>}
             </main>
             <footer className="dock-strip" aria-label="Workbench controls">
@@ -1138,8 +1140,8 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                 <DockButton ref={settingsButton} label="Settings" aria-haspopup="dialog" onClick={() => { settingsReturnTarget.current = null; setSettingsOpen(true); }}><Settings aria-hidden="true" /></DockButton>
               </div>
             </footer>
-            {searchOpen && <GoalSearch onRestoreFocus={restoreSearchFocus} archivedOnly={searchMode === "archived"} goals={app.goals}
-              unreadableCount={app.unreadableCount} error={app.goalsError} onRetry={app.refreshGoals} onSelect={selectGoal} onClose={() => setSearchMode(null)} />}
+            {searchOpen && <GoalSearch onRestoreFocus={restoreSearchFocus} goals={app.goals}
+              unreadableCount={app.unreadableCount} error={app.goalsError} onRetry={app.refreshGoals} onSelect={selectGoal} onClose={() => setSearchOpen(false)} />}
             <AlertDialog open={discardingFile !== null} onOpenChange={open => { if (!open) setDiscardingFile(null); }}>
               <AlertDialogContent onCloseAutoFocus={event => {
                 event.preventDefault();

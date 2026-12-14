@@ -347,6 +347,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     setGoalInfoOpen,
     manageError: goalsManager.manageError,
     manageBusyId: goalsManager.manageBusyId,
+    archiveBusy: goalsManager.archiveBusy,
     onClearManageError: goalsManager.clearManageError,
     reconnectLive: streamManager.reconnect,
     unreadableCount: goalsManager.unreadableCount,

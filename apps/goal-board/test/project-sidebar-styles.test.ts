@@ -13,10 +13,10 @@ async function readProjectList(): Promise<string> {
 
 test("sidebar Goal rows keep a 24px indent under their project", async () => {
   const style = await readStyle();
-  const row = style.match(/\.project-list-goal\s*\{([^}]*)\}/);
-  assert.ok(row, ".project-list-goal rule required");
+  const row = style.match(/\.project-list-goal-row\s*\{([^}]*)\}/);
+  assert.ok(row, ".project-list-goal-row rule required");
   assert.match(row![1]!, /margin-left:\s*24px/);
-  assert.match(row![1]!, /width:\s*calc\(100%\s*-\s*24px\)/);
+  assert.match(row![1]!, /min-width:\s*0/);
 });
 
 test("sidebar Goal rows carry no leading status icon", async () => {
