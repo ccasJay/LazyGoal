@@ -1,4 +1,4 @@
-import type { SkillSelection } from "./trigger";
+import type { GoalTextAttachment, SkillSelection } from "./trigger";
 export type { SkillSelection } from "./trigger";
 
 /**
@@ -448,6 +448,8 @@ export interface GoalMessagePosition {
  */
 export interface UserMessage {
     readonly role: "user";
+    /** 用户本次提交的文本快照；保留到 Goal 删除，不混入指令正文。 */
+    readonly textAttachments?: readonly GoalTextAttachment[];
     readonly content: string;
     /** 该消息在所属 Goal 内稳定且唯一的身份。 */
     readonly messageId: string;
@@ -1580,6 +1582,7 @@ export type TransitionResult<TState extends RunState = RunState> =
 export type GoalInitialMessageDraft =
     | {
         readonly role: "user";
+        readonly textAttachments?: readonly GoalTextAttachment[];
         readonly content: string;
         /** 可选的消息身份；省略时由创建边界分配。 */
         readonly messageId?: string | undefined;
@@ -1613,6 +1616,8 @@ export type GoalInitialMessageDraft =
  */
 export interface GoalCreationInput {
     readonly id: string;
+    /** 附到首条用户消息，模型按 Run 读取，不写入 Goal 定义。 */
+    readonly textAttachments?: readonly GoalTextAttachment[];
     readonly intent: string;
     /** Goal 创建时冻结的当前 Prompt Bundle 版本。 */
     readonly promptBundleVersion: 1;
@@ -1675,6 +1680,7 @@ function cloneMessages(messages: readonly GoalMessage[]): readonly GoalMessage[]
         ? {
             role: "user",
             content: message.content,
+            ...(message.textAttachments && { textAttachments: message.textAttachments.map(file => ({ ...file })) }),
             messageId: message.messageId,
             runId: message.runId,
             position: { ...message.position },
@@ -1708,6 +1714,7 @@ function initialGoalMessages(input: GoalCreationInput): readonly GoalMessage[] {
         {
             role: "user",
             content: input.intent,
+            ...(input.textAttachments && { textAttachments: input.textAttachments }),
             messageId: `msg-intent-${input.id}`,
             source: { kind: "goal_intent", goalId: input.id },
         },
@@ -1718,6 +1725,7 @@ function initialGoalMessages(input: GoalCreationInput): readonly GoalMessage[] {
         ? {
             role: "user",
             content: draft.content,
+            ...(draft.textAttachments && { textAttachments: draft.textAttachments.map(file => ({ ...file })) }),
             messageId: draft.messageId ?? `msg-${randomUUID()}`,
             runId: input.runId,
             position: { afterSequence: 0, order: index },

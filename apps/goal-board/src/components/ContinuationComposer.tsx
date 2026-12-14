@@ -69,6 +69,7 @@ export function ContinuationComposer({
   return (
     <MessageComposer
       key={`continuation-${session.currentRunId}`}
+      attachmentMode="message"
       busy={busy}
       submitBlocked={!action.available || submitBlocked}
       submitBlockedReason={action.available ? undefined : workbenchReasonText(action.reason)}

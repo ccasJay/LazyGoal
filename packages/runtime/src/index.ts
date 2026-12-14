@@ -19,7 +19,7 @@ export {
     type NodeTestCounts,
     type NodeTestInvocation,
 } from "./goal-verification";
-export type { Trigger, TriggerActor, TriggerTarget } from "./trigger";
+export { isGoalTextAttachments, type GoalTextAttachment, type Trigger, type TriggerActor, type TriggerTarget } from "./trigger";
 export {
     createInitialRunStage,
     reviseRunStage,

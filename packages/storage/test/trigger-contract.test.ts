@@ -183,3 +183,23 @@ test("generated Trigger binding requires all common and branch-specific fields",
         payload: { action: "submitted", material: { text: "work" } },
     }, "reject").ok, false);
 });
+
+test("仅普通续聊能携带附件与选择摘要；按 UTF-8 字节总量校验文本", () => {
+    const make = (payload: unknown) => readTrigger({ ...base, type: "instruction", goalId: "g", replyTo: "original", payload });
+    const original = { action: "continue", runId: "r", content: "inspect" };
+    const file = { name: "test.log", text: "😊".repeat(8192) };
+    const payload = { ...original, textAttachments: [file], textAttachmentsDigest: "a".repeat(64) };
+    assert.ok(make(original));
+    assert.ok(make(payload));
+    assert.equal(make({ ...original, textAttachments: [file] }), undefined);
+    const receipt = make({ ...original, textAttachmentsDigest: payload.textAttachmentsDigest });
+    assert.ok(receipt);
+    assert.equal(readTriggerWireRequest({ secret: "ipc", trigger: receipt }), undefined);
+    assert.ok(readTriggerWireRequest({ secret: "ipc", trigger: make(payload) }));
+    assert.equal(make({ ...payload, textAttachmentsDigest: "bad" }), undefined);
+    assert.equal(make({ ...payload, purpose: "spec" }), undefined);
+    assert.equal(make({ ...payload, textAttachments: [file, { name: "extra", text: "x" }] }), undefined);
+    for (const text of ["", "\x00", "\ud800", "界".repeat(10923)]) {
+        assert.equal(make({ ...payload, textAttachments: [{ name: "invalid", text }] }), undefined);
+    }
+});

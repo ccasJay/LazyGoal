@@ -6,6 +6,7 @@ import type {
   BrowserSessionState,
   BrowserSessionInputCommand,
   BrowserSkillSelection,
+  BrowserTextAttachment,
 } from "../../../../packages/web-contracts/src/index";
 import {
   type ModelPickerTarget,
@@ -189,8 +190,8 @@ export function useRunCommands({
 
   const postStart = useCallback(async (command: DraftStartCommand): Promise<boolean> => {
     const { goalId, inputId } = command;
-    const { intent: text, ...reference } = command;
-    const attempt: DraftStartAttempt = { ...reference, digest: await draftTextDigest(text), command, retryable: false };
+    const { intent: text, textAttachments, ...reference } = command;
+    const attempt: DraftStartAttempt = { ...reference, digest: await draftTextDigest(text, textAttachments), command, retryable: false };
     if (!mounted.current) return false;
     publishStart(attempt);
     setCommandError(null);
@@ -245,7 +246,7 @@ export function useRunCommands({
   }, [publishStart, draftGoalId, setCommandError, control.discard]);
 
   const submitDraftMessage = useCallback(
-    async (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null): Promise<boolean> => {
+    async (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null, textAttachments?: readonly BrowserTextAttachment[]): Promise<boolean> => {
       const dispatched = skillSelection === undefined || content.trimStart().startsWith("//")
         ? await dispatchBrowserInput(content)
         : { kind: "text" as const, content };
@@ -278,12 +279,12 @@ export function useRunCommands({
         if (!restored.retryable || restored.command !== undefined) return false;
         startOperation.current = true;
         try {
-          if (await draftTextDigest(intent) !== restored.digest) {
-            setCommandError("This message differs from the original. Re-enter the original message to retry.");
+          if (await draftTextDigest(intent, textAttachments) !== restored.digest) {
+            setCommandError("Re-enter the original message and any attachments in the same order to retry.");
             return false;
           }
           const { command: _memoryOnly, digest: _digest, retryable: _phase, reserved: _reserved, allowEdit: _edit, ...reference } = restored;
-          return await postStart({ ...reference, intent });
+          return await postStart({ ...reference, intent, ...(textAttachments?.length ? { textAttachments } : {}) });
         } finally { startOperation.current = false; }
       }
       if (draftModelId === null) {
@@ -298,6 +299,7 @@ export function useRunCommands({
       try {
         return await postStart({
           kind: "create_session", intentId: inputId, goalId, inputId, intent, modelId: draftModelId,
+          ...(textAttachments?.length ? { textAttachments } : {}),
           ...(draftModelConnectionName === undefined ? {} : { name: draftModelConnectionName }),
           ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
           ...(skillSelection === undefined ? {} : { skillSelection }),
@@ -520,7 +522,7 @@ export function useRunCommands({
    * @remarks 提交绑定当前终态 Run 身份；结果不明时保留原身份供按 `inputId` 核验，
    * 不生成第二个 Run。非手动来源或未结算 Goal 由后端拒绝。
    */
-  const submitContinuation = useCallback(async (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null): Promise<boolean> => {
+  const submitContinuation = useCallback(async (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null, textAttachments?: readonly BrowserTextAttachment[]): Promise<boolean> => {
     if (!session || commandBusy) return false;
     if (!session.continuation?.available) return false;
     const text = content.trim();
@@ -531,6 +533,7 @@ export function useRunCommands({
       inputId: crypto.randomUUID(),
       runId: session.currentRunId,
       content: text,
+      ...(textAttachments?.length ? { textAttachments } : {}),
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
       ...(skillSelection === undefined ? {} : { skillSelection }),
     });

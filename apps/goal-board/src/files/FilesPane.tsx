@@ -1,5 +1,6 @@
 import { lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ArrowLeft, Code2, Ellipsis, Folder, FolderTree, History, Search, TriangleAlert } from "lucide-react";
+import { TextAttachments, type SelectedCode } from "../text-attachments";
+import { TextSelect, ArrowLeft, Code2, Ellipsis, Folder, FolderTree, History, Search, TriangleAlert } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { DockButton } from "../components/DockChrome";
 import { FileMarkdown } from "../components/AssistantMarkdown";
@@ -40,6 +41,8 @@ export default function FilesPane({ scope, scopeKey, target, visible, onBackToAr
   editorDrafts: ReturnType<typeof createFileEditorDrafts>; onPinDraft: () => void;
 }) {
   const files = useContext(FilesContext);
+  const attachments = useContext(TextAttachments);
+  const selectionControl = useRef<(() => SelectedCode | undefined) | null>(null);
   const current = target.kind === "current" ? target : undefined;
   const fn = target.kind === "function" ? target : undefined;
   const history = target.kind === "record" ? target.record : current?.record;
@@ -327,6 +330,9 @@ export default function FilesPane({ scope, scopeKey, target, visible, onBackToAr
               onClick={event => files?.open({ kind: "record", record: history }, event.currentTarget)}>
               <History aria-hidden="true" />
             </DockButton>}
+            {!reviewing && !showingMarkdown && attachments?.editable && documentText !== undefined &&
+              <DockButton label="Add selection to Chat" disabled={attachments.loading}
+                onClick={() => attachments.attachSelection(current.path, selectionControl.current?.())}><TextSelect aria-hidden="true" /></DockButton>}
             {!reviewing && !showingMarkdown && result?.text !== undefined &&
               <DockButton className="files-toolbar-find" label="Find in file" onClick={() => searchControl.current?.()}><Search aria-hidden="true" /></DockButton>}
             {hasMarkdownView && !reviewing &&
@@ -386,6 +392,7 @@ export default function FilesPane({ scope, scopeKey, target, visible, onBackToAr
                 label={record ? "Recorded code" : fn ? "Function code" : "Current file code"}
                 firstLine={record?.startLine} lastRecordedLine={record?.endLine} locate={invalidLine ? undefined : line} draftView={draftView}
                 searchControl={current ? searchControl : undefined}
+                selectionControl={current ? selectionControl : undefined}
                 {...(canEdit && comparison === undefined ? { onEdit: changeDraft, onSave: save } : {})} />
             </Suspense>
           </div>

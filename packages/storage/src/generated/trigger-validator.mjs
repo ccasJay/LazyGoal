@@ -7,16 +7,44 @@ var __commonJS = (cb, mod) => function __require() {
   }
 };
 
+// node_modules/ajv/dist/runtime/ucs2length.js
+var require_ucs2length = __commonJS({
+  "node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    function ucs2length(str) {
+      const len = str.length;
+      let length = 0;
+      let pos = 0;
+      let value;
+      while (pos < len) {
+        length++;
+        value = str.charCodeAt(pos++);
+        if (value >= 55296 && value <= 56319 && pos < len) {
+          value = str.charCodeAt(pos);
+          if ((value & 64512) === 56320)
+            pos++;
+        }
+      }
+      return length;
+    }
+    exports.default = ucs2length;
+    ucs2length.code = 'require("ajv/dist/runtime/ucs2length").default';
+  }
+});
+
 // Trigger-validator.cjs
 var require_Trigger_validator = __commonJS({
   "Trigger-validator.cjs"(exports, module) {
     module.exports = validate10;
     module.exports.default = validate10;
-    var schema12 = { "anyOf": [{ "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "work" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "submitted" }, "material": { "type": "object", "properties": { "kind": { "type": "string", "const": "text" }, "text": { "type": "string" } }, "required": ["kind", "text"], "additionalProperties": false }, "skillSelection": { "anyOf": [{ "$ref": "#/definitions/SkillSelection" }, { "type": "null" }] } }, "required": ["action", "material"], "additionalProperties": false }, "sentAt": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "response" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "goal_created" } }, "required": ["action"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "response" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "anyOf": [{ "type": "object", "properties": { "action": { "type": "string", "const": "progress" }, "runId": { "type": "string" }, "status": { "type": "string", "const": "running" } }, "required": ["action", "runId", "status"], "additionalProperties": false }, { "type": "object", "properties": { "action": { "type": "string", "const": "progress" }, "runId": { "type": "string" }, "status": { "type": "string", "const": "waiting" }, "waitingFor": { "type": "string", "enum": ["ask_user", "action_approval", "action_recovery", "blocked"] } }, "required": ["action", "runId", "status", "waitingFor"], "additionalProperties": false }] }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "response" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "completed" }, "runId": { "type": "string" }, "answer": { "type": "string" } }, "required": ["action", "runId", "answer"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "response" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "enum": ["failed", "cancelled"] }, "runId": { "type": "string" } }, "required": ["action", "runId"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "permission" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "requested" }, "runId": { "type": "string" }, "actionId": { "type": "string" }, "interactionId": { "type": "string" }, "commitRevision": { "type": "number" } }, "required": ["action", "runId", "actionId", "interactionId", "commitRevision"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "permission" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "decided" }, "decision": { "type": "string", "const": "approve" }, "scope": { "type": "string", "const": "action" }, "reason": { "type": "string" } }, "required": ["action", "decision", "scope"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "permission" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "decided" }, "decision": { "type": "string", "const": "reject" }, "scope": { "type": "string", "const": "action" }, "reason": { "type": "string" } }, "required": ["action", "decision", "scope", "reason"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "interaction" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "answered" }, "answer": { "$ref": "#/definitions/GoalUserAction" } }, "required": ["action", "answer"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "instruction" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "cancel" }, "runId": { "type": "string" } }, "required": ["action", "runId"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "instruction" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "resume" }, "runId": { "type": "string" }, "acknowledgeUnknownEffects": { "type": "boolean" } }, "required": ["action", "runId", "acknowledgeUnknownEffects"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "instruction" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "continue" }, "skillSelection": { "anyOf": [{ "$ref": "#/definitions/SkillSelection" }, { "type": "null" }] }, "runId": { "type": "string" }, "content": { "type": "string" }, "reasoningEffort": { "type": "string", "enum": ["none", "low", "medium", "high", "xhigh", "max"] }, "purpose": { "type": "string", "const": "spec", "description": "\u63D0\u4F9B\u65F6\u4E0B\u4E00 Run \u4EE5 Spec Writing \u76EE\u7684\u5F00\u59CB\u3002" } }, "required": ["action", "runId", "content"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "lifecycle" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "started" } }, "required": ["action"], "additionalProperties": false }, "sentAt": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "lifecycle" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "exited" }, "outcome": { "type": "string", "enum": ["normal", "unexpected"] } }, "required": ["action", "outcome"], "additionalProperties": false }, "sentAt": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "collaboration" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "requested" } }, "required": ["action"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "collaboration" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "result" } }, "required": ["action"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "replyTo"], "additionalProperties": false }], "description": "Supervisor\u3001Worker \u4E0E\u5916\u90E8\u751F\u4EA7\u8005\u5171\u4EAB\u7684\u4E0D\u53EF\u53D8\u6D88\u606F\u534F\u8BAE\u3002" };
+    var schema12 = { "anyOf": [{ "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "work" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "submitted" }, "material": { "type": "object", "properties": { "kind": { "type": "string", "const": "text" }, "text": { "type": "string" } }, "required": ["kind", "text"], "additionalProperties": false }, "skillSelection": { "anyOf": [{ "$ref": "#/definitions/SkillSelection" }, { "type": "null" }] } }, "required": ["action", "material"], "additionalProperties": false }, "sentAt": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "response" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "goal_created" } }, "required": ["action"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "response" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "anyOf": [{ "type": "object", "properties": { "action": { "type": "string", "const": "progress" }, "runId": { "type": "string" }, "status": { "type": "string", "const": "running" } }, "required": ["action", "runId", "status"], "additionalProperties": false }, { "type": "object", "properties": { "action": { "type": "string", "const": "progress" }, "runId": { "type": "string" }, "status": { "type": "string", "const": "waiting" }, "waitingFor": { "type": "string", "enum": ["ask_user", "action_approval", "action_recovery", "blocked"] } }, "required": ["action", "runId", "status", "waitingFor"], "additionalProperties": false }] }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "response" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "completed" }, "runId": { "type": "string" }, "answer": { "type": "string" } }, "required": ["action", "runId", "answer"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "response" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "enum": ["failed", "cancelled"] }, "runId": { "type": "string" } }, "required": ["action", "runId"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "permission" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "requested" }, "runId": { "type": "string" }, "actionId": { "type": "string" }, "interactionId": { "type": "string" }, "commitRevision": { "type": "number" } }, "required": ["action", "runId", "actionId", "interactionId", "commitRevision"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "permission" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "decided" }, "decision": { "type": "string", "const": "approve" }, "scope": { "type": "string", "const": "action" }, "reason": { "type": "string" } }, "required": ["action", "decision", "scope"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "permission" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "decided" }, "decision": { "type": "string", "const": "reject" }, "scope": { "type": "string", "const": "action" }, "reason": { "type": "string" } }, "required": ["action", "decision", "scope", "reason"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "interaction" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "answered" }, "answer": { "$ref": "#/definitions/GoalUserAction" } }, "required": ["action", "answer"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "instruction" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "cancel" }, "runId": { "type": "string" } }, "required": ["action", "runId"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "instruction" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "resume" }, "runId": { "type": "string" }, "acknowledgeUnknownEffects": { "type": "boolean" } }, "required": ["action", "runId", "acknowledgeUnknownEffects"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "instruction" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "continue" }, "textAttachments": { "type": "array", "items": { "$ref": "#/definitions/GoalTextAttachment" }, "description": "\u53D7\u7406\u65F6\u5DF2\u51BB\u7ED3\u7684\u9644\u4EF6\uFF0C\u91CD\u653E\u4E0D\u518D\u8BBF\u95EE\u78C1\u76D8\u539F\u4EF6\u3002", "minItems": 1, "maxItems": 4 }, "textAttachmentsDigest": { "type": "string", "description": "\u7528\u6237\u539F\u59CB\u9009\u62E9\u7684\u6458\u8981\uFF1B\u4EC5\u7528\u4E8E\u91CD\u8BD5\u53BB\u91CD\uFF0C\u4E0D\u8FDB\u5165\u6A21\u578B\u4E0A\u4E0B\u6587\u3002", "pattern": "^[0-9a-f]{64}$" }, "skillSelection": { "anyOf": [{ "$ref": "#/definitions/SkillSelection" }, { "type": "null" }] }, "runId": { "type": "string" }, "content": { "type": "string" }, "reasoningEffort": { "type": "string", "enum": ["none", "low", "medium", "high", "xhigh", "max"] }, "purpose": { "type": "string", "const": "spec", "description": "\u63D0\u4F9B\u65F6\u4E0B\u4E00 Run \u4EE5 Spec Writing \u76EE\u7684\u5F00\u59CB\u3002" } }, "required": ["action", "runId", "content"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "goalId", "replyTo"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "lifecycle" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "started" } }, "required": ["action"], "additionalProperties": false }, "sentAt": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "lifecycle" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "exited" }, "outcome": { "type": "string", "enum": ["normal", "unexpected"] } }, "required": ["action", "outcome"], "additionalProperties": false }, "sentAt": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "collaboration" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "requested" } }, "required": ["action"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt"], "additionalProperties": false }, { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "type": { "type": "string", "const": "collaboration" }, "source": { "$ref": "#/definitions/TriggerActor" }, "target": { "$ref": "#/definitions/TriggerTarget" }, "payload": { "type": "object", "properties": { "action": { "type": "string", "const": "result" } }, "required": ["action"], "additionalProperties": false }, "sentAt": { "type": "string" }, "goalId": { "type": "string" }, "replyTo": { "type": "string" } }, "required": ["id", "name", "type", "source", "target", "payload", "sentAt", "replyTo"], "additionalProperties": false }], "description": "Supervisor\u3001Worker \u4E0E\u5916\u90E8\u751F\u4EA7\u8005\u5171\u4EAB\u7684\u4E0D\u53EF\u53D8\u6D88\u606F\u534F\u8BAE\u3002" };
     var schema14 = { "type": "string", "enum": ["supervisor", "worker"], "description": "Trigger \u7684\u903B\u8F91\u6295\u9012\u89D2\u8272\u3002" };
     var pattern0 = new RegExp("^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$", "u");
     var pattern1 = new RegExp("^[a-f0-9]{64}$", "u");
+    var pattern2 = new RegExp("^[0-9a-f]{64}$", "u");
     var func2 = Object.prototype.hasOwnProperty;
+    var func11 = require_ucs2length().default;
     var schema32 = { "anyOf": [{ "type": "object", "properties": { "kind": { "type": "string", "const": "message" }, "content": { "type": "string" }, "inputId": { "type": "string" } }, "required": ["kind", "content"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "answer_ask_user" }, "requestId": { "type": "string" }, "answers": { "type": "array", "items": { "type": "object", "properties": { "questionId": { "type": "string" }, "optionIds": { "type": "array", "items": { "type": "string" } }, "otherText": { "type": "string" } }, "required": ["questionId", "optionIds"], "additionalProperties": false } } }, "required": ["kind", "requestId", "answers"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "reply_to_question" }, "requestId": { "type": "string" }, "content": { "type": "string" } }, "required": ["kind", "requestId", "content"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "skip_question" }, "requestId": { "type": "string" } }, "required": ["kind", "requestId"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "approve_action" }, "actionId": { "type": "string" }, "scope": { "type": "string", "enum": ["action", "goal", "workspace"] }, "approvalInputId": { "type": "string" } }, "required": ["kind", "actionId"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "approve_action_revision" }, "actionId": { "type": "string" }, "input": { "$ref": "#/definitions/GoalActionJsonValue" }, "scope": { "type": "string", "enum": ["action", "goal", "workspace"] }, "reviewRef": { "type": "string" }, "approvalInputId": { "type": "string" } }, "required": ["kind", "actionId", "input", "reviewRef"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "retry_unknown_action" }, "actionId": { "type": "string" }, "recoveryRef": { "type": "string" } }, "required": ["kind", "actionId", "recoveryRef"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "decline_unknown_action_retry" }, "actionId": { "type": "string" }, "recoveryRef": { "type": "string" }, "reason": { "type": "string" } }, "required": ["kind", "actionId", "recoveryRef", "reason"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "reject_action" }, "actionId": { "type": "string" }, "reason": { "type": "string" } }, "required": ["kind", "actionId", "reason"], "additionalProperties": false }, { "type": "object", "properties": { "kind": { "type": "string", "const": "approve" }, "requestId": { "type": "string" } }, "required": ["kind", "requestId"], "additionalProperties": false }], "description": "\u7528\u6237\u5BF9 Goal \u5F53\u524D\u4EA4\u4E92\u7B49\u5F85\u70B9\u63D0\u4EA4\u7684\u64CD\u4F5C\u3002" };
     var wrapper0 = { validate: validate13 };
     function validate13(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
@@ -7959,7 +7987,7 @@ var require_Trigger_validator = __commonJS({
                                     errors++;
                                   }
                                   for (const key62 in data212) {
-                                    if (!(key62 === "action" || key62 === "skillSelection" || key62 === "runId" || key62 === "content" || key62 === "reasoningEffort" || key62 === "purpose")) {
+                                    if (!(key62 === "action" || key62 === "textAttachments" || key62 === "textAttachmentsDigest" || key62 === "skillSelection" || key62 === "runId" || key62 === "content" || key62 === "reasoningEffort" || key62 === "purpose")) {
                                       const err623 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/11/properties/payload/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key62 }, message: "must NOT have additional properties" };
                                       if (vErrors === null) {
                                         vErrors = [err623];
@@ -7990,14 +8018,11 @@ var require_Trigger_validator = __commonJS({
                                       errors++;
                                     }
                                   }
-                                  if (data212.skillSelection !== void 0) {
-                                    let data214 = data212.skillSelection;
-                                    const _errs621 = errors;
-                                    let valid103 = false;
-                                    const _errs622 = errors;
-                                    if (data214 && typeof data214 == "object" && !Array.isArray(data214)) {
-                                      if (data214.id === void 0) {
-                                        const err626 = { instancePath: instancePath + "/payload/skillSelection", schemaPath: "#/definitions/SkillSelection/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
+                                  if (data212.textAttachments !== void 0) {
+                                    let data214 = data212.textAttachments;
+                                    if (Array.isArray(data214)) {
+                                      if (data214.length > 4) {
+                                        const err626 = { instancePath: instancePath + "/payload/textAttachments", schemaPath: "#/anyOf/11/properties/payload/properties/textAttachments/maxItems", keyword: "maxItems", params: { limit: 4 }, message: "must NOT have more than 4 items" };
                                         if (vErrors === null) {
                                           vErrors = [err626];
                                         } else {
@@ -8005,8 +8030,8 @@ var require_Trigger_validator = __commonJS({
                                         }
                                         errors++;
                                       }
-                                      if (data214.version === void 0) {
-                                        const err627 = { instancePath: instancePath + "/payload/skillSelection", schemaPath: "#/definitions/SkillSelection/required", keyword: "required", params: { missingProperty: "version" }, message: "must have required property 'version'" };
+                                      if (data214.length < 1) {
+                                        const err627 = { instancePath: instancePath + "/payload/textAttachments", schemaPath: "#/anyOf/11/properties/payload/properties/textAttachments/minItems", keyword: "minItems", params: { limit: 1 }, message: "must NOT have fewer than 1 items" };
                                         if (vErrors === null) {
                                           vErrors = [err627];
                                         } else {
@@ -8014,22 +8039,21 @@ var require_Trigger_validator = __commonJS({
                                         }
                                         errors++;
                                       }
-                                      for (const key63 in data214) {
-                                        if (!(key63 === "id" || key63 === "version")) {
-                                          const err628 = { instancePath: instancePath + "/payload/skillSelection", schemaPath: "#/definitions/SkillSelection/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key63 }, message: "must NOT have additional properties" };
-                                          if (vErrors === null) {
-                                            vErrors = [err628];
-                                          } else {
-                                            vErrors.push(err628);
+                                      const len0 = data214.length;
+                                      for (let i0 = 0; i0 < len0; i0++) {
+                                        let data215 = data214[i0];
+                                        if (data215 && typeof data215 == "object" && !Array.isArray(data215)) {
+                                          if (data215.name === void 0) {
+                                            const err628 = { instancePath: instancePath + "/payload/textAttachments/" + i0, schemaPath: "#/definitions/GoalTextAttachment/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property 'name'" };
+                                            if (vErrors === null) {
+                                              vErrors = [err628];
+                                            } else {
+                                              vErrors.push(err628);
+                                            }
+                                            errors++;
                                           }
-                                          errors++;
-                                        }
-                                      }
-                                      if (data214.id !== void 0) {
-                                        let data215 = data214.id;
-                                        if (typeof data215 === "string") {
-                                          if (!pattern0.test(data215)) {
-                                            const err629 = { instancePath: instancePath + "/payload/skillSelection/id", schemaPath: "#/definitions/SkillSelection/properties/id/pattern", keyword: "pattern", params: { pattern: "^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$" }, message: 'must match pattern "^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$"' };
+                                          if (data215.text === void 0) {
+                                            const err629 = { instancePath: instancePath + "/payload/textAttachments/" + i0, schemaPath: "#/definitions/GoalTextAttachment/required", keyword: "required", params: { missingProperty: "text" }, message: "must have required property 'text'" };
                                             if (vErrors === null) {
                                               vErrors = [err629];
                                             } else {
@@ -8037,76 +8061,238 @@ var require_Trigger_validator = __commonJS({
                                             }
                                             errors++;
                                           }
+                                          for (const key63 in data215) {
+                                            if (!(key63 === "name" || key63 === "text")) {
+                                              const err630 = { instancePath: instancePath + "/payload/textAttachments/" + i0, schemaPath: "#/definitions/GoalTextAttachment/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key63 }, message: "must NOT have additional properties" };
+                                              if (vErrors === null) {
+                                                vErrors = [err630];
+                                              } else {
+                                                vErrors.push(err630);
+                                              }
+                                              errors++;
+                                            }
+                                          }
+                                          if (data215.name !== void 0) {
+                                            let data216 = data215.name;
+                                            if (typeof data216 === "string") {
+                                              if (func11(data216) > 4096) {
+                                                const err631 = { instancePath: instancePath + "/payload/textAttachments/" + i0 + "/name", schemaPath: "#/definitions/GoalTextAttachment/properties/name/maxLength", keyword: "maxLength", params: { limit: 4096 }, message: "must NOT have more than 4096 characters" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err631];
+                                                } else {
+                                                  vErrors.push(err631);
+                                                }
+                                                errors++;
+                                              }
+                                              if (func11(data216) < 1) {
+                                                const err632 = { instancePath: instancePath + "/payload/textAttachments/" + i0 + "/name", schemaPath: "#/definitions/GoalTextAttachment/properties/name/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err632];
+                                                } else {
+                                                  vErrors.push(err632);
+                                                }
+                                                errors++;
+                                              }
+                                            } else {
+                                              const err633 = { instancePath: instancePath + "/payload/textAttachments/" + i0 + "/name", schemaPath: "#/definitions/GoalTextAttachment/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                              if (vErrors === null) {
+                                                vErrors = [err633];
+                                              } else {
+                                                vErrors.push(err633);
+                                              }
+                                              errors++;
+                                            }
+                                          }
+                                          if (data215.text !== void 0) {
+                                            let data217 = data215.text;
+                                            if (typeof data217 === "string") {
+                                              if (func11(data217) > 32768) {
+                                                const err634 = { instancePath: instancePath + "/payload/textAttachments/" + i0 + "/text", schemaPath: "#/definitions/GoalTextAttachment/properties/text/maxLength", keyword: "maxLength", params: { limit: 32768 }, message: "must NOT have more than 32768 characters" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err634];
+                                                } else {
+                                                  vErrors.push(err634);
+                                                }
+                                                errors++;
+                                              }
+                                              if (func11(data217) < 1) {
+                                                const err635 = { instancePath: instancePath + "/payload/textAttachments/" + i0 + "/text", schemaPath: "#/definitions/GoalTextAttachment/properties/text/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err635];
+                                                } else {
+                                                  vErrors.push(err635);
+                                                }
+                                                errors++;
+                                              }
+                                            } else {
+                                              const err636 = { instancePath: instancePath + "/payload/textAttachments/" + i0 + "/text", schemaPath: "#/definitions/GoalTextAttachment/properties/text/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                              if (vErrors === null) {
+                                                vErrors = [err636];
+                                              } else {
+                                                vErrors.push(err636);
+                                              }
+                                              errors++;
+                                            }
+                                          }
                                         } else {
-                                          const err630 = { instancePath: instancePath + "/payload/skillSelection/id", schemaPath: "#/definitions/SkillSelection/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          const err637 = { instancePath: instancePath + "/payload/textAttachments/" + i0, schemaPath: "#/definitions/GoalTextAttachment/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                           if (vErrors === null) {
-                                            vErrors = [err630];
+                                            vErrors = [err637];
                                           } else {
-                                            vErrors.push(err630);
+                                            vErrors.push(err637);
                                           }
                                           errors++;
                                         }
                                       }
-                                      if (data214.version !== void 0) {
-                                        let data216 = data214.version;
-                                        if (typeof data216 === "string") {
-                                          if (!pattern1.test(data216)) {
-                                            const err631 = { instancePath: instancePath + "/payload/skillSelection/version", schemaPath: "#/definitions/SkillSelection/properties/version/pattern", keyword: "pattern", params: { pattern: "^[a-f0-9]{64}$" }, message: 'must match pattern "^[a-f0-9]{64}$"' };
+                                    } else {
+                                      const err638 = { instancePath: instancePath + "/payload/textAttachments", schemaPath: "#/anyOf/11/properties/payload/properties/textAttachments/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                                      if (vErrors === null) {
+                                        vErrors = [err638];
+                                      } else {
+                                        vErrors.push(err638);
+                                      }
+                                      errors++;
+                                    }
+                                  }
+                                  if (data212.textAttachmentsDigest !== void 0) {
+                                    let data218 = data212.textAttachmentsDigest;
+                                    if (typeof data218 === "string") {
+                                      if (!pattern2.test(data218)) {
+                                        const err639 = { instancePath: instancePath + "/payload/textAttachmentsDigest", schemaPath: "#/anyOf/11/properties/payload/properties/textAttachmentsDigest/pattern", keyword: "pattern", params: { pattern: "^[0-9a-f]{64}$" }, message: 'must match pattern "^[0-9a-f]{64}$"' };
+                                        if (vErrors === null) {
+                                          vErrors = [err639];
+                                        } else {
+                                          vErrors.push(err639);
+                                        }
+                                        errors++;
+                                      }
+                                    } else {
+                                      const err640 = { instancePath: instancePath + "/payload/textAttachmentsDigest", schemaPath: "#/anyOf/11/properties/payload/properties/textAttachmentsDigest/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                      if (vErrors === null) {
+                                        vErrors = [err640];
+                                      } else {
+                                        vErrors.push(err640);
+                                      }
+                                      errors++;
+                                    }
+                                  }
+                                  if (data212.skillSelection !== void 0) {
+                                    let data219 = data212.skillSelection;
+                                    const _errs633 = errors;
+                                    let valid107 = false;
+                                    const _errs634 = errors;
+                                    if (data219 && typeof data219 == "object" && !Array.isArray(data219)) {
+                                      if (data219.id === void 0) {
+                                        const err641 = { instancePath: instancePath + "/payload/skillSelection", schemaPath: "#/definitions/SkillSelection/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err641];
+                                        } else {
+                                          vErrors.push(err641);
+                                        }
+                                        errors++;
+                                      }
+                                      if (data219.version === void 0) {
+                                        const err642 = { instancePath: instancePath + "/payload/skillSelection", schemaPath: "#/definitions/SkillSelection/required", keyword: "required", params: { missingProperty: "version" }, message: "must have required property 'version'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err642];
+                                        } else {
+                                          vErrors.push(err642);
+                                        }
+                                        errors++;
+                                      }
+                                      for (const key64 in data219) {
+                                        if (!(key64 === "id" || key64 === "version")) {
+                                          const err643 = { instancePath: instancePath + "/payload/skillSelection", schemaPath: "#/definitions/SkillSelection/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key64 }, message: "must NOT have additional properties" };
+                                          if (vErrors === null) {
+                                            vErrors = [err643];
+                                          } else {
+                                            vErrors.push(err643);
+                                          }
+                                          errors++;
+                                        }
+                                      }
+                                      if (data219.id !== void 0) {
+                                        let data220 = data219.id;
+                                        if (typeof data220 === "string") {
+                                          if (!pattern0.test(data220)) {
+                                            const err644 = { instancePath: instancePath + "/payload/skillSelection/id", schemaPath: "#/definitions/SkillSelection/properties/id/pattern", keyword: "pattern", params: { pattern: "^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$" }, message: 'must match pattern "^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$"' };
                                             if (vErrors === null) {
-                                              vErrors = [err631];
+                                              vErrors = [err644];
                                             } else {
-                                              vErrors.push(err631);
+                                              vErrors.push(err644);
                                             }
                                             errors++;
                                           }
                                         } else {
-                                          const err632 = { instancePath: instancePath + "/payload/skillSelection/version", schemaPath: "#/definitions/SkillSelection/properties/version/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          const err645 = { instancePath: instancePath + "/payload/skillSelection/id", schemaPath: "#/definitions/SkillSelection/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                           if (vErrors === null) {
-                                            vErrors = [err632];
+                                            vErrors = [err645];
                                           } else {
-                                            vErrors.push(err632);
+                                            vErrors.push(err645);
+                                          }
+                                          errors++;
+                                        }
+                                      }
+                                      if (data219.version !== void 0) {
+                                        let data221 = data219.version;
+                                        if (typeof data221 === "string") {
+                                          if (!pattern1.test(data221)) {
+                                            const err646 = { instancePath: instancePath + "/payload/skillSelection/version", schemaPath: "#/definitions/SkillSelection/properties/version/pattern", keyword: "pattern", params: { pattern: "^[a-f0-9]{64}$" }, message: 'must match pattern "^[a-f0-9]{64}$"' };
+                                            if (vErrors === null) {
+                                              vErrors = [err646];
+                                            } else {
+                                              vErrors.push(err646);
+                                            }
+                                            errors++;
+                                          }
+                                        } else {
+                                          const err647 = { instancePath: instancePath + "/payload/skillSelection/version", schemaPath: "#/definitions/SkillSelection/properties/version/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          if (vErrors === null) {
+                                            vErrors = [err647];
+                                          } else {
+                                            vErrors.push(err647);
                                           }
                                           errors++;
                                         }
                                       }
                                     } else {
-                                      const err633 = { instancePath: instancePath + "/payload/skillSelection", schemaPath: "#/definitions/SkillSelection/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                      const err648 = { instancePath: instancePath + "/payload/skillSelection", schemaPath: "#/definitions/SkillSelection/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                       if (vErrors === null) {
-                                        vErrors = [err633];
+                                        vErrors = [err648];
                                       } else {
-                                        vErrors.push(err633);
+                                        vErrors.push(err648);
                                       }
                                       errors++;
                                     }
-                                    var _valid15 = _errs622 === errors;
-                                    valid103 = valid103 || _valid15;
-                                    if (!valid103) {
-                                      const _errs630 = errors;
-                                      if (data214 !== null) {
-                                        const err634 = { instancePath: instancePath + "/payload/skillSelection", schemaPath: "#/anyOf/11/properties/payload/properties/skillSelection/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+                                    var _valid15 = _errs634 === errors;
+                                    valid107 = valid107 || _valid15;
+                                    if (!valid107) {
+                                      const _errs642 = errors;
+                                      if (data219 !== null) {
+                                        const err649 = { instancePath: instancePath + "/payload/skillSelection", schemaPath: "#/anyOf/11/properties/payload/properties/skillSelection/anyOf/1/type", keyword: "type", params: { type: "null" }, message: "must be null" };
                                         if (vErrors === null) {
-                                          vErrors = [err634];
+                                          vErrors = [err649];
                                         } else {
-                                          vErrors.push(err634);
+                                          vErrors.push(err649);
                                         }
                                         errors++;
                                       }
-                                      var _valid15 = _errs630 === errors;
-                                      valid103 = valid103 || _valid15;
+                                      var _valid15 = _errs642 === errors;
+                                      valid107 = valid107 || _valid15;
                                     }
-                                    if (!valid103) {
-                                      const err635 = { instancePath: instancePath + "/payload/skillSelection", schemaPath: "#/anyOf/11/properties/payload/properties/skillSelection/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                                    if (!valid107) {
+                                      const err650 = { instancePath: instancePath + "/payload/skillSelection", schemaPath: "#/anyOf/11/properties/payload/properties/skillSelection/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
                                       if (vErrors === null) {
-                                        vErrors = [err635];
+                                        vErrors = [err650];
                                       } else {
-                                        vErrors.push(err635);
+                                        vErrors.push(err650);
                                       }
                                       errors++;
                                     } else {
-                                      errors = _errs621;
+                                      errors = _errs633;
                                       if (vErrors !== null) {
-                                        if (_errs621) {
-                                          vErrors.length = _errs621;
+                                        if (_errs633) {
+                                          vErrors.length = _errs633;
                                         } else {
                                           vErrors = null;
                                         }
@@ -8115,406 +8301,250 @@ var require_Trigger_validator = __commonJS({
                                   }
                                   if (data212.runId !== void 0) {
                                     if (typeof data212.runId !== "string") {
-                                      const err636 = { instancePath: instancePath + "/payload/runId", schemaPath: "#/anyOf/11/properties/payload/properties/runId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                      const err651 = { instancePath: instancePath + "/payload/runId", schemaPath: "#/anyOf/11/properties/payload/properties/runId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                       if (vErrors === null) {
-                                        vErrors = [err636];
+                                        vErrors = [err651];
                                       } else {
-                                        vErrors.push(err636);
+                                        vErrors.push(err651);
                                       }
                                       errors++;
                                     }
                                   }
                                   if (data212.content !== void 0) {
                                     if (typeof data212.content !== "string") {
-                                      const err637 = { instancePath: instancePath + "/payload/content", schemaPath: "#/anyOf/11/properties/payload/properties/content/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                      const err652 = { instancePath: instancePath + "/payload/content", schemaPath: "#/anyOf/11/properties/payload/properties/content/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                       if (vErrors === null) {
-                                        vErrors = [err637];
+                                        vErrors = [err652];
                                       } else {
-                                        vErrors.push(err637);
+                                        vErrors.push(err652);
                                       }
                                       errors++;
                                     }
                                   }
                                   if (data212.reasoningEffort !== void 0) {
-                                    let data219 = data212.reasoningEffort;
-                                    if (typeof data219 !== "string") {
-                                      const err638 = { instancePath: instancePath + "/payload/reasoningEffort", schemaPath: "#/anyOf/11/properties/payload/properties/reasoningEffort/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                    let data224 = data212.reasoningEffort;
+                                    if (typeof data224 !== "string") {
+                                      const err653 = { instancePath: instancePath + "/payload/reasoningEffort", schemaPath: "#/anyOf/11/properties/payload/properties/reasoningEffort/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                       if (vErrors === null) {
-                                        vErrors = [err638];
+                                        vErrors = [err653];
                                       } else {
-                                        vErrors.push(err638);
+                                        vErrors.push(err653);
                                       }
                                       errors++;
                                     }
-                                    if (!(data219 === "none" || data219 === "low" || data219 === "medium" || data219 === "high" || data219 === "xhigh" || data219 === "max")) {
-                                      const err639 = { instancePath: instancePath + "/payload/reasoningEffort", schemaPath: "#/anyOf/11/properties/payload/properties/reasoningEffort/enum", keyword: "enum", params: { allowedValues: schema12.anyOf[11].properties.payload.properties.reasoningEffort.enum }, message: "must be equal to one of the allowed values" };
+                                    if (!(data224 === "none" || data224 === "low" || data224 === "medium" || data224 === "high" || data224 === "xhigh" || data224 === "max")) {
+                                      const err654 = { instancePath: instancePath + "/payload/reasoningEffort", schemaPath: "#/anyOf/11/properties/payload/properties/reasoningEffort/enum", keyword: "enum", params: { allowedValues: schema12.anyOf[11].properties.payload.properties.reasoningEffort.enum }, message: "must be equal to one of the allowed values" };
                                       if (vErrors === null) {
-                                        vErrors = [err639];
+                                        vErrors = [err654];
                                       } else {
-                                        vErrors.push(err639);
+                                        vErrors.push(err654);
                                       }
                                       errors++;
                                     }
                                   }
                                   if (data212.purpose !== void 0) {
-                                    let data220 = data212.purpose;
-                                    if (typeof data220 !== "string") {
-                                      const err640 = { instancePath: instancePath + "/payload/purpose", schemaPath: "#/anyOf/11/properties/payload/properties/purpose/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                    let data225 = data212.purpose;
+                                    if (typeof data225 !== "string") {
+                                      const err655 = { instancePath: instancePath + "/payload/purpose", schemaPath: "#/anyOf/11/properties/payload/properties/purpose/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                       if (vErrors === null) {
-                                        vErrors = [err640];
+                                        vErrors = [err655];
                                       } else {
-                                        vErrors.push(err640);
+                                        vErrors.push(err655);
                                       }
                                       errors++;
                                     }
-                                    if ("spec" !== data220) {
-                                      const err641 = { instancePath: instancePath + "/payload/purpose", schemaPath: "#/anyOf/11/properties/payload/properties/purpose/const", keyword: "const", params: { allowedValue: "spec" }, message: "must be equal to constant" };
+                                    if ("spec" !== data225) {
+                                      const err656 = { instancePath: instancePath + "/payload/purpose", schemaPath: "#/anyOf/11/properties/payload/properties/purpose/const", keyword: "const", params: { allowedValue: "spec" }, message: "must be equal to constant" };
                                       if (vErrors === null) {
-                                        vErrors = [err641];
+                                        vErrors = [err656];
                                       } else {
-                                        vErrors.push(err641);
+                                        vErrors.push(err656);
                                       }
                                       errors++;
                                     }
                                   }
                                 } else {
-                                  const err642 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/11/properties/payload/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                  const err657 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/11/properties/payload/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                   if (vErrors === null) {
-                                    vErrors = [err642];
+                                    vErrors = [err657];
                                   } else {
-                                    vErrors.push(err642);
+                                    vErrors.push(err657);
                                   }
                                   errors++;
                                 }
                               }
                               if (data.sentAt !== void 0) {
                                 if (typeof data.sentAt !== "string") {
-                                  const err643 = { instancePath: instancePath + "/sentAt", schemaPath: "#/anyOf/11/properties/sentAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                  const err658 = { instancePath: instancePath + "/sentAt", schemaPath: "#/anyOf/11/properties/sentAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                   if (vErrors === null) {
-                                    vErrors = [err643];
+                                    vErrors = [err658];
                                   } else {
-                                    vErrors.push(err643);
+                                    vErrors.push(err658);
                                   }
                                   errors++;
                                 }
                               }
                               if (data.goalId !== void 0) {
                                 if (typeof data.goalId !== "string") {
-                                  const err644 = { instancePath: instancePath + "/goalId", schemaPath: "#/anyOf/11/properties/goalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                  const err659 = { instancePath: instancePath + "/goalId", schemaPath: "#/anyOf/11/properties/goalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                   if (vErrors === null) {
-                                    vErrors = [err644];
+                                    vErrors = [err659];
                                   } else {
-                                    vErrors.push(err644);
+                                    vErrors.push(err659);
                                   }
                                   errors++;
                                 }
                               }
                               if (data.replyTo !== void 0) {
                                 if (typeof data.replyTo !== "string") {
-                                  const err645 = { instancePath: instancePath + "/replyTo", schemaPath: "#/anyOf/11/properties/replyTo/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                  const err660 = { instancePath: instancePath + "/replyTo", schemaPath: "#/anyOf/11/properties/replyTo/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                   if (vErrors === null) {
-                                    vErrors = [err645];
+                                    vErrors = [err660];
                                   } else {
-                                    vErrors.push(err645);
+                                    vErrors.push(err660);
                                   }
                                   errors++;
                                 }
                               }
                             } else {
-                              const err646 = { instancePath, schemaPath: "#/anyOf/11/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                              const err661 = { instancePath, schemaPath: "#/anyOf/11/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                               if (vErrors === null) {
-                                vErrors = [err646];
+                                vErrors = [err661];
                               } else {
-                                vErrors.push(err646);
+                                vErrors.push(err661);
                               }
                               errors++;
                             }
                             var _valid0 = _errs579 === errors;
                             valid0 = valid0 || _valid0;
                             if (!valid0) {
-                              const _errs646 = errors;
+                              const _errs658 = errors;
                               if (data && typeof data == "object" && !Array.isArray(data)) {
                                 if (data.id === void 0) {
-                                  const err647 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
+                                  const err662 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
                                   if (vErrors === null) {
-                                    vErrors = [err647];
+                                    vErrors = [err662];
                                   } else {
-                                    vErrors.push(err647);
+                                    vErrors.push(err662);
                                   }
                                   errors++;
                                 }
                                 if (data.name === void 0) {
-                                  const err648 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property 'name'" };
+                                  const err663 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property 'name'" };
                                   if (vErrors === null) {
-                                    vErrors = [err648];
+                                    vErrors = [err663];
                                   } else {
-                                    vErrors.push(err648);
+                                    vErrors.push(err663);
                                   }
                                   errors++;
                                 }
                                 if (data.type === void 0) {
-                                  const err649 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "type" }, message: "must have required property 'type'" };
+                                  const err664 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "type" }, message: "must have required property 'type'" };
                                   if (vErrors === null) {
-                                    vErrors = [err649];
+                                    vErrors = [err664];
                                   } else {
-                                    vErrors.push(err649);
+                                    vErrors.push(err664);
                                   }
                                   errors++;
                                 }
                                 if (data.source === void 0) {
-                                  const err650 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
+                                  const err665 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
                                   if (vErrors === null) {
-                                    vErrors = [err650];
+                                    vErrors = [err665];
                                   } else {
-                                    vErrors.push(err650);
+                                    vErrors.push(err665);
                                   }
                                   errors++;
                                 }
                                 if (data.target === void 0) {
-                                  const err651 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "target" }, message: "must have required property 'target'" };
+                                  const err666 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "target" }, message: "must have required property 'target'" };
                                   if (vErrors === null) {
-                                    vErrors = [err651];
+                                    vErrors = [err666];
                                   } else {
-                                    vErrors.push(err651);
+                                    vErrors.push(err666);
                                   }
                                   errors++;
                                 }
                                 if (data.payload === void 0) {
-                                  const err652 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "payload" }, message: "must have required property 'payload'" };
+                                  const err667 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "payload" }, message: "must have required property 'payload'" };
                                   if (vErrors === null) {
-                                    vErrors = [err652];
+                                    vErrors = [err667];
                                   } else {
-                                    vErrors.push(err652);
+                                    vErrors.push(err667);
                                   }
                                   errors++;
                                 }
                                 if (data.sentAt === void 0) {
-                                  const err653 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "sentAt" }, message: "must have required property 'sentAt'" };
+                                  const err668 = { instancePath, schemaPath: "#/anyOf/12/required", keyword: "required", params: { missingProperty: "sentAt" }, message: "must have required property 'sentAt'" };
                                   if (vErrors === null) {
-                                    vErrors = [err653];
+                                    vErrors = [err668];
                                   } else {
-                                    vErrors.push(err653);
+                                    vErrors.push(err668);
                                   }
                                   errors++;
                                 }
-                                for (const key64 in data) {
-                                  if (!(key64 === "id" || key64 === "name" || key64 === "type" || key64 === "source" || key64 === "target" || key64 === "payload" || key64 === "sentAt")) {
-                                    const err654 = { instancePath, schemaPath: "#/anyOf/12/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key64 }, message: "must NOT have additional properties" };
+                                for (const key65 in data) {
+                                  if (!(key65 === "id" || key65 === "name" || key65 === "type" || key65 === "source" || key65 === "target" || key65 === "payload" || key65 === "sentAt")) {
+                                    const err669 = { instancePath, schemaPath: "#/anyOf/12/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key65 }, message: "must NOT have additional properties" };
                                     if (vErrors === null) {
-                                      vErrors = [err654];
+                                      vErrors = [err669];
                                     } else {
-                                      vErrors.push(err654);
+                                      vErrors.push(err669);
                                     }
                                     errors++;
                                   }
                                 }
                                 if (data.id !== void 0) {
                                   if (typeof data.id !== "string") {
-                                    const err655 = { instancePath: instancePath + "/id", schemaPath: "#/anyOf/12/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                    const err670 = { instancePath: instancePath + "/id", schemaPath: "#/anyOf/12/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                     if (vErrors === null) {
-                                      vErrors = [err655];
+                                      vErrors = [err670];
                                     } else {
-                                      vErrors.push(err655);
+                                      vErrors.push(err670);
                                     }
                                     errors++;
                                   }
                                 }
                                 if (data.name !== void 0) {
                                   if (typeof data.name !== "string") {
-                                    const err656 = { instancePath: instancePath + "/name", schemaPath: "#/anyOf/12/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                    const err671 = { instancePath: instancePath + "/name", schemaPath: "#/anyOf/12/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                     if (vErrors === null) {
-                                      vErrors = [err656];
+                                      vErrors = [err671];
                                     } else {
-                                      vErrors.push(err656);
+                                      vErrors.push(err671);
                                     }
                                     errors++;
                                   }
                                 }
                                 if (data.type !== void 0) {
-                                  let data226 = data.type;
-                                  if (typeof data226 !== "string") {
-                                    const err657 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/12/properties/type/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                  let data231 = data.type;
+                                  if (typeof data231 !== "string") {
+                                    const err672 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/12/properties/type/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                     if (vErrors === null) {
-                                      vErrors = [err657];
+                                      vErrors = [err672];
                                     } else {
-                                      vErrors.push(err657);
+                                      vErrors.push(err672);
                                     }
                                     errors++;
                                   }
-                                  if ("lifecycle" !== data226) {
-                                    const err658 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/12/properties/type/const", keyword: "const", params: { allowedValue: "lifecycle" }, message: "must be equal to constant" };
+                                  if ("lifecycle" !== data231) {
+                                    const err673 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/12/properties/type/const", keyword: "const", params: { allowedValue: "lifecycle" }, message: "must be equal to constant" };
                                     if (vErrors === null) {
-                                      vErrors = [err658];
+                                      vErrors = [err673];
                                     } else {
-                                      vErrors.push(err658);
+                                      vErrors.push(err673);
                                     }
                                     errors++;
                                   }
                                 }
                                 if (data.source !== void 0) {
-                                  let data227 = data.source;
-                                  const _errs657 = errors;
-                                  let valid108 = false;
-                                  const _errs658 = errors;
-                                  if (data227 && typeof data227 == "object" && !Array.isArray(data227)) {
-                                    if (data227.role === void 0) {
-                                      const err659 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
-                                      if (vErrors === null) {
-                                        vErrors = [err659];
-                                      } else {
-                                        vErrors.push(err659);
-                                      }
-                                      errors++;
-                                    }
-                                    if (data227.workerId === void 0) {
-                                      const err660 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "workerId" }, message: "must have required property 'workerId'" };
-                                      if (vErrors === null) {
-                                        vErrors = [err660];
-                                      } else {
-                                        vErrors.push(err660);
-                                      }
-                                      errors++;
-                                    }
-                                    if (data227.generation === void 0) {
-                                      const err661 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "generation" }, message: "must have required property 'generation'" };
-                                      if (vErrors === null) {
-                                        vErrors = [err661];
-                                      } else {
-                                        vErrors.push(err661);
-                                      }
-                                      errors++;
-                                    }
-                                    for (const key65 in data227) {
-                                      if (!(key65 === "role" || key65 === "workerId" || key65 === "generation")) {
-                                        const err662 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key65 }, message: "must NOT have additional properties" };
-                                        if (vErrors === null) {
-                                          vErrors = [err662];
-                                        } else {
-                                          vErrors.push(err662);
-                                        }
-                                        errors++;
-                                      }
-                                    }
-                                    if (data227.role !== void 0) {
-                                      let data228 = data227.role;
-                                      if (typeof data228 !== "string") {
-                                        const err663 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                        if (vErrors === null) {
-                                          vErrors = [err663];
-                                        } else {
-                                          vErrors.push(err663);
-                                        }
-                                        errors++;
-                                      }
-                                      if ("worker" !== data228) {
-                                        const err664 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/const", keyword: "const", params: { allowedValue: "worker" }, message: "must be equal to constant" };
-                                        if (vErrors === null) {
-                                          vErrors = [err664];
-                                        } else {
-                                          vErrors.push(err664);
-                                        }
-                                        errors++;
-                                      }
-                                    }
-                                    if (data227.workerId !== void 0) {
-                                      if (typeof data227.workerId !== "string") {
-                                        const err665 = { instancePath: instancePath + "/source/workerId", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/workerId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                        if (vErrors === null) {
-                                          vErrors = [err665];
-                                        } else {
-                                          vErrors.push(err665);
-                                        }
-                                        errors++;
-                                      }
-                                    }
-                                    if (data227.generation !== void 0) {
-                                      if (typeof data227.generation !== "string") {
-                                        const err666 = { instancePath: instancePath + "/source/generation", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/generation/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                        if (vErrors === null) {
-                                          vErrors = [err666];
-                                        } else {
-                                          vErrors.push(err666);
-                                        }
-                                        errors++;
-                                      }
-                                    }
-                                  } else {
-                                    const err667 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                                    if (vErrors === null) {
-                                      vErrors = [err667];
-                                    } else {
-                                      vErrors.push(err667);
-                                    }
-                                    errors++;
-                                  }
-                                  var _valid16 = _errs658 === errors;
-                                  valid108 = valid108 || _valid16;
-                                  if (!valid108) {
-                                    const _errs667 = errors;
-                                    if (data227 && typeof data227 == "object" && !Array.isArray(data227)) {
-                                      if (data227.role === void 0) {
-                                        const err668 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
-                                        if (vErrors === null) {
-                                          vErrors = [err668];
-                                        } else {
-                                          vErrors.push(err668);
-                                        }
-                                        errors++;
-                                      }
-                                      if (data227.externalId === void 0) {
-                                        const err669 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "externalId" }, message: "must have required property 'externalId'" };
-                                        if (vErrors === null) {
-                                          vErrors = [err669];
-                                        } else {
-                                          vErrors.push(err669);
-                                        }
-                                        errors++;
-                                      }
-                                      for (const key66 in data227) {
-                                        if (!(key66 === "role" || key66 === "externalId")) {
-                                          const err670 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key66 }, message: "must NOT have additional properties" };
-                                          if (vErrors === null) {
-                                            vErrors = [err670];
-                                          } else {
-                                            vErrors.push(err670);
-                                          }
-                                          errors++;
-                                        }
-                                      }
-                                      if (data227.role !== void 0) {
-                                        let data231 = data227.role;
-                                        if (typeof data231 !== "string") {
-                                          const err671 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                          if (vErrors === null) {
-                                            vErrors = [err671];
-                                          } else {
-                                            vErrors.push(err671);
-                                          }
-                                          errors++;
-                                        }
-                                        if ("external" !== data231) {
-                                          const err672 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/const", keyword: "const", params: { allowedValue: "external" }, message: "must be equal to constant" };
-                                          if (vErrors === null) {
-                                            vErrors = [err672];
-                                          } else {
-                                            vErrors.push(err672);
-                                          }
-                                          errors++;
-                                        }
-                                      }
-                                      if (data227.externalId !== void 0) {
-                                        if (typeof data227.externalId !== "string") {
-                                          const err673 = { instancePath: instancePath + "/source/externalId", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/externalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                          if (vErrors === null) {
-                                            vErrors = [err673];
-                                          } else {
-                                            vErrors.push(err673);
-                                          }
-                                          errors++;
-                                        }
-                                      }
-                                    } else {
-                                      const err674 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                  let data232 = data.source;
+                                  const _errs669 = errors;
+                                  let valid112 = false;
+                                  const _errs670 = errors;
+                                  if (data232 && typeof data232 == "object" && !Array.isArray(data232)) {
+                                    if (data232.role === void 0) {
+                                      const err674 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
                                       if (vErrors === null) {
                                         vErrors = [err674];
                                       } else {
@@ -8522,54 +8552,48 @@ var require_Trigger_validator = __commonJS({
                                       }
                                       errors++;
                                     }
-                                    var _valid16 = _errs667 === errors;
-                                    valid108 = valid108 || _valid16;
-                                    if (!valid108) {
-                                      const _errs674 = errors;
-                                      if (data227 && typeof data227 == "object" && !Array.isArray(data227)) {
-                                        if (data227.role === void 0) {
-                                          const err675 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
-                                          if (vErrors === null) {
-                                            vErrors = [err675];
-                                          } else {
-                                            vErrors.push(err675);
-                                          }
-                                          errors++;
-                                        }
-                                        for (const key67 in data227) {
-                                          if (!(key67 === "role")) {
-                                            const err676 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key67 }, message: "must NOT have additional properties" };
-                                            if (vErrors === null) {
-                                              vErrors = [err676];
-                                            } else {
-                                              vErrors.push(err676);
-                                            }
-                                            errors++;
-                                          }
-                                        }
-                                        if (data227.role !== void 0) {
-                                          let data233 = data227.role;
-                                          if (typeof data233 !== "string") {
-                                            const err677 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                            if (vErrors === null) {
-                                              vErrors = [err677];
-                                            } else {
-                                              vErrors.push(err677);
-                                            }
-                                            errors++;
-                                          }
-                                          if ("supervisor" !== data233) {
-                                            const err678 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/const", keyword: "const", params: { allowedValue: "supervisor" }, message: "must be equal to constant" };
-                                            if (vErrors === null) {
-                                              vErrors = [err678];
-                                            } else {
-                                              vErrors.push(err678);
-                                            }
-                                            errors++;
-                                          }
-                                        }
+                                    if (data232.workerId === void 0) {
+                                      const err675 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "workerId" }, message: "must have required property 'workerId'" };
+                                      if (vErrors === null) {
+                                        vErrors = [err675];
                                       } else {
-                                        const err679 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                        vErrors.push(err675);
+                                      }
+                                      errors++;
+                                    }
+                                    if (data232.generation === void 0) {
+                                      const err676 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "generation" }, message: "must have required property 'generation'" };
+                                      if (vErrors === null) {
+                                        vErrors = [err676];
+                                      } else {
+                                        vErrors.push(err676);
+                                      }
+                                      errors++;
+                                    }
+                                    for (const key66 in data232) {
+                                      if (!(key66 === "role" || key66 === "workerId" || key66 === "generation")) {
+                                        const err677 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key66 }, message: "must NOT have additional properties" };
+                                        if (vErrors === null) {
+                                          vErrors = [err677];
+                                        } else {
+                                          vErrors.push(err677);
+                                        }
+                                        errors++;
+                                      }
+                                    }
+                                    if (data232.role !== void 0) {
+                                      let data233 = data232.role;
+                                      if (typeof data233 !== "string") {
+                                        const err678 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        if (vErrors === null) {
+                                          vErrors = [err678];
+                                        } else {
+                                          vErrors.push(err678);
+                                        }
+                                        errors++;
+                                      }
+                                      if ("worker" !== data233) {
+                                        const err679 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/const", keyword: "const", params: { allowedValue: "worker" }, message: "must be equal to constant" };
                                         if (vErrors === null) {
                                           vErrors = [err679];
                                         } else {
@@ -8577,42 +8601,31 @@ var require_Trigger_validator = __commonJS({
                                         }
                                         errors++;
                                       }
-                                      var _valid16 = _errs674 === errors;
-                                      valid108 = valid108 || _valid16;
                                     }
-                                  }
-                                  if (!valid108) {
-                                    const err680 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-                                    if (vErrors === null) {
-                                      vErrors = [err680];
-                                    } else {
-                                      vErrors.push(err680);
-                                    }
-                                    errors++;
-                                  } else {
-                                    errors = _errs657;
-                                    if (vErrors !== null) {
-                                      if (_errs657) {
-                                        vErrors.length = _errs657;
-                                      } else {
-                                        vErrors = null;
+                                    if (data232.workerId !== void 0) {
+                                      if (typeof data232.workerId !== "string") {
+                                        const err680 = { instancePath: instancePath + "/source/workerId", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/workerId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        if (vErrors === null) {
+                                          vErrors = [err680];
+                                        } else {
+                                          vErrors.push(err680);
+                                        }
+                                        errors++;
                                       }
                                     }
-                                  }
-                                }
-                                if (data.target !== void 0) {
-                                  let data234 = data.target;
-                                  if (typeof data234 !== "string") {
-                                    const err681 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                    if (vErrors === null) {
-                                      vErrors = [err681];
-                                    } else {
-                                      vErrors.push(err681);
+                                    if (data232.generation !== void 0) {
+                                      if (typeof data232.generation !== "string") {
+                                        const err681 = { instancePath: instancePath + "/source/generation", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/generation/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        if (vErrors === null) {
+                                          vErrors = [err681];
+                                        } else {
+                                          vErrors.push(err681);
+                                        }
+                                        errors++;
+                                      }
                                     }
-                                    errors++;
-                                  }
-                                  if (!(data234 === "supervisor" || data234 === "worker")) {
-                                    const err682 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/enum", keyword: "enum", params: { allowedValues: schema14.enum }, message: "must be equal to one of the allowed values" };
+                                  } else {
+                                    const err682 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                     if (vErrors === null) {
                                       vErrors = [err682];
                                     } else {
@@ -8620,22 +8633,22 @@ var require_Trigger_validator = __commonJS({
                                     }
                                     errors++;
                                   }
-                                }
-                                if (data.payload !== void 0) {
-                                  let data235 = data.payload;
-                                  if (data235 && typeof data235 == "object" && !Array.isArray(data235)) {
-                                    if (data235.action === void 0) {
-                                      const err683 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/12/properties/payload/required", keyword: "required", params: { missingProperty: "action" }, message: "must have required property 'action'" };
-                                      if (vErrors === null) {
-                                        vErrors = [err683];
-                                      } else {
-                                        vErrors.push(err683);
+                                  var _valid16 = _errs670 === errors;
+                                  valid112 = valid112 || _valid16;
+                                  if (!valid112) {
+                                    const _errs679 = errors;
+                                    if (data232 && typeof data232 == "object" && !Array.isArray(data232)) {
+                                      if (data232.role === void 0) {
+                                        const err683 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err683];
+                                        } else {
+                                          vErrors.push(err683);
+                                        }
+                                        errors++;
                                       }
-                                      errors++;
-                                    }
-                                    for (const key68 in data235) {
-                                      if (!(key68 === "action")) {
-                                        const err684 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/12/properties/payload/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key68 }, message: "must NOT have additional properties" };
+                                      if (data232.externalId === void 0) {
+                                        const err684 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "externalId" }, message: "must have required property 'externalId'" };
                                         if (vErrors === null) {
                                           vErrors = [err684];
                                         } else {
@@ -8643,119 +8656,140 @@ var require_Trigger_validator = __commonJS({
                                         }
                                         errors++;
                                       }
+                                      for (const key67 in data232) {
+                                        if (!(key67 === "role" || key67 === "externalId")) {
+                                          const err685 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key67 }, message: "must NOT have additional properties" };
+                                          if (vErrors === null) {
+                                            vErrors = [err685];
+                                          } else {
+                                            vErrors.push(err685);
+                                          }
+                                          errors++;
+                                        }
+                                      }
+                                      if (data232.role !== void 0) {
+                                        let data236 = data232.role;
+                                        if (typeof data236 !== "string") {
+                                          const err686 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          if (vErrors === null) {
+                                            vErrors = [err686];
+                                          } else {
+                                            vErrors.push(err686);
+                                          }
+                                          errors++;
+                                        }
+                                        if ("external" !== data236) {
+                                          const err687 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/const", keyword: "const", params: { allowedValue: "external" }, message: "must be equal to constant" };
+                                          if (vErrors === null) {
+                                            vErrors = [err687];
+                                          } else {
+                                            vErrors.push(err687);
+                                          }
+                                          errors++;
+                                        }
+                                      }
+                                      if (data232.externalId !== void 0) {
+                                        if (typeof data232.externalId !== "string") {
+                                          const err688 = { instancePath: instancePath + "/source/externalId", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/externalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          if (vErrors === null) {
+                                            vErrors = [err688];
+                                          } else {
+                                            vErrors.push(err688);
+                                          }
+                                          errors++;
+                                        }
+                                      }
+                                    } else {
+                                      const err689 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                      if (vErrors === null) {
+                                        vErrors = [err689];
+                                      } else {
+                                        vErrors.push(err689);
+                                      }
+                                      errors++;
                                     }
-                                    if (data235.action !== void 0) {
-                                      let data236 = data235.action;
-                                      if (typeof data236 !== "string") {
-                                        const err685 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/12/properties/payload/properties/action/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                    var _valid16 = _errs679 === errors;
+                                    valid112 = valid112 || _valid16;
+                                    if (!valid112) {
+                                      const _errs686 = errors;
+                                      if (data232 && typeof data232 == "object" && !Array.isArray(data232)) {
+                                        if (data232.role === void 0) {
+                                          const err690 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
+                                          if (vErrors === null) {
+                                            vErrors = [err690];
+                                          } else {
+                                            vErrors.push(err690);
+                                          }
+                                          errors++;
+                                        }
+                                        for (const key68 in data232) {
+                                          if (!(key68 === "role")) {
+                                            const err691 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key68 }, message: "must NOT have additional properties" };
+                                            if (vErrors === null) {
+                                              vErrors = [err691];
+                                            } else {
+                                              vErrors.push(err691);
+                                            }
+                                            errors++;
+                                          }
+                                        }
+                                        if (data232.role !== void 0) {
+                                          let data238 = data232.role;
+                                          if (typeof data238 !== "string") {
+                                            const err692 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                            if (vErrors === null) {
+                                              vErrors = [err692];
+                                            } else {
+                                              vErrors.push(err692);
+                                            }
+                                            errors++;
+                                          }
+                                          if ("supervisor" !== data238) {
+                                            const err693 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/const", keyword: "const", params: { allowedValue: "supervisor" }, message: "must be equal to constant" };
+                                            if (vErrors === null) {
+                                              vErrors = [err693];
+                                            } else {
+                                              vErrors.push(err693);
+                                            }
+                                            errors++;
+                                          }
+                                        }
+                                      } else {
+                                        const err694 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                         if (vErrors === null) {
-                                          vErrors = [err685];
+                                          vErrors = [err694];
                                         } else {
-                                          vErrors.push(err685);
+                                          vErrors.push(err694);
                                         }
                                         errors++;
                                       }
-                                      if ("started" !== data236) {
-                                        const err686 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/12/properties/payload/properties/action/const", keyword: "const", params: { allowedValue: "started" }, message: "must be equal to constant" };
-                                        if (vErrors === null) {
-                                          vErrors = [err686];
-                                        } else {
-                                          vErrors.push(err686);
-                                        }
-                                        errors++;
-                                      }
+                                      var _valid16 = _errs686 === errors;
+                                      valid112 = valid112 || _valid16;
                                     }
-                                  } else {
-                                    const err687 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/12/properties/payload/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                                    if (vErrors === null) {
-                                      vErrors = [err687];
-                                    } else {
-                                      vErrors.push(err687);
-                                    }
-                                    errors++;
                                   }
-                                }
-                                if (data.sentAt !== void 0) {
-                                  if (typeof data.sentAt !== "string") {
-                                    const err688 = { instancePath: instancePath + "/sentAt", schemaPath: "#/anyOf/12/properties/sentAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                    if (vErrors === null) {
-                                      vErrors = [err688];
-                                    } else {
-                                      vErrors.push(err688);
-                                    }
-                                    errors++;
-                                  }
-                                }
-                              } else {
-                                const err689 = { instancePath, schemaPath: "#/anyOf/12/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                                if (vErrors === null) {
-                                  vErrors = [err689];
-                                } else {
-                                  vErrors.push(err689);
-                                }
-                                errors++;
-                              }
-                              var _valid0 = _errs646 === errors;
-                              valid0 = valid0 || _valid0;
-                              if (!valid0) {
-                                const _errs689 = errors;
-                                if (data && typeof data == "object" && !Array.isArray(data)) {
-                                  if (data.id === void 0) {
-                                    const err690 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
-                                    if (vErrors === null) {
-                                      vErrors = [err690];
-                                    } else {
-                                      vErrors.push(err690);
-                                    }
-                                    errors++;
-                                  }
-                                  if (data.name === void 0) {
-                                    const err691 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property 'name'" };
-                                    if (vErrors === null) {
-                                      vErrors = [err691];
-                                    } else {
-                                      vErrors.push(err691);
-                                    }
-                                    errors++;
-                                  }
-                                  if (data.type === void 0) {
-                                    const err692 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "type" }, message: "must have required property 'type'" };
-                                    if (vErrors === null) {
-                                      vErrors = [err692];
-                                    } else {
-                                      vErrors.push(err692);
-                                    }
-                                    errors++;
-                                  }
-                                  if (data.source === void 0) {
-                                    const err693 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
-                                    if (vErrors === null) {
-                                      vErrors = [err693];
-                                    } else {
-                                      vErrors.push(err693);
-                                    }
-                                    errors++;
-                                  }
-                                  if (data.target === void 0) {
-                                    const err694 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "target" }, message: "must have required property 'target'" };
-                                    if (vErrors === null) {
-                                      vErrors = [err694];
-                                    } else {
-                                      vErrors.push(err694);
-                                    }
-                                    errors++;
-                                  }
-                                  if (data.payload === void 0) {
-                                    const err695 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "payload" }, message: "must have required property 'payload'" };
+                                  if (!valid112) {
+                                    const err695 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
                                     if (vErrors === null) {
                                       vErrors = [err695];
                                     } else {
                                       vErrors.push(err695);
                                     }
                                     errors++;
+                                  } else {
+                                    errors = _errs669;
+                                    if (vErrors !== null) {
+                                      if (_errs669) {
+                                        vErrors.length = _errs669;
+                                      } else {
+                                        vErrors = null;
+                                      }
+                                    }
                                   }
-                                  if (data.sentAt === void 0) {
-                                    const err696 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "sentAt" }, message: "must have required property 'sentAt'" };
+                                }
+                                if (data.target !== void 0) {
+                                  let data239 = data.target;
+                                  if (typeof data239 !== "string") {
+                                    const err696 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                     if (vErrors === null) {
                                       vErrors = [err696];
                                     } else {
@@ -8763,20 +8797,21 @@ var require_Trigger_validator = __commonJS({
                                     }
                                     errors++;
                                   }
-                                  for (const key69 in data) {
-                                    if (!(key69 === "id" || key69 === "name" || key69 === "type" || key69 === "source" || key69 === "target" || key69 === "payload" || key69 === "sentAt")) {
-                                      const err697 = { instancePath, schemaPath: "#/anyOf/13/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key69 }, message: "must NOT have additional properties" };
-                                      if (vErrors === null) {
-                                        vErrors = [err697];
-                                      } else {
-                                        vErrors.push(err697);
-                                      }
-                                      errors++;
+                                  if (!(data239 === "supervisor" || data239 === "worker")) {
+                                    const err697 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/enum", keyword: "enum", params: { allowedValues: schema14.enum }, message: "must be equal to one of the allowed values" };
+                                    if (vErrors === null) {
+                                      vErrors = [err697];
+                                    } else {
+                                      vErrors.push(err697);
                                     }
+                                    errors++;
                                   }
-                                  if (data.id !== void 0) {
-                                    if (typeof data.id !== "string") {
-                                      const err698 = { instancePath: instancePath + "/id", schemaPath: "#/anyOf/13/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                }
+                                if (data.payload !== void 0) {
+                                  let data240 = data.payload;
+                                  if (data240 && typeof data240 == "object" && !Array.isArray(data240)) {
+                                    if (data240.action === void 0) {
+                                      const err698 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/12/properties/payload/required", keyword: "required", params: { missingProperty: "action" }, message: "must have required property 'action'" };
                                       if (vErrors === null) {
                                         vErrors = [err698];
                                       } else {
@@ -8784,203 +8819,198 @@ var require_Trigger_validator = __commonJS({
                                       }
                                       errors++;
                                     }
+                                    for (const key69 in data240) {
+                                      if (!(key69 === "action")) {
+                                        const err699 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/12/properties/payload/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key69 }, message: "must NOT have additional properties" };
+                                        if (vErrors === null) {
+                                          vErrors = [err699];
+                                        } else {
+                                          vErrors.push(err699);
+                                        }
+                                        errors++;
+                                      }
+                                    }
+                                    if (data240.action !== void 0) {
+                                      let data241 = data240.action;
+                                      if (typeof data241 !== "string") {
+                                        const err700 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/12/properties/payload/properties/action/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        if (vErrors === null) {
+                                          vErrors = [err700];
+                                        } else {
+                                          vErrors.push(err700);
+                                        }
+                                        errors++;
+                                      }
+                                      if ("started" !== data241) {
+                                        const err701 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/12/properties/payload/properties/action/const", keyword: "const", params: { allowedValue: "started" }, message: "must be equal to constant" };
+                                        if (vErrors === null) {
+                                          vErrors = [err701];
+                                        } else {
+                                          vErrors.push(err701);
+                                        }
+                                        errors++;
+                                      }
+                                    }
+                                  } else {
+                                    const err702 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/12/properties/payload/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                    if (vErrors === null) {
+                                      vErrors = [err702];
+                                    } else {
+                                      vErrors.push(err702);
+                                    }
+                                    errors++;
+                                  }
+                                }
+                                if (data.sentAt !== void 0) {
+                                  if (typeof data.sentAt !== "string") {
+                                    const err703 = { instancePath: instancePath + "/sentAt", schemaPath: "#/anyOf/12/properties/sentAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                    if (vErrors === null) {
+                                      vErrors = [err703];
+                                    } else {
+                                      vErrors.push(err703);
+                                    }
+                                    errors++;
+                                  }
+                                }
+                              } else {
+                                const err704 = { instancePath, schemaPath: "#/anyOf/12/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                if (vErrors === null) {
+                                  vErrors = [err704];
+                                } else {
+                                  vErrors.push(err704);
+                                }
+                                errors++;
+                              }
+                              var _valid0 = _errs658 === errors;
+                              valid0 = valid0 || _valid0;
+                              if (!valid0) {
+                                const _errs701 = errors;
+                                if (data && typeof data == "object" && !Array.isArray(data)) {
+                                  if (data.id === void 0) {
+                                    const err705 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
+                                    if (vErrors === null) {
+                                      vErrors = [err705];
+                                    } else {
+                                      vErrors.push(err705);
+                                    }
+                                    errors++;
+                                  }
+                                  if (data.name === void 0) {
+                                    const err706 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property 'name'" };
+                                    if (vErrors === null) {
+                                      vErrors = [err706];
+                                    } else {
+                                      vErrors.push(err706);
+                                    }
+                                    errors++;
+                                  }
+                                  if (data.type === void 0) {
+                                    const err707 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "type" }, message: "must have required property 'type'" };
+                                    if (vErrors === null) {
+                                      vErrors = [err707];
+                                    } else {
+                                      vErrors.push(err707);
+                                    }
+                                    errors++;
+                                  }
+                                  if (data.source === void 0) {
+                                    const err708 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
+                                    if (vErrors === null) {
+                                      vErrors = [err708];
+                                    } else {
+                                      vErrors.push(err708);
+                                    }
+                                    errors++;
+                                  }
+                                  if (data.target === void 0) {
+                                    const err709 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "target" }, message: "must have required property 'target'" };
+                                    if (vErrors === null) {
+                                      vErrors = [err709];
+                                    } else {
+                                      vErrors.push(err709);
+                                    }
+                                    errors++;
+                                  }
+                                  if (data.payload === void 0) {
+                                    const err710 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "payload" }, message: "must have required property 'payload'" };
+                                    if (vErrors === null) {
+                                      vErrors = [err710];
+                                    } else {
+                                      vErrors.push(err710);
+                                    }
+                                    errors++;
+                                  }
+                                  if (data.sentAt === void 0) {
+                                    const err711 = { instancePath, schemaPath: "#/anyOf/13/required", keyword: "required", params: { missingProperty: "sentAt" }, message: "must have required property 'sentAt'" };
+                                    if (vErrors === null) {
+                                      vErrors = [err711];
+                                    } else {
+                                      vErrors.push(err711);
+                                    }
+                                    errors++;
+                                  }
+                                  for (const key70 in data) {
+                                    if (!(key70 === "id" || key70 === "name" || key70 === "type" || key70 === "source" || key70 === "target" || key70 === "payload" || key70 === "sentAt")) {
+                                      const err712 = { instancePath, schemaPath: "#/anyOf/13/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key70 }, message: "must NOT have additional properties" };
+                                      if (vErrors === null) {
+                                        vErrors = [err712];
+                                      } else {
+                                        vErrors.push(err712);
+                                      }
+                                      errors++;
+                                    }
+                                  }
+                                  if (data.id !== void 0) {
+                                    if (typeof data.id !== "string") {
+                                      const err713 = { instancePath: instancePath + "/id", schemaPath: "#/anyOf/13/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                      if (vErrors === null) {
+                                        vErrors = [err713];
+                                      } else {
+                                        vErrors.push(err713);
+                                      }
+                                      errors++;
+                                    }
                                   }
                                   if (data.name !== void 0) {
                                     if (typeof data.name !== "string") {
-                                      const err699 = { instancePath: instancePath + "/name", schemaPath: "#/anyOf/13/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                      const err714 = { instancePath: instancePath + "/name", schemaPath: "#/anyOf/13/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                       if (vErrors === null) {
-                                        vErrors = [err699];
+                                        vErrors = [err714];
                                       } else {
-                                        vErrors.push(err699);
+                                        vErrors.push(err714);
                                       }
                                       errors++;
                                     }
                                   }
                                   if (data.type !== void 0) {
-                                    let data240 = data.type;
-                                    if (typeof data240 !== "string") {
-                                      const err700 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/13/properties/type/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                    let data245 = data.type;
+                                    if (typeof data245 !== "string") {
+                                      const err715 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/13/properties/type/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                       if (vErrors === null) {
-                                        vErrors = [err700];
+                                        vErrors = [err715];
                                       } else {
-                                        vErrors.push(err700);
+                                        vErrors.push(err715);
                                       }
                                       errors++;
                                     }
-                                    if ("lifecycle" !== data240) {
-                                      const err701 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/13/properties/type/const", keyword: "const", params: { allowedValue: "lifecycle" }, message: "must be equal to constant" };
+                                    if ("lifecycle" !== data245) {
+                                      const err716 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/13/properties/type/const", keyword: "const", params: { allowedValue: "lifecycle" }, message: "must be equal to constant" };
                                       if (vErrors === null) {
-                                        vErrors = [err701];
+                                        vErrors = [err716];
                                       } else {
-                                        vErrors.push(err701);
+                                        vErrors.push(err716);
                                       }
                                       errors++;
                                     }
                                   }
                                   if (data.source !== void 0) {
-                                    let data241 = data.source;
-                                    const _errs700 = errors;
-                                    let valid116 = false;
-                                    const _errs701 = errors;
-                                    if (data241 && typeof data241 == "object" && !Array.isArray(data241)) {
-                                      if (data241.role === void 0) {
-                                        const err702 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
-                                        if (vErrors === null) {
-                                          vErrors = [err702];
-                                        } else {
-                                          vErrors.push(err702);
-                                        }
-                                        errors++;
-                                      }
-                                      if (data241.workerId === void 0) {
-                                        const err703 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "workerId" }, message: "must have required property 'workerId'" };
-                                        if (vErrors === null) {
-                                          vErrors = [err703];
-                                        } else {
-                                          vErrors.push(err703);
-                                        }
-                                        errors++;
-                                      }
-                                      if (data241.generation === void 0) {
-                                        const err704 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "generation" }, message: "must have required property 'generation'" };
-                                        if (vErrors === null) {
-                                          vErrors = [err704];
-                                        } else {
-                                          vErrors.push(err704);
-                                        }
-                                        errors++;
-                                      }
-                                      for (const key70 in data241) {
-                                        if (!(key70 === "role" || key70 === "workerId" || key70 === "generation")) {
-                                          const err705 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key70 }, message: "must NOT have additional properties" };
-                                          if (vErrors === null) {
-                                            vErrors = [err705];
-                                          } else {
-                                            vErrors.push(err705);
-                                          }
-                                          errors++;
-                                        }
-                                      }
-                                      if (data241.role !== void 0) {
-                                        let data242 = data241.role;
-                                        if (typeof data242 !== "string") {
-                                          const err706 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                          if (vErrors === null) {
-                                            vErrors = [err706];
-                                          } else {
-                                            vErrors.push(err706);
-                                          }
-                                          errors++;
-                                        }
-                                        if ("worker" !== data242) {
-                                          const err707 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/const", keyword: "const", params: { allowedValue: "worker" }, message: "must be equal to constant" };
-                                          if (vErrors === null) {
-                                            vErrors = [err707];
-                                          } else {
-                                            vErrors.push(err707);
-                                          }
-                                          errors++;
-                                        }
-                                      }
-                                      if (data241.workerId !== void 0) {
-                                        if (typeof data241.workerId !== "string") {
-                                          const err708 = { instancePath: instancePath + "/source/workerId", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/workerId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                          if (vErrors === null) {
-                                            vErrors = [err708];
-                                          } else {
-                                            vErrors.push(err708);
-                                          }
-                                          errors++;
-                                        }
-                                      }
-                                      if (data241.generation !== void 0) {
-                                        if (typeof data241.generation !== "string") {
-                                          const err709 = { instancePath: instancePath + "/source/generation", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/generation/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                          if (vErrors === null) {
-                                            vErrors = [err709];
-                                          } else {
-                                            vErrors.push(err709);
-                                          }
-                                          errors++;
-                                        }
-                                      }
-                                    } else {
-                                      const err710 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                                      if (vErrors === null) {
-                                        vErrors = [err710];
-                                      } else {
-                                        vErrors.push(err710);
-                                      }
-                                      errors++;
-                                    }
-                                    var _valid17 = _errs701 === errors;
-                                    valid116 = valid116 || _valid17;
-                                    if (!valid116) {
-                                      const _errs710 = errors;
-                                      if (data241 && typeof data241 == "object" && !Array.isArray(data241)) {
-                                        if (data241.role === void 0) {
-                                          const err711 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
-                                          if (vErrors === null) {
-                                            vErrors = [err711];
-                                          } else {
-                                            vErrors.push(err711);
-                                          }
-                                          errors++;
-                                        }
-                                        if (data241.externalId === void 0) {
-                                          const err712 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "externalId" }, message: "must have required property 'externalId'" };
-                                          if (vErrors === null) {
-                                            vErrors = [err712];
-                                          } else {
-                                            vErrors.push(err712);
-                                          }
-                                          errors++;
-                                        }
-                                        for (const key71 in data241) {
-                                          if (!(key71 === "role" || key71 === "externalId")) {
-                                            const err713 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key71 }, message: "must NOT have additional properties" };
-                                            if (vErrors === null) {
-                                              vErrors = [err713];
-                                            } else {
-                                              vErrors.push(err713);
-                                            }
-                                            errors++;
-                                          }
-                                        }
-                                        if (data241.role !== void 0) {
-                                          let data245 = data241.role;
-                                          if (typeof data245 !== "string") {
-                                            const err714 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                            if (vErrors === null) {
-                                              vErrors = [err714];
-                                            } else {
-                                              vErrors.push(err714);
-                                            }
-                                            errors++;
-                                          }
-                                          if ("external" !== data245) {
-                                            const err715 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/const", keyword: "const", params: { allowedValue: "external" }, message: "must be equal to constant" };
-                                            if (vErrors === null) {
-                                              vErrors = [err715];
-                                            } else {
-                                              vErrors.push(err715);
-                                            }
-                                            errors++;
-                                          }
-                                        }
-                                        if (data241.externalId !== void 0) {
-                                          if (typeof data241.externalId !== "string") {
-                                            const err716 = { instancePath: instancePath + "/source/externalId", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/externalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                            if (vErrors === null) {
-                                              vErrors = [err716];
-                                            } else {
-                                              vErrors.push(err716);
-                                            }
-                                            errors++;
-                                          }
-                                        }
-                                      } else {
-                                        const err717 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                    let data246 = data.source;
+                                    const _errs712 = errors;
+                                    let valid120 = false;
+                                    const _errs713 = errors;
+                                    if (data246 && typeof data246 == "object" && !Array.isArray(data246)) {
+                                      if (data246.role === void 0) {
+                                        const err717 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
                                         if (vErrors === null) {
                                           vErrors = [err717];
                                         } else {
@@ -8988,54 +9018,48 @@ var require_Trigger_validator = __commonJS({
                                         }
                                         errors++;
                                       }
-                                      var _valid17 = _errs710 === errors;
-                                      valid116 = valid116 || _valid17;
-                                      if (!valid116) {
-                                        const _errs717 = errors;
-                                        if (data241 && typeof data241 == "object" && !Array.isArray(data241)) {
-                                          if (data241.role === void 0) {
-                                            const err718 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
-                                            if (vErrors === null) {
-                                              vErrors = [err718];
-                                            } else {
-                                              vErrors.push(err718);
-                                            }
-                                            errors++;
-                                          }
-                                          for (const key72 in data241) {
-                                            if (!(key72 === "role")) {
-                                              const err719 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key72 }, message: "must NOT have additional properties" };
-                                              if (vErrors === null) {
-                                                vErrors = [err719];
-                                              } else {
-                                                vErrors.push(err719);
-                                              }
-                                              errors++;
-                                            }
-                                          }
-                                          if (data241.role !== void 0) {
-                                            let data247 = data241.role;
-                                            if (typeof data247 !== "string") {
-                                              const err720 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                              if (vErrors === null) {
-                                                vErrors = [err720];
-                                              } else {
-                                                vErrors.push(err720);
-                                              }
-                                              errors++;
-                                            }
-                                            if ("supervisor" !== data247) {
-                                              const err721 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/const", keyword: "const", params: { allowedValue: "supervisor" }, message: "must be equal to constant" };
-                                              if (vErrors === null) {
-                                                vErrors = [err721];
-                                              } else {
-                                                vErrors.push(err721);
-                                              }
-                                              errors++;
-                                            }
-                                          }
+                                      if (data246.workerId === void 0) {
+                                        const err718 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "workerId" }, message: "must have required property 'workerId'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err718];
                                         } else {
-                                          const err722 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                          vErrors.push(err718);
+                                        }
+                                        errors++;
+                                      }
+                                      if (data246.generation === void 0) {
+                                        const err719 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "generation" }, message: "must have required property 'generation'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err719];
+                                        } else {
+                                          vErrors.push(err719);
+                                        }
+                                        errors++;
+                                      }
+                                      for (const key71 in data246) {
+                                        if (!(key71 === "role" || key71 === "workerId" || key71 === "generation")) {
+                                          const err720 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key71 }, message: "must NOT have additional properties" };
+                                          if (vErrors === null) {
+                                            vErrors = [err720];
+                                          } else {
+                                            vErrors.push(err720);
+                                          }
+                                          errors++;
+                                        }
+                                      }
+                                      if (data246.role !== void 0) {
+                                        let data247 = data246.role;
+                                        if (typeof data247 !== "string") {
+                                          const err721 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          if (vErrors === null) {
+                                            vErrors = [err721];
+                                          } else {
+                                            vErrors.push(err721);
+                                          }
+                                          errors++;
+                                        }
+                                        if ("worker" !== data247) {
+                                          const err722 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/const", keyword: "const", params: { allowedValue: "worker" }, message: "must be equal to constant" };
                                           if (vErrors === null) {
                                             vErrors = [err722];
                                           } else {
@@ -9043,42 +9067,31 @@ var require_Trigger_validator = __commonJS({
                                           }
                                           errors++;
                                         }
-                                        var _valid17 = _errs717 === errors;
-                                        valid116 = valid116 || _valid17;
                                       }
-                                    }
-                                    if (!valid116) {
-                                      const err723 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-                                      if (vErrors === null) {
-                                        vErrors = [err723];
-                                      } else {
-                                        vErrors.push(err723);
-                                      }
-                                      errors++;
-                                    } else {
-                                      errors = _errs700;
-                                      if (vErrors !== null) {
-                                        if (_errs700) {
-                                          vErrors.length = _errs700;
-                                        } else {
-                                          vErrors = null;
+                                      if (data246.workerId !== void 0) {
+                                        if (typeof data246.workerId !== "string") {
+                                          const err723 = { instancePath: instancePath + "/source/workerId", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/workerId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          if (vErrors === null) {
+                                            vErrors = [err723];
+                                          } else {
+                                            vErrors.push(err723);
+                                          }
+                                          errors++;
                                         }
                                       }
-                                    }
-                                  }
-                                  if (data.target !== void 0) {
-                                    let data248 = data.target;
-                                    if (typeof data248 !== "string") {
-                                      const err724 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                      if (vErrors === null) {
-                                        vErrors = [err724];
-                                      } else {
-                                        vErrors.push(err724);
+                                      if (data246.generation !== void 0) {
+                                        if (typeof data246.generation !== "string") {
+                                          const err724 = { instancePath: instancePath + "/source/generation", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/generation/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          if (vErrors === null) {
+                                            vErrors = [err724];
+                                          } else {
+                                            vErrors.push(err724);
+                                          }
+                                          errors++;
+                                        }
                                       }
-                                      errors++;
-                                    }
-                                    if (!(data248 === "supervisor" || data248 === "worker")) {
-                                      const err725 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/enum", keyword: "enum", params: { allowedValues: schema14.enum }, message: "must be equal to one of the allowed values" };
+                                    } else {
+                                      const err725 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                       if (vErrors === null) {
                                         vErrors = [err725];
                                       } else {
@@ -9086,145 +9099,163 @@ var require_Trigger_validator = __commonJS({
                                       }
                                       errors++;
                                     }
-                                  }
-                                  if (data.payload !== void 0) {
-                                    let data249 = data.payload;
-                                    if (data249 && typeof data249 == "object" && !Array.isArray(data249)) {
-                                      if (data249.action === void 0) {
-                                        const err726 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/13/properties/payload/required", keyword: "required", params: { missingProperty: "action" }, message: "must have required property 'action'" };
+                                    var _valid17 = _errs713 === errors;
+                                    valid120 = valid120 || _valid17;
+                                    if (!valid120) {
+                                      const _errs722 = errors;
+                                      if (data246 && typeof data246 == "object" && !Array.isArray(data246)) {
+                                        if (data246.role === void 0) {
+                                          const err726 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
+                                          if (vErrors === null) {
+                                            vErrors = [err726];
+                                          } else {
+                                            vErrors.push(err726);
+                                          }
+                                          errors++;
+                                        }
+                                        if (data246.externalId === void 0) {
+                                          const err727 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "externalId" }, message: "must have required property 'externalId'" };
+                                          if (vErrors === null) {
+                                            vErrors = [err727];
+                                          } else {
+                                            vErrors.push(err727);
+                                          }
+                                          errors++;
+                                        }
+                                        for (const key72 in data246) {
+                                          if (!(key72 === "role" || key72 === "externalId")) {
+                                            const err728 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key72 }, message: "must NOT have additional properties" };
+                                            if (vErrors === null) {
+                                              vErrors = [err728];
+                                            } else {
+                                              vErrors.push(err728);
+                                            }
+                                            errors++;
+                                          }
+                                        }
+                                        if (data246.role !== void 0) {
+                                          let data250 = data246.role;
+                                          if (typeof data250 !== "string") {
+                                            const err729 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                            if (vErrors === null) {
+                                              vErrors = [err729];
+                                            } else {
+                                              vErrors.push(err729);
+                                            }
+                                            errors++;
+                                          }
+                                          if ("external" !== data250) {
+                                            const err730 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/const", keyword: "const", params: { allowedValue: "external" }, message: "must be equal to constant" };
+                                            if (vErrors === null) {
+                                              vErrors = [err730];
+                                            } else {
+                                              vErrors.push(err730);
+                                            }
+                                            errors++;
+                                          }
+                                        }
+                                        if (data246.externalId !== void 0) {
+                                          if (typeof data246.externalId !== "string") {
+                                            const err731 = { instancePath: instancePath + "/source/externalId", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/externalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                            if (vErrors === null) {
+                                              vErrors = [err731];
+                                            } else {
+                                              vErrors.push(err731);
+                                            }
+                                            errors++;
+                                          }
+                                        }
+                                      } else {
+                                        const err732 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                         if (vErrors === null) {
-                                          vErrors = [err726];
+                                          vErrors = [err732];
                                         } else {
-                                          vErrors.push(err726);
+                                          vErrors.push(err732);
                                         }
                                         errors++;
                                       }
-                                      if (data249.outcome === void 0) {
-                                        const err727 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/13/properties/payload/required", keyword: "required", params: { missingProperty: "outcome" }, message: "must have required property 'outcome'" };
-                                        if (vErrors === null) {
-                                          vErrors = [err727];
+                                      var _valid17 = _errs722 === errors;
+                                      valid120 = valid120 || _valid17;
+                                      if (!valid120) {
+                                        const _errs729 = errors;
+                                        if (data246 && typeof data246 == "object" && !Array.isArray(data246)) {
+                                          if (data246.role === void 0) {
+                                            const err733 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
+                                            if (vErrors === null) {
+                                              vErrors = [err733];
+                                            } else {
+                                              vErrors.push(err733);
+                                            }
+                                            errors++;
+                                          }
+                                          for (const key73 in data246) {
+                                            if (!(key73 === "role")) {
+                                              const err734 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key73 }, message: "must NOT have additional properties" };
+                                              if (vErrors === null) {
+                                                vErrors = [err734];
+                                              } else {
+                                                vErrors.push(err734);
+                                              }
+                                              errors++;
+                                            }
+                                          }
+                                          if (data246.role !== void 0) {
+                                            let data252 = data246.role;
+                                            if (typeof data252 !== "string") {
+                                              const err735 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                              if (vErrors === null) {
+                                                vErrors = [err735];
+                                              } else {
+                                                vErrors.push(err735);
+                                              }
+                                              errors++;
+                                            }
+                                            if ("supervisor" !== data252) {
+                                              const err736 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/const", keyword: "const", params: { allowedValue: "supervisor" }, message: "must be equal to constant" };
+                                              if (vErrors === null) {
+                                                vErrors = [err736];
+                                              } else {
+                                                vErrors.push(err736);
+                                              }
+                                              errors++;
+                                            }
+                                          }
                                         } else {
-                                          vErrors.push(err727);
-                                        }
-                                        errors++;
-                                      }
-                                      for (const key73 in data249) {
-                                        if (!(key73 === "action" || key73 === "outcome")) {
-                                          const err728 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/13/properties/payload/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key73 }, message: "must NOT have additional properties" };
+                                          const err737 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                           if (vErrors === null) {
-                                            vErrors = [err728];
+                                            vErrors = [err737];
                                           } else {
-                                            vErrors.push(err728);
+                                            vErrors.push(err737);
                                           }
                                           errors++;
                                         }
+                                        var _valid17 = _errs729 === errors;
+                                        valid120 = valid120 || _valid17;
                                       }
-                                      if (data249.action !== void 0) {
-                                        let data250 = data249.action;
-                                        if (typeof data250 !== "string") {
-                                          const err729 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/13/properties/payload/properties/action/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                          if (vErrors === null) {
-                                            vErrors = [err729];
-                                          } else {
-                                            vErrors.push(err729);
-                                          }
-                                          errors++;
-                                        }
-                                        if ("exited" !== data250) {
-                                          const err730 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/13/properties/payload/properties/action/const", keyword: "const", params: { allowedValue: "exited" }, message: "must be equal to constant" };
-                                          if (vErrors === null) {
-                                            vErrors = [err730];
-                                          } else {
-                                            vErrors.push(err730);
-                                          }
-                                          errors++;
-                                        }
-                                      }
-                                      if (data249.outcome !== void 0) {
-                                        let data251 = data249.outcome;
-                                        if (typeof data251 !== "string") {
-                                          const err731 = { instancePath: instancePath + "/payload/outcome", schemaPath: "#/anyOf/13/properties/payload/properties/outcome/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                          if (vErrors === null) {
-                                            vErrors = [err731];
-                                          } else {
-                                            vErrors.push(err731);
-                                          }
-                                          errors++;
-                                        }
-                                        if (!(data251 === "normal" || data251 === "unexpected")) {
-                                          const err732 = { instancePath: instancePath + "/payload/outcome", schemaPath: "#/anyOf/13/properties/payload/properties/outcome/enum", keyword: "enum", params: { allowedValues: schema12.anyOf[13].properties.payload.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
-                                          if (vErrors === null) {
-                                            vErrors = [err732];
-                                          } else {
-                                            vErrors.push(err732);
-                                          }
-                                          errors++;
-                                        }
-                                      }
-                                    } else {
-                                      const err733 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/13/properties/payload/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                                      if (vErrors === null) {
-                                        vErrors = [err733];
-                                      } else {
-                                        vErrors.push(err733);
-                                      }
-                                      errors++;
                                     }
-                                  }
-                                  if (data.sentAt !== void 0) {
-                                    if (typeof data.sentAt !== "string") {
-                                      const err734 = { instancePath: instancePath + "/sentAt", schemaPath: "#/anyOf/13/properties/sentAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                      if (vErrors === null) {
-                                        vErrors = [err734];
-                                      } else {
-                                        vErrors.push(err734);
-                                      }
-                                      errors++;
-                                    }
-                                  }
-                                } else {
-                                  const err735 = { instancePath, schemaPath: "#/anyOf/13/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                                  if (vErrors === null) {
-                                    vErrors = [err735];
-                                  } else {
-                                    vErrors.push(err735);
-                                  }
-                                  errors++;
-                                }
-                                var _valid0 = _errs689 === errors;
-                                valid0 = valid0 || _valid0;
-                                if (!valid0) {
-                                  const _errs734 = errors;
-                                  if (data && typeof data == "object" && !Array.isArray(data)) {
-                                    if (data.id === void 0) {
-                                      const err736 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
-                                      if (vErrors === null) {
-                                        vErrors = [err736];
-                                      } else {
-                                        vErrors.push(err736);
-                                      }
-                                      errors++;
-                                    }
-                                    if (data.name === void 0) {
-                                      const err737 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property 'name'" };
-                                      if (vErrors === null) {
-                                        vErrors = [err737];
-                                      } else {
-                                        vErrors.push(err737);
-                                      }
-                                      errors++;
-                                    }
-                                    if (data.type === void 0) {
-                                      const err738 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "type" }, message: "must have required property 'type'" };
+                                    if (!valid120) {
+                                      const err738 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
                                       if (vErrors === null) {
                                         vErrors = [err738];
                                       } else {
                                         vErrors.push(err738);
                                       }
                                       errors++;
+                                    } else {
+                                      errors = _errs712;
+                                      if (vErrors !== null) {
+                                        if (_errs712) {
+                                          vErrors.length = _errs712;
+                                        } else {
+                                          vErrors = null;
+                                        }
+                                      }
                                     }
-                                    if (data.source === void 0) {
-                                      const err739 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
+                                  }
+                                  if (data.target !== void 0) {
+                                    let data253 = data.target;
+                                    if (typeof data253 !== "string") {
+                                      const err739 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                       if (vErrors === null) {
                                         vErrors = [err739];
                                       } else {
@@ -9232,8 +9263,8 @@ var require_Trigger_validator = __commonJS({
                                       }
                                       errors++;
                                     }
-                                    if (data.target === void 0) {
-                                      const err740 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "target" }, message: "must have required property 'target'" };
+                                    if (!(data253 === "supervisor" || data253 === "worker")) {
+                                      const err740 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/enum", keyword: "enum", params: { allowedValues: schema14.enum }, message: "must be equal to one of the allowed values" };
                                       if (vErrors === null) {
                                         vErrors = [err740];
                                       } else {
@@ -9241,242 +9272,241 @@ var require_Trigger_validator = __commonJS({
                                       }
                                       errors++;
                                     }
-                                    if (data.payload === void 0) {
-                                      const err741 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "payload" }, message: "must have required property 'payload'" };
+                                  }
+                                  if (data.payload !== void 0) {
+                                    let data254 = data.payload;
+                                    if (data254 && typeof data254 == "object" && !Array.isArray(data254)) {
+                                      if (data254.action === void 0) {
+                                        const err741 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/13/properties/payload/required", keyword: "required", params: { missingProperty: "action" }, message: "must have required property 'action'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err741];
+                                        } else {
+                                          vErrors.push(err741);
+                                        }
+                                        errors++;
+                                      }
+                                      if (data254.outcome === void 0) {
+                                        const err742 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/13/properties/payload/required", keyword: "required", params: { missingProperty: "outcome" }, message: "must have required property 'outcome'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err742];
+                                        } else {
+                                          vErrors.push(err742);
+                                        }
+                                        errors++;
+                                      }
+                                      for (const key74 in data254) {
+                                        if (!(key74 === "action" || key74 === "outcome")) {
+                                          const err743 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/13/properties/payload/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key74 }, message: "must NOT have additional properties" };
+                                          if (vErrors === null) {
+                                            vErrors = [err743];
+                                          } else {
+                                            vErrors.push(err743);
+                                          }
+                                          errors++;
+                                        }
+                                      }
+                                      if (data254.action !== void 0) {
+                                        let data255 = data254.action;
+                                        if (typeof data255 !== "string") {
+                                          const err744 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/13/properties/payload/properties/action/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          if (vErrors === null) {
+                                            vErrors = [err744];
+                                          } else {
+                                            vErrors.push(err744);
+                                          }
+                                          errors++;
+                                        }
+                                        if ("exited" !== data255) {
+                                          const err745 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/13/properties/payload/properties/action/const", keyword: "const", params: { allowedValue: "exited" }, message: "must be equal to constant" };
+                                          if (vErrors === null) {
+                                            vErrors = [err745];
+                                          } else {
+                                            vErrors.push(err745);
+                                          }
+                                          errors++;
+                                        }
+                                      }
+                                      if (data254.outcome !== void 0) {
+                                        let data256 = data254.outcome;
+                                        if (typeof data256 !== "string") {
+                                          const err746 = { instancePath: instancePath + "/payload/outcome", schemaPath: "#/anyOf/13/properties/payload/properties/outcome/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          if (vErrors === null) {
+                                            vErrors = [err746];
+                                          } else {
+                                            vErrors.push(err746);
+                                          }
+                                          errors++;
+                                        }
+                                        if (!(data256 === "normal" || data256 === "unexpected")) {
+                                          const err747 = { instancePath: instancePath + "/payload/outcome", schemaPath: "#/anyOf/13/properties/payload/properties/outcome/enum", keyword: "enum", params: { allowedValues: schema12.anyOf[13].properties.payload.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
+                                          if (vErrors === null) {
+                                            vErrors = [err747];
+                                          } else {
+                                            vErrors.push(err747);
+                                          }
+                                          errors++;
+                                        }
+                                      }
+                                    } else {
+                                      const err748 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/13/properties/payload/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                       if (vErrors === null) {
-                                        vErrors = [err741];
+                                        vErrors = [err748];
                                       } else {
-                                        vErrors.push(err741);
+                                        vErrors.push(err748);
+                                      }
+                                      errors++;
+                                    }
+                                  }
+                                  if (data.sentAt !== void 0) {
+                                    if (typeof data.sentAt !== "string") {
+                                      const err749 = { instancePath: instancePath + "/sentAt", schemaPath: "#/anyOf/13/properties/sentAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                      if (vErrors === null) {
+                                        vErrors = [err749];
+                                      } else {
+                                        vErrors.push(err749);
+                                      }
+                                      errors++;
+                                    }
+                                  }
+                                } else {
+                                  const err750 = { instancePath, schemaPath: "#/anyOf/13/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                  if (vErrors === null) {
+                                    vErrors = [err750];
+                                  } else {
+                                    vErrors.push(err750);
+                                  }
+                                  errors++;
+                                }
+                                var _valid0 = _errs701 === errors;
+                                valid0 = valid0 || _valid0;
+                                if (!valid0) {
+                                  const _errs746 = errors;
+                                  if (data && typeof data == "object" && !Array.isArray(data)) {
+                                    if (data.id === void 0) {
+                                      const err751 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
+                                      if (vErrors === null) {
+                                        vErrors = [err751];
+                                      } else {
+                                        vErrors.push(err751);
+                                      }
+                                      errors++;
+                                    }
+                                    if (data.name === void 0) {
+                                      const err752 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property 'name'" };
+                                      if (vErrors === null) {
+                                        vErrors = [err752];
+                                      } else {
+                                        vErrors.push(err752);
+                                      }
+                                      errors++;
+                                    }
+                                    if (data.type === void 0) {
+                                      const err753 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "type" }, message: "must have required property 'type'" };
+                                      if (vErrors === null) {
+                                        vErrors = [err753];
+                                      } else {
+                                        vErrors.push(err753);
+                                      }
+                                      errors++;
+                                    }
+                                    if (data.source === void 0) {
+                                      const err754 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
+                                      if (vErrors === null) {
+                                        vErrors = [err754];
+                                      } else {
+                                        vErrors.push(err754);
+                                      }
+                                      errors++;
+                                    }
+                                    if (data.target === void 0) {
+                                      const err755 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "target" }, message: "must have required property 'target'" };
+                                      if (vErrors === null) {
+                                        vErrors = [err755];
+                                      } else {
+                                        vErrors.push(err755);
+                                      }
+                                      errors++;
+                                    }
+                                    if (data.payload === void 0) {
+                                      const err756 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "payload" }, message: "must have required property 'payload'" };
+                                      if (vErrors === null) {
+                                        vErrors = [err756];
+                                      } else {
+                                        vErrors.push(err756);
                                       }
                                       errors++;
                                     }
                                     if (data.sentAt === void 0) {
-                                      const err742 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "sentAt" }, message: "must have required property 'sentAt'" };
+                                      const err757 = { instancePath, schemaPath: "#/anyOf/14/required", keyword: "required", params: { missingProperty: "sentAt" }, message: "must have required property 'sentAt'" };
                                       if (vErrors === null) {
-                                        vErrors = [err742];
+                                        vErrors = [err757];
                                       } else {
-                                        vErrors.push(err742);
+                                        vErrors.push(err757);
                                       }
                                       errors++;
                                     }
-                                    for (const key74 in data) {
-                                      if (!(key74 === "id" || key74 === "name" || key74 === "type" || key74 === "source" || key74 === "target" || key74 === "payload" || key74 === "sentAt" || key74 === "goalId")) {
-                                        const err743 = { instancePath, schemaPath: "#/anyOf/14/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key74 }, message: "must NOT have additional properties" };
+                                    for (const key75 in data) {
+                                      if (!(key75 === "id" || key75 === "name" || key75 === "type" || key75 === "source" || key75 === "target" || key75 === "payload" || key75 === "sentAt" || key75 === "goalId")) {
+                                        const err758 = { instancePath, schemaPath: "#/anyOf/14/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key75 }, message: "must NOT have additional properties" };
                                         if (vErrors === null) {
-                                          vErrors = [err743];
+                                          vErrors = [err758];
                                         } else {
-                                          vErrors.push(err743);
+                                          vErrors.push(err758);
                                         }
                                         errors++;
                                       }
                                     }
                                     if (data.id !== void 0) {
                                       if (typeof data.id !== "string") {
-                                        const err744 = { instancePath: instancePath + "/id", schemaPath: "#/anyOf/14/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        const err759 = { instancePath: instancePath + "/id", schemaPath: "#/anyOf/14/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                         if (vErrors === null) {
-                                          vErrors = [err744];
+                                          vErrors = [err759];
                                         } else {
-                                          vErrors.push(err744);
+                                          vErrors.push(err759);
                                         }
                                         errors++;
                                       }
                                     }
                                     if (data.name !== void 0) {
                                       if (typeof data.name !== "string") {
-                                        const err745 = { instancePath: instancePath + "/name", schemaPath: "#/anyOf/14/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        const err760 = { instancePath: instancePath + "/name", schemaPath: "#/anyOf/14/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                         if (vErrors === null) {
-                                          vErrors = [err745];
+                                          vErrors = [err760];
                                         } else {
-                                          vErrors.push(err745);
+                                          vErrors.push(err760);
                                         }
                                         errors++;
                                       }
                                     }
                                     if (data.type !== void 0) {
-                                      let data255 = data.type;
-                                      if (typeof data255 !== "string") {
-                                        const err746 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/14/properties/type/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                      let data260 = data.type;
+                                      if (typeof data260 !== "string") {
+                                        const err761 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/14/properties/type/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                         if (vErrors === null) {
-                                          vErrors = [err746];
+                                          vErrors = [err761];
                                         } else {
-                                          vErrors.push(err746);
+                                          vErrors.push(err761);
                                         }
                                         errors++;
                                       }
-                                      if ("collaboration" !== data255) {
-                                        const err747 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/14/properties/type/const", keyword: "const", params: { allowedValue: "collaboration" }, message: "must be equal to constant" };
+                                      if ("collaboration" !== data260) {
+                                        const err762 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/14/properties/type/const", keyword: "const", params: { allowedValue: "collaboration" }, message: "must be equal to constant" };
                                         if (vErrors === null) {
-                                          vErrors = [err747];
+                                          vErrors = [err762];
                                         } else {
-                                          vErrors.push(err747);
+                                          vErrors.push(err762);
                                         }
                                         errors++;
                                       }
                                     }
                                     if (data.source !== void 0) {
-                                      let data256 = data.source;
-                                      const _errs745 = errors;
-                                      let valid124 = false;
-                                      const _errs746 = errors;
-                                      if (data256 && typeof data256 == "object" && !Array.isArray(data256)) {
-                                        if (data256.role === void 0) {
-                                          const err748 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
-                                          if (vErrors === null) {
-                                            vErrors = [err748];
-                                          } else {
-                                            vErrors.push(err748);
-                                          }
-                                          errors++;
-                                        }
-                                        if (data256.workerId === void 0) {
-                                          const err749 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "workerId" }, message: "must have required property 'workerId'" };
-                                          if (vErrors === null) {
-                                            vErrors = [err749];
-                                          } else {
-                                            vErrors.push(err749);
-                                          }
-                                          errors++;
-                                        }
-                                        if (data256.generation === void 0) {
-                                          const err750 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "generation" }, message: "must have required property 'generation'" };
-                                          if (vErrors === null) {
-                                            vErrors = [err750];
-                                          } else {
-                                            vErrors.push(err750);
-                                          }
-                                          errors++;
-                                        }
-                                        for (const key75 in data256) {
-                                          if (!(key75 === "role" || key75 === "workerId" || key75 === "generation")) {
-                                            const err751 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key75 }, message: "must NOT have additional properties" };
-                                            if (vErrors === null) {
-                                              vErrors = [err751];
-                                            } else {
-                                              vErrors.push(err751);
-                                            }
-                                            errors++;
-                                          }
-                                        }
-                                        if (data256.role !== void 0) {
-                                          let data257 = data256.role;
-                                          if (typeof data257 !== "string") {
-                                            const err752 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                            if (vErrors === null) {
-                                              vErrors = [err752];
-                                            } else {
-                                              vErrors.push(err752);
-                                            }
-                                            errors++;
-                                          }
-                                          if ("worker" !== data257) {
-                                            const err753 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/const", keyword: "const", params: { allowedValue: "worker" }, message: "must be equal to constant" };
-                                            if (vErrors === null) {
-                                              vErrors = [err753];
-                                            } else {
-                                              vErrors.push(err753);
-                                            }
-                                            errors++;
-                                          }
-                                        }
-                                        if (data256.workerId !== void 0) {
-                                          if (typeof data256.workerId !== "string") {
-                                            const err754 = { instancePath: instancePath + "/source/workerId", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/workerId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                            if (vErrors === null) {
-                                              vErrors = [err754];
-                                            } else {
-                                              vErrors.push(err754);
-                                            }
-                                            errors++;
-                                          }
-                                        }
-                                        if (data256.generation !== void 0) {
-                                          if (typeof data256.generation !== "string") {
-                                            const err755 = { instancePath: instancePath + "/source/generation", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/generation/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                            if (vErrors === null) {
-                                              vErrors = [err755];
-                                            } else {
-                                              vErrors.push(err755);
-                                            }
-                                            errors++;
-                                          }
-                                        }
-                                      } else {
-                                        const err756 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                                        if (vErrors === null) {
-                                          vErrors = [err756];
-                                        } else {
-                                          vErrors.push(err756);
-                                        }
-                                        errors++;
-                                      }
-                                      var _valid18 = _errs746 === errors;
-                                      valid124 = valid124 || _valid18;
-                                      if (!valid124) {
-                                        const _errs755 = errors;
-                                        if (data256 && typeof data256 == "object" && !Array.isArray(data256)) {
-                                          if (data256.role === void 0) {
-                                            const err757 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
-                                            if (vErrors === null) {
-                                              vErrors = [err757];
-                                            } else {
-                                              vErrors.push(err757);
-                                            }
-                                            errors++;
-                                          }
-                                          if (data256.externalId === void 0) {
-                                            const err758 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "externalId" }, message: "must have required property 'externalId'" };
-                                            if (vErrors === null) {
-                                              vErrors = [err758];
-                                            } else {
-                                              vErrors.push(err758);
-                                            }
-                                            errors++;
-                                          }
-                                          for (const key76 in data256) {
-                                            if (!(key76 === "role" || key76 === "externalId")) {
-                                              const err759 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key76 }, message: "must NOT have additional properties" };
-                                              if (vErrors === null) {
-                                                vErrors = [err759];
-                                              } else {
-                                                vErrors.push(err759);
-                                              }
-                                              errors++;
-                                            }
-                                          }
-                                          if (data256.role !== void 0) {
-                                            let data260 = data256.role;
-                                            if (typeof data260 !== "string") {
-                                              const err760 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                              if (vErrors === null) {
-                                                vErrors = [err760];
-                                              } else {
-                                                vErrors.push(err760);
-                                              }
-                                              errors++;
-                                            }
-                                            if ("external" !== data260) {
-                                              const err761 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/const", keyword: "const", params: { allowedValue: "external" }, message: "must be equal to constant" };
-                                              if (vErrors === null) {
-                                                vErrors = [err761];
-                                              } else {
-                                                vErrors.push(err761);
-                                              }
-                                              errors++;
-                                            }
-                                          }
-                                          if (data256.externalId !== void 0) {
-                                            if (typeof data256.externalId !== "string") {
-                                              const err762 = { instancePath: instancePath + "/source/externalId", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/externalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                              if (vErrors === null) {
-                                                vErrors = [err762];
-                                              } else {
-                                                vErrors.push(err762);
-                                              }
-                                              errors++;
-                                            }
-                                          }
-                                        } else {
-                                          const err763 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                      let data261 = data.source;
+                                      const _errs757 = errors;
+                                      let valid128 = false;
+                                      const _errs758 = errors;
+                                      if (data261 && typeof data261 == "object" && !Array.isArray(data261)) {
+                                        if (data261.role === void 0) {
+                                          const err763 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
                                           if (vErrors === null) {
                                             vErrors = [err763];
                                           } else {
@@ -9484,54 +9514,48 @@ var require_Trigger_validator = __commonJS({
                                           }
                                           errors++;
                                         }
-                                        var _valid18 = _errs755 === errors;
-                                        valid124 = valid124 || _valid18;
-                                        if (!valid124) {
-                                          const _errs762 = errors;
-                                          if (data256 && typeof data256 == "object" && !Array.isArray(data256)) {
-                                            if (data256.role === void 0) {
-                                              const err764 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
-                                              if (vErrors === null) {
-                                                vErrors = [err764];
-                                              } else {
-                                                vErrors.push(err764);
-                                              }
-                                              errors++;
-                                            }
-                                            for (const key77 in data256) {
-                                              if (!(key77 === "role")) {
-                                                const err765 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key77 }, message: "must NOT have additional properties" };
-                                                if (vErrors === null) {
-                                                  vErrors = [err765];
-                                                } else {
-                                                  vErrors.push(err765);
-                                                }
-                                                errors++;
-                                              }
-                                            }
-                                            if (data256.role !== void 0) {
-                                              let data262 = data256.role;
-                                              if (typeof data262 !== "string") {
-                                                const err766 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                if (vErrors === null) {
-                                                  vErrors = [err766];
-                                                } else {
-                                                  vErrors.push(err766);
-                                                }
-                                                errors++;
-                                              }
-                                              if ("supervisor" !== data262) {
-                                                const err767 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/const", keyword: "const", params: { allowedValue: "supervisor" }, message: "must be equal to constant" };
-                                                if (vErrors === null) {
-                                                  vErrors = [err767];
-                                                } else {
-                                                  vErrors.push(err767);
-                                                }
-                                                errors++;
-                                              }
-                                            }
+                                        if (data261.workerId === void 0) {
+                                          const err764 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "workerId" }, message: "must have required property 'workerId'" };
+                                          if (vErrors === null) {
+                                            vErrors = [err764];
                                           } else {
-                                            const err768 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                            vErrors.push(err764);
+                                          }
+                                          errors++;
+                                        }
+                                        if (data261.generation === void 0) {
+                                          const err765 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "generation" }, message: "must have required property 'generation'" };
+                                          if (vErrors === null) {
+                                            vErrors = [err765];
+                                          } else {
+                                            vErrors.push(err765);
+                                          }
+                                          errors++;
+                                        }
+                                        for (const key76 in data261) {
+                                          if (!(key76 === "role" || key76 === "workerId" || key76 === "generation")) {
+                                            const err766 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key76 }, message: "must NOT have additional properties" };
+                                            if (vErrors === null) {
+                                              vErrors = [err766];
+                                            } else {
+                                              vErrors.push(err766);
+                                            }
+                                            errors++;
+                                          }
+                                        }
+                                        if (data261.role !== void 0) {
+                                          let data262 = data261.role;
+                                          if (typeof data262 !== "string") {
+                                            const err767 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                            if (vErrors === null) {
+                                              vErrors = [err767];
+                                            } else {
+                                              vErrors.push(err767);
+                                            }
+                                            errors++;
+                                          }
+                                          if ("worker" !== data262) {
+                                            const err768 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/const", keyword: "const", params: { allowedValue: "worker" }, message: "must be equal to constant" };
                                             if (vErrors === null) {
                                               vErrors = [err768];
                                             } else {
@@ -9539,42 +9563,31 @@ var require_Trigger_validator = __commonJS({
                                             }
                                             errors++;
                                           }
-                                          var _valid18 = _errs762 === errors;
-                                          valid124 = valid124 || _valid18;
                                         }
-                                      }
-                                      if (!valid124) {
-                                        const err769 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-                                        if (vErrors === null) {
-                                          vErrors = [err769];
-                                        } else {
-                                          vErrors.push(err769);
-                                        }
-                                        errors++;
-                                      } else {
-                                        errors = _errs745;
-                                        if (vErrors !== null) {
-                                          if (_errs745) {
-                                            vErrors.length = _errs745;
-                                          } else {
-                                            vErrors = null;
+                                        if (data261.workerId !== void 0) {
+                                          if (typeof data261.workerId !== "string") {
+                                            const err769 = { instancePath: instancePath + "/source/workerId", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/workerId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                            if (vErrors === null) {
+                                              vErrors = [err769];
+                                            } else {
+                                              vErrors.push(err769);
+                                            }
+                                            errors++;
                                           }
                                         }
-                                      }
-                                    }
-                                    if (data.target !== void 0) {
-                                      let data263 = data.target;
-                                      if (typeof data263 !== "string") {
-                                        const err770 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                        if (vErrors === null) {
-                                          vErrors = [err770];
-                                        } else {
-                                          vErrors.push(err770);
+                                        if (data261.generation !== void 0) {
+                                          if (typeof data261.generation !== "string") {
+                                            const err770 = { instancePath: instancePath + "/source/generation", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/generation/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                            if (vErrors === null) {
+                                              vErrors = [err770];
+                                            } else {
+                                              vErrors.push(err770);
+                                            }
+                                            errors++;
+                                          }
                                         }
-                                        errors++;
-                                      }
-                                      if (!(data263 === "supervisor" || data263 === "worker")) {
-                                        const err771 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/enum", keyword: "enum", params: { allowedValues: schema14.enum }, message: "must be equal to one of the allowed values" };
+                                      } else {
+                                        const err771 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                         if (vErrors === null) {
                                           vErrors = [err771];
                                         } else {
@@ -9582,22 +9595,22 @@ var require_Trigger_validator = __commonJS({
                                         }
                                         errors++;
                                       }
-                                    }
-                                    if (data.payload !== void 0) {
-                                      let data264 = data.payload;
-                                      if (data264 && typeof data264 == "object" && !Array.isArray(data264)) {
-                                        if (data264.action === void 0) {
-                                          const err772 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/14/properties/payload/required", keyword: "required", params: { missingProperty: "action" }, message: "must have required property 'action'" };
-                                          if (vErrors === null) {
-                                            vErrors = [err772];
-                                          } else {
-                                            vErrors.push(err772);
+                                      var _valid18 = _errs758 === errors;
+                                      valid128 = valid128 || _valid18;
+                                      if (!valid128) {
+                                        const _errs767 = errors;
+                                        if (data261 && typeof data261 == "object" && !Array.isArray(data261)) {
+                                          if (data261.role === void 0) {
+                                            const err772 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
+                                            if (vErrors === null) {
+                                              vErrors = [err772];
+                                            } else {
+                                              vErrors.push(err772);
+                                            }
+                                            errors++;
                                           }
-                                          errors++;
-                                        }
-                                        for (const key78 in data264) {
-                                          if (!(key78 === "action")) {
-                                            const err773 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/14/properties/payload/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key78 }, message: "must NOT have additional properties" };
+                                          if (data261.externalId === void 0) {
+                                            const err773 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "externalId" }, message: "must have required property 'externalId'" };
                                             if (vErrors === null) {
                                               vErrors = [err773];
                                             } else {
@@ -9605,121 +9618,140 @@ var require_Trigger_validator = __commonJS({
                                             }
                                             errors++;
                                           }
+                                          for (const key77 in data261) {
+                                            if (!(key77 === "role" || key77 === "externalId")) {
+                                              const err774 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key77 }, message: "must NOT have additional properties" };
+                                              if (vErrors === null) {
+                                                vErrors = [err774];
+                                              } else {
+                                                vErrors.push(err774);
+                                              }
+                                              errors++;
+                                            }
+                                          }
+                                          if (data261.role !== void 0) {
+                                            let data265 = data261.role;
+                                            if (typeof data265 !== "string") {
+                                              const err775 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                              if (vErrors === null) {
+                                                vErrors = [err775];
+                                              } else {
+                                                vErrors.push(err775);
+                                              }
+                                              errors++;
+                                            }
+                                            if ("external" !== data265) {
+                                              const err776 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/const", keyword: "const", params: { allowedValue: "external" }, message: "must be equal to constant" };
+                                              if (vErrors === null) {
+                                                vErrors = [err776];
+                                              } else {
+                                                vErrors.push(err776);
+                                              }
+                                              errors++;
+                                            }
+                                          }
+                                          if (data261.externalId !== void 0) {
+                                            if (typeof data261.externalId !== "string") {
+                                              const err777 = { instancePath: instancePath + "/source/externalId", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/externalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                              if (vErrors === null) {
+                                                vErrors = [err777];
+                                              } else {
+                                                vErrors.push(err777);
+                                              }
+                                              errors++;
+                                            }
+                                          }
+                                        } else {
+                                          const err778 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                          if (vErrors === null) {
+                                            vErrors = [err778];
+                                          } else {
+                                            vErrors.push(err778);
+                                          }
+                                          errors++;
                                         }
-                                        if (data264.action !== void 0) {
-                                          let data265 = data264.action;
-                                          if (typeof data265 !== "string") {
-                                            const err774 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/14/properties/payload/properties/action/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        var _valid18 = _errs767 === errors;
+                                        valid128 = valid128 || _valid18;
+                                        if (!valid128) {
+                                          const _errs774 = errors;
+                                          if (data261 && typeof data261 == "object" && !Array.isArray(data261)) {
+                                            if (data261.role === void 0) {
+                                              const err779 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
+                                              if (vErrors === null) {
+                                                vErrors = [err779];
+                                              } else {
+                                                vErrors.push(err779);
+                                              }
+                                              errors++;
+                                            }
+                                            for (const key78 in data261) {
+                                              if (!(key78 === "role")) {
+                                                const err780 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key78 }, message: "must NOT have additional properties" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err780];
+                                                } else {
+                                                  vErrors.push(err780);
+                                                }
+                                                errors++;
+                                              }
+                                            }
+                                            if (data261.role !== void 0) {
+                                              let data267 = data261.role;
+                                              if (typeof data267 !== "string") {
+                                                const err781 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err781];
+                                                } else {
+                                                  vErrors.push(err781);
+                                                }
+                                                errors++;
+                                              }
+                                              if ("supervisor" !== data267) {
+                                                const err782 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/const", keyword: "const", params: { allowedValue: "supervisor" }, message: "must be equal to constant" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err782];
+                                                } else {
+                                                  vErrors.push(err782);
+                                                }
+                                                errors++;
+                                              }
+                                            }
+                                          } else {
+                                            const err783 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                             if (vErrors === null) {
-                                              vErrors = [err774];
+                                              vErrors = [err783];
                                             } else {
-                                              vErrors.push(err774);
+                                              vErrors.push(err783);
                                             }
                                             errors++;
                                           }
-                                          if ("requested" !== data265) {
-                                            const err775 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/14/properties/payload/properties/action/const", keyword: "const", params: { allowedValue: "requested" }, message: "must be equal to constant" };
-                                            if (vErrors === null) {
-                                              vErrors = [err775];
-                                            } else {
-                                              vErrors.push(err775);
-                                            }
-                                            errors++;
-                                          }
+                                          var _valid18 = _errs774 === errors;
+                                          valid128 = valid128 || _valid18;
                                         }
-                                      } else {
-                                        const err776 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/14/properties/payload/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                                        if (vErrors === null) {
-                                          vErrors = [err776];
-                                        } else {
-                                          vErrors.push(err776);
-                                        }
-                                        errors++;
                                       }
-                                    }
-                                    if (data.sentAt !== void 0) {
-                                      if (typeof data.sentAt !== "string") {
-                                        const err777 = { instancePath: instancePath + "/sentAt", schemaPath: "#/anyOf/14/properties/sentAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                        if (vErrors === null) {
-                                          vErrors = [err777];
-                                        } else {
-                                          vErrors.push(err777);
-                                        }
-                                        errors++;
-                                      }
-                                    }
-                                    if (data.goalId !== void 0) {
-                                      if (typeof data.goalId !== "string") {
-                                        const err778 = { instancePath: instancePath + "/goalId", schemaPath: "#/anyOf/14/properties/goalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                        if (vErrors === null) {
-                                          vErrors = [err778];
-                                        } else {
-                                          vErrors.push(err778);
-                                        }
-                                        errors++;
-                                      }
-                                    }
-                                  } else {
-                                    const err779 = { instancePath, schemaPath: "#/anyOf/14/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                                    if (vErrors === null) {
-                                      vErrors = [err779];
-                                    } else {
-                                      vErrors.push(err779);
-                                    }
-                                    errors++;
-                                  }
-                                  var _valid0 = _errs734 === errors;
-                                  valid0 = valid0 || _valid0;
-                                  if (!valid0) {
-                                    const _errs779 = errors;
-                                    if (data && typeof data == "object" && !Array.isArray(data)) {
-                                      if (data.id === void 0) {
-                                        const err780 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
-                                        if (vErrors === null) {
-                                          vErrors = [err780];
-                                        } else {
-                                          vErrors.push(err780);
-                                        }
-                                        errors++;
-                                      }
-                                      if (data.name === void 0) {
-                                        const err781 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property 'name'" };
-                                        if (vErrors === null) {
-                                          vErrors = [err781];
-                                        } else {
-                                          vErrors.push(err781);
-                                        }
-                                        errors++;
-                                      }
-                                      if (data.type === void 0) {
-                                        const err782 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "type" }, message: "must have required property 'type'" };
-                                        if (vErrors === null) {
-                                          vErrors = [err782];
-                                        } else {
-                                          vErrors.push(err782);
-                                        }
-                                        errors++;
-                                      }
-                                      if (data.source === void 0) {
-                                        const err783 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
-                                        if (vErrors === null) {
-                                          vErrors = [err783];
-                                        } else {
-                                          vErrors.push(err783);
-                                        }
-                                        errors++;
-                                      }
-                                      if (data.target === void 0) {
-                                        const err784 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "target" }, message: "must have required property 'target'" };
+                                      if (!valid128) {
+                                        const err784 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
                                         if (vErrors === null) {
                                           vErrors = [err784];
                                         } else {
                                           vErrors.push(err784);
                                         }
                                         errors++;
+                                      } else {
+                                        errors = _errs757;
+                                        if (vErrors !== null) {
+                                          if (_errs757) {
+                                            vErrors.length = _errs757;
+                                          } else {
+                                            vErrors = null;
+                                          }
+                                        }
                                       }
-                                      if (data.payload === void 0) {
-                                        const err785 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "payload" }, message: "must have required property 'payload'" };
+                                    }
+                                    if (data.target !== void 0) {
+                                      let data268 = data.target;
+                                      if (typeof data268 !== "string") {
+                                        const err785 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                         if (vErrors === null) {
                                           vErrors = [err785];
                                         } else {
@@ -9727,8 +9759,8 @@ var require_Trigger_validator = __commonJS({
                                         }
                                         errors++;
                                       }
-                                      if (data.sentAt === void 0) {
-                                        const err786 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "sentAt" }, message: "must have required property 'sentAt'" };
+                                      if (!(data268 === "supervisor" || data268 === "worker")) {
+                                        const err786 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/enum", keyword: "enum", params: { allowedValues: schema14.enum }, message: "must be equal to one of the allowed values" };
                                         if (vErrors === null) {
                                           vErrors = [err786];
                                         } else {
@@ -9736,233 +9768,231 @@ var require_Trigger_validator = __commonJS({
                                         }
                                         errors++;
                                       }
-                                      if (data.replyTo === void 0) {
-                                        const err787 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "replyTo" }, message: "must have required property 'replyTo'" };
+                                    }
+                                    if (data.payload !== void 0) {
+                                      let data269 = data.payload;
+                                      if (data269 && typeof data269 == "object" && !Array.isArray(data269)) {
+                                        if (data269.action === void 0) {
+                                          const err787 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/14/properties/payload/required", keyword: "required", params: { missingProperty: "action" }, message: "must have required property 'action'" };
+                                          if (vErrors === null) {
+                                            vErrors = [err787];
+                                          } else {
+                                            vErrors.push(err787);
+                                          }
+                                          errors++;
+                                        }
+                                        for (const key79 in data269) {
+                                          if (!(key79 === "action")) {
+                                            const err788 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/14/properties/payload/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key79 }, message: "must NOT have additional properties" };
+                                            if (vErrors === null) {
+                                              vErrors = [err788];
+                                            } else {
+                                              vErrors.push(err788);
+                                            }
+                                            errors++;
+                                          }
+                                        }
+                                        if (data269.action !== void 0) {
+                                          let data270 = data269.action;
+                                          if (typeof data270 !== "string") {
+                                            const err789 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/14/properties/payload/properties/action/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                            if (vErrors === null) {
+                                              vErrors = [err789];
+                                            } else {
+                                              vErrors.push(err789);
+                                            }
+                                            errors++;
+                                          }
+                                          if ("requested" !== data270) {
+                                            const err790 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/14/properties/payload/properties/action/const", keyword: "const", params: { allowedValue: "requested" }, message: "must be equal to constant" };
+                                            if (vErrors === null) {
+                                              vErrors = [err790];
+                                            } else {
+                                              vErrors.push(err790);
+                                            }
+                                            errors++;
+                                          }
+                                        }
+                                      } else {
+                                        const err791 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/14/properties/payload/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                         if (vErrors === null) {
-                                          vErrors = [err787];
+                                          vErrors = [err791];
                                         } else {
-                                          vErrors.push(err787);
+                                          vErrors.push(err791);
                                         }
                                         errors++;
                                       }
-                                      for (const key79 in data) {
-                                        if (!func2.call(schema12.anyOf[15].properties, key79)) {
-                                          const err788 = { instancePath, schemaPath: "#/anyOf/15/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key79 }, message: "must NOT have additional properties" };
+                                    }
+                                    if (data.sentAt !== void 0) {
+                                      if (typeof data.sentAt !== "string") {
+                                        const err792 = { instancePath: instancePath + "/sentAt", schemaPath: "#/anyOf/14/properties/sentAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        if (vErrors === null) {
+                                          vErrors = [err792];
+                                        } else {
+                                          vErrors.push(err792);
+                                        }
+                                        errors++;
+                                      }
+                                    }
+                                    if (data.goalId !== void 0) {
+                                      if (typeof data.goalId !== "string") {
+                                        const err793 = { instancePath: instancePath + "/goalId", schemaPath: "#/anyOf/14/properties/goalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        if (vErrors === null) {
+                                          vErrors = [err793];
+                                        } else {
+                                          vErrors.push(err793);
+                                        }
+                                        errors++;
+                                      }
+                                    }
+                                  } else {
+                                    const err794 = { instancePath, schemaPath: "#/anyOf/14/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                    if (vErrors === null) {
+                                      vErrors = [err794];
+                                    } else {
+                                      vErrors.push(err794);
+                                    }
+                                    errors++;
+                                  }
+                                  var _valid0 = _errs746 === errors;
+                                  valid0 = valid0 || _valid0;
+                                  if (!valid0) {
+                                    const _errs791 = errors;
+                                    if (data && typeof data == "object" && !Array.isArray(data)) {
+                                      if (data.id === void 0) {
+                                        const err795 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "id" }, message: "must have required property 'id'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err795];
+                                        } else {
+                                          vErrors.push(err795);
+                                        }
+                                        errors++;
+                                      }
+                                      if (data.name === void 0) {
+                                        const err796 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property 'name'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err796];
+                                        } else {
+                                          vErrors.push(err796);
+                                        }
+                                        errors++;
+                                      }
+                                      if (data.type === void 0) {
+                                        const err797 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "type" }, message: "must have required property 'type'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err797];
+                                        } else {
+                                          vErrors.push(err797);
+                                        }
+                                        errors++;
+                                      }
+                                      if (data.source === void 0) {
+                                        const err798 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err798];
+                                        } else {
+                                          vErrors.push(err798);
+                                        }
+                                        errors++;
+                                      }
+                                      if (data.target === void 0) {
+                                        const err799 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "target" }, message: "must have required property 'target'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err799];
+                                        } else {
+                                          vErrors.push(err799);
+                                        }
+                                        errors++;
+                                      }
+                                      if (data.payload === void 0) {
+                                        const err800 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "payload" }, message: "must have required property 'payload'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err800];
+                                        } else {
+                                          vErrors.push(err800);
+                                        }
+                                        errors++;
+                                      }
+                                      if (data.sentAt === void 0) {
+                                        const err801 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "sentAt" }, message: "must have required property 'sentAt'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err801];
+                                        } else {
+                                          vErrors.push(err801);
+                                        }
+                                        errors++;
+                                      }
+                                      if (data.replyTo === void 0) {
+                                        const err802 = { instancePath, schemaPath: "#/anyOf/15/required", keyword: "required", params: { missingProperty: "replyTo" }, message: "must have required property 'replyTo'" };
+                                        if (vErrors === null) {
+                                          vErrors = [err802];
+                                        } else {
+                                          vErrors.push(err802);
+                                        }
+                                        errors++;
+                                      }
+                                      for (const key80 in data) {
+                                        if (!func2.call(schema12.anyOf[15].properties, key80)) {
+                                          const err803 = { instancePath, schemaPath: "#/anyOf/15/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key80 }, message: "must NOT have additional properties" };
                                           if (vErrors === null) {
-                                            vErrors = [err788];
+                                            vErrors = [err803];
                                           } else {
-                                            vErrors.push(err788);
+                                            vErrors.push(err803);
                                           }
                                           errors++;
                                         }
                                       }
                                       if (data.id !== void 0) {
                                         if (typeof data.id !== "string") {
-                                          const err789 = { instancePath: instancePath + "/id", schemaPath: "#/anyOf/15/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          const err804 = { instancePath: instancePath + "/id", schemaPath: "#/anyOf/15/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                           if (vErrors === null) {
-                                            vErrors = [err789];
+                                            vErrors = [err804];
                                           } else {
-                                            vErrors.push(err789);
+                                            vErrors.push(err804);
                                           }
                                           errors++;
                                         }
                                       }
                                       if (data.name !== void 0) {
                                         if (typeof data.name !== "string") {
-                                          const err790 = { instancePath: instancePath + "/name", schemaPath: "#/anyOf/15/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          const err805 = { instancePath: instancePath + "/name", schemaPath: "#/anyOf/15/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                           if (vErrors === null) {
-                                            vErrors = [err790];
+                                            vErrors = [err805];
                                           } else {
-                                            vErrors.push(err790);
+                                            vErrors.push(err805);
                                           }
                                           errors++;
                                         }
                                       }
                                       if (data.type !== void 0) {
-                                        let data270 = data.type;
-                                        if (typeof data270 !== "string") {
-                                          const err791 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/15/properties/type/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        let data275 = data.type;
+                                        if (typeof data275 !== "string") {
+                                          const err806 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/15/properties/type/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                           if (vErrors === null) {
-                                            vErrors = [err791];
+                                            vErrors = [err806];
                                           } else {
-                                            vErrors.push(err791);
+                                            vErrors.push(err806);
                                           }
                                           errors++;
                                         }
-                                        if ("collaboration" !== data270) {
-                                          const err792 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/15/properties/type/const", keyword: "const", params: { allowedValue: "collaboration" }, message: "must be equal to constant" };
+                                        if ("collaboration" !== data275) {
+                                          const err807 = { instancePath: instancePath + "/type", schemaPath: "#/anyOf/15/properties/type/const", keyword: "const", params: { allowedValue: "collaboration" }, message: "must be equal to constant" };
                                           if (vErrors === null) {
-                                            vErrors = [err792];
+                                            vErrors = [err807];
                                           } else {
-                                            vErrors.push(err792);
+                                            vErrors.push(err807);
                                           }
                                           errors++;
                                         }
                                       }
                                       if (data.source !== void 0) {
-                                        let data271 = data.source;
-                                        const _errs790 = errors;
-                                        let valid132 = false;
-                                        const _errs791 = errors;
-                                        if (data271 && typeof data271 == "object" && !Array.isArray(data271)) {
-                                          if (data271.role === void 0) {
-                                            const err793 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
-                                            if (vErrors === null) {
-                                              vErrors = [err793];
-                                            } else {
-                                              vErrors.push(err793);
-                                            }
-                                            errors++;
-                                          }
-                                          if (data271.workerId === void 0) {
-                                            const err794 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "workerId" }, message: "must have required property 'workerId'" };
-                                            if (vErrors === null) {
-                                              vErrors = [err794];
-                                            } else {
-                                              vErrors.push(err794);
-                                            }
-                                            errors++;
-                                          }
-                                          if (data271.generation === void 0) {
-                                            const err795 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "generation" }, message: "must have required property 'generation'" };
-                                            if (vErrors === null) {
-                                              vErrors = [err795];
-                                            } else {
-                                              vErrors.push(err795);
-                                            }
-                                            errors++;
-                                          }
-                                          for (const key80 in data271) {
-                                            if (!(key80 === "role" || key80 === "workerId" || key80 === "generation")) {
-                                              const err796 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key80 }, message: "must NOT have additional properties" };
-                                              if (vErrors === null) {
-                                                vErrors = [err796];
-                                              } else {
-                                                vErrors.push(err796);
-                                              }
-                                              errors++;
-                                            }
-                                          }
-                                          if (data271.role !== void 0) {
-                                            let data272 = data271.role;
-                                            if (typeof data272 !== "string") {
-                                              const err797 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                              if (vErrors === null) {
-                                                vErrors = [err797];
-                                              } else {
-                                                vErrors.push(err797);
-                                              }
-                                              errors++;
-                                            }
-                                            if ("worker" !== data272) {
-                                              const err798 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/const", keyword: "const", params: { allowedValue: "worker" }, message: "must be equal to constant" };
-                                              if (vErrors === null) {
-                                                vErrors = [err798];
-                                              } else {
-                                                vErrors.push(err798);
-                                              }
-                                              errors++;
-                                            }
-                                          }
-                                          if (data271.workerId !== void 0) {
-                                            if (typeof data271.workerId !== "string") {
-                                              const err799 = { instancePath: instancePath + "/source/workerId", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/workerId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                              if (vErrors === null) {
-                                                vErrors = [err799];
-                                              } else {
-                                                vErrors.push(err799);
-                                              }
-                                              errors++;
-                                            }
-                                          }
-                                          if (data271.generation !== void 0) {
-                                            if (typeof data271.generation !== "string") {
-                                              const err800 = { instancePath: instancePath + "/source/generation", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/generation/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                              if (vErrors === null) {
-                                                vErrors = [err800];
-                                              } else {
-                                                vErrors.push(err800);
-                                              }
-                                              errors++;
-                                            }
-                                          }
-                                        } else {
-                                          const err801 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                                          if (vErrors === null) {
-                                            vErrors = [err801];
-                                          } else {
-                                            vErrors.push(err801);
-                                          }
-                                          errors++;
-                                        }
-                                        var _valid19 = _errs791 === errors;
-                                        valid132 = valid132 || _valid19;
-                                        if (!valid132) {
-                                          const _errs800 = errors;
-                                          if (data271 && typeof data271 == "object" && !Array.isArray(data271)) {
-                                            if (data271.role === void 0) {
-                                              const err802 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
-                                              if (vErrors === null) {
-                                                vErrors = [err802];
-                                              } else {
-                                                vErrors.push(err802);
-                                              }
-                                              errors++;
-                                            }
-                                            if (data271.externalId === void 0) {
-                                              const err803 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "externalId" }, message: "must have required property 'externalId'" };
-                                              if (vErrors === null) {
-                                                vErrors = [err803];
-                                              } else {
-                                                vErrors.push(err803);
-                                              }
-                                              errors++;
-                                            }
-                                            for (const key81 in data271) {
-                                              if (!(key81 === "role" || key81 === "externalId")) {
-                                                const err804 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key81 }, message: "must NOT have additional properties" };
-                                                if (vErrors === null) {
-                                                  vErrors = [err804];
-                                                } else {
-                                                  vErrors.push(err804);
-                                                }
-                                                errors++;
-                                              }
-                                            }
-                                            if (data271.role !== void 0) {
-                                              let data275 = data271.role;
-                                              if (typeof data275 !== "string") {
-                                                const err805 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                if (vErrors === null) {
-                                                  vErrors = [err805];
-                                                } else {
-                                                  vErrors.push(err805);
-                                                }
-                                                errors++;
-                                              }
-                                              if ("external" !== data275) {
-                                                const err806 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/const", keyword: "const", params: { allowedValue: "external" }, message: "must be equal to constant" };
-                                                if (vErrors === null) {
-                                                  vErrors = [err806];
-                                                } else {
-                                                  vErrors.push(err806);
-                                                }
-                                                errors++;
-                                              }
-                                            }
-                                            if (data271.externalId !== void 0) {
-                                              if (typeof data271.externalId !== "string") {
-                                                const err807 = { instancePath: instancePath + "/source/externalId", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/externalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                if (vErrors === null) {
-                                                  vErrors = [err807];
-                                                } else {
-                                                  vErrors.push(err807);
-                                                }
-                                                errors++;
-                                              }
-                                            }
-                                          } else {
-                                            const err808 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                        let data276 = data.source;
+                                        const _errs802 = errors;
+                                        let valid136 = false;
+                                        const _errs803 = errors;
+                                        if (data276 && typeof data276 == "object" && !Array.isArray(data276)) {
+                                          if (data276.role === void 0) {
+                                            const err808 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
                                             if (vErrors === null) {
                                               vErrors = [err808];
                                             } else {
@@ -9970,54 +10000,48 @@ var require_Trigger_validator = __commonJS({
                                             }
                                             errors++;
                                           }
-                                          var _valid19 = _errs800 === errors;
-                                          valid132 = valid132 || _valid19;
-                                          if (!valid132) {
-                                            const _errs807 = errors;
-                                            if (data271 && typeof data271 == "object" && !Array.isArray(data271)) {
-                                              if (data271.role === void 0) {
-                                                const err809 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
-                                                if (vErrors === null) {
-                                                  vErrors = [err809];
-                                                } else {
-                                                  vErrors.push(err809);
-                                                }
-                                                errors++;
-                                              }
-                                              for (const key82 in data271) {
-                                                if (!(key82 === "role")) {
-                                                  const err810 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key82 }, message: "must NOT have additional properties" };
-                                                  if (vErrors === null) {
-                                                    vErrors = [err810];
-                                                  } else {
-                                                    vErrors.push(err810);
-                                                  }
-                                                  errors++;
-                                                }
-                                              }
-                                              if (data271.role !== void 0) {
-                                                let data277 = data271.role;
-                                                if (typeof data277 !== "string") {
-                                                  const err811 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                  if (vErrors === null) {
-                                                    vErrors = [err811];
-                                                  } else {
-                                                    vErrors.push(err811);
-                                                  }
-                                                  errors++;
-                                                }
-                                                if ("supervisor" !== data277) {
-                                                  const err812 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/const", keyword: "const", params: { allowedValue: "supervisor" }, message: "must be equal to constant" };
-                                                  if (vErrors === null) {
-                                                    vErrors = [err812];
-                                                  } else {
-                                                    vErrors.push(err812);
-                                                  }
-                                                  errors++;
-                                                }
-                                              }
+                                          if (data276.workerId === void 0) {
+                                            const err809 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "workerId" }, message: "must have required property 'workerId'" };
+                                            if (vErrors === null) {
+                                              vErrors = [err809];
                                             } else {
-                                              const err813 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                              vErrors.push(err809);
+                                            }
+                                            errors++;
+                                          }
+                                          if (data276.generation === void 0) {
+                                            const err810 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/required", keyword: "required", params: { missingProperty: "generation" }, message: "must have required property 'generation'" };
+                                            if (vErrors === null) {
+                                              vErrors = [err810];
+                                            } else {
+                                              vErrors.push(err810);
+                                            }
+                                            errors++;
+                                          }
+                                          for (const key81 in data276) {
+                                            if (!(key81 === "role" || key81 === "workerId" || key81 === "generation")) {
+                                              const err811 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key81 }, message: "must NOT have additional properties" };
+                                              if (vErrors === null) {
+                                                vErrors = [err811];
+                                              } else {
+                                                vErrors.push(err811);
+                                              }
+                                              errors++;
+                                            }
+                                          }
+                                          if (data276.role !== void 0) {
+                                            let data277 = data276.role;
+                                            if (typeof data277 !== "string") {
+                                              const err812 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                              if (vErrors === null) {
+                                                vErrors = [err812];
+                                              } else {
+                                                vErrors.push(err812);
+                                              }
+                                              errors++;
+                                            }
+                                            if ("worker" !== data277) {
+                                              const err813 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/role/const", keyword: "const", params: { allowedValue: "worker" }, message: "must be equal to constant" };
                                               if (vErrors === null) {
                                                 vErrors = [err813];
                                               } else {
@@ -10025,42 +10049,31 @@ var require_Trigger_validator = __commonJS({
                                               }
                                               errors++;
                                             }
-                                            var _valid19 = _errs807 === errors;
-                                            valid132 = valid132 || _valid19;
                                           }
-                                        }
-                                        if (!valid132) {
-                                          const err814 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-                                          if (vErrors === null) {
-                                            vErrors = [err814];
-                                          } else {
-                                            vErrors.push(err814);
-                                          }
-                                          errors++;
-                                        } else {
-                                          errors = _errs790;
-                                          if (vErrors !== null) {
-                                            if (_errs790) {
-                                              vErrors.length = _errs790;
-                                            } else {
-                                              vErrors = null;
+                                          if (data276.workerId !== void 0) {
+                                            if (typeof data276.workerId !== "string") {
+                                              const err814 = { instancePath: instancePath + "/source/workerId", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/workerId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                              if (vErrors === null) {
+                                                vErrors = [err814];
+                                              } else {
+                                                vErrors.push(err814);
+                                              }
+                                              errors++;
                                             }
                                           }
-                                        }
-                                      }
-                                      if (data.target !== void 0) {
-                                        let data278 = data.target;
-                                        if (typeof data278 !== "string") {
-                                          const err815 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                          if (vErrors === null) {
-                                            vErrors = [err815];
-                                          } else {
-                                            vErrors.push(err815);
+                                          if (data276.generation !== void 0) {
+                                            if (typeof data276.generation !== "string") {
+                                              const err815 = { instancePath: instancePath + "/source/generation", schemaPath: "#/definitions/TriggerActor/anyOf/0/properties/generation/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                              if (vErrors === null) {
+                                                vErrors = [err815];
+                                              } else {
+                                                vErrors.push(err815);
+                                              }
+                                              errors++;
+                                            }
                                           }
-                                          errors++;
-                                        }
-                                        if (!(data278 === "supervisor" || data278 === "worker")) {
-                                          const err816 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/enum", keyword: "enum", params: { allowedValues: schema14.enum }, message: "must be equal to one of the allowed values" };
+                                        } else {
+                                          const err816 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                           if (vErrors === null) {
                                             vErrors = [err816];
                                           } else {
@@ -10068,22 +10081,22 @@ var require_Trigger_validator = __commonJS({
                                           }
                                           errors++;
                                         }
-                                      }
-                                      if (data.payload !== void 0) {
-                                        let data279 = data.payload;
-                                        if (data279 && typeof data279 == "object" && !Array.isArray(data279)) {
-                                          if (data279.action === void 0) {
-                                            const err817 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/15/properties/payload/required", keyword: "required", params: { missingProperty: "action" }, message: "must have required property 'action'" };
-                                            if (vErrors === null) {
-                                              vErrors = [err817];
-                                            } else {
-                                              vErrors.push(err817);
+                                        var _valid19 = _errs803 === errors;
+                                        valid136 = valid136 || _valid19;
+                                        if (!valid136) {
+                                          const _errs812 = errors;
+                                          if (data276 && typeof data276 == "object" && !Array.isArray(data276)) {
+                                            if (data276.role === void 0) {
+                                              const err817 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
+                                              if (vErrors === null) {
+                                                vErrors = [err817];
+                                              } else {
+                                                vErrors.push(err817);
+                                              }
+                                              errors++;
                                             }
-                                            errors++;
-                                          }
-                                          for (const key83 in data279) {
-                                            if (!(key83 === "action")) {
-                                              const err818 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/15/properties/payload/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key83 }, message: "must NOT have additional properties" };
+                                            if (data276.externalId === void 0) {
+                                              const err818 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/required", keyword: "required", params: { missingProperty: "externalId" }, message: "must have required property 'externalId'" };
                                               if (vErrors === null) {
                                                 vErrors = [err818];
                                               } else {
@@ -10091,81 +10104,254 @@ var require_Trigger_validator = __commonJS({
                                               }
                                               errors++;
                                             }
+                                            for (const key82 in data276) {
+                                              if (!(key82 === "role" || key82 === "externalId")) {
+                                                const err819 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key82 }, message: "must NOT have additional properties" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err819];
+                                                } else {
+                                                  vErrors.push(err819);
+                                                }
+                                                errors++;
+                                              }
+                                            }
+                                            if (data276.role !== void 0) {
+                                              let data280 = data276.role;
+                                              if (typeof data280 !== "string") {
+                                                const err820 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err820];
+                                                } else {
+                                                  vErrors.push(err820);
+                                                }
+                                                errors++;
+                                              }
+                                              if ("external" !== data280) {
+                                                const err821 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/role/const", keyword: "const", params: { allowedValue: "external" }, message: "must be equal to constant" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err821];
+                                                } else {
+                                                  vErrors.push(err821);
+                                                }
+                                                errors++;
+                                              }
+                                            }
+                                            if (data276.externalId !== void 0) {
+                                              if (typeof data276.externalId !== "string") {
+                                                const err822 = { instancePath: instancePath + "/source/externalId", schemaPath: "#/definitions/TriggerActor/anyOf/1/properties/externalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err822];
+                                                } else {
+                                                  vErrors.push(err822);
+                                                }
+                                                errors++;
+                                              }
+                                            }
+                                          } else {
+                                            const err823 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                            if (vErrors === null) {
+                                              vErrors = [err823];
+                                            } else {
+                                              vErrors.push(err823);
+                                            }
+                                            errors++;
                                           }
-                                          if (data279.action !== void 0) {
-                                            let data280 = data279.action;
-                                            if (typeof data280 !== "string") {
-                                              const err819 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/15/properties/payload/properties/action/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          var _valid19 = _errs812 === errors;
+                                          valid136 = valid136 || _valid19;
+                                          if (!valid136) {
+                                            const _errs819 = errors;
+                                            if (data276 && typeof data276 == "object" && !Array.isArray(data276)) {
+                                              if (data276.role === void 0) {
+                                                const err824 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/required", keyword: "required", params: { missingProperty: "role" }, message: "must have required property 'role'" };
+                                                if (vErrors === null) {
+                                                  vErrors = [err824];
+                                                } else {
+                                                  vErrors.push(err824);
+                                                }
+                                                errors++;
+                                              }
+                                              for (const key83 in data276) {
+                                                if (!(key83 === "role")) {
+                                                  const err825 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key83 }, message: "must NOT have additional properties" };
+                                                  if (vErrors === null) {
+                                                    vErrors = [err825];
+                                                  } else {
+                                                    vErrors.push(err825);
+                                                  }
+                                                  errors++;
+                                                }
+                                              }
+                                              if (data276.role !== void 0) {
+                                                let data282 = data276.role;
+                                                if (typeof data282 !== "string") {
+                                                  const err826 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                  if (vErrors === null) {
+                                                    vErrors = [err826];
+                                                  } else {
+                                                    vErrors.push(err826);
+                                                  }
+                                                  errors++;
+                                                }
+                                                if ("supervisor" !== data282) {
+                                                  const err827 = { instancePath: instancePath + "/source/role", schemaPath: "#/definitions/TriggerActor/anyOf/2/properties/role/const", keyword: "const", params: { allowedValue: "supervisor" }, message: "must be equal to constant" };
+                                                  if (vErrors === null) {
+                                                    vErrors = [err827];
+                                                  } else {
+                                                    vErrors.push(err827);
+                                                  }
+                                                  errors++;
+                                                }
+                                              }
+                                            } else {
+                                              const err828 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                               if (vErrors === null) {
-                                                vErrors = [err819];
+                                                vErrors = [err828];
                                               } else {
-                                                vErrors.push(err819);
+                                                vErrors.push(err828);
                                               }
                                               errors++;
                                             }
-                                            if ("result" !== data280) {
-                                              const err820 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/15/properties/payload/properties/action/const", keyword: "const", params: { allowedValue: "result" }, message: "must be equal to constant" };
+                                            var _valid19 = _errs819 === errors;
+                                            valid136 = valid136 || _valid19;
+                                          }
+                                        }
+                                        if (!valid136) {
+                                          const err829 = { instancePath: instancePath + "/source", schemaPath: "#/definitions/TriggerActor/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                                          if (vErrors === null) {
+                                            vErrors = [err829];
+                                          } else {
+                                            vErrors.push(err829);
+                                          }
+                                          errors++;
+                                        } else {
+                                          errors = _errs802;
+                                          if (vErrors !== null) {
+                                            if (_errs802) {
+                                              vErrors.length = _errs802;
+                                            } else {
+                                              vErrors = null;
+                                            }
+                                          }
+                                        }
+                                      }
+                                      if (data.target !== void 0) {
+                                        let data283 = data.target;
+                                        if (typeof data283 !== "string") {
+                                          const err830 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          if (vErrors === null) {
+                                            vErrors = [err830];
+                                          } else {
+                                            vErrors.push(err830);
+                                          }
+                                          errors++;
+                                        }
+                                        if (!(data283 === "supervisor" || data283 === "worker")) {
+                                          const err831 = { instancePath: instancePath + "/target", schemaPath: "#/definitions/TriggerTarget/enum", keyword: "enum", params: { allowedValues: schema14.enum }, message: "must be equal to one of the allowed values" };
+                                          if (vErrors === null) {
+                                            vErrors = [err831];
+                                          } else {
+                                            vErrors.push(err831);
+                                          }
+                                          errors++;
+                                        }
+                                      }
+                                      if (data.payload !== void 0) {
+                                        let data284 = data.payload;
+                                        if (data284 && typeof data284 == "object" && !Array.isArray(data284)) {
+                                          if (data284.action === void 0) {
+                                            const err832 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/15/properties/payload/required", keyword: "required", params: { missingProperty: "action" }, message: "must have required property 'action'" };
+                                            if (vErrors === null) {
+                                              vErrors = [err832];
+                                            } else {
+                                              vErrors.push(err832);
+                                            }
+                                            errors++;
+                                          }
+                                          for (const key84 in data284) {
+                                            if (!(key84 === "action")) {
+                                              const err833 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/15/properties/payload/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key84 }, message: "must NOT have additional properties" };
                                               if (vErrors === null) {
-                                                vErrors = [err820];
+                                                vErrors = [err833];
                                               } else {
-                                                vErrors.push(err820);
+                                                vErrors.push(err833);
+                                              }
+                                              errors++;
+                                            }
+                                          }
+                                          if (data284.action !== void 0) {
+                                            let data285 = data284.action;
+                                            if (typeof data285 !== "string") {
+                                              const err834 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/15/properties/payload/properties/action/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                              if (vErrors === null) {
+                                                vErrors = [err834];
+                                              } else {
+                                                vErrors.push(err834);
+                                              }
+                                              errors++;
+                                            }
+                                            if ("result" !== data285) {
+                                              const err835 = { instancePath: instancePath + "/payload/action", schemaPath: "#/anyOf/15/properties/payload/properties/action/const", keyword: "const", params: { allowedValue: "result" }, message: "must be equal to constant" };
+                                              if (vErrors === null) {
+                                                vErrors = [err835];
+                                              } else {
+                                                vErrors.push(err835);
                                               }
                                               errors++;
                                             }
                                           }
                                         } else {
-                                          const err821 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/15/properties/payload/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                          const err836 = { instancePath: instancePath + "/payload", schemaPath: "#/anyOf/15/properties/payload/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                           if (vErrors === null) {
-                                            vErrors = [err821];
+                                            vErrors = [err836];
                                           } else {
-                                            vErrors.push(err821);
+                                            vErrors.push(err836);
                                           }
                                           errors++;
                                         }
                                       }
                                       if (data.sentAt !== void 0) {
                                         if (typeof data.sentAt !== "string") {
-                                          const err822 = { instancePath: instancePath + "/sentAt", schemaPath: "#/anyOf/15/properties/sentAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          const err837 = { instancePath: instancePath + "/sentAt", schemaPath: "#/anyOf/15/properties/sentAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                           if (vErrors === null) {
-                                            vErrors = [err822];
+                                            vErrors = [err837];
                                           } else {
-                                            vErrors.push(err822);
+                                            vErrors.push(err837);
                                           }
                                           errors++;
                                         }
                                       }
                                       if (data.goalId !== void 0) {
                                         if (typeof data.goalId !== "string") {
-                                          const err823 = { instancePath: instancePath + "/goalId", schemaPath: "#/anyOf/15/properties/goalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          const err838 = { instancePath: instancePath + "/goalId", schemaPath: "#/anyOf/15/properties/goalId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                           if (vErrors === null) {
-                                            vErrors = [err823];
+                                            vErrors = [err838];
                                           } else {
-                                            vErrors.push(err823);
+                                            vErrors.push(err838);
                                           }
                                           errors++;
                                         }
                                       }
                                       if (data.replyTo !== void 0) {
                                         if (typeof data.replyTo !== "string") {
-                                          const err824 = { instancePath: instancePath + "/replyTo", schemaPath: "#/anyOf/15/properties/replyTo/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          const err839 = { instancePath: instancePath + "/replyTo", schemaPath: "#/anyOf/15/properties/replyTo/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                                           if (vErrors === null) {
-                                            vErrors = [err824];
+                                            vErrors = [err839];
                                           } else {
-                                            vErrors.push(err824);
+                                            vErrors.push(err839);
                                           }
                                           errors++;
                                         }
                                       }
                                     } else {
-                                      const err825 = { instancePath, schemaPath: "#/anyOf/15/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                                      const err840 = { instancePath, schemaPath: "#/anyOf/15/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                                       if (vErrors === null) {
-                                        vErrors = [err825];
+                                        vErrors = [err840];
                                       } else {
-                                        vErrors.push(err825);
+                                        vErrors.push(err840);
                                       }
                                       errors++;
                                     }
-                                    var _valid0 = _errs779 === errors;
+                                    var _valid0 = _errs791 === errors;
                                     valid0 = valid0 || _valid0;
                                   }
                                 }
@@ -10183,11 +10369,11 @@ var require_Trigger_validator = __commonJS({
         }
       }
       if (!valid0) {
-        const err826 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+        const err841 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
         if (vErrors === null) {
-          vErrors = [err826];
+          vErrors = [err841];
         } else {
-          vErrors.push(err826);
+          vErrors.push(err841);
         }
         errors++;
       } else {

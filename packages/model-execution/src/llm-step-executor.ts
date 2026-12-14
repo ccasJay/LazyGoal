@@ -36,6 +36,7 @@ import {
 } from "../../context-budget/src/index";
 import {
     callModel,
+    type ModelCallInput,
     recordLlmDiagnosticTrace,
     recordLlmError,
 } from "../../model-call/src/index";
@@ -314,7 +315,7 @@ export class LLMStepExecutor implements StepExecutor {
             "think",
             plan.modelContextFrame.sections.map(section => section.content),
             input.thinkHistory.map(exchange => exchange.output),
-            plan.diagnosticSkill,
+            plan.diagnosticReplacements,
         );
         let output: string;
         try {
@@ -370,7 +371,7 @@ export class LLMStepExecutor implements StepExecutor {
             "decide",
             plan.modelContextFrame.sections.map(section => section.content),
             thinkHistory.map(exchange => exchange.output),
-            plan.diagnosticSkill,
+            plan.diagnosticReplacements,
         );
         let classified: DecideResponseOutcome;
         try {
@@ -475,7 +476,7 @@ export class LLMStepExecutor implements StepExecutor {
         stage: ModelInputRecord["stage"],
         sections: readonly string[],
         stageOutputs: readonly string[],
-        diagnosticSkill?: { readonly index: number; readonly recorded: string },
+        diagnosticReplacements: NonNullable<ModelCallInput["diagnosticReplacements"]>,
     ): Promise<{ readonly response: LLMResponse; readonly startedAt: number; readonly callId: string }> {
         const { goal, control } = input;
         const selection = goal.state.modelSelection;
@@ -498,7 +499,7 @@ export class LLMStepExecutor implements StepExecutor {
                 return Math.max(1, Math.ceil(characters / 4));
             },
         }, {
-            ...(diagnosticSkill ? { diagnosticSkill } : {}),
+            diagnosticReplacements,
             context: {
                 goalId: goal.id,
                 runId: goal.state.run.id,

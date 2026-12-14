@@ -1,4 +1,5 @@
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, type Ref } from "react";
+import type { SelectedCode } from "../text-attachments";
 import { Annotation, Compartment, EditorSelection, EditorState, Transaction } from "@codemirror/state";
 import { Decoration, drawSelection, EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history } from "@codemirror/commands";
@@ -15,10 +16,11 @@ import { createFileSearchPanel } from "./file-search-panel";
 const fromSource = Annotation.define<boolean>();
 
 /** 读取和编辑共用可选取的 CodeMirror；只有提供明确编辑回调的当前文件能改文档。 */
-export default function FileCode({ text, path, label, firstLine = 1, lastRecordedLine, locate, onEdit, onSave, draftView, searchControl }: {
+export default function FileCode({ text, path, label, firstLine = 1, lastRecordedLine, locate, onEdit, onSave, draftView, searchControl, selectionControl }: {
   text: string; path: string; label: string; firstLine?: number; lastRecordedLine?: number; locate?: number;
   onEdit?: (text: string) => void; onSave?: () => void;
   searchControl?: Ref<() => void>;
+  selectionControl?: Ref<() => SelectedCode | undefined>;
   draftView?: { read: () => FileDraftView | undefined; remember: (text: string, view: FileDraftView) => void };
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -26,6 +28,13 @@ export default function FileCode({ text, path, label, firstLine = 1, lastRecorde
   const restored = useRef(false);
   const showSearch = () => { if (editor.current) openSearchPanel(editor.current); };
   useImperativeHandle(searchControl, () => showSearch, []);
+  useImperativeHandle(selectionControl, () => () => {
+    const state = editor.current?.state;
+    if (!state || state.selection.main.empty) return;
+    const { from, to } = state.selection.main;
+    return { text: state.doc.sliceString(from, to), startLine: state.doc.lineAt(from).number,
+      endLine: state.doc.lineAt(to - 1).number };
+  }, []);
   const latest = useRef({ text, onEdit, onSave, draftView });
   useLayoutEffect(() => { latest.current = { text, onEdit, onSave, draftView }; }, [text, onEdit, onSave, draftView]);
   const mode = useMemo(() => new Compartment(), []);

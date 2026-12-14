@@ -1586,8 +1586,8 @@ async function assembleRuntimeComposition(
             ),
         continue: (ref, content, control, continuation, queueBinding) =>
             runTrackedOperation("continue", () => rawCommands.continue(ref, content, control, continuation, queueBinding)),
-        commitContinuation: (ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection) =>
-            runTrackedOperation("commit_continuation", () => rawCommands.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection)),
+        commitContinuation: (ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection, textAttachments) =>
+            runTrackedOperation("commit_continuation", () => rawCommands.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection, textAttachments)),
         steer: (ref, messageId, content, ledger) =>
             runTrackedOperation("steer", () => rawCommands.steer(ref, messageId, content, ledger)),
         interrupt: (ref, requestId, ledger) =>

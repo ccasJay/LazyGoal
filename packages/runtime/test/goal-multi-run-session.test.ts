@@ -367,6 +367,10 @@ test("commitContinuation 只提交下一 Run 而不调用 Scheduler", async () =
         "input-continue-1",
         undefined,
         "high",
+        undefined,
+        undefined,
+        undefined,
+        [{ name: "app.ts", text: "const n = 7;" }],
     );
     assert.deepEqual(result, { ok: true, goalId: initial.id, runId: "run-committed" });
     assert.deepEqual(scheduler.receivedRefs, []);
@@ -377,6 +381,10 @@ test("commitContinuation 只提交下一 Run 而不调用 Scheduler", async () =
     assert.equal(persisted.state.run.status, "created");
     const restored = goalSnapshotCodec.decode(goalSnapshotCodec.encode(persisted));
     assert.equal(restored.state.modelSelection?.reasoningEffort, "high");
+    const last = restored.state.messages.at(-1)!;
+    assert.equal(last.role, "user");
+    assert.equal(last.runId, "run-committed");
+    assert.deepEqual(last.textAttachments, [{ name: "app.ts", text: "const n = 7;" }]);
     assert.equal(persisted.state.completedRuns?.[0]?.continuation?.messageId, "input-continue-1");
     assert.equal(persisted.state.completedRuns?.[0]?.continuation?.nextRunId, "run-committed");
     assert.equal(persisted.state.messages.at(-1)?.content, "继续执行下一项");

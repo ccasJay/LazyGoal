@@ -300,6 +300,7 @@ export class WorkerScheduler {
             readonly runId: string;
             readonly inputId: string;
             readonly content: string;
+            readonly textAttachments?: ContinuationTrigger["payload"]["textAttachments"];
             readonly reasoningEffort?: ContinuationTrigger["payload"]["reasoningEffort"];
             readonly skillSelection?: ContinuationTrigger["payload"]["skillSelection"];
             readonly purpose?: ContinuationTrigger["payload"]["purpose"];
@@ -889,8 +890,9 @@ export class WorkerScheduler {
 
             const goal = await this.options.goals.restore(goalId);
             if (goal === undefined) return this.rejectContinuation(trigger, "GOAL_NOT_FOUND", "Goal does not exist");
-            if (trigger.payload.content.trim().length === 0) {
-                return this.rejectContinuation(trigger, "INVALID_GOAL_INPUT", "Continuation input must not be empty");
+            if (trigger.payload.content.trim().length === 0
+                || (trigger.payload.textAttachmentsDigest !== undefined && trigger.payload.textAttachments === undefined)) {
+                return this.rejectContinuation(trigger, "INVALID_GOAL_INPUT", "Continuation input is missing its text or attachment snapshot");
             }
 
             const archived = (goal.state.completedRuns ?? []).find((record) => record.runId === trigger.payload.runId
@@ -923,6 +925,7 @@ export class WorkerScheduler {
                 runId: trigger.payload.runId,
                 inputId: trigger.id,
                 content: trigger.payload.content,
+                textAttachments: trigger.payload.textAttachments,
                 reasoningEffort: trigger.payload.reasoningEffort,
                 skillSelection: trigger.payload.skillSelection,
                 purpose: trigger.payload.purpose,

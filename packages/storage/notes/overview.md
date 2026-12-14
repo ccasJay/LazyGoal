@@ -1,5 +1,7 @@
 # 持久化实现
 
+用户消息的文本附件随 Goal Snapshot 保存与恢复，普通续聊的 Trigger 另存原始选择的摘要用于幂等校验。只有已认证的用户可提交附件；已路由后只保留摘要的收据不能作为命令再次执行。快照和 Trigger 都按 UTF-8 字节限制每次输入最多 4 个附件、合计 32 KiB 正文。
+
 Goal Snapshot 保存活动 Skill 的限定 ID、内容版本和调用来源。排队消息分别保留自己的选择（不变、设置、移除）；出队前它不改变活动绑定，移除队项也不改变绑定。带“设置／移除 Skill”的队项不能转为当前 Run 的 `steer`；转换返回 `STEER_CONFLICT`，原队项仍在，普通排队消息的转换不受影响。Snapshot 不保存 Skill 正文或库目录路径。
 
 Snapshot、Trajectory、Profile 和调用事实的文件 Schema 与 Store。本文描述当前实现、使用边界与限制；[公开入口](../src/index.ts)。文件族、版本、读取策略和真实消费者的逐项登记见 [文件契约清单](./file-contracts.md)。

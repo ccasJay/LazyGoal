@@ -119,6 +119,8 @@
 .files-tree-scroll .react-aria-TreeItem:not([data-current]):hover { background: var(--surface-hover); }
 .files-tree-row { display: flex; align-items: center; gap: 4px; min-height: 28px; cursor: pointer; font-size: var(--font-size-xs); }
 .files-tree-row svg { flex: none; }
+.files-tree-row .files-attach { margin-inline-start: auto; padding: 0; color: var(--text-secondary); }
+.files-tree-row:not(:hover, :focus-within) .files-attach:not([data-state="open"]) { opacity: 0; }
 .files-tree-row button, .files-tree-gutter { flex: 0 0 20px; display: grid; place-items: center; height: 24px; }
 .files-tree-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .files-tree-status, .files-root-status { padding-inline: 8px; font-size: var(--font-size-xs); overflow-wrap: anywhere; color: var(--muted); }

@@ -1100,8 +1100,56 @@ export type BrowserActivityReadResult =
         readonly error: "goal_not_found" | "run_not_found" | "activity_cursor_invalid";
     };
 
+/** 附件受理错误，不携带宿主路径或文件正文。 */
+export type BrowserTextAttachmentError =
+    | "ATTACHMENT_INVALID"
+    | "ATTACHMENT_TOO_LARGE"
+    | "ATTACHMENT_STALE"
+    | "ATTACHMENT_UNAVAILABLE";
+
+/**
+ * 由用户显式附加的文本。引用必须与仍有效的 Goal 文件授权及版本一致；
+ * 选区和外部文件是提交时的文本快照。每条消息最多四项、合计 32 KiB UTF-8。
+ * @example
+ * const attachment: BrowserTextAttachment = { kind: "upload", name: "build.log", text: "Finished" };
+ */
+export type BrowserTextAttachment =
+    | {
+        readonly kind: "upload";
+        /** @maxLength 255
+         * @pattern \S */
+        readonly name: string;
+        /** @maxLength 32768 */
+        readonly text: string;
+    }
+    | {
+        readonly kind: "selection";
+        /** @maxLength 255
+         * @pattern \S */
+        readonly name: string;
+        /** @maxLength 1024
+         * @pattern \S */
+        readonly path: string;
+        /** @minimum 1
+         * @maximum 10000000 */
+        readonly startLine: number;
+        /** @minimum 1
+         * @maximum 10000000 */
+        readonly endLine: number;
+        /** @maxLength 32768 */
+        readonly text: string;
+    }
+    | {
+        readonly kind: "workspace-file";
+        /** @maxLength 1024
+         * @pattern \S */
+        readonly path: string;
+        /** @pattern ^[0-9a-f]{64}$ */
+        readonly digest: string;
+    };
+
 /** 输入受理与查询的稳定 wire 拒绝代码。 */
-export type BrowserSessionInputErrorCode =
+export type BrowserSessionInputErrorCode = BrowserTextAttachmentError
     | "SKILL_UNAVAILABLE"
     | "INVALID_INPUT"
     | "SPEC_UNAVAILABLE"
@@ -1257,6 +1305,9 @@ export type BrowserSessionInputCommand =
         readonly inputId: string;
         /** @pattern \S */
         readonly content: string;
+        /** 已显式附加的文本；只允许普通续聊，不可与排队输入组合。
+         * @maxItems 4 */
+        readonly textAttachments?: readonly BrowserTextAttachment[];
         /** @pattern \S */
         readonly runId: string;
     }
@@ -1473,6 +1524,9 @@ export interface BrowserSessionState {
  * ```
  */
 export interface BrowserCreateSessionCommand {
+    /** 发送时随首条消息提交的外部文件快照；新建 Goal 尚无文件引用作用域。
+     * @maxItems 4 */
+    readonly textAttachments?: readonly BrowserTextAttachment[];
     readonly skillSelection?: BrowserSkillSelection | null;
     /** 首个 Run 的推理档位，须由所选模型声明支持。 */
     readonly reasoningEffort?: BrowserReasoningEffort;
@@ -1519,6 +1573,7 @@ export type BrowserCreateSessionResult =
             | "model_catalog_unavailable"
             | "profile_not_found"
             | "invalid_goal_input"
+            | BrowserTextAttachmentError
             | "goal_unreadable"
             | "service_shutting_down"
             | "execution_unavailable"
@@ -3760,7 +3815,9 @@ export type BrowserControlScope =
 export type BrowserControlIntentCommand =
     | {
         readonly kind: "create_session";
-        /** 与直接创建端点相同；正文、路径和授权字段不允许经控制命令传入。 */
+        /** @maxItems 4 */
+        readonly textAttachments?: readonly BrowserTextAttachment[];
+        /** 与直接创建端点相同；不得通过控制命令授予文件访问权限。 */
         readonly skillSelection?: BrowserSkillSelection | null;
         readonly reasoningEffort?: BrowserReasoningEffort;
         /** @pattern \S */

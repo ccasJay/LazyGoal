@@ -522,7 +522,18 @@ export class TriggerStore {
         try {
             const state = this.routeStatus(triggerId);
             if (state === undefined) throw new Error("Trigger does not exist");
-            this.database.prepare("UPDATE trigger_events SET routed = 1 WHERE id = ?").run(triggerId);
+            if (state === "unrouted") {
+                const trigger = this.read(triggerId);
+                if (trigger?.type === "instruction" && trigger.payload.action === "continue"
+                    && trigger.payload.textAttachments !== undefined) {
+                    const { textAttachments: _pendingInput, ...payload } = trigger.payload;
+                    this.database.prepare("UPDATE trigger_events SET content = ?, routed = 1 WHERE id = ?")
+                        .run(canonicalJson({ ...trigger, payload }), triggerId);
+                } else {
+                    this.database.prepare("UPDATE trigger_events SET routed = 1 WHERE id = ?").run(triggerId);
+                }
+                if (trigger?.type === "work" && !("goalId" in trigger)) this.clearFrozenAttachments(triggerId);
+            }
             this.database.prepare("DELETE FROM trigger_admission_failures WHERE trigger_id = ?").run(triggerId);
             this.database.exec("COMMIT");
         } catch (error) {
@@ -809,12 +820,27 @@ export class TriggerStore {
             if (queued !== undefined && queued.goal_id !== goalId) throw new Error("Goal queue identity conflict");
             if (queued === undefined) this.database.prepare("INSERT INTO trigger_goal_queue (trigger_id, goal_id) VALUES (?, ?)").run(triggerId, goalId);
             this.database.prepare("UPDATE trigger_events SET routed = 1 WHERE id = ?").run(triggerId);
+            this.clearFrozenAttachments(triggerId);
             this.database.prepare("DELETE FROM trigger_admission_failures WHERE trigger_id = ?").run(triggerId);
             this.database.exec("COMMIT");
         } catch (error) {
             this.database.exec("ROLLBACK");
             throw error;
         }
+    }
+
+    /** 发布或拒绝后只保留首个 Run 的收据信息，不在 SQLite 预备快照保留附件副本。 */
+    private clearFrozenAttachments(triggerId: string): void {
+        const goal = this.frozenGoal(triggerId);
+        if (!goal?.state.messages.some(message => message.role === "user" && message.textAttachments !== undefined)) return;
+        const messages = goal.state.messages.map(message => {
+            if (message.role !== "user" || message.textAttachments === undefined) return message;
+            const { textAttachments: _pendingInput, ...identity } = message;
+            return identity;
+        });
+        const snapshot = goalSnapshotCodec.encode({ ...goal, state: { ...goal.state, messages } });
+        this.database.prepare("UPDATE trigger_goal_reservations SET snapshot = ? WHERE trigger_id = ?")
+            .run(canonicalJson(snapshot), triggerId);
     }
 
     /** @returns 已由指定 Trigger 入队的 Goal ID；尚未入队时返回 `undefined`。 */

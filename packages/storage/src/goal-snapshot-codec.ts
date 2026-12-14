@@ -1,3 +1,4 @@
+import { isGoalTextAttachments, type GoalTextAttachment } from "../../runtime/src/trigger";
 import { isRecord } from "../../contracts/src/index";
 import { goalSnapshotFileBinding } from "./generated/goal-snapshot-binding";
 import type {
@@ -283,11 +284,19 @@ function encodeStep(step: StepRecord): GoalSnapshotStepRecordV1 {
         : { kind: "decision", result: encodeDecision(step.result) };
 }
 
+/** 在 Runtime 与独立快照 DTO 的双向边界校验 UTF-8 总长，并隔离对象引用。 */
+function copyTextAttachments(files?: readonly GoalTextAttachment[]) {
+    if (files === undefined) return {};
+    if (!isGoalTextAttachments(files)) throw protocolError("Invalid Goal text attachments");
+    return { textAttachments: files.map(file => ({ ...file })) };
+}
+
 function encodeMessage(message: GoalMessage): GoalSnapshotMessageV1 {
     return message.role === "user"
         ? {
             role: "user",
             content: message.content,
+            ...copyTextAttachments(message.textAttachments),
             messageId: message.messageId,
             runId: message.runId,
             position: { ...message.position },
@@ -969,6 +978,7 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
                     ? {
                         role: "user",
                         content: message.content,
+                        ...copyTextAttachments(message.textAttachments),
                         messageId: message.messageId,
                         runId: message.runId,
                         position: { ...message.position },

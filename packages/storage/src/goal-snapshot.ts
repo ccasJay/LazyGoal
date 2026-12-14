@@ -122,6 +122,10 @@ export interface GoalSnapshotMessagePositionV1 {
 export type GoalSnapshotMessageV1 =
     | {
         readonly role: "user";
+        /** 当前 Run 使用的不可变输入资料；不包含读取文件所需的授权。
+         * @minItems 1
+         * @maxItems 4 */
+        readonly textAttachments?: readonly { readonly name: string; readonly text: string }[];
         readonly content: string;
         readonly messageId: string;
         readonly runId: string;

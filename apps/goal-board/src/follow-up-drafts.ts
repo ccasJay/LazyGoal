@@ -1,3 +1,4 @@
+import type { DraftAttachment } from "./text-attachments";
 import type { BrowserSkillSelection } from "../../../packages/web-contracts/src/index";
 import { skillTaskText } from "./composer-skills";
 import { useCallback, useSyncExternalStore, type SetStateAction } from "react";
@@ -16,11 +17,18 @@ import { useCallback, useSyncExternalStore, type SetStateAction } from "react";
  * ```
  */
 export function createFollowUpDrafts() {
-  const entries = new Map<string, { readonly text: string; readonly skill?: BrowserSkillSelection | null }>();
+  const entries = new Map<string, { readonly text: string; readonly skill?: BrowserSkillSelection | null; readonly attachments?: readonly DraftAttachment[] }>();
   const listeners = new Set<() => void>();
   const key = (projectId: string, goalId: string) => JSON.stringify([projectId, goalId]);
   const read = (projectId: string, goalId: string) => entries.get(key(projectId, goalId));
   const notify = () => { for (const listener of listeners) listener(); };
+  function attach(projectId: string, goalId: string, attachments: readonly DraftAttachment[]) {
+    const record = read(projectId, goalId);
+    const id = key(projectId, goalId);
+    if (!attachments.length && !record?.text && record?.skill === undefined) entries.delete(id);
+    else entries.set(id, { text: "", ...record, attachments });
+    notify();
+  }
 
   return {
     read,
@@ -34,7 +42,7 @@ export function createFollowUpDrafts() {
       const next = typeof update === "function" ? update(text) : update;
       if (next === text) return;
       const id = key(projectId, goalId);
-      if (next === "" && record?.skill === undefined) entries.delete(id);
+      if (next === "" && record?.skill === undefined && !record?.attachments?.length) entries.delete(id);
       else entries.set(id, { ...record, text: next });
       notify();
     },
@@ -43,12 +51,20 @@ export function createFollowUpDrafts() {
       const text = record?.text ?? "";
       const nextText = removePrefixThrough === undefined ? text : skillTaskText(text, removePrefixThrough);
       const id = key(projectId, goalId);
-      if (nextText === "" && skill === undefined) entries.delete(id);
-      else entries.set(id, { text: nextText, ...(skill === undefined ? {} : { skill }) });
+      if (nextText === "" && skill === undefined && !record?.attachments?.length) entries.delete(id);
+      else entries.set(id, { text: nextText, ...(record?.attachments ? { attachments: record.attachments } : {}), ...(skill === undefined ? {} : { skill }) });
       notify();
     },
+    attach,
+    discard(projectId: string, goalId: string) {
+      if (entries.delete(key(projectId, goalId))) notify();
+    },
     clearSubmitted(projectId: string, goalId: string, submitted: ReturnType<typeof read>, includedSkill = true) {
-      if (submitted !== undefined && read(projectId, goalId) === submitted) {
+      const current = read(projectId, goalId);
+      if (submitted?.attachments?.length && current !== submitted && current?.attachments === submitted.attachments) {
+        attach(projectId, goalId, []);
+      }
+      if (submitted !== undefined && current === submitted) {
         const id = key(projectId, goalId);
         if (!includedSkill && submitted.skill !== undefined) entries.set(id, { text: "", skill: submitted.skill });
         else entries.delete(id);
@@ -70,5 +86,8 @@ export function useFollowUpDraft(drafts: ReturnType<typeof createFollowUpDrafts>
   const selectSkill = (skill: BrowserSkillSelection | null | undefined, removePrefixThrough?: number) => {
     if (goalId !== null) drafts.selectSkill(projectId, goalId, skill, removePrefixThrough);
   };
-  return { text: record?.text ?? "", skill: record?.skill, update, selectSkill, clearSubmitted };
+  const setAttachments = (attachments: readonly DraftAttachment[]) => {
+    if (goalId !== null) drafts.attach(projectId, goalId, attachments);
+  };
+  return { text: record?.text ?? "", skill: record?.skill, attachments: record?.attachments ?? [], setAttachments, update, selectSkill, clearSubmitted };
 }

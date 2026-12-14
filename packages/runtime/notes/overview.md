@@ -46,6 +46,8 @@ Runtime 是控制平面：拥有 Goal/Run/Step 状态、GoalPlan、统一推进�
 
 Goal workflow 只有 `phase: "executing"`。Goal 是可持续恢复的会话聚合，保存完整 messages、独立 GoalPlan 和 `completedRuns`；Run 是一次执行边界，保存自己的 `status`、`stepCount`、最新 Step、内部阶段（`currentStage`）、等待点、Context Epoch、Trajectory 提交边界和 Working Memory revision。Run 结束态与共用判定由[领域契约](../src/domain.ts)集中定义；`waiting` 仍可恢复，不属于结束态。GoalPlan Todo 不绑定 Run；同一 Run 可依次更新多个 Todo，结束时未完成项保留原状态。
 
+创建 Goal 或直接续聊时，附件快照跟随本次用户消息，不并入 Goal 意图。相同消息来源的附件发生变化视为冲突，不覆盖已提交内容。附件名称只是显示标签，不授予文件访问权限。
+
 每条正式消息都带稳定 `messageId`、所属 `runId` 与判别式 `source`；助手消息另有 `purpose` 区分 `process`（模型公开过程正文）、`answer`（Run 正常结束时的最终答复）与 `notice`（等待、失败等 Runtime 通知）。[GoalMessage](../src/goal-message.ts) 拥有身份分配、来源比较键、同源幂等追加与按偏移合并正文增量：同一来源重试返回已提交的原消息身份，同一来源正文不一致时明确失败且不覆盖已提交正文；正文相同但来源不同的消息保持为两条独立记录。来源同时是后续按模型调用与内容块判定原生历史去重的依据；没有模型调用身份的执行方只使用真实执行来源，不虚构模型调用或 Provider 块身份。
 
 `model-call` 将普通正文增量实时发布，并按批次调用 Runtime 提交边界更新同源 `process` 消息；工具参数和结构化 JSON 不进入用户正文。响应含工具调用时，Runner 执行工具并保留过程消息；响应正常结束且无工具调用时，Runner 将同源正文提升为 `answer` 并与 Run 终态一起提交。已落盘的部分正文在模型失败或用户中断后保留为过程消息；中断前最后一个未提交批次仍可能丢失。推理内容与工具参数不保存为正文。

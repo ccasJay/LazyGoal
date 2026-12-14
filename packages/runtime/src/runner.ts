@@ -662,7 +662,7 @@ function isProtocolError(error: unknown): boolean {
  */
 function isModelContextSourceError(error: unknown): boolean {
     return isRecord(error) && (error.code === "MODEL_CONTEXT_SOURCE_ERROR" || error.code === "SKILL_UNAVAILABLE"
-        || error.code === "MODEL_CONTEXT_HARD_OVERFLOW" && error.contextSource === "skill");
+        || error.code === "MODEL_CONTEXT_HARD_OVERFLOW" && (error.contextSource === "skill" || error.contextSource === "attachments"));
 }
 
 function toStableExecutionError(error: unknown): RunnerExecutionError | undefined {

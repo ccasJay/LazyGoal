@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { BrowserControlSnapshot } from "../../../packages/web-contracts/src/index";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -99,6 +100,109 @@ test("desktop resumes an OpenAI Responses Goal and replays the committed functio
         assert.ok(requests.length >= 2);
         assert.ok(requests.every(request => request.url === "/v1/responses"));
         assert.ok(requests.at(-1)?.input.some(item => item.type === "function_call_output" && item.call_id === "call_ask"));
+    } finally {
+        try { await server.close(); } finally {
+            model.close();
+            await environment.cleanup();
+        }
+    }
+});
+
+test("desktop sends text attachment snapshots only to the requested Run", { timeout: 60_000 }, async () => {
+    const environment = await createHotReloadEnvironment();
+    const inputs: Array<{ role: string; content: string }[]> = [];
+    const modelId = "gpt-4o-mini";
+    const model = createServer(async (request, response) => {
+        let body = "";
+        for await (const part of request) body += part;
+        if (request.method === "GET") {
+            response.writeHead(200, { "Content-Type": "application/json" });
+            response.end(JSON.stringify({ data: [{ id: modelId }] }));
+            return;
+        }
+        const { input } = JSON.parse(body);
+        inputs.push(input);
+        const output = [{ type: "message", id: "msg_attachment_complete", role: "assistant", status: "completed",
+            content: [{ type: "output_text", text: "Attachment verification complete." }] }];
+        response.writeHead(200, { "Content-Type": "text/event-stream" });
+        response.end(`data: ${JSON.stringify({ type: "response.completed", response: { status: "completed", output } })}\n\n`);
+    });
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    try {
+        model.listen(0, "127.0.0.1");
+        await once(model, "listening");
+        const address = model.address();
+        assert.ok(address !== null && typeof address !== "string");
+        await environment.writeRawSettings(JSON.stringify({ providers: {
+            openai: { primary: { protocol: "responses", apiKey: "fixture",
+                baseUrl: `http://127.0.0.1:${address.port}/v1`,
+                models: [{ id: modelId, contextWindow: 128_000, maxOutputTokens: 4096 }],
+            } },
+        } }));
+        const request = createClient((await server.start(0)).origin);
+        const opened = await openProjectByDirectory(request, environment.project);
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const httpProject = `/api/projects/${readString(opened.body, "projectId")}`;
+        const goalId = "text-attachment-goal";
+        const goal = `${httpProject}/goals/${goalId}`;
+        const summary = (file: string) => createHash("sha256").update(file).digest("hex");
+        const create = {
+            kind: "create_session", intentId: "new-attachment-input", inputId: "new-attachment-input",
+            goalId, intent: "Review the attached log.", name: "primary", modelId,
+            textAttachments: [{ kind: "upload", name: "build.log", text: "ATTACH_FIRST_BODY" }],
+        };
+        const post = (body: unknown) => request(`${httpProject}/control`, { method: "POST", body });
+        const tooLarge = await post({ ...create, textAttachments: [{ kind: "upload", name: "big.txt", text: "字".repeat(11000) }] });
+        assert.equal(tooLarge.status, 413, JSON.stringify(tooLarge.body));
+        const denied = await post({ ...create, textAttachments: [{ kind: "upload", name: ".env", text: "SECRET=example" }] });
+        assert.equal(denied.status, 400, JSON.stringify(denied.body));
+
+        const started = await post(create);
+        assert.equal(started.status, 202, JSON.stringify(started.body));
+        const firstRun = await waitForSession(request, goal, session => session.runStatus === "completed");
+        assert.equal((await post(create)).body.status, "existing");
+        assert.equal((await post({ ...create, textAttachments: [{ ...create.textAttachments[0], text: "different" }] })).status, 409);
+        assert.ok(inputs.some(input => input.some(message => message.role === "user"
+            && message.content?.includes('"source":"lazygoal_text_attachments"')
+            && message.content.includes("ATTACH_FIRST_BODY"))));
+
+        const sourcePath = join(environment.project, "sample.ts");
+        await writeFile(sourcePath, "const value = 1;");
+        const otherDirectory = join(environment.project, "..", "other");
+        await mkdir(otherDirectory);
+        const wrongScope = await openProjectByDirectory(request, otherDirectory);
+        const follow = {
+            kind: "session_input", intentId: "next-attachment-input", goalId,
+            input: {
+                kind: "message", inputId: "next-attachment-input", runId: firstRun.runId, content: "Review both current inputs.",
+                textAttachments: [
+                    { kind: "workspace-file", path: "sample.ts", digest: summary("ATTACH_PROJECT_BODY") },
+                    { kind: "selection", name: "sample.ts", path: "sample.ts", startLine: 1, endLine: 1, text: "ATTACH_DRAFT_BODY" },
+                ],
+            },
+        };
+        assert.equal(wrongScope.status, 200, JSON.stringify(wrongScope.body));
+        const wrongProject = `/api/projects/${readString(wrongScope.body, "projectId")}`;
+        const other = await request(`${wrongProject}/control`, { method: "POST", body: follow });
+        assert.equal(other.status, 404, JSON.stringify(other.body));
+        for (let elapsed = 0; elapsed < 10_000; elapsed += 100) {
+            const detail = await request(goal + "?view=state");
+            if ((detail.body.goal as { continuation?: { available?: boolean } } | undefined)?.continuation?.available) break;
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        const stale = await post(follow);
+        assert.equal(stale.body.error, "ATTACHMENT_STALE", JSON.stringify(stale.body));
+        await writeFile(sourcePath, "ATTACH_PROJECT_BODY");
+        const next = await post(follow);
+        assert.equal(next.status, 202, JSON.stringify(next.body));
+        const secondRun = await waitForSession(request, goal, session => session.runId !== firstRun.runId && session.runStatus === "completed");
+        await writeFile(sourcePath, "on-disk source changed");
+        assert.equal((await post(follow)).body.status, "existing");
+        const providerMessage = inputs.flat().find(message => message.role === "user" && message.content?.includes("ATTACH_DRAFT_BODY"));
+        assert.ok(providerMessage?.content.includes("ATTACH_PROJECT_BODY"));
+        assert.ok(!providerMessage?.content.includes("ATTACH_FIRST_BODY"));
+        assert.notEqual(secondRun.runId, firstRun.runId);
+        assert.equal(await readFile(sourcePath, "utf8"), "on-disk source changed");
     } finally {
         try { await server.close(); } finally {
             model.close();

@@ -2,13 +2,14 @@ import { browserControlIntentCommandBinding, type BrowserControlIntentCommand } 
 
 /** 首次提交的命令；会话内重试必须复用同一身份及完整载荷。 */
 export type DraftStartCommand = Extract<BrowserControlIntentCommand, { kind: "create_session" }>;
-type Reference = Omit<DraftStartCommand, "intent">;
+type Reference = Omit<DraftStartCommand, "intent" | "textAttachments">;
 /** 本标签页可恢复的收据索引；只有仍挂载的页面持有任务正文。 */
 export type DraftStartAttempt = Reference & { digest: string; command?: DraftStartCommand; retryable: boolean; reserved?: boolean; allowEdit?: boolean };
 
-/** 按原消息正文生成比对值；刷新后不会从摘要恢复或自动提交正文。 */
-export async function draftTextDigest(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+/** 按原消息正文及有序附件生成比对值；刷新后不会从摘要恢复或自动提交正文。 */
+export async function draftTextDigest(text: string, attachments?: DraftStartCommand["textAttachments"]): Promise<string> {
+  const source = attachments?.length ? "\0text-attachments:" + JSON.stringify([text, attachments]) : text;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -21,7 +22,7 @@ export function readDraftStart(key: string): DraftStartAttempt | null {
     if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) return null;
     const read = browserControlIntentCommandBinding.read({ ...reference, intent: "" }, "strip");
     if (!read.ok || read.data.kind !== "create_session" || !read.data.modelId || read.data.intentId !== read.data.inputId) return null;
-    const { intent: _empty, ...validated } = read.data;
+    const { intent: _empty, textAttachments: _private, ...validated } = read.data;
     return { ...validated, digest, retryable: false };
   } catch { return null; }
 }

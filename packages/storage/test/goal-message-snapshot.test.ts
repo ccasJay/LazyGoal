@@ -8,7 +8,7 @@ import { goalSnapshotCodec, GoalSnapshotProtocolError, JsonFileGoalStore } from 
 import { goalSnapshotPath } from "../src/index";
 import type { GoalSnapshotMessageV1 } from "../src/index";
 import {
-    appendGoalMessage,
+    appendGoalMessage, GoalMessageSourceConflictError,
     createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     type AgentProfile,
     type Goal,
@@ -222,4 +222,27 @@ test("缺少身份或来源的旧结构消息在快照边界被拒绝", () => {
         () => goalSnapshotCodec.decode({ ...snapshot, state: { ...snapshot.state, messages } }),
         (error: unknown) => error instanceof GoalSnapshotProtocolError,
     );
+});
+
+test("文本附件按用户消息冻结，快照重放保留原文，同源不同附件不能复用", () => {
+    const files = [{ name: "sample.ts", text: "original" }];
+    const base = createGoal({
+        id: "files", runId: "run-files", intent: "inspect", textAttachments: files,
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, promptBundleVersion: 1, profile,
+    });
+    files[0]!.text = "updated";
+    const snapshot = goalSnapshotCodec.encode(base);
+    const restored = goalSnapshotCodec.decode(snapshot);
+    assert.equal(restored.definition.intent, "inspect");
+    const first = restored.state.messages[0]!;
+    assert.equal(first.role, "user");
+    assert.deepEqual(first.textAttachments, [{ name: "sample.ts", text: "original" }]);
+    const draft = { role: "user", content: "inspect again", runId: "run-files",
+        textAttachments: files, source: { kind: "user_input", inputId: "input-files" } } as const;
+    const { goal } = appendGoalMessage(restored, draft);
+    assert.equal(appendGoalMessage(goal, draft).reused, true);
+    files[0]!.text = "third";
+    assert.throws(() => appendGoalMessage(goal, draft), GoalMessageSourceConflictError);
+    const messages = [{ ...snapshot.state.messages[0], textAttachments: [{ name: "big", text: "界".repeat(10923) }] }];
+    assert.throws(() => goalSnapshotCodec.decode({ ...snapshot, state: { ...snapshot.state, messages } }), GoalSnapshotProtocolError);
 });

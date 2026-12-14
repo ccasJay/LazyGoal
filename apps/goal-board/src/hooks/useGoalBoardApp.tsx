@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { DraftAttachment } from "../text-attachments";
 import type { ReactNode } from "react";
 import type {
   BrowserControlScope,
@@ -35,7 +36,8 @@ export function useGoalBoardApp(projectAvailable: boolean) {
   const [sessionTab, setSessionTab] = useState<SessionTab>("Activity");
   const [draftText, setDraftText] = useState("");
   const [draftSkill, setDraftSkill] = useState<BrowserSkillSelection | null>();
-  const sentDraft = useRef<{ text: string; skill: BrowserSkillSelection | null | undefined } | null>(null);
+  const [draftAttachments, setDraftAttachments] = useState<readonly DraftAttachment[]>([]);
+  const sentDraft = useRef<{ text: string; attachments: readonly DraftAttachment[]; skill: BrowserSkillSelection | null | undefined } | null>(null);
 
   const control = useControlIntents();
 
@@ -118,6 +120,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     onDraftCreated: (goalId) => {
       const sent = sentDraft.current;
       if (sent) {
+        setDraftAttachments(current => current === sent.attachments ? [] : current);
         setDraftText(current => current === sent.text ? "" : current);
         setDraftSkill(current => current === sent.skill ? undefined : current);
         sentDraft.current = null;
@@ -297,11 +300,11 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     },
     setCommandError: commandsManager.setCommandError,
     stoppingRunId: commandsManager.stoppingRunId,
-    onSubmitDraftMessage: (content, effort, skill) => {
+    onSubmitDraftMessage: (content, effort, skill, attachments) => {
       if (!commandsManager.draftStartRecovery || commandsManager.draftStartRecovery.needsOriginalText) {
-        sentDraft.current = { text: draftText, skill: draftSkill };
+        sentDraft.current = { text: draftText, skill: draftSkill, attachments: draftAttachments };
       }
-      return commandsManager.submitDraftMessage(content, effort, skill);
+      return commandsManager.submitDraftMessage(content, effort, skill, attachments);
     },
     onInterrupt: commandsManager.interruptCurrentRun,
     onSubmitResume: commandsManager.submitResume,
@@ -321,6 +324,8 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     goalsLoaded: control.state.resources.goals !== undefined,
     draftText,
     setDraftText,
+    draftAttachments,
+    setDraftAttachments,
     draftSkill,
     setDraftSkill,
     workspaceContext,
