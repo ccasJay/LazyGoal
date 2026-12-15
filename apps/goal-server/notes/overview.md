@@ -220,7 +220,7 @@ Provider 的两个只读动作是 `POST /api/providers/models` 与 `POST /api/pr
 
 模型路由的 `view=sources` 经串行热加载器检查最新设置版本，返回来源与当前模型坐标，无需等待供应商。设置文件为权威时，来源包含官方预设和有模型声明的自定义连接。官方预设显示在线返回的所有不同模型 ID，并显示不可用原因；自定义连接的在线结果按已声明模型筛选。在线目录验证后可选中尚未声明的预设模型，选型记录协议和已知容量。环境变量为权威时只列启动连接。Desktop 选模提交连接名和模型 ID；进程固定的环境变量连接可使用模型 ID。Goal Server 从当前连接的目录描述生成 `GoalModelSelection`（`provider` 为家族，`name` 为连接实例名）；浏览器目录投影不包含 `protocol`、执行端点或凭据。
 
-OpenCode Go 在线文本模型按实时模型元数据确认文本生成、工具调用和容量后可选，并按 `GoalModelSelection` 记录的线格式协议分发到对应 wire 适配器。`GoalModelSelection` 与 Snapshot 保存家族、连接名、协议、容量、推理、视觉和工具选择能力；每次恢复按连接名从设置文件解析凭据与端点，端点由供应商适配器固定，API Key 与 Base URL 不写入 Goal 状态。上游可能限制部分免费模型只能在 OpenCode 内调用，外部客户端请求可能收到 403。
+OpenCode Go 在线文本模型按实时模型元数据确认文本生成、工具调用和容量后可选，并按 `GoalModelSelection` 记录的线格式协议分发到对应 wire 适配器。`GoalModelSelection` 与 Snapshot 保存家族、连接名、协议、容量、推理档位能力、当前 Run 档位、视觉和工具选择能力；每次恢复按连接名从设置文件解析凭据与端点，端点由供应商适配器固定，API Key 与 Base URL 不写入 Goal 状态。上游可能限制部分免费模型只能在 OpenCode 内调用，外部客户端请求可能收到 403。
 
 [Trigger 准入组件](../src/runtime/trigger-admission.ts) 对显式用户工作使用确定性 Fast path；其他来源由 Supervisor 直接调用模型执行 Slow path，OpenCode Go 请求以稳定 Trigger ID 作为 `sessionId`。手动 Web 创建入口在受理时与 Trigger 同事务写入宿主持久来源，Supervisor 重启后以该记录判断创建来源，缺少记录时保守地重新执行模型准入。准入失败分类随未路由 Trigger 保存，Supervisor 重启时会直接从该事件恢复处理。默认浏览器入口使用该准入路径。
 

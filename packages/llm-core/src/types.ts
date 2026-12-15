@@ -15,6 +15,9 @@ export type LLMRole = ModelConversationMessage["role"];
 /** 原生消息与纯文本消息共享的请求边界。 */
 export type LLMMessage = ModelConversationMessage;
 
+/** 本地协议与界面支持的显式推理档位。 */
+export type LLMReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
+
 /**
  * 请求携带的模型输出结构化契约定义。
  *
@@ -79,7 +82,7 @@ export interface LLMRequest {
     /** 供应商生成阶段允许的最大输出 Token；配置模型能力时由 Executor 传递。 */
     readonly maxOutputTokens?: number;
     /** 本次生成的推理强度。省略时沿用供应商默认值，显式档位必须受所选连接和模型支持。 */
-    readonly reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
+    readonly reasoningEffort?: LLMReasoningEffort;
     /** 本次生成需要供应商原生约束的 JSON 输出；缺省时不发送顶层 JSON Schema。 */
     readonly structuredOutput?: LLMStructuredOutput;
     /** 原生 Function Calling 挂载的工具定义集合。 */

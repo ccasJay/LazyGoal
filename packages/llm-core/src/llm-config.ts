@@ -1,4 +1,5 @@
 import type { ProviderId } from "./ids";
+import type { LLMReasoningEffort } from "./types";
 
 /**
  * 供应商标识；开放字符串，由组合根按适配器注册表校验。
@@ -57,6 +58,8 @@ export interface LLMConfig {
     readonly protocol?: LLMRecordedProtocol | undefined;
     /** 模型是否具备原生推理能力。 */
     readonly reasoning?: boolean | undefined;
+    /** 当前模型声明支持的显式推理档位；未声明时省略。 */
+    readonly reasoningEfforts?: readonly LLMReasoningEffort[] | undefined;
     /** 模型是否接受图像等视觉输入。 */
     readonly vision?: boolean | undefined;
     /** 供应商是否接受强制工具选择；未知时按适配器默认处理。 */

@@ -8,10 +8,7 @@ import {
     type BrowserGoalApiPort,
     type BrowserModelSource,
 } from "../../../packages/browser/src/index";
-import {
-    resolveOpenCodeGoExecutionMetadata,
-    usesPresetModelDiscovery,
-} from "../../../packages/llm-adapters/src/index";
+import { usesPresetModelDiscovery } from "../../../packages/llm-adapters/src/index";
 import type { LlmModelDescriptor } from "../../../packages/llm-core/src/index";
 import {
     isRunEnded,
@@ -206,7 +203,9 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         models: readonly LlmModelDescriptor[],
         target: ModelTarget,
     ): readonly BrowserModelSource[] => models.map(model => {
-        const reasoningEfforts = projectReasoningEfforts(runtime, { ...target, modelId: model.id });
+        const reasoningEfforts = target.family === "opencode-go"
+            ? (model.selectable ? model.reasoningEfforts : undefined)
+            : projectReasoningEfforts(runtime, { ...target, modelId: model.id });
         return {
             id: model.id,
             displayName: model.displayName,
@@ -249,12 +248,8 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             && usesPresetModelDiscovery(declaration.family, declaration.baseURL, declaration.protocol)
             && !declaration.models.some(declared => declared.id === model.id)
             && model.availabilitySource === "live";
-        const recordedProtocol = declaration?.protocol ?? (dynamicPreset ? model.protocol
-            : model.contextWindowTokens === undefined || model.maxOutputTokens === undefined
-                || target.family !== "opencode-go"
-                || resolveOpenCodeGoExecutionMetadata(model.id) === undefined
-                ? undefined
-                : "chat-completions" as const);
+        const recordedProtocol = target.family === "opencode-go" ? model.protocol
+            : declaration?.protocol ?? (dynamicPreset ? model.protocol : undefined);
         return {
             provider: target.family,
             ...(target.name === undefined ? {} : { name: target.name }),
@@ -263,6 +258,7 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
             ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
             ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+            ...(target.family === "opencode-go" && model.reasoningEfforts !== undefined ? { reasoningEfforts: model.reasoningEfforts } : {}),
             ...(model.vision === undefined ? {} : { vision: model.vision }),
             ...(model.supportsRequiredToolChoice === undefined
                 ? {}

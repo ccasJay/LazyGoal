@@ -1722,7 +1722,7 @@ function projectActivityTerminalDetail(
     const rawCode = String(failed.code);
     const code = /^[A-Z][A-Z0-9_]{0,79}$/.test(rawCode) ? rawCode : undefined;
     if (code === "CONTEXT_ASSEMBLY_FAILED" && failed.message.startsWith("MODEL_CONTEXT_HARD_OVERFLOW:")) {
-        return { code, message: "The request with its Skill context exceeds the input budget. Shorten the input, use a smaller Skill, or choose a model with a larger context window." };
+        return { code, message: "The request exceeds the model input budget. Shorten the input or choose another model." };
     }
     if (code === "CONTEXT_ASSEMBLY_FAILED" && failed.message.startsWith("SKILL_UNAVAILABLE:")) {
         // 不转发未验证的异常详情、宿主路径或磁盘内容。

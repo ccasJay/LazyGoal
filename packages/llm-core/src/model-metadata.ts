@@ -1,4 +1,5 @@
 import type { ProtocolId, ProviderId } from "./ids";
+import type { LLMReasoningEffort } from "./types";
 
 /**
  * Provider 模型的能力与容量事实。
@@ -29,6 +30,8 @@ export interface ModelMetadata {
     readonly maxOutputTokens?: number | undefined;
     /** 是否支持原生推理思维链；未知时省略。 */
     readonly reasoning?: boolean | undefined;
+    /** 当前模型声明支持的显式推理档位；未声明时省略。 */
+    readonly reasoningEfforts?: readonly LLMReasoningEffort[] | undefined;
     /** 是否支持图像等视觉输入；未知时省略。 */
     readonly vision?: boolean | undefined;
     /** 是否支持 LazyGoal 执行所需的工具调用；未知时省略。 */
@@ -58,6 +61,8 @@ export interface ModelMetadata {
  * ```
  */
 export interface ProviderModel extends ModelMetadata {
+    /** 模型使用的协议覆盖；省略时继承目录来源。 */
+    readonly protocol?: ProtocolId | undefined;
     /** 供应商内唯一的模型标识。 */
     readonly id: string;
 }

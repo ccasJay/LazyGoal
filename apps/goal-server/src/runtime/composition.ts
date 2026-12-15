@@ -759,6 +759,7 @@ async function assembleRuntimeComposition(
                 contextWindowTokens: model.contextWindowTokens,
                 ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
                 ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+                ...(model.reasoningEfforts === undefined ? {} : { reasoningEfforts: model.reasoningEfforts }),
                 ...(model.vision === undefined ? {} : { vision: model.vision }),
                 ...(model.supportsRequiredToolChoice === undefined
                     ? {}
@@ -770,7 +771,8 @@ async function assembleRuntimeComposition(
         return {
             sources,
             registry: createProviderRegistry([
-                ...providerRegistry.definitions(),
+                ...providerRegistry.definitions().filter(family => !declarations.some(declaration =>
+                    declaration.family === family.id && declaration.provider === family.id)),
                 ...declarations.map((declaration, index) => {
                     const family = providerRegistry.require(declaration.family);
                     return {
@@ -1256,7 +1258,7 @@ async function assembleRuntimeComposition(
         if (base.provider !== "opencode-go") {
             throw new LLMConfigurationError([], `Recorded protocol requires OpenCode Go for model "${selection.modelId}"`);
         }
-        if (selection.protocol !== "chat-completions"
+        if ((selection.protocol !== "chat-completions" && selection.protocol !== "responses")
             || selection.contextWindowTokens === undefined
             || selection.maxOutputTokens === undefined) {
             throw new LLMConfigurationError([], `Recorded protocol is unavailable for model "${selection.modelId}"`);
@@ -1266,9 +1268,11 @@ async function assembleRuntimeComposition(
             provider: "opencode-go",
             model: selection.modelId,
             apiKey: base.apiKey,
+            protocol: selection.protocol,
             contextWindowTokens: selection.contextWindowTokens,
             maxOutputTokens: selection.maxOutputTokens,
             reasoning: selection.reasoning ?? metadata?.reasoning ?? false,
+            reasoningEfforts: selection.reasoningEfforts,
             ...(selection.vision === undefined && metadata === undefined
                 ? {}
                 : { vision: selection.vision ?? metadata?.vision ?? false }),
@@ -1284,7 +1288,7 @@ async function assembleRuntimeComposition(
      * 选择对应的执行连接配置。
      *
      * @remarks
-     * 设置文件权威时，记录的协议必须与该家族注册的 wire 协议一致；不一致即拒绝分发。
+     * OpenCode Go 的协议由已选模型声明；其他设置连接必须与登记协议一致。
      *
      * @throws ModelBindingUnavailableError 选择无法解析为当前可服务的连接。
      * @throws LLMConfigurationError 记录协议与该家族的 wire 协议不一致。
@@ -1295,7 +1299,7 @@ async function assembleRuntimeComposition(
             ...(selection.name === undefined ? {} : { name: selection.name }),
             modelId: selection.modelId,
         };
-        if (selection.protocol !== undefined && settingsDocument !== undefined) {
+        if (selection.protocol !== undefined && settingsDocument !== undefined && selection.provider !== "opencode-go") {
             const declaredProtocol = settingsDocument.connections.find(connection =>
                 connection.family === selection.provider && connection.name === selection.name)?.protocol
                 ?? providerRegistry.require(selection.provider).protocol;
@@ -1308,15 +1312,19 @@ async function assembleRuntimeComposition(
         }
         // 目录验证后的具名预设选型把非敏感执行事实写入快照，Worker 恢复只读当前连接凭据。
         const online = selection.protocol === undefined ? undefined : undeclaredPresetConnection(coordinate);
-        if (online !== undefined) return {
-            ...online,
+        const config = online ?? resolveConnectionSelection(coordinate);
+        if (online !== undefined || (selection.provider === "opencode-go" && selection.protocol !== undefined && settingsDocument !== undefined)) return {
+            ...config,
+            ...(selection.provider === "opencode-go" ? {
+                protocol: selection.protocol,
+                reasoningEfforts: selection.reasoningEfforts,
+            } : {}),
             contextWindowTokens: selection.contextWindowTokens,
             maxOutputTokens: selection.maxOutputTokens,
             reasoning: selection.reasoning,
             vision: selection.vision,
             supportsRequiredToolChoice: selection.supportsRequiredToolChoice,
         };
-        const config = resolveConnectionSelection(coordinate);
         return selection.protocol === undefined || settingsDocument !== undefined
             ? config
             : recordedProtocolConfig(selection, config);
@@ -1400,6 +1408,7 @@ async function assembleRuntimeComposition(
             && left.contextWindowTokens === right.contextWindowTokens
             && left.maxOutputTokens === right.maxOutputTokens
             && left.reasoning === right.reasoning
+            && left.reasoningEfforts?.join("|") === right.reasoningEfforts?.join("|")
             && left.vision === right.vision
             && left.supportsRequiredToolChoice === right.supportsRequiredToolChoice
             && sameEstimator;
