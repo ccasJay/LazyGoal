@@ -567,9 +567,9 @@ export class GoalCoordinator {
      * 把当前 Goal 提升为 workspace 的 supervisor。
      *
      * @remarks
-     * 只在已提交的 Run 边界执行：当前 Run 必须是 `created` 或已终态。提升把 Profile 与
-     * `authorization.toolIds` 一起替换，并把提升前的 Profile 存进绑定用于卸任。同一 Goal
-     * 重复提升是幂等的；跨 Goal 的单例判定由调用方在同一串行边界内完成。
+     * 只在已提交的 Run 边界执行：当前 Run 必须是 `created` 或已终态。提升更换 Profile
+     * 并保存原定义；候选工具不得超出原 Profile 或已冻结的 Goal 授权。同一 Goal 重复提升是幂等的；
+     * 跨 Goal 的单例判定由调用方在同一串行边界内完成。
      *
      * @param ref - 目标 Goal 与当前 Run 的稳定身份。
      * @param input - supervisor Profile 与触发提升的稳定输入身份。
@@ -603,16 +603,10 @@ export class GoalCoordinator {
                 ...goal,
                 definition: {
                     ...goal.definition,
-                    profile: cloneAgentProfile(input.profile),
-                    ...(goal.definition.triggerContext === undefined ? {} : {
-                        triggerContext: {
-                            ...goal.definition.triggerContext,
-                            authorization: {
-                                ...goal.definition.triggerContext.authorization,
-                                toolIds: [...input.profile.toolIds],
-                            },
-                        },
-                    }),
+                    profile: {
+                        ...cloneAgentProfile(input.profile),
+                        toolIds: input.profile.toolIds.filter(toolId => goal.definition.profile.toolIds.includes(toolId)),
+                    },
                     supervisor: {
                         promotedAt: new Date().toISOString(),
                         promotedBy: input.promotedBy,
@@ -643,7 +637,7 @@ export class GoalCoordinator {
      * 卸任当前 Goal 的 supervisor 身份。
      *
      * @remarks
-     * 在已提交的 Run 边界恢复 `baseProfile` 与对应 `authorization.toolIds`，并删除绑定。
+     * 在已提交的 Run 边界恢复 `baseProfile` 并删除绑定。保留快照中的 Goal 授权。
      * 没有绑定时是幂等成功；Run 正在执行或等待时拒绝，避免中途替换系统提示词。
      *
      * @param ref - 目标 Goal 与当前 Run 的稳定身份。
@@ -677,15 +671,6 @@ export class GoalCoordinator {
                 definition: {
                     ...definition,
                     profile: restored,
-                    ...(goal.definition.triggerContext === undefined ? {} : {
-                        triggerContext: {
-                            ...goal.definition.triggerContext,
-                            authorization: {
-                                ...goal.definition.triggerContext.authorization,
-                                toolIds: [...restored.toolIds],
-                            },
-                        },
-                    }),
                 },
             };
             const committed = await this.checkpointCommitter.commit(nextGoal, {

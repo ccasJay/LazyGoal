@@ -22,6 +22,7 @@ from diagnostics import DIAGNOSTIC_FILES, accept_diagnostics
 from isolated import BASE, DOCKER_HOST, Artifact, LazyGoalEnvironmentError, inspect_trial, require
 from model_proxy import CANCEL, MAX_OUTPUT, OFFLINE, Gateway, Upstream, relay
 
+HOST_ADAPTER_CONTRACT = 2
 INSTALL = "/installed-agent/lazygoal"
 USER = "61000:61000"
 PROXY = "61001:61001"
@@ -47,18 +48,25 @@ def natural(n):
     return type(n) is int and 0 <= n < 2 ** 53
 
 
-def read_summary(text: str, model: str, max_steps: int, timeout_ms: int) -> dict:
+def read_summary(text: str, model: str, max_steps: int, timeout_ms: int, *, expected_agent=None) -> dict:
     try:
         raw = json.loads(text)
         fields = ("model", "provider", "reasoningEffort", "profile", "maxSteps", "timeoutMs", "runId", "runStatus",
                   "status", "reason", "elapsedMs", "steps", "toolCalls")
         result = {name: raw[name] for name in fields}
         require(result["model"] == model and result["provider"] == "openai-compatible"
-                and result["reasoningEffort"] == "provider-default" and result["profile"] == "headless-coding"
+                and result["reasoningEffort"] == "provider-default"
                 and result["maxSteps"] == max_steps and result["timeoutMs"] == timeout_ms
                 and re.fullmatch(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", result["runId"])
                 and result["status"] in CODES.values() and re.fullmatch("[A-Za-z_]{1,64}", result["reason"])
                 and all(natural(result[k]) for k in ("steps", "toolCalls", "elapsedMs")), "Invalid CLI summary")
+        if expected_agent is None:
+            require(result["profile"] == "headless-coding" and "headlessAgent" not in raw,
+                    "Invalid legacy CLI Agent definition")
+        else:
+            require(result["profile"] == expected_agent["id"] and raw.get("headlessAgent") == expected_agent,
+                    "CLI Agent definition does not match the archive")
+            result["headlessAgent"] = raw["headlessAgent"]
         expected = {"completed": "completed", "waiting": "waiting", "cancelled": "cancelled", "timeout": "cancelled"}
         require(result["runStatus"] == expected.get(result["status"], "failed"), "Inconsistent Run state")
         usage = raw.get("usage")
@@ -230,7 +238,8 @@ class LazyGoalAgent(BaseInstalledAgent):
                 classify(result.return_code)
             lines = [line for line in (result.stdout or "").splitlines() if line.startswith("{")]
             require(len(lines) == 1, "Expected exactly one CLI summary")
-            summary = read_summary(lines[0], self.model_name, self.steps, self.timeout)
+            summary = read_summary(lines[0], self.model_name, self.steps, self.timeout,
+                                   expected_agent=self.artifact.manifest.get("headlessAgent"))
             require(summary["status"] == CODES[result.return_code], "Inconsistent CLI exit")
             if self.model_name == CANCEL:
                 await run_checked(environment, "test -f .lg-cancel-start; test ! -e .lg-cancel-late; rm -- .lg-cancel-start",
@@ -261,7 +270,8 @@ class LazyGoalAgent(BaseInstalledAgent):
         file = self.logs_dir / "result.json"
         require(file.is_file() and not file.is_symlink(), "Missing synchronized CLI result")
         text = file.read_text()
-        result = read_summary(text, self.model_name, self.steps, self.timeout)
+        result = read_summary(text, self.model_name, self.steps, self.timeout,
+                              expected_agent=self.artifact.manifest.get("headlessAgent"))
         require(result == self.summary, "Synchronized CLI result mismatch")
         raw = json.loads(text)
         expected = {"runId": result["runId"]}
@@ -273,6 +283,7 @@ class LazyGoalAgent(BaseInstalledAgent):
         context.metadata = {"lazygoal": {**result, **self.artifact.manifest, "image": self.image,
                                          "upstream": self.upstream, "requestedEffort": self.effort,
                                          "archiveSha256": self.artifact.digest, "checkout": self.checkout,
+                                         "hostAdapterContract": HOST_ADAPTER_CONTRACT,
                                          "modelRequests": self.requests, "diagnostics": statuses}}
         usage = result.get("usage")
         if usage and usage["coverage"] == "complete" and usage["reportedCalls"] == self.requests > 0 \

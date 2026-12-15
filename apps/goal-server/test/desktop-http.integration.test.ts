@@ -25,7 +25,7 @@ import { SupervisorWorkerProcess, type WorkerProgress } from "../src/runtime/wor
 import { createWorkerProcessRegistration } from "../src/runtime/worker-process-registry";
 import { resolveLazyGoalHomePaths, resolveProjectHomePaths } from "../../../packages/config/src/index";
 import { createDesktopHttpServer } from "../src/desktop-http";
-import { createRuntimeComposition } from "../src/runtime";
+import { createRuntimeComposition, resolveAgentDefinition } from "../src/runtime";
 import { TOOL_WORKFLOW_WINDOW_TOKENS } from "./support/tool-workflow-window";
 
 const require = createRequire(import.meta.url);
@@ -2794,10 +2794,10 @@ test("a project whose Home declares no provider connection reports no model sour
     }
 });
 
-test("a Goal ignores the Home selection, rejects the first send, and starts after a model is chosen", {
+test("a Goal freezes the default Agent, ignores the Home model selection, and starts after choosing a model", {
     timeout: 120_000,
 }, async () => {
-    const environment = await createHotReloadEnvironment({ withSettings: false });
+    const environment = await createHotReloadEnvironment({ withSettings: false, withProfile: false });
     await environment.writeRawSettings(`${JSON.stringify({
         providers: { "openai-compatible": { primary: {
             apiKey: "sk-desktop-unselected-create",
@@ -2824,6 +2824,12 @@ test("a Goal ignores the Home selection, rejects the first send, and starts afte
         assert.equal(created.status, 202, JSON.stringify(created.body));
         const runId = readString(created.body, "runId");
         const path = `${goals}/unselected-goal`;
+        const projectId = readString(opened.body, "projectId");
+        const store = new JsonFileGoalStore(join(projectDataDirectory(environment.env, projectId), "goals"));
+        const saved = await store.restore("unselected-goal");
+        const expectedAgent = resolveAgentDefinition();
+        assert.deepEqual(saved?.definition.profile, expectedAgent);
+        assert.deepEqual(saved?.definition.triggerContext?.authorization.toolIds, expectedAgent.toolIds);
 
         const beforeSend = await request(`${path}?view=state`);
         assert.equal(beforeSend.status, 200, JSON.stringify(beforeSend.body));
@@ -3571,6 +3577,8 @@ async function writeGoalFixture(
 interface HotReloadEnvironmentOptions {
     /** 省略或为 `true` 时写入 `primary`/`gpt-4o-mini` 的初始设置。 */
     readonly withSettings?: boolean;
+    /** 为 false 时由 Desktop Worker 加载正式默认定义，而不是测试 Profile 文件。 */
+    readonly withProfile?: boolean;
 }
 
 async function createHotReloadEnvironment(
@@ -3584,15 +3592,17 @@ async function createHotReloadEnvironment(
         mkdir(project, { recursive: true }),
         mkdir(profileDirectory, { recursive: true }),
     ]);
-    await writeFile(join(profileDirectory, "default.json"), JSON.stringify({
-        schemaVersion: 1,
-        id: "default",
-        name: "Test",
-        description: "Test",
-        systemPrompt: QUESTION_INTENT,
-        instructions: ["Follow the requested interaction."],
-        toolIds: ["bash"],
-    }));
+    if (options.withProfile !== false) {
+        await writeFile(join(profileDirectory, "default.json"), JSON.stringify({
+            schemaVersion: 1,
+            id: "default",
+            name: "Test",
+            description: "Test",
+            systemPrompt: QUESTION_INTENT,
+            instructions: ["Follow the requested interaction."],
+            toolIds: ["bash"],
+        }));
+    }
     const settingsFile = join(home, "settings.json");
     const preload = fileURLToPath(new URL("./support/scripted-model-fetch.cjs", import.meta.url));
     const nodeOptions = [process.env.NODE_OPTIONS, `--require ${preload}`].filter(

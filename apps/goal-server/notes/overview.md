@@ -10,7 +10,7 @@ Supervisor 保存 Worker 快照后会通知桌面指标订阅重新读取用量�
 
 桌面项目把 Goal 的创建与控制命令交给 [Trigger Browser Session Port](../src/browser-session-port.ts)。Bearer 连接映射为认证 `externalId`；Supervisor 在持久化前校验 Trigger.source 与连接 Actor。所有 Worker-target 消息先经 Supervisor；当前支持的取消、交互与权限决定由 WorkerScheduler 按 Goal 路由，Worker 之间没有直接连接。取消 Trigger 在持久接收前匹配当前 Run，并在路由时复核；过期 Run 保持未路由。`collaboration.requested/result` 仅保留动作标签；payload 与处理行为未定义，Supervisor 不解释额外内容。Supervisor 独占 Goal Store 写入权，并用 SQLite 直接保存不可变 Trigger、独立路由状态和 FIFO 派发队列；重复 Trigger ID 冲突，不回放旧准入结果。Goal Snapshot 发布后，队列插入与 Trigger 路由完成在同一 SQLite 事务提交。启动时清理已排队 Goal 的残留创建意图，并从存储的未路由 work Trigger 继续准入，不等待来源重交；已有冻结 Goal 创建意图优先于当前配置。未冻结的工作在恢复时重新执行模型准入，因为持久化 Actor 不能区分 Browser user 与 external。Worker 重新接管后，Supervisor 还会尝试原样路由当前状态允许的取消、交互、权限决定和 checkpoint resume；交互回答须匹配 Goal、replyTo 与当前等待，并在 Runtime 应用且 Snapshot 保存后标记路由。checkpoint resume 以 replyTo 关联已记录的 lifecycle.exited，并要求显式确认未知副作用。不适用的事件保留未路由，协作 payload 仍不解释。独立 Worker 进程推进获派 Goal，检查点、进度、交互、取消和生命周期报告经 Trigger 与 Supervisor 协调。列表、会话状态及实时流都按 Goal 查询，不把单个活动 Goal 当作全局状态。
 
-workspace 身份由 Git 主项目根派生：先取 `--git-common-dir` 的父目录，其次 Git toplevel，最后 `realpath(cwd)`。普通检出、子目录与 linked worktree 因此归并到同一 workspace，manifest 记录身份根，执行根仍单独传给工具与沙箱。`/supergoal` 把一个 Goal 提升为 workspace 的 supervisor：管理命令服务串行检查 Run 边界与单例，随后由 Coordinator 以一次快照提交替换 Profile 与 `authorization.toolIds`，并把提升前的 Profile 存进绑定供卸任恢复。Run 进入终态不释放身份，因为 completed、failed 与 cancelled 都能通过 continue 开启新 Run；身份只由显式卸任或删除 Goal 结束。Supervisor Goal 的 Worker 异常退出后，只有当快照没有 `outcome_unknown`、没有在途 `manual` Tool Action、没有 Interrupt 与进行中 Program 时才自动 resume，其余情况仍要求人工确认。`agent-profiles/supervisor.json` 在启动时校验，Tool 集合限定为 `bash`、Git 只读与只读文件工具。
+workspace 身份由 Git 主项目根派生：先取 `--git-common-dir` 的父目录，其次 Git toplevel，最后 `realpath(cwd)`。普通检出、子目录与 linked worktree 因此归并到同一 workspace，manifest 记录身份根，执行根仍单独传给工具与沙箱。`/supergoal` 把一个 Goal 提升为 workspace 的 supervisor：管理命令服务串行检查 Run 边界与单例，随后由 Coordinator 在一次快照提交中切换角色 Profile，并保存原定义供卸任恢复。提升的候选工具不得超出原定义和 Goal 授权，卸任也不改写授权。Run 进入终态不释放身份，因为 completed、failed 与 cancelled 都能通过 continue 开启新 Run；身份只由显式卸任或删除 Goal 结束。Supervisor Goal 的 Worker 异常退出后，只有当快照没有 `outcome_unknown`、没有在途 `manual` Tool Action、没有 Interrupt 与进行中 Program 时才自动 resume，其余情况仍要求人工确认。`agent-profiles/supervisor.json` 在启动时校验，Tool 集合限定为 `bash`、Git 只读与只读文件工具。
 
 Web 创建 work Trigger 前，服务端按该命令已解析的 `GoalModelSelection` 构造一次性摘要 Adapter，不修改进程级模型绑定；随后 Supervisor 请求一次纯文本名称摘要。摘要请求使用创建命令的 `goalId` 作为稳定 `sessionId`，OpenCode Go Adapter 据此发送 `x-opencode-session`；不携带结构化输出与工具，输出预算最多 256 token，模型选择包含最大输出容量时取较小值。该名称只用于识别，不替代 `{ kind: "text", text }` material。摘要是 best-effort：空正文、仅 reasoning、Markdown 围栏、超长输出、调用异常或超过默认 5 秒等待上限都回退到由原始意图派生的本地名称（去围栏与引号、折叠空白、截断到 120 字符，全空时为 `New goal`），创建继续并持久化 Trigger。控制事件使用由程序确定的名称；Trigger 只记录创建时的 `sentAt`，不另存接收或完成时间。
 
@@ -193,6 +193,10 @@ Composition Root 构造 `RuntimeLifecycle` 并把实例 Gate、`ManagedResourceR
 
 `ProjectInstance.closeForHostExit()` 与 `close()` 是两个关闭入口。前者立即启动 `WorkerScheduler.terminateAll()`，在有界等待在途调用后关闭存储；后者保持分离 Worker 的既有链路。终止不区分 Run 状态，`SIGTERM` 超时后升级为 `SIGKILL`，被接管 Worker 的 socket 断开同样产生退出信号；只有退出观察写入 lifecycle 与恢复记录后才关闭 Trigger 与 Owner 存储。
 
+## 正式 Agent 定义
+
+[定义解析](../src/runtime/agent-definition.ts)为 Desktop 的内置默认、Headless 和 File Search 提供同一 System Prompt、Instructions 与候选工具来源。内联宿主只传入各自允许的工具范围，解析取交集，不修改项目权限或审批。Desktop 仍读取显式配置的 `agent-profiles/default.json`；已有 Goal 和已归档历史从快照恢复，不用启动定义回填。Supervisor 只有受理提升时才能进入运行快照。模型与连接仍独立选择。
+
 ## 启动连接解析
 
 Composition Root 可以通过完整的 `LLM_*` 环境变量或注入 Adapter 显式绑定进程模型。Desktop 从
@@ -271,6 +275,6 @@ Check that the public behavior described in the notes matches the change.
 
 [Headless CLI](../src/headless.ts)从标准输入读取单一任务，直接以已显式选定的配置装配生产 Runtime，保存并读取同一个 Run 的收束快照。交互式 Goal、浏览器会话和项目宿主不参与该入口。每次执行使用新的 Home 和状态目录；先中止模型流与受管工具，再提交取消事实、导出结果并关闭 Runtime。外部进程仍须提供兜底时限和系统隔离。
 
-`result.json` 与 stdout 的结构化摘要包含实际模型、推理强度、状态、原因、Run ID、耗时、步骤、工具次数和用量覆盖。轨迹只包含时间、序号、事件类型与可用的关联标识（`actionId`、`executionUnitId`、`stepIndex`、`callId`、`toolId`、`outcome`），无法匹配合法格式的外部标识使用单 Trial 内局部编号；不导出用户任务、模型正文或工具输入输出。退出 0 只代表完成；1 失败，2 无效输入，3 等待，4 耗尽步骤，5 认证失败，6 模型故障，70 环境/输出错误，124 超时，130 主动取消。未结算、隔离不成立或产物丢失不能转换为能力分数。
+`result.json` 与 stdout 的结构化摘要包含实际模型、推理强度、状态、原因、Run ID、耗时、步骤、工具次数和用量覆盖。若已创建 Goal，`headlessAgent` 从冻结快照与工具注册表记录 Agent ID、静态 System Prompt 和 Instructions 的 SHA-256、实际候选 Tool ID 顺序。Linux 归档记录构建时的对应值，供 Harbor 核对；摘要不包含 Prompt 原文，摘要中的候选工具也不等于模型已发现或已调用的工具。轨迹只包含时间、序号、事件类型与可用的关联标识（`actionId`、`executionUnitId`、`stepIndex`、`callId`、`toolId`、`outcome`），无法匹配合法格式的外部标识使用单 Trial 内局部编号；不导出用户任务、模型正文或工具输入输出。退出 0 只代表完成；1 失败，2 无效输入，3 等待，4 耗尽步骤，5 认证失败，6 模型故障，70 环境/输出错误，124 超时，130 主动取消。未结算、隔离不成立或产物丢失不能转换为能力分数。
 
 执行在临时目录清理前还导出 `model-calls.jsonl`、`context.jsonl` 与 `tool-calls.jsonl` 三份受限诊断明细：`model-calls.jsonl` 按 `callId` 记录每次调用的阶段、模型、起止时间、结果、耗时、用量来源与 Token，缺失值与估算值分列，沿用 [指标明细投影](../../../packages/session-metrics/src/session-metrics-service.ts) 的去重与缺口规则；`context.jsonl` 以同一 `callId` 记录交付给适配器的最终请求的估算方法、单位、消息/工具数与互斥分项（系统提示、工具定义、当前任务、历史消息、工具观察、其他），未知压缩/截断状态写 `null`；`tool-calls.jsonl` 从已提交轨迹按 `actionId` 记录每个工具动作的序号范围、起止时间、耗时、尝试数、结果类别、受控错误码、输入/输出 UTF-8 字节数与截断状态。三份文件独立构建并使用独占创建，每份至多 2 MiB；任一文件构建、超限或写入失败只跳过该文件，不抛错、不重试模型、不改变摘要、轨迹、退出码与清理语义。明细只包含安全标识、所选模型与工具名、枚举、时间和数值，不包含任务正文、模型正文、工具参数或凭据；上下文观察通道的失败也不进入模型消息、Goal 快照或恢复状态。

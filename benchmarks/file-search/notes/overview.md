@@ -12,7 +12,7 @@
 
 ## 执行与权限
 
-[执行器](../file-search.runtime.ts)复用 [Goal Server 无界面装配](../../../apps/goal-server/src/runtime/index.ts) 和 [Goal Runtime](../../../packages/runtime/README.md)。每题独立创建临时 Home、工作区、数据目录与 Goal。Profile 仅开放 `list_directory`、`find_files`、`search_code` 和 `read_file`。运行结束关闭 Runtime，清理临时目录。
+[执行器](../file-search.runtime.ts)复用 [Goal Server 无界面装配](../../../apps/goal-server/src/runtime/index.ts) 和 [Goal Runtime](../../../packages/runtime/README.md)。每题独立创建临时 Home、工作区、数据目录与 Goal。使用[正式 Agent 定义](../../../apps/goal-server/notes/overview.md#正式-agent-定义)，场景仅允许 `list_directory`、`find_files`、`search_code` 和 `read_file`。核验路径和 JSON 格式要求随题目输入提交，不改 Agent 系统提示。运行结束关闭 Runtime，清理临时目录。
 
 实跑前由宿主检查授权。凭据不进入评测工作区或报告。预检失败时，批次诊断中的 `error.stage` 为 `authorization`，所有选题保持待运行。模型请求失败中止批次。等待、超时、步数耗尽以及不合格交付记为该题未通过。
 
@@ -29,6 +29,6 @@
 | `repeatedCalls` | 同一工具、相同规范化 JSON 参数在首次之后的调用次数，翻页游标变化不算重复。 |
 | `readChars`、`returnedBytes` | 前者只累计 `read_file` 正文的 UTF-16 单元数，后者累计所有工具 Observation 的 JSON UTF-8 字节数。两者均不代表物理磁盘读取量。 |
 | `search.tools` | 每次返回的命中、截断、扫描项数和文件数（工具提供时）。耗时按同一 Action 的已提交开始和结束时间戳相减，缺少开始事件时为 `null`。 |
-| `evidence` | Run 状态、步数和从启动到返回的总耗时，包含模型请求，不含解包与判分。用量取[会话指标](../../../packages/session-metrics/README.md)，未上报的 Token 数保留 `null`。 |
+| `evidence` | Run 状态、实际候选工具 ID、步数和从启动到返回的总耗时，包含模型请求，不含解包与判分。批次指纹包含实际题目输入。用量取[会话指标](../../../packages/session-metrics/README.md)，未上报的 Token 数保留 `null`。 |
 
 报告在每题前后原子更新。中断时 `active` 可能仍有值，`summary.pending` 包含尚未结算的当前题。只有选题全部结算且没有运行错误的实跑才发布等权 `passRate`。`meanPerPass` 仅统计成功题。比较效率时应同时报告通过率，并比较相同语料、题集和预算下共同通过的题目，不能把失败或未运行的零调用解释为更快。

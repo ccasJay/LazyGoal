@@ -528,24 +528,6 @@ export interface GoalSupervisorBinding {
 }
 
 /**
- * Goal 的定义。
- *
- * @remarks
- * 原始意图、当前 Prompt Bundle、三项上下文协议和执行策略在 Session 生命周期内
- * 保持不变。`profile` 与 `triggerContext.authorization.toolIds` 只能在已提交的 Run
- * 边界被整体替换（supervisor 提升与卸任），其余时间不修改；`supervisor` 记录当前的
- * 身份绑定。Runtime 不持有或渲染 Prompt 文本。
- * @example
- * ```ts
- * const definition: GoalDefinition = {
- *   intent: "实现恢复能力",
- *   promptBundleVersion: 1,
- *   profile,
- *   executionPolicy: { maxSteps: 0 },
- * };
- * ```
- */
-/**
  * 由可信 Supervisor 冻结的 Goal 来源关联与 Tool 暴露范围。
  *
  * @remarks
@@ -579,6 +561,18 @@ export interface GoalTriggerContext {
     };
 }
 
+/**
+ * Goal 的冻结定义。
+ *
+ * @remarks
+ * 原始意图、Prompt Bundle、上下文协议和执行策略在 Session 生命周期内保持不变。
+ * 角色变更只在已提交的 Run 边界切换 Profile，不修改触发授权。
+ *
+ * @example
+ * ```ts
+ * const definition = goal.definition;
+ * ```
+ */
 export interface GoalDefinition {
     /** Trigger 创建的 Goal 所冻结的来源关联与 Tool 暴露范围。 */
     readonly triggerContext?: GoalTriggerContext;

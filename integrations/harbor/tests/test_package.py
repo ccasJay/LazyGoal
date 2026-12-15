@@ -19,7 +19,7 @@ from harbor.models.agent.context import AgentContext
 from harbor.trial.errors import AgentTimeoutError
 
 from isolated import BASE, DOCKER_HOST, PACKAGE, Artifact
-from lazygoal_agent import INSTALL, USER
+from lazygoal_agent import HOST_ADAPTER_CONTRACT, INSTALL, USER
 from model_proxy import CANCEL, OFFLINE, relay
 from run import config_for, parse_args
 
@@ -97,6 +97,9 @@ class PackagedCli(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(meta["runStatus"], "cancelled" if model == CANCEL else "completed")
             self.assertEqual(meta["modelRequests"], 3 if model == CANCEL else 4)
             self.assertEqual(meta["toolCalls"], 1)
+            self.assertEqual(meta["hostAdapterContract"], HOST_ADAPTER_CONTRACT)
+            self.assertEqual(meta.get("headlessAgent"), self.artifact.manifest.get("headlessAgent"))
+            self.assertEqual(meta["commit"], self.artifact.manifest["commit"])
             self.assertIsNone(context.n_input_tokens)
             self.assertFalse(any(trial.glob(".lazygoal-trial-*")))
             self.assertFalse((work / "injected").exists())

@@ -195,6 +195,27 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Blocked):
                 resolve_upstream(spec.model_copy(update={"model": "missing"}))
 
+    def test_summary_requires_the_exact_definition_from_the_archive(self):
+        agent = {"id": "default", "promptSha256": "b" * 64, "toolIds": [
+            "list_directory", "find_files", "search_code", "read_file", "write_file", "edit_file",
+            "apply_patch", "bash", "git_status", "git_diff", "git_log", "git_show",
+        ]}
+        read = lambda value, expected=agent: read_summary(
+            json.dumps(value), OFFLINE, 4, 300000, expected_agent=expected)
+        valid = facts(profile="default", headlessAgent=agent)
+        self.assertEqual(read(valid), valid)
+        self.assertEqual(read(facts(), None), facts())
+        for mismatch in [
+            facts(), facts(profile="default"),
+            facts(profile="default", headlessAgent={**agent, "promptSha256": "a" * 64}),
+            facts(profile="default", headlessAgent={**agent, "toolIds": agent["toolIds"][:-1] + ["git_add"]}),
+            facts(profile="default", headlessAgent={**agent, "toolIds": list(reversed(agent["toolIds"]))}),
+        ]:
+            with self.subTest(mismatch=mismatch), self.assertRaises(Blocked):
+                read(mismatch)
+        with self.assertRaises(Blocked):
+            read(valid, None)
+
     def test_archive_checks_integrity_and_member_paths(self):
         path = self.path / "bundle.tar.gz"
         manifest = dict(node="v24.24.0", commit="a" * 40, arch="x64", platform="linux", lockSha256="b" * 64)
@@ -204,6 +225,23 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
                 info.size = len(data)
                 archive.addfile(info, io.BytesIO(data))
         self.assertEqual(Artifact.load(path, hashlib.sha256(path.read_bytes()).hexdigest()).manifest, manifest)
+        agent = {"id": "default", "promptSha256": "b" * 64, "toolIds": [
+            "list_directory", "find_files", "search_code", "read_file", "write_file", "edit_file",
+            "apply_patch", "bash", "git_status", "git_diff", "git_log", "git_show",
+        ]}
+        for tools in (agent["toolIds"], agent["toolIds"][:-1] + ["git_add"]):
+            changed = {**manifest, "headlessAgent": {**agent, "toolIds": tools}}
+            with tarfile.open(path, "w:gz") as archive:
+                for name, data in [("./manifest.json", json.dumps(changed).encode()), ("./SHA256SUMS", b"fixture")]:
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    archive.addfile(info, io.BytesIO(data))
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if tools == agent["toolIds"]:
+                self.assertEqual(Artifact.load(path, digest).manifest, changed)
+            else:
+                with self.assertRaises(Blocked):
+                    Artifact.load(path, digest)
         with self.assertRaises(Blocked):
             Artifact.load(path, "0" * 64)
         with tarfile.open(path, "w:gz") as archive:
@@ -215,7 +253,8 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
         env = SimpleNamespace(auto_mounting=False, session_id="unit",
                               exec=AsyncMock(return_value=SimpleNamespace(stdout="", return_code=0)))
         with patch("lazygoal_agent.inspect_trial", AsyncMock(return_value=("id", "image"))), \
-                patch("lazygoal_agent.Artifact.load"):
+                patch("lazygoal_agent.Storage.load") as storage, patch("lazygoal_agent.Artifact.load"):
+            storage.return_value.artifact.return_value = (self.path / "fixture.tar.gz", "a" * 64)
             for skip in (True, False):
                 agent = self.agent(skip_install=skip)
                 agent.install = AsyncMock()

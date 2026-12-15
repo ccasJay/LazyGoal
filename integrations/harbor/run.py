@@ -36,7 +36,7 @@ from isolated import (
     local_docker,
     require,
 )
-from lazygoal_agent import LazyGoalAgent
+from lazygoal_agent import HOST_ADAPTER_CONTRACT, LazyGoalAgent
 from model_proxy import CANCEL, LIVE, OFFLINE, resolve_upstream
 
 CONTROLS = {"nop": 0, "oracle": 1}
@@ -401,8 +401,13 @@ class Acceptance:
         rows = [self.stage_report(stage, verdict, facts) for stage, verdict, facts in self.rows]
         if not live or all(stage != LIVE for stage, _, _ in self.rows):
             rows.append("<li>正式尝试：未运行 · 不计分</li>")
-        metadata = [f"Harbor {version('harbor')}", "LazyGoal " + self.artifact.manifest["commit"],
-                    "产物 " + self.artifact.digest, "题目 " + self.task_digest]
+        metadata = [f"Harbor {version('harbor')} · 宿主适配器契约 {HOST_ADAPTER_CONTRACT}",
+                    "运行包 " + self.artifact.manifest["commit"], "产物 " + self.artifact.digest, "题目 " + self.task_digest]
+        agent = self.artifact.manifest.get("headlessAgent")
+        if agent:
+            metadata.append(f"Agent {agent['id']} · Prompt {agent['promptSha256']}")
+        else:
+            metadata.append("旧运行包未记录 Agent 定义证据")
         if self.fingerprint:
             metadata.extend(["数据集 " + self.fingerprint[0], "镜像 " + self.fingerprint[2]])
         page = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'

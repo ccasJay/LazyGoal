@@ -24,7 +24,7 @@ uv sync --frozen
 uv run --frozen python -m unittest discover -s tests -v
 ```
 
-归档自带 Node 和 rg，目标镜像需兼容其 glibc / libstdc++，并具备 Bash、Git、procps、GNU tar 和 sha256sum。跨机器复制时，从独立可信渠道核对构建 SHA-256；归档携带 Git commit、锁文件集合指纹、Node 版本和文件清单。打包态测试实际启动 Node、Runtime、Bash 和模拟模型；文件传输和用户切换为测试替身，不代表 Docker 隔离或正式得分。
+归档自带 Node 和 rg，目标镜像需兼容其 glibc / libstdc++，并具备 Bash、Git、procps、GNU tar 和 sha256sum。跨机器复制时，从独立可信渠道核对构建 SHA-256；归档携带 Git commit、锁文件集合指纹、Node 版本和文件清单，并记录正式 Agent ID、Prompt 指纹和 Headless 候选工具的完整顺序。打包态测试实际启动 Node、Runtime、Bash 和模拟模型；文件传输和用户切换为测试替身，不代表 Docker 隔离或正式得分。
 
 ## 本机目录与运行包
 
@@ -95,7 +95,7 @@ uv run --frozen python run.py --dataset terminal-bench@2.0 --task fix-git \
 
 - `--provider` 是宿主 `settings.json` 中唯一的连接名。支持 OpenCode Go 与 HTTPS OpenAI Compatible 的 Chat Completions 工具模型，模型必须在该连接下配置。上游需支持流式 SSE 并返回相同模型 ID。未指定连接时，原 SWE-bench 预设从宿主环境读取 `OPENCODE_GO_API_KEY`。不要把凭据写入命令或 YAML。
 - `--reasoning-effort` 由[宿主代理](model_proxy.py)写入上游请求，传入 `default` 可取消预设的强度。CLI 摘要保留本地适配器看到的 `provider-default`，Harbor 元数据的 `requestedEffort` 记录代理请求的强度。选择模型时需确认上游支持该值。
-- 上例为单题正式执行的各项上限。均可调低，单位依次为步、秒、请求数和每次输出 Token。请求单次最多 512 KiB、合计最多 4 MiB，不承诺金额上限。对照使用独立固定预算。Profile 固定为 `headless-coding`。
+- 上例为单题正式执行的各项上限。均可调低，单位依次为步、秒、请求数和每次输出 Token。请求单次最多 512 KiB、合计最多 4 MiB，不承诺金额上限。对照使用独立固定预算。新运行包使用正式 `default` Agent，保留 Headless 原有候选工具限制。宿主核对归档、CLI stdout 和同步的 `result.json` 中 Agent ID、Prompt 指纹与每个工具 ID；候选工具不等于实际调用。旧归档仍按 `headless-coding` 校验，不宣称其提供新证据；旧 HTML 报告无需转换。新归档需使用支持上述契约的宿主适配器。
 
 ## 判分与诊断
 
@@ -105,4 +105,4 @@ uv run --frozen python run.py --dataset terminal-bench@2.0 --task fix-git \
 
 每个 LazyGoal 阶段的 trial `agent/` 目录在 `result.json` 与 `trajectory.jsonl` 之外还同步 `model-calls.jsonl`、`context.jsonl` 与 `tool-calls.jsonl` 三份脱敏明细，导出契约见[单任务执行](../../apps/goal-server/notes/overview.md#单任务执行)。宿主只接收这三个固定文件名的普通文件，每份至多 2 MiB；逐文件校验结构、受控值与同一 Run 身份，无效文件被拒绝，并在元数据的 `diagnostics` 和 `report.html` 中按文件记录缺口原因（`missing`、`symlink`、`not_file`、`oversize`、`unreadable`、`malformed`、`invalid`、`duplicate`、`cross_run`）。单份明细缺失或损坏只影响对应文件；既有 `result.json`、必需轨迹、隔离检查和判分门禁保持原规则，不重试模型，也不把缺口当作无调用、无工具或无增长。
 
-`report.html` 按阶段展示调用数、实报用量与覆盖、上下文分项及相邻可比调用的增量、工具次数与耗时，并列出异常对应的 `callId` 或 `actionId` 与事件序号；CLI 终态、模型/工具错误、环境异常和验证器得分分别标注。明细只包含内部安全标识、所选模型与工具名、枚举、时间和数值，不包含任务正文、模型正文、工具参数或凭据。
+`report.html` 分开记录宿主适配器契约和 LazyGoal 运行包提交，按阶段展示调用数、实报用量与覆盖、上下文分项及相邻可比调用的增量、工具次数与耗时，并列出异常对应的 `callId` 或 `actionId` 与事件序号；CLI 终态、模型/工具错误、环境异常和验证器得分分别标注。明细只包含内部安全标识、所选模型与工具名、枚举、时间和数值，不包含任务正文、模型正文、工具参数或凭据。

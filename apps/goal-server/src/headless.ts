@@ -5,18 +5,11 @@ import { parseArgs } from "node:util";
 
 import { readSettingsDocument, resolveSelectionConfig } from "../../../packages/config/src/index";
 import { acceptsEndpointOverride, createDefaultProviderRegistry } from "../../../packages/llm-adapters/src/index";
-import { resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
+import { resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
+import { headlessAgentEvidence, resolveHeadlessAgent } from "./headless-agent";
 import { projectTrajectoryTrace, writeTrialDiagnostics } from "./headless-diagnostics";
 import type { ModelContextObservation } from "../../../packages/model-call/src/index";
 import { createRuntimeComposition, type RuntimeComposition } from "./runtime";
-
-const profile = {
-    id: "headless-coding",
-    systemPrompt: "You are LazyGoal, a goal-driven, resumable agent runtime.",
-    instructions: ["Advance the goal through verified actions."],
-    toolIds: ["list_directory", "find_files", "search_code", "read_file", "write_file", "edit_file",
-        "apply_patch", "bash", "git_status", "git_diff", "git_log", "git_show"],
-};
 
 const exitCodes = {
     completed: 0, failed: 1, invalid_input: 2, waiting: 3, step_limit: 4, authentication: 5,
@@ -124,7 +117,7 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
     maxSteps: number, signal: AbortSignal, output: string, observations: readonly ModelContextObservation[]) {
     const goalId = randomUUID();
     const launch = await runtime.launcher.launch({
-        goalId, profileId: profile.id, intent: task, modelSelection: model, maxSteps,
+        goalId, profileId: runtime.profile.id, intent: task, modelSelection: model, maxSteps,
     }, { signal }).catch(error => {
         if (!signal.aborted) throw error;
         return undefined;
@@ -164,6 +157,8 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
     }
     return {
         ...result, ...ref, runStatus: run.status, steps: run.stepCount,
+        headlessAgent: headlessAgentEvidence(goal.definition.profile,
+            resolveAuthorizedToolDefinitions(goal, runtime.toolRegistry).map(({ id }) => id)),
         toolCalls: trace.filter(event => event.type === "tool_started").length,
         usage: metrics ? {
             coverage: metrics.coverage, reportedCalls: metrics.reportedCalls, missingCalls: metrics.missingCalls,
@@ -223,6 +218,7 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
             HOME: home, LAZYGOAL_HOME: home, TMPDIR: tmp, PATH: env.PATH ?? "/usr/bin:/bin",
             LANG: env.LANG ?? "C.UTF-8", ...(env.LAZYGOAL_RG_PATH ? { LAZYGOAL_RG_PATH: env.LAZYGOAL_RG_PATH } : {}),
         };
+        const profile = resolveHeadlessAgent();
         runtime = await createRuntimeComposition({
             cwd: workspace, dataDirectory: join(root, "data"), env: process.env,
             adapter: model.adapter, profile, ...(model.context ? { contextConfig: model.context } : {}),

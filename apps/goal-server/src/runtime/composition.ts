@@ -131,7 +131,6 @@ import {
 } from "../../../../packages/llm-adapters/src/index";
 import { requestChatGPTPlanToken } from "../chatgpt-plan";
 import {
-    DEFAULT_TOOL_IDS,
     createDefaultToolRegistrations,
     BashTool,
     createExecuteProgramRegistration,
@@ -150,6 +149,7 @@ import { createRunChangeRecorder } from "../run-change-recorder";
 import { ProjectRegistry } from "../project-registry";
 import { isFolderMounted } from "../project-folders";
 import { NotifyingGoalStore } from "../notifying-goal-store";
+import { DEFAULT_AGENT_ID, resolveAgentDefinition } from "./agent-definition";
 import { assertSupervisorProfile } from "./supervisor-profile";
 import { resolveWorkspaceIdentityRoot } from "./workspace-identity";
 import {
@@ -163,7 +163,6 @@ import {
     type SettingsReloader,
 } from "./settings-reload";
 
-const DEFAULT_PROFILE_ID = "default";
 
 /**
  * 默认 Tool 执行策略。
@@ -417,6 +416,7 @@ export interface RuntimeCompositionOptions {
     /** 由 Supervisor 持有的 Goal 快照 Port；注入后本实例不直接写 Goal 文件。 */
     readonly goalStore?: GoalStore;
     readonly thinkAdapter?: LLMAdapter;
+    /** 宿主已解析的新建 Goal 定义；省略时使用本地配置或正式默认定义。不会替换已保存的快照。 */
     readonly profile?: AgentProfile;
     readonly toolRegistry?: InMemoryToolRegistry;
     readonly toolPolicy?: ToolPolicy;
@@ -916,7 +916,7 @@ async function assembleRuntimeComposition(
         : workspaceHomePaths.workspaceDirectory;
     const goalsDirectory = join(dataDirectory, "goals");
     const profilesDirectory = homePaths.agentProfilesDir;
-    const profilePath = join(profilesDirectory, `${DEFAULT_PROFILE_ID}.json`);
+    const profilePath = join(profilesDirectory, `${DEFAULT_AGENT_ID}.json`);
 
     let profile: AgentProfile;
     let profiles: AgentProfileRegistry;
@@ -930,7 +930,7 @@ async function assembleRuntimeComposition(
     } else {
         const profileStore = new JsonFileAgentProfileStore(profilesDirectory);
         const loadedProfiles = await profileStore.list();
-        const loadedDefault = loadedProfiles.find((candidate) => candidate.id === DEFAULT_PROFILE_ID);
+        const loadedDefault = loadedProfiles.find((candidate) => candidate.id === DEFAULT_AGENT_ID);
 
         if (loadedDefault !== undefined) {
             profile = loadedDefault;
@@ -938,20 +938,13 @@ async function assembleRuntimeComposition(
             const hasHomeConfig = existsSync(homePaths.settingsFile);
             if (!hasHomeConfig) {
                 throw new AgentProfileConfigurationError(
-                    DEFAULT_PROFILE_ID,
+                    DEFAULT_AGENT_ID,
                     profilePath,
                     "Profile 文件不存在",
                 );
             }
 
-            profile = {
-                id: DEFAULT_PROFILE_ID,
-                name: "Default Agent",
-                description: "LazyGoal 默认用户 Profile",
-                systemPrompt: "You are LazyGoal, a goal-driven, resumable agent runtime.",
-                instructions: ["Advance the goal through safe, verified actions."],
-                toolIds: [...DEFAULT_TOOL_IDS],
-            };
+            profile = resolveAgentDefinition();
         }
 
         const registry = new Map(loadedProfiles.map((candidate) => [candidate.id, candidate] as const));

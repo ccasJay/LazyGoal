@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
     createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     GoalCoordinator,
+    resolveAuthorizedToolDefinitions,
     saveGoalWithSessionState,
     transition,
     type AgentProfile,
@@ -11,14 +12,16 @@ import {
     type RunScheduler,
     type RunnerResult,
 } from "../src/index";
-import { InMemoryGoalStore } from "../../storage/src/index";
+import { goalSnapshotCodec, InMemoryGoalStore } from "../../storage/src/index";
+import { createDefaultToolRegistrations } from "../../tools/src/index";
+import { InMemoryToolRegistry } from "../../tool-core/src/index";
 import { trajectoryStoreFor } from "./current-fixtures";
 
 const baseProfile: AgentProfile = {
     id: "profile-base",
     systemPrompt: "You are a coding agent.",
     instructions: ["Keep changes small."],
-    toolIds: ["read_file"],
+    toolIds: ["read_file", "write_file", "bash"],
 };
 
 const supervisorProfile: AgentProfile = {
@@ -74,7 +77,7 @@ function ended(initial: Goal, status: "completed" | "failed"): Goal {
     return { ...initial, state: { ...initial.state, run: finished.state } };
 }
 
-test("promoteSupervisor 在 created Run 上单次提交 Profile、授权与绑定", async () => {
+test("promoteSupervisor 原子提交角色与绑定，不扩大触发授权", async () => {
     const store = new InMemoryGoalStore();
     const initial = goal();
     await store.save(initial);
@@ -89,9 +92,9 @@ test("promoteSupervisor 在 created Run 上单次提交 Profile、授权与绑�
     if (!result.ok) return;
     assert.equal(result.goal.definition.profile.id, "supervisor");
     assert.deepEqual(result.goal.definition.profile.toolIds, ["bash", "read_file"]);
-    assert.deepEqual(result.goal.definition.triggerContext?.authorization.toolIds, ["bash", "read_file"]);
+    assert.deepEqual(result.goal.definition.triggerContext, initial.definition.triggerContext);
     assert.equal(result.goal.definition.supervisor?.baseProfile.id, "profile-base");
-    assert.deepEqual(result.goal.definition.supervisor?.baseProfile.toolIds, ["read_file"]);
+    assert.deepEqual(result.goal.definition.supervisor?.baseProfile.toolIds, baseProfile.toolIds);
     assert.equal(result.goal.definition.supervisor?.promotedBy, "run-supervisor");
 
     const repeated = await coordinator.promoteSupervisor(
@@ -142,9 +145,13 @@ test("promoteSupervisor 允许在结束后提升，并保留原 Profile 供卸�
     assert.equal(result.goal.definition.supervisor?.baseProfile.id, "profile-base");
 });
 
-test("promoteSupervisor 对没有 triggerContext 的 Goal 只替换 Profile", async () => {
+test("promoteSupervisor 不为没有触发授权的 Goal 增加基础定义未声明的工具", async () => {
     const store = new InMemoryGoalStore();
-    const initial = goal(false);
+    const original = goal(false);
+    const initial: Goal = {
+        ...original,
+        definition: { ...original.definition, profile: { ...baseProfile, toolIds: ["read_file"] } },
+    };
     await store.save(initial);
     const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler() });
 
@@ -157,9 +164,10 @@ test("promoteSupervisor 对没有 triggerContext 的 Goal 只替换 Profile", as
     if (!result.ok) return;
     assert.equal(result.goal.definition.triggerContext, undefined);
     assert.equal(result.goal.definition.profile.id, "supervisor");
+    assert.deepEqual(result.goal.definition.profile.toolIds, ["read_file"]);
 });
 
-test("releaseSupervisor 恢复 baseProfile、授权并删除绑定", async () => {
+test("releaseSupervisor 从持久化恢复原定义，不重建较宽的触发授权", async () => {
     const store = new InMemoryGoalStore();
     const initial = goal();
     await store.save(initial);
@@ -171,6 +179,11 @@ test("releaseSupervisor 恢复 baseProfile、授权并删除绑定", async () =>
     assert.equal(promoted.ok, true);
     if (!promoted.ok) return;
 
+    const persisted = goalSnapshotCodec.decode(JSON.parse(JSON.stringify(goalSnapshotCodec.encode(promoted.goal))));
+    await store.save(persisted);
+    const registry = new InMemoryToolRegistry(createDefaultToolRegistrations("/project"));
+    assert.deepEqual(resolveAuthorizedToolDefinitions(persisted, registry).map(tool => tool.id), ["read_file"]);
+
     const released = await coordinator.releaseSupervisor({
         goalId: initial.id,
         runId: initial.state.run.id,
@@ -179,8 +192,9 @@ test("releaseSupervisor 恢复 baseProfile、授权并删除绑定", async () =>
     assert.equal(released.ok, true);
     if (!released.ok) return;
     assert.equal(released.goal.definition.supervisor, undefined);
-    assert.equal(released.goal.definition.profile.id, "profile-base");
-    assert.deepEqual(released.goal.definition.triggerContext?.authorization.toolIds, ["read_file"]);
+    assert.deepEqual(released.goal.definition.profile, baseProfile);
+    assert.deepEqual(released.goal.definition.triggerContext, initial.definition.triggerContext);
+    assert.deepEqual(resolveAuthorizedToolDefinitions(released.goal, registry).map(tool => tool.id), ["read_file"]);
 
     const repeated = await coordinator.releaseSupervisor({
         goalId: initial.id,

@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { headlessAgentEvidence } from "../src/headless-agent";
+import { resolveAgentDefinition } from "../src/runtime";
 
 const cli = fileURLToPath(new URL("../../../bin/lazygoal.cjs", import.meta.url));
 const model = "offline-test";
@@ -134,6 +136,13 @@ test("headless reads stdin, runs Bash in the original workspace and redacts the 
         }], "answer"]);
         assert.equal(run.code, 0, JSON.stringify({ result:run.result, requests:run.requests.length, trace:run.trace.slice(0,3000) }));
         assert.equal(run.result.runStatus, "completed");
+        assert.equal(run.result.profile, "default");
+        assert.deepEqual(run.result.headlessAgent, headlessAgentEvidence(resolveAgentDefinition(), [
+            "list_directory", "find_files", "search_code", "read_file", "write_file", "edit_file",
+            "apply_patch", "bash", "git_status", "git_diff", "git_log", "git_show",
+        ]));
+        assert.ok(run.requests.some(line => JSON.parse(line).messages.some(
+            (m: { content?: string }) => m.content?.includes("Advance the goal through safe, verified actions."))));
         assert.equal(run.marker, "shell-ok");
         assert.deepEqual(run.files, ["marker"]);
         assert.equal(run.requests.length, 4);

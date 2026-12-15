@@ -1,3 +1,4 @@
+export { resolveAgentDefinition } from "./agent-definition";
 export {
     createDefaultToolPolicy,
     createRuntimeComposition,

@@ -4,6 +4,7 @@ import { createReadStream } from "node:fs";
 import { chmod, copyFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { headlessAgentEvidence, resolveHeadlessAgent } from "../src/headless-agent";
 import { buildRuntimeBundles } from "./build-sidecar";
 import { REPOSITORY_ROOT } from "./sidecar-manifest";
 
@@ -42,7 +43,7 @@ await writeFile(join(output, "lazygoal"), [
     'exec "$dir/node" --disable-warning=ExperimentalWarning "$dir/cli.mjs" "$@"', "",
 ].join("\n"), { mode: 0o755 });
 const manifest = { commit, lockSha256: lockHash.digest("hex"), node: process.version,
-    platform: process.platform, arch: process.arch };
+    platform: process.platform, arch: process.arch, headlessAgent: headlessAgentEvidence(resolveHeadlessAgent()) };
 await writeFile(join(output, "manifest.json"), JSON.stringify(manifest) + "\n");
 const checksums: string[] = [];
 for (const entry of await readdir(output, { recursive: true, withFileTypes: true })) {
