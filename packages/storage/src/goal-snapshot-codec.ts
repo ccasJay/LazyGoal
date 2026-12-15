@@ -324,6 +324,7 @@ function encodeModelSelection(selection: GoalModelSelection): GoalSnapshotModelS
         ...(selection.maxOutputTokens !== undefined ? { maxOutputTokens: selection.maxOutputTokens } : {}),
         ...(selection.reasoning !== undefined ? { reasoning: selection.reasoning } : {}),
         ...(selection.reasoningEffort !== undefined ? { reasoningEffort: selection.reasoningEffort } : {}),
+        ...(selection.reasoningEfforts !== undefined ? { reasoningEfforts: [...selection.reasoningEfforts] } : {}),
         ...(selection.vision !== undefined ? { vision: selection.vision } : {}),
         ...(selection.supportsRequiredToolChoice !== undefined
             ? { supportsRequiredToolChoice: selection.supportsRequiredToolChoice }
@@ -866,6 +867,7 @@ function decodeModelSelection(selection: GoalSnapshotModelSelectionV1): GoalMode
         ...(selection.maxOutputTokens !== undefined ? { maxOutputTokens: selection.maxOutputTokens } : {}),
         ...(selection.reasoning !== undefined ? { reasoning: selection.reasoning } : {}),
         ...(selection.reasoningEffort !== undefined ? { reasoningEffort: selection.reasoningEffort } : {}),
+        ...(selection.reasoningEfforts !== undefined ? { reasoningEfforts: [...selection.reasoningEfforts] } : {}),
         ...(selection.vision !== undefined ? { vision: selection.vision } : {}),
         ...(selection.supportsRequiredToolChoice !== undefined
             ? { supportsRequiredToolChoice: selection.supportsRequiredToolChoice }

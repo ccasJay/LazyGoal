@@ -184,6 +184,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         selection: GoalModelSelection,
         effort: NonNullable<GoalModelSelection["reasoningEffort"]>,
     ): boolean {
+        if (selection.provider === "opencode-go") return selection.reasoningEfforts?.includes(effort) === true;
         return projectReasoningEfforts(root, {
             family: selection.provider,
             modelId: selection.modelId,

@@ -1,8 +1,10 @@
 import {
     ModelCatalogError,
+    type LLMReasoningEffort,
     type ModelDiscoveryConnection,
     type ProviderModel,
 } from "../../llm-core/src/index";
+import { CHAT_COMPLETIONS_PROTOCOL, OPENAI_RESPONSES_PROTOCOL } from "./protocols";
 
 type ExecuteCatalogRequest = (url: string, headers: Record<string, string>) => Promise<unknown>;
 
@@ -500,18 +502,13 @@ interface OpenCodeGoModelItem {
     readonly type?: unknown;
     readonly modalities?: { readonly input?: unknown; readonly output?: unknown };
     readonly capabilities?: {
-        readonly reasoning?: { readonly supported?: unknown };
+        readonly reasoning?: { readonly supported?: unknown; readonly effort?: unknown };
         readonly tools?: { readonly supported?: unknown };
         readonly structured_output?: unknown;
     };
     readonly limit?: { readonly context?: unknown; readonly output?: unknown };
-    readonly api?: {
-        readonly "chat-completions"?: {
-            readonly capabilities?: {
-                readonly tools?: { readonly choice?: unknown };
-            };
-        };
-    };
+    readonly api?: unknown;
+    readonly recommended_api?: unknown;
 }
 
 function readOpenCodeGoModalities(
@@ -537,21 +534,44 @@ function readOpenCodeGoModalities(
     };
 }
 
-function readOpenCodeGoCapabilities(typed: OpenCodeGoModelItem): {
+const SUPPORTED_REASONING_EFFORTS: readonly LLMReasoningEffort[] = ["none", "low", "medium", "high", "xhigh", "max"];
+
+function readOpenCodeGoCapabilities(typed: OpenCodeGoModelItem, protocol: string): {
     readonly reasoning?: boolean;
+    readonly reasoningEfforts?: readonly LLMReasoningEffort[];
     readonly supportsTools?: boolean;
     readonly supportsRequiredToolChoice?: boolean;
     readonly supportsStrictOutput?: boolean;
 } {
     const capabilities = typed.capabilities ?? {};
-    const toolChoices = typed.api?.["chat-completions"]?.capabilities?.tools?.choice;
+    const api = asRecord(asRecord(typed.api)?.[protocol]);
+    const toolChoices = asRecord(asRecord(api?.capabilities)?.tools)?.choice;
+    const efforts = capabilities.reasoning?.effort;
+    const reasoningEfforts = capabilities.reasoning?.supported === true && Array.isArray(efforts)
+        ? [...new Set(efforts.filter((effort): effort is LLMReasoningEffort => SUPPORTED_REASONING_EFFORTS.includes(effort)))]
+        : undefined;
     const entries: readonly (readonly [string, boolean | undefined])[] = [
         ["reasoning", readBoolean(capabilities.reasoning?.supported)],
         ["supportsTools", readBoolean(capabilities.tools?.supported)],
         ["supportsRequiredToolChoice", Array.isArray(toolChoices) ? toolChoices.includes("required") : undefined],
         ["supportsStrictOutput", readBoolean(capabilities.structured_output)],
     ];
-    return Object.fromEntries(entries.filter(([, value]) => value !== undefined));
+    return {
+        ...Object.fromEntries(entries.filter(([, value]) => value !== undefined)),
+        ...(reasoningEfforts === undefined ? {} : { reasoningEfforts }),
+    };
+}
+
+function resolveOpenCodeGoWireProtocol(typed: OpenCodeGoModelItem): string {
+    const apis = asRecord(typed.api);
+    if (apis === undefined) return typed.api === undefined ? CHAT_COMPLETIONS_PROTOCOL : "opencode-go-unsupported";
+    const preferred = readNonEmptyString(typed.recommended_api);
+    const supported = [CHAT_COMPLETIONS_PROTOCOL, OPENAI_RESPONSES_PROTOCOL].filter(protocol => asRecord(apis[protocol]) !== undefined);
+    if (preferred !== undefined && supported.some(protocol => protocol === preferred)) return preferred;
+    if (supported[0] !== undefined) return supported[0];
+    // Go 官方网关为文本模型提供 Chat Completions 翻译；未知或非聊天接口不猜测。
+    const translated = ["messages", "generate-content", "interactions"].some(protocol => asRecord(apis[protocol]) !== undefined);
+    return typed.type === "chat" && translated ? CHAT_COMPLETIONS_PROTOCOL : "opencode-go-unsupported";
 }
 
 function parseOpenCodeGoModelItem(item: unknown): ProviderModel {
@@ -565,13 +585,20 @@ function parseOpenCodeGoModelItem(item: unknown): ProviderModel {
     }
     const displayName = readNonEmptyString(typed.name);
     const contextWindowTokens = readPositiveSafeInteger(typed.limit?.context);
-    const maxOutputTokens = readPositiveSafeInteger(typed.limit?.output);
+    const advertisedOutput = readPositiveSafeInteger(typed.limit?.output);
+    // 若输入与输出共用近乎整个窗口，用保守的执行上限而不是为输出吃掉固定提示词的空间。
+    const maxOutputTokens = advertisedOutput !== undefined && contextWindowTokens !== undefined
+        && advertisedOutput >= Math.floor(contextWindowTokens * 0.9)
+        ? Math.max(1, Math.floor(contextWindowTokens * 0.1))
+        : advertisedOutput;
+    const protocol = resolveOpenCodeGoWireProtocol(typed);
     return {
         id,
+        ...(typed.api === undefined ? {} : { protocol }),
         ...(displayName === undefined ? {} : { displayName }),
         ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
         ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
         ...readOpenCodeGoModalities(typed),
-        ...readOpenCodeGoCapabilities(typed),
+        ...readOpenCodeGoCapabilities(typed, protocol),
     };
 }

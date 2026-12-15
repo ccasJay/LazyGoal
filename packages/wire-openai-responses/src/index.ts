@@ -22,6 +22,8 @@ export interface OpenAIResponsesConnection {
     readonly identity: NativeConversationIdentity;
     /** 请求发出时读取凭据，便于宿主更新短期访问令牌。 */
     readonly bearerToken: () => string | Promise<string>;
+    /** 供应商所需的非认证请求头。 */
+    readonly makeHeaders?: (request: LLMRequest) => Readonly<Record<string, string>>;
     /** 启用 ChatGPT 套餐 HTTP 预览的请求限制。 */
     readonly chatGPTPlan?: boolean;
     /** API Key 请求的默认输出上限。 */
@@ -228,7 +230,12 @@ export async function* streamOpenAIResponses(
         throwIfAborted(control);
         const response = await fetch(`${connection.identity.endpoint}/responses`, {
             method: "POST", redirect: "error",
-            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "text/event-stream" },
+            headers: {
+                ...connection.makeHeaders?.(request),
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+                Accept: "text/event-stream",
+            },
             body: JSON.stringify(body),
             ...(control?.signal === undefined ? {} : { signal: control.signal }),
         });

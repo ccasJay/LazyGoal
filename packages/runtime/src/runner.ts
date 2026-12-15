@@ -653,16 +653,16 @@ function isProtocolError(error: unknown): boolean {
 }
 
 /**
- * 判断错误是否来自分层模型上下文的来源投影。
+ * 判断错误是否来自分层模型上下文的来源投影或输入预算。
  *
  * @remarks
  * `ModelContextSourceError` 属于 `model-context`，该包单向依赖 Runtime，因此 Runtime 按它导出的
  * 稳定 `code` 判别而不是引用错误类。它表示已提交事实无法形成合法上下文来源，
  * 重新请求同一阶段不会改变结果。
  */
-function isModelContextSourceError(error: unknown): boolean {
+function isModelContextAssemblyError(error: unknown): boolean {
     return isRecord(error) && (error.code === "MODEL_CONTEXT_SOURCE_ERROR" || error.code === "SKILL_UNAVAILABLE"
-        || error.code === "MODEL_CONTEXT_HARD_OVERFLOW" && (error.contextSource === "skill" || error.contextSource === "attachments"));
+        || error.code === "MODEL_CONTEXT_HARD_OVERFLOW");
 }
 
 function toStableExecutionError(error: unknown): RunnerExecutionError | undefined {
@@ -670,7 +670,7 @@ function toStableExecutionError(error: unknown): RunnerExecutionError | undefine
         return error;
     }
 
-    if (isModelContextSourceError(error)) {
+    if (isModelContextAssemblyError(error)) {
         return new RunnerExecutionError(
             "CONTEXT_ASSEMBLY_FAILED",
             error instanceof Error ? error.message : "Model context assembly failed",

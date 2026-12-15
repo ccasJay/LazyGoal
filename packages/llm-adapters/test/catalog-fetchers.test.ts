@@ -718,6 +718,7 @@ test("ProviderModelFetcher: opencode-go 官方目录解析模型容量与能力"
     assert.deepEqual(models, [{
         id: "kimi-k3",
         displayName: "Kimi K3",
+        protocol: "chat-completions",
         contextWindowTokens: 1_048_576,
         maxOutputTokens: 131_072,
         reasoning: true,
@@ -778,6 +779,7 @@ test("ProviderModelFetcher: opencode-go 正确处理缺省字段、纯文本模�
         },
         {
             id: "text-only",
+            protocol: "chat-completions",
             maxOutputTokens: 4096,
             vision: false,
             supportsRequiredToolChoice: true,

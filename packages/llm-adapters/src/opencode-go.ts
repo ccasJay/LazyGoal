@@ -1,5 +1,7 @@
 import {
     LLMConfigurationError,
+    LLMRequestModeMismatchError,
+    type LLMRequest,
     type LLMAdapter,
     type LLMConfig,
     type NativeConversationIdentity,
@@ -7,7 +9,8 @@ import {
 import type { CatalogSource } from "../../llm-core/src/index";
 import { ChatCompletionsAdapter } from "./chat-completions-adapter";
 import { DefaultProviderModelFetcher } from "./catalog-fetchers";
-import { CHAT_COMPLETIONS_PROTOCOL } from "./protocols";
+import { CHAT_COMPLETIONS_PROTOCOL, OPENAI_RESPONSES_PROTOCOL } from "./protocols";
+import { generateOpenAIResponses, streamOpenAIResponses, type OpenAIResponsesConnection } from "../../wire-openai-responses/src/index";
 import type { ProviderAdapterDefinition } from "./registry";
 import { readStaticCatalogModels } from "./static-catalog";
 
@@ -49,10 +52,10 @@ export function createOpenCodeGoCatalogSource(): CatalogSource {
  *
  * @remarks
  * 端点固定由适配器拥有，不接受调用方覆盖。请求始终携带 LazyGoal User-Agent；
- * 提供 `sessionId` 时写入稳定会话头。本期所有模型统一通过 Chat Completions 端点执行。
+ * 提供 `sessionId` 时写入稳定会话头；按已选模型的记录协议构造请求。
  *
  * @param config - 已校验的 OpenCode Go 连接配置。
- * @returns 通过 Chat Completions 线格式执行的适配器。
+ * @returns 使用 Chat Completions 或 Responses 线格式的适配器。
  * @throws LLMConfigurationError 连接不属于 OpenCode Go 时抛出。
  *
  * @example
@@ -64,15 +67,18 @@ export function createOpenCodeGoAdapter(config: LLMConfig): LLMAdapter {
     if (config.provider !== "opencode-go") {
         throw new LLMConfigurationError([], `Provider "${config.provider}" is not the OpenCode Go adapter`);
     }
+    if (config.protocol === OPENAI_RESPONSES_PROTOCOL) {
+        return createOpenCodeGoResponsesAdapter(config);
+    }
+    if (config.protocol !== undefined && config.protocol !== CHAT_COMPLETIONS_PROTOCOL) {
+        throw new LLMConfigurationError([], `Unsupported OpenCode Go protocol "${config.protocol}"`);
+    }
     const identity: NativeConversationIdentity = {
         provider: "openai-compatible",
         endpoint: OPENCODE_GO_BASE_URL,
         model: config.model,
         protocol: "openai-chat",
     };
-    const supportsRequiredToolChoice = "supportsRequiredToolChoice" in config
-        ? config.supportsRequiredToolChoice !== false
-        : true;
     return new ChatCompletionsAdapter({
         url: `${OPENCODE_GO_BASE_URL}/chat/completions`,
         headers: {
@@ -83,9 +89,37 @@ export function createOpenCodeGoAdapter(config: LLMConfig): LLMAdapter {
         ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.maxOutputTokens }),
         identity,
         nativeStructuredOutput: false,
-        supportsRequiredToolChoice,
+        supportsRequiredToolChoice: config.supportsRequiredToolChoice !== false,
+        ...(config.reasoningEfforts === undefined ? {} : { reasoningEfforts: config.reasoningEfforts }),
         sessionHeader: OPENCODE_GO_SESSION_HEADER,
     });
+}
+
+function createOpenCodeGoResponsesAdapter(config: LLMConfig): LLMAdapter {
+    const connection: OpenAIResponsesConnection = {
+        identity: { provider: "openai", endpoint: OPENCODE_GO_BASE_URL, model: config.model, protocol: "openai-responses" },
+        bearerToken: () => config.apiKey,
+        makeHeaders: request => ({
+            "User-Agent": LAZYGOAL_USER_AGENT,
+            ...(request.sessionId === undefined ? {} : { [OPENCODE_GO_SESSION_HEADER]: request.sessionId }),
+        }),
+        ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.maxOutputTokens }),
+    };
+    const projectRequest = (request: LLMRequest): LLMRequest => {
+        if (request.reasoningEffort !== undefined && !config.reasoningEfforts?.includes(request.reasoningEffort)) {
+            throw new LLMRequestModeMismatchError(`Model "${config.model}" on this connection does not support reasoning effort "${request.reasoningEffort}"`);
+        }
+        return request.toolChoice === "required" && config.supportsRequiredToolChoice !== true
+            ? { ...request, toolChoice: "auto" }
+            : request;
+    };
+    return {
+        nativeConversationIdentity: connection.identity,
+        generate: async (request, control) => generateOpenAIResponses(connection, projectRequest(request), control),
+        stream: async function* (request, control) {
+            yield* streamOpenAIResponses(connection, projectRequest(request), control);
+        },
+    };
 }
 
 /**

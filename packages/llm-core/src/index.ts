@@ -29,6 +29,7 @@ export type {
     LLMToolDefinition,
     LLMToolCall,
     LLMRequest,
+    LLMReasoningEffort,
     LLMTextBlockFormat,
     LLMTextBlock,
     LLMReasoningBlock,

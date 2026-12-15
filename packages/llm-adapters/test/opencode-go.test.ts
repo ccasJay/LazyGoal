@@ -105,3 +105,27 @@ test("默认注册表登记内置供应商与其目录来源", () => {
     assert.ok(createOpenAICatalogSource().staticModels.length > 0);
     assert.notEqual(OPENCODE_GO_BASE_URL, DEFAULT_OPENAI_BASE_URL);
 });
+
+test("OpenCode Go Responses 只发送模型支持的档位和工具选择方式", async t => {
+    const calls: Record<string, unknown>[] = [];
+    t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+        assert.equal(url, `${OPENCODE_GO_BASE_URL}/responses`);
+        calls.push(JSON.parse(String(init.body)));
+        const response = { type: "response.completed", response: { status: "completed", output: [{
+            type: "function_call", id: "fc-1", call_id: "call-1", name: "read_file",
+            arguments: "{}", status: "completed",
+        }] } };
+        return new Response(`data: ${JSON.stringify(response)}\n\n`);
+    });
+    const adapter = createOpenCodeGoAdapter({
+        ...CONFIG, model: "subq-savant-1.4-free", protocol: "responses",
+        supportsRequiredToolChoice: false, reasoningEfforts: ["low", "high", "max"],
+    });
+    const body = { messages: [{ role: "user", content: "hi" }], tools: TOOLS, toolChoice: "required" } as const;
+    await assert.rejects(adapter.generate({ ...body, reasoningEffort: "none" }), /does not support reasoning effort/);
+    assert.equal(calls.length, 0);
+    const reply = await adapter.generate({ ...body, reasoningEffort: "high" });
+    assert.equal(calls[0]?.tool_choice, "auto");
+    assert.deepEqual(calls[0]?.reasoning, { effort: "high" });
+    assert.ok(reply.blocks.some(block => block.type === "tool_call" && block.toolId === "read_file" && block.callId === "call-1"));
+});

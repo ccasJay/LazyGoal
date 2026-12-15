@@ -1,4 +1,5 @@
 import type { ProviderId, ProtocolId } from "./ids";
+import type { LLMReasoningEffort } from "./types";
 
 /** 模型可用性验证来源。 */
 export type ModelAvailabilitySource = "live" | "catalog" | "configured";
@@ -39,6 +40,8 @@ export interface LlmModelDescriptor {
     readonly maxOutputTokens?: number | undefined;
     /** 是否具备原生推理思维链能力。 */
     readonly reasoning?: boolean | undefined;
+    /** 当前模型声明支持的显式推理档位；未声明时省略。 */
+    readonly reasoningEfforts?: readonly LLMReasoningEffort[] | undefined;
     /** 是否支持图像等视觉输入。 */
     readonly vision?: boolean | undefined;
     /** 是否支持供应商原生强制工具选择；未知时省略。 */

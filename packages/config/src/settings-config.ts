@@ -350,6 +350,7 @@ export function resolveSelectionConfig(document: SettingsDocument, selection: Se
         contextWindowTokens: model.contextWindowTokens,
         ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
         ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+        ...(model.reasoningEfforts === undefined ? {} : { reasoningEfforts: model.reasoningEfforts }),
         ...(model.vision === undefined ? {} : { vision: model.vision }),
         ...(model.supportsRequiredToolChoice === undefined ? {} : { supportsRequiredToolChoice: model.supportsRequiredToolChoice }),
         ...(model.nativeStructuredOutput === undefined ? {} : { nativeStructuredOutput: model.nativeStructuredOutput }),

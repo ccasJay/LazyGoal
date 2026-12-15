@@ -241,6 +241,7 @@ function buildDescriptor(facts: DescriptorFacts, target: DescriptorTarget): LlmM
         ...(facts.contextWindowTokens === undefined ? {} : { contextWindowTokens: facts.contextWindowTokens }),
         ...(facts.maxOutputTokens === undefined ? {} : { maxOutputTokens: facts.maxOutputTokens }),
         ...(facts.reasoning === undefined ? {} : { reasoning: facts.reasoning }),
+        ...(facts.reasoningEfforts === undefined ? {} : { reasoningEfforts: facts.reasoningEfforts }),
         ...(facts.vision === undefined ? {} : { vision: facts.vision }),
         ...(facts.supportsRequiredToolChoice === undefined
             ? {}
@@ -270,6 +271,7 @@ function mergeLiveFacts(live: ProviderModel, staticFacts: ModelMetadata | undefi
         contextWindowTokens: live.contextWindowTokens ?? staticFacts.contextWindowTokens,
         maxOutputTokens: live.maxOutputTokens ?? staticFacts.maxOutputTokens,
         reasoning: live.reasoning ?? staticFacts.reasoning,
+        reasoningEfforts: live.reasoning === false ? undefined : live.reasoningEfforts ?? staticFacts.reasoningEfforts,
         vision: live.vision ?? staticFacts.vision,
         supportsTools: live.supportsTools ?? staticFacts.supportsTools,
         supportsRequiredToolChoice: live.supportsRequiredToolChoice ?? staticFacts.supportsRequiredToolChoice,
@@ -440,6 +442,7 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
             seenIds.add(raw.id);
             const staticModel = source.staticModels.find(model => model.id === raw.id);
             const facts = mergeLiveFacts(raw, staticModel);
+            const protocol = raw.protocol ?? source.protocol;
             results.push(buildDescriptor(
                 {
                     ...facts,
@@ -447,8 +450,8 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
                 },
                 {
                     provider: config.provider,
-                    protocol: source.protocol,
-                    protocolImplemented: this.options.isProtocolImplemented(source.protocol),
+                    protocol,
+                    protocolImplemented: this.options.isProtocolImplemented(protocol),
                     availabilitySource: "live",
                     metadataSource: liveMetadataSource(raw, staticModel !== undefined),
                     requireTokenCapacity: requireTokenCapacity || source.requireLiveCapacity === true,
@@ -522,6 +525,7 @@ export class DefaultLlmModelCatalog implements LlmModelCatalog {
                 contextWindowTokens,
                 maxOutputTokens,
                 reasoning: model.reasoning ?? false,
+                reasoningEfforts: model.reasoningEfforts,
                 vision: model.vision ?? false,
                 supportsRequiredToolChoice: model.supportsRequiredToolChoice,
                 isTextGeneration: model.isTextGeneration,

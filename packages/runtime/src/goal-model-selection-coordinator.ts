@@ -138,6 +138,7 @@ function cloneModelSelection(selection: GoalModelSelection): GoalModelSelection 
         ...(selection.contextWindowTokens !== undefined ? { contextWindowTokens: selection.contextWindowTokens } : {}),
         ...(selection.maxOutputTokens !== undefined ? { maxOutputTokens: selection.maxOutputTokens } : {}),
         ...(selection.reasoning !== undefined ? { reasoning: selection.reasoning } : {}),
+        ...(selection.reasoningEfforts !== undefined ? { reasoningEfforts: [...selection.reasoningEfforts] } : {}),
         ...(selection.vision !== undefined ? { vision: selection.vision } : {}),
         ...(selection.supportsRequiredToolChoice !== undefined
             ? { supportsRequiredToolChoice: selection.supportsRequiredToolChoice }
