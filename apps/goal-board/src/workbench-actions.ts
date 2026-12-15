@@ -129,7 +129,8 @@ export function selectWorkbenchActions(context: WorkbenchActionContext): Workben
           : context.stopping ? "stop-in-progress" : undefined)),
     resume: action("resume", "Resume Run", "run",
       liveReason
-      ?? (context.session?.execution?.state === "recoverable" ? undefined : "recovery-unavailable")),
+      ?? (interruption?.status === "requested" ? "stop-in-progress"
+        : context.session?.execution?.state === "recoverable" ? undefined : "recovery-unavailable")),
   };
 }
 

@@ -1913,6 +1913,9 @@ export async function startProject(options: {
                     const result = await projectRuntime.commands.settleExitedBlockedRun({ goalId, runId }, "execution_owner_exited");
                     return result.ok ? "settled" as const : "skipped" as const;
                 },
+                settleExitedInterruptedRun: ({ goalId, runId, requestId }: {
+                    readonly goalId: string; readonly runId: string; readonly requestId: string;
+                }) => projectRuntime.commands.settleExitedInterruptedRun({ goalId, runId }, requestId),
             } : {}),
             notifyGoalSaved: (goalId) => projectRuntime.sessionMetricsService.notifyGoalSaved(goalId),
             notifyModelCallMetric: (event) => {

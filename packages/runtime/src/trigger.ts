@@ -346,7 +346,12 @@ export type Trigger =
         readonly type: "lifecycle";
         readonly source: TriggerActor;
         readonly target: TriggerTarget;
-        readonly payload: { readonly action: "exited"; readonly outcome: "normal" | "unexpected" };
+        readonly payload: {
+            readonly action: "exited";
+            readonly outcome: "normal" | "unexpected";
+            /** 仅在确认 OS 进程退出时提供；控制通道断开不证明退出。 */
+            readonly processExit?: { readonly workerId: string; readonly generation: string };
+        };
         readonly sentAt: string;
     }
     | {

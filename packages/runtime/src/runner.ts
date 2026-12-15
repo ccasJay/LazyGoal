@@ -1894,6 +1894,21 @@ class RunExecutor {
         });
     }
 
+    async settleExitedInterruptedRun(ref: RunRef, requestId: string): Promise<boolean> {
+        return withGoalMutationGate(this.store, ref.goalId, async () => {
+            const goal = await this.restore(ref);
+            if (goal === undefined || goal.state.run.id !== ref.runId) return false;
+            const run = goal.state.run;
+            const interruption = run.interruption;
+            if (interruption?.requestId !== requestId) return false;
+            if (run.status === "cancelled" && interruption.status === "finished") return true;
+            if (interruption.status !== "requested" || (run.status !== "running" && run.status !== "waiting")
+                || this.activeRunControllers.has(`${ref.goalId}:${ref.runId}`)) return false;
+            const result = await this.resumeInterruptedRun(goal);
+            return result.ok && result.state.status === "cancelled" && result.state.interruption?.status === "finished";
+        });
+    }
+
     private async resumeInterruptedRun(goal: Goal, control?: ExecutionControl): Promise<RunnerResult> {
         return withGoalMutationGate(this.store, goal.id, async () => {
             const latest = await this.restore({ goalId: goal.id, runId: goal.state.run.id }, control);
@@ -7938,6 +7953,20 @@ export class Runner {
      */
     settleExitedBlockedRun(ref: RunRef, reason: string): Promise<SettleExitedBlockedRunResult> {
         return this.executor.settleExitedBlockedRun(ref, reason);
+    }
+
+    /**
+     * 结算已确认执行者退出且仍匹配的持久化 Stop。不会派发 Run、模型或工具。
+     * @param ref - 当前 Goal/Run；调用方须已确认旧执行者退出且没有新执行者。
+     * @param requestId - 当前 Run 已受理的停止身份。
+     * @returns 已结算、或同一停止已结算时返回 true；身份或执行事实不匹配时不写入。
+     * @example
+     * ```ts
+     * await runner.settleExitedInterruptedRun({ goalId, runId }, requestId);
+     * ```
+     */
+    settleExitedInterruptedRun(ref: RunRef, requestId: string): Promise<boolean> {
+        return this.executor.settleExitedInterruptedRun(ref, requestId);
     }
 }
 

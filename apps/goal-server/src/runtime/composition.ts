@@ -1606,6 +1606,8 @@ async function assembleRuntimeComposition(
             runTrackedOperation("review_action_approval", () => rawCommands.reviewActionApproval(request, control)),
         settleExitedBlockedRun: (ref, reason) =>
             runTrackedOperation("settle_exited_blocked_run", () => rawCommands.settleExitedBlockedRun(ref, reason)),
+        settleExitedInterruptedRun: (ref, requestId) =>
+            runTrackedOperation("settle_exited_interrupted_run", () => rawCommands.settleExitedInterruptedRun(ref, requestId)),
     };
     const launcher = {
         async launch(request: Parameters<typeof launch>[0], control?: Parameters<typeof launch>[2]) {

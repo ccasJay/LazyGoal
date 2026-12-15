@@ -62,6 +62,14 @@ test("运行中的正常会话允许发送、Steer 与停止，不可恢复的 R
   assert.equal(actions.resume.available === false ? actions.resume.reason : undefined, "recovery-unavailable");
 });
 
+test("已受理的 Stop 等待结算时不可 Resume；未请求停止的中断可以恢复", () => {
+  const recoverable = session({ execution: { state: "recoverable" } });
+  assert.equal(selectWorkbenchActions(context({ session: recoverable })).resume.available, true);
+  const stopping = { ...recoverable, interruption: { requestId: "stop-1", status: "requested" as const } };
+  const resume = selectWorkbenchActions(context({ session: stopping })).resume;
+  assert.equal(resume.available === false && resume.reason, "stop-in-progress");
+});
+
 test("状态过期只限制依赖最新状态的动作，停止既有 Run 仍可用", () => {
   const stale = selectWorkbenchActions(context({ stale: true }));
   assert.equal(stale.send_message.available, false);

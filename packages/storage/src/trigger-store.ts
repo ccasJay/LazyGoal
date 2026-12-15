@@ -27,7 +27,7 @@ export interface TriggerGoalQueueRecord {
 }
 
 /**
- * 已观察到 Worker 退出、等待明确恢复决定的 Goal 绑定。
+ * 已观察到 Worker 退出或失联、等待恢复决定的 Goal 绑定。
  *
  * @remarks
  * 此记录不会清除原 Worker 身份或自动重放 Goal；只有经过认证的恢复 Trigger 才能
@@ -960,11 +960,11 @@ export class TriggerStore {
     }
 
     /**
-     * 记录由当前 Supervisor 的子进程退出事件确证的未决 Worker Goal。
+     * 记录失联或退出 Worker 的待恢复 Goal。
      *
      * @remarks
-     * 仅接受已路由的 Supervisor `lifecycle.exited` unexpected 观察及仍绑定该 Worker
-     * 的活动 Goal。Worker 身份来自内部队列绑定，不能由 Trigger payload 或 PID 推断。
+     * 需要 Supervisor 已路由的异常退出观察和匹配的活动绑定。同代次的已确认
+     * 进程退出证据可以补齐仅失联的记录；其他证据冲突不得覆盖已有记录。
      *
      * @param owner - 当前工作区的 Supervisor 所有权。
      * @param input - 已观察到退出的 Worker 与 Goal 身份。
@@ -978,14 +978,25 @@ export class TriggerStore {
         return owner.runExclusive(JSON.stringify(["worker-recovery", input.goalId]), async () => {
             this.database.exec("BEGIN IMMEDIATE");
             try {
-                this.assertActiveWorkerBinding(input);
-                this.assertUnexpectedExitLifecycle(input.lifecycleTriggerId);
+                this.assertWorkerRecoveryBinding(input);
+                const processExit = this.assertUnexpectedExitLifecycle(input);
                 const existing = this.workerRecovery(input.goalId);
                 if (existing !== undefined) {
-                    if (existing.workerId !== input.workerId || existing.generation !== input.generation
-                        || existing.lifecycleTriggerId !== input.lifecycleTriggerId) throw new Error("Worker recovery identity conflict");
+                    if (existing.workerId !== input.workerId || existing.generation !== input.generation) {
+                        throw new Error("Worker recovery identity conflict");
+                    }
+                    if (existing.lifecycleTriggerId === input.lifecycleTriggerId) {
+                        this.database.exec("COMMIT");
+                        return existing;
+                    }
+                    if (existing.status !== "pending" || processExit === undefined
+                        || this.assertUnexpectedExitLifecycle(existing) !== undefined) {
+                        throw new Error("Worker recovery identity conflict");
+                    }
+                    this.database.prepare("UPDATE trigger_worker_recoveries SET lifecycle_trigger_id = ? WHERE goal_id = ?")
+                        .run(input.lifecycleTriggerId, input.goalId);
                     this.database.exec("COMMIT");
-                    return existing;
+                    return { ...existing, lifecycleTriggerId: input.lifecycleTriggerId };
                 }
                 this.database.prepare(`INSERT INTO trigger_worker_recoveries
                     (goal_id, worker_id, generation, lifecycle_trigger_id, status) VALUES (?, ?, ?, ?, 'pending')`)
@@ -999,21 +1010,32 @@ export class TriggerStore {
         });
     }
 
-    private assertActiveWorkerBinding(input: Pick<TriggerWorkerRecoveryRecord, "goalId" | "workerId" | "generation">): void {
+    private assertWorkerRecoveryBinding(
+        input: Pick<TriggerWorkerRecoveryRecord, "goalId" | "workerId" | "generation">,
+        includeTerminal = false,
+    ): TriggerGoalQueueRecord {
         const queue = this.queueRecord(input.goalId);
         if (queue === undefined || queue.workerId !== input.workerId || queue.generation !== input.generation
-            || (queue.status !== "claimed" && queue.status !== "waiting")) {
+            || (queue.status !== "claimed" && queue.status !== "waiting" && !(includeTerminal && queue.status === "terminal"))) {
             throw new Error("Worker recovery does not match an active Goal binding");
         }
+        return queue;
     }
 
-    private assertUnexpectedExitLifecycle(lifecycleTriggerId: string): void {
+    private assertUnexpectedExitLifecycle(
+        { lifecycleTriggerId, workerId, generation }: Pick<TriggerWorkerRecoveryRecord, "lifecycleTriggerId" | "workerId" | "generation">,
+    ) {
         const lifecycle = this.read(lifecycleTriggerId);
         if (lifecycle?.type !== "lifecycle" || this.routeStatus(lifecycleTriggerId) !== "routed"
             || lifecycle.source.role !== "supervisor" || lifecycle.target !== "supervisor"
             || lifecycle.payload.action !== "exited" || lifecycle.payload.outcome !== "unexpected") {
             throw new Error("Worker recovery requires a routed Supervisor unexpected-exit observation");
         }
+        const exit = lifecycle.payload.processExit;
+        if (exit !== undefined && (exit.workerId !== workerId || exit.generation !== generation)) {
+            throw new Error("Worker exit evidence does not match the recovery binding");
+        }
+        return exit;
     }
 
     /** @returns 指定 Goal 的 Worker 恢复记录；尚未观察到可信退出时返回 `undefined`。 */
@@ -1085,37 +1107,34 @@ export class TriggerStore {
      * 在已确认退出的 Worker 所持 Run 结算为取消后，释放队列绑定并移除恢复记录。
      *
      * @remarks
-     * 只处理与给定 Worker 代次匹配、仍为 `pending` 的恢复记录。调用方应已确认原 Run
-     * 不再需要派发或恢复；本方法把队列记录置为终态并删除恢复记录，不修改 Goal Snapshot。
-     * 重复调用或记录已清理时返回 `false`，不改变队列。
+     * 在与 Resume 共用的 Goal 恢复锁内核对生命周期证据和队列绑定。调用方在 finalize
+     * 内结算 Run；只有它成功返回才结束队列并删除恢复记录。失败时可按原身份重试。
      *
      * @param owner - 当前工作区的 Supervisor 所有权。
-     * @param input - 已确认退出的 Worker 与 Goal 身份。
+     * @param input - 当前待恢复的 Worker、Goal 和退出记录身份。
+     * @param finalize - 原绑定仍在时执行的短提交；队列已终态时只核对已取消快照，返回 false 时保留恢复记录。
      * @returns 本次是否清理了恢复记录。
      * @throws 恢复记录与队列绑定不匹配或存储失败时抛出。
      * @example
      * ```ts
-     * await store.settleCancelledRecovery(owner, { goalId, workerId, generation });
+     * await store.settleCancelledRecovery(owner, recovery, finalizeRun);
      * ```
      */
     async settleCancelledRecovery(
         owner: SupervisorOwnership,
-        input: Pick<TriggerWorkerRecoveryRecord, "goalId" | "workerId" | "generation">,
+        input: TriggerWorkerRecoveryRecord,
+        finalize: (queue: TriggerGoalQueueRecord) => Promise<boolean>,
     ): Promise<boolean> {
         return owner.runExclusive(JSON.stringify(["worker-recovery", input.goalId]), async () => {
+            const recovery = this.workerRecovery(input.goalId);
+            if (recovery?.status !== "pending" || recovery.workerId !== input.workerId
+                || recovery.generation !== input.generation || recovery.lifecycleTriggerId !== input.lifecycleTriggerId) return false;
+            const queue = this.assertWorkerRecoveryBinding(recovery, true);
+            this.assertUnexpectedExitLifecycle(recovery);
+            if (!await finalize(queue)) return false;
             this.database.exec("BEGIN IMMEDIATE");
             try {
-                const recovery = this.workerRecovery(input.goalId);
-                if (recovery === undefined || recovery.status !== "pending"
-                    || recovery.workerId !== input.workerId || recovery.generation !== input.generation) {
-                    this.database.exec("COMMIT");
-                    return false;
-                }
-                const queue = this.queueRecord(input.goalId);
-                if (queue === undefined || queue.workerId !== input.workerId || queue.generation !== input.generation
-                    || (queue.status !== "claimed" && queue.status !== "waiting")) {
-                    throw new Error("Cancelled Goal recovery does not match an active Goal binding");
-                }
+                this.assertWorkerRecoveryBinding(recovery, true);
                 this.database.prepare(`UPDATE trigger_goal_queue SET status = 'terminal'
                     WHERE goal_id = ? AND worker_id = ? AND generation = ?`)
                     .run(input.goalId, input.workerId, input.generation);

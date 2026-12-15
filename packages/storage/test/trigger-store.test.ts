@@ -433,6 +433,42 @@ test("recordWorkerRecovery 校验活动绑定与异常退出证据，支持幂�
         );
         assert.deepEqual(store.workerRecovery("goal-recover"), created);
 
+        for (const [generation, id] of [["other-gen", "exit-other-generation"], ["gen-1", "exit-confirmed"]] as const) {
+            const event = makeLifecycle(id);
+            store.receive({ ...event, payload: { ...event.payload, processExit: { workerId: input.workerId, generation } } });
+            store.markRouted(id);
+        }
+        await assert.rejects(
+            () => store.recordWorkerRecovery(owner, { ...input, lifecycleTriggerId: "exit-other-generation" }),
+            /exit evidence does not match/,
+        );
+        const confirmed = await store.recordWorkerRecovery(owner, { ...input, lifecycleTriggerId: "exit-confirmed" });
+        assert.deepEqual(confirmed, { ...created, lifecycleTriggerId: "exit-confirmed" });
+        assert.equal(await store.settleCancelledRecovery(owner, created, async () => {
+            assert.fail("A stale recovery identity cannot settle");
+        }), false);
+
+        const finalizeEntered = Promise.withResolvers<void>();
+        const releaseFinalize = Promise.withResolvers<void>();
+        const settling = store.settleCancelledRecovery(owner, confirmed, async () => {
+            finalizeEntered.resolve();
+            await releaseFinalize.promise;
+            return true;
+        });
+        await finalizeEntered.promise;
+        const resume = assert.rejects(
+            store.requeueRecoveredGoal(owner, input.goalId, input.workerId, input.generation),
+            /no matching confirmed Worker recovery/,
+        );
+        releaseFinalize.resolve();
+        assert.equal(await settling, true);
+        await resume;
+        assert.equal(store.queueRecord(input.goalId)?.status, "terminal");
+        assert.equal(store.workerRecovery(input.goalId), undefined);
+        assert.equal(await store.settleCancelledRecovery(owner, confirmed, async () => {
+            assert.fail("Repeated settlement cannot write again");
+        }), false);
+
         store.close();
         await owner.close();
     } finally {

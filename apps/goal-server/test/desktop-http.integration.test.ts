@@ -18,7 +18,7 @@ import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { JsonFileTrajectoryStore } from "../../../packages/storage/src/index";
 import type { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
 import type { TriggerStore } from "../../../packages/storage/src/trigger-store";
-import { workTrigger } from "../../../packages/runtime/test/trigger-fixtures";
+import { cancelTrigger, workTrigger } from "../../../packages/runtime/test/trigger-fixtures";
 import { admitTrigger } from "../src/runtime/trigger-admission";
 import { WorkerScheduler } from "../src/runtime/worker-scheduler";
 import { SupervisorWorkerProcess, type WorkerProgress } from "../src/runtime/worker-process";
@@ -414,6 +414,142 @@ test("desktop starts a Spec Run and saves a corrected draft without Python on PA
         assert.equal(draft.status, 200, JSON.stringify(draft.body));
         assert.equal(draft.body.feature, "demo-valid");
         assert.equal(draft.body.content, await readFile(environment.env.SCRIPTED_MODEL_SPEC_DRAFT, "utf8"));
+    } finally {
+        await server.close();
+        await environment.cleanup();
+    }
+});
+
+test("Desktop only settles a committed Stop for an exited Worker, then allows Archive", {
+    timeout: 15_000,
+}, async t => {
+    const environment = await createHotReloadEnvironment();
+    const externalId = "recovery-fixture-owner";
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env, externalId });
+    let scheduler: WorkerScheduler | undefined;
+    const originalPump = WorkerScheduler.prototype.pump;
+    t.mock.method(WorkerScheduler.prototype, "pump", function (this: WorkerScheduler) {
+        scheduler = this;
+        return originalPump.call(this);
+    });
+    const spawn = t.mock.method(SupervisorWorkerProcess, "start", async () => {
+        throw new Error("Finalizing an existing Stop must not start a Worker");
+    });
+    try {
+        const request = createClient((await server.start(0)).origin);
+        const opened = await openProjectByDirectory(request, environment.project);
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const projectId = readString(opened.body, "projectId");
+        const projectPath = `/api/projects/${projectId}`;
+        const dataDirectory = projectDataDirectory(environment.env, projectId);
+        const fixture = scheduler as unknown as {
+            readonly options: { owner: SupervisorOwnership; triggers: TriggerStore; goals: JsonFileGoalStore };
+            readonly workers: Map<string, unknown>;
+        };
+        const { owner, triggers, goals } = fixture.options;
+        const workspace = { mode: "shared" as const, projectRoot: environment.project, executionRoot: environment.project };
+        const principal = { role: "user" as const, externalId, mayCreateGoal: true, goalIds: [] };
+        const never = { async generate() { throw new Error("The fixture must not call a model"); } };
+        const archive = (goalId: string, attempt: string) => request(`${projectPath}/api/control`, {
+            method: "POST", body: { kind: "goal_archive", intentId: `archive-${goalId}-${attempt}`, goalId, archived: true },
+        });
+        const trajectory = new JsonFileTrajectoryStore(join(dataDirectory, "goals"));
+
+        for (const state of ["historic-stop", "new-exit", "no-stop", "unreachable", "legacy-unconfirmed", "live"] as const) {
+            const goalId = state;
+            const runId = `run-${state}`;
+            const workerId = `worker-${state}`;
+            const generation = `generation-${state}`;
+            const trigger = workTrigger(`start-${state}`, "Check an isolated Run", { role: "external", externalId });
+            const accepted = await admitTrigger(owner, triggers, goals, never, trigger, principal, async (intent) => ({
+                goal: createGoal({
+                    ...currentProtocols, id: goalId, runId, intent, promptBundleVersion: 1,
+                    modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
+                    profile: { id: "default", systemPrompt: "Test", instructions: [], toolIds: [] },
+                }),
+                authorization: { workspace, toolIds: [] },
+            }));
+            assert.equal(accepted.kind, "accepted");
+            assert.equal(await triggers.claimNextGoal(owner, workerId, generation, goalId), goalId);
+            const created = (await goals.restore(goalId))!;
+            const started = transition(created.state.run, { kind: "start" });
+            assert.ok(started.ok);
+            const requestId = `stop-${state}`;
+            if (state !== "no-stop") triggers.receive(cancelTrigger(requestId, goalId, runId));
+            await goals.save({ ...created, state: { ...created.state, run: {
+                ...started.state,
+                ...(state === "no-stop" ? {} : { interruption: { requestId, status: "requested" } }),
+                ...(state === "historic-stop" ? { pendingAction: {
+                    action: { actionId: "started-action", toolId: "read_file", input: { path: "unfinished.txt" } },
+                    status: "approved", attemptsStarted: 1,
+                } } : {}),
+            } } });
+            const exitId = `exit-${state}`;
+            const exitConfirmed = state !== "unreachable" && state !== "legacy-unconfirmed";
+            triggers.receive({
+                id: exitId,
+                name: state === "unreachable" ? "Worker unreachable" : "Worker exited",
+                type: "lifecycle", source: { role: "supervisor" }, target: "supervisor",
+                payload: { action: "exited", outcome: "unexpected",
+                    ...(exitConfirmed ? { processExit: { workerId, generation } } : {}),
+                }, sentAt: new Date().toISOString(),
+            });
+            triggers.markRouted(exitId);
+            await assert.rejects(triggers.recordWorkerRecovery(owner, {
+                goalId, workerId, generation: "wrong-generation", lifecycleTriggerId: exitId,
+            }), /active Goal binding/);
+            await triggers.recordWorkerRecovery(owner, { goalId, workerId, generation, lifecycleTriggerId: exitId });
+            if (state === "live") {
+                fixture.workers.set(workerId, { workerId, generation, projectRoot: workspace.projectRoot,
+                    executionRoot: workspace.executionRoot, process: {
+                        assignedGoalId: goalId, confirmedExit: false, async detach() {}, async terminate() {}, async probe() { return 1234; },
+                    } });
+            }
+            assert.equal((await archive(goalId, "before")).body.error, "goal_not_terminal");
+        }
+
+        // Reopen the same project to exercise startup settlement over an existing on-disk checkpoint.
+        fixture.workers.delete("worker-live");
+        assert.equal((await request(projectPath, { method: "DELETE" })).status, 204);
+        await createWorkerProcessRegistration(dataDirectory, "worker-new-exit", "generation-new-exit", workspace, []);
+        await createWorkerProcessRegistration(dataDirectory, "worker-live", "generation-live", workspace, []);
+        t.mock.method(SupervisorWorkerProcess, "attach", async (options: Parameters<typeof SupervisorWorkerProcess.attach>[0]) => {
+            if (options.workerId !== "worker-live") throw new Error("Exited Worker's channel is unavailable");
+            return {
+                assignedGoalId: "live", confirmedExit: false, remoteOperationActive: true,
+                onExit() {}, setOfflineProgressHandler() {}, async replayOfflineMessages() {},
+                async detach() {}, async terminate() {}, async probe() { return 1234; },
+            } as unknown as SupervisorWorkerProcess;
+        });
+        assert.equal((await openProjectByDirectory(request, environment.project)).status, 200);
+        assert.ok(scheduler);
+        await scheduler.pump();
+        await scheduler.pump();
+
+        const triggersAfterReopen = () => (scheduler as unknown as { options: { triggers: TriggerStore } }).options.triggers;
+        for (const state of ["historic-stop", "new-exit", "no-stop", "unreachable", "legacy-unconfirmed", "live"] as const) {
+            const settled = state === "historic-stop" || state === "new-exit";
+            const path = `${projectPath}/goals/${state}`;
+            const session = readSession((await request(`${path}?view=state`)).body);
+            assert.equal(session.runStatus, settled ? "cancelled" : "running", state);
+            assert.equal((session.interruption as { status: string } | undefined)?.status,
+                settled ? "finished" : state === "no-stop" ? undefined : "requested", state);
+            if (state === "no-stop") assert.equal(session.needsRecovery, true);
+            const events = await trajectory.read({ goalId: state, runId: `run-${state}` });
+            assert.equal(events.filter(event => event.eventType === "run_cancelled").length, settled ? 1 : 0, state);
+            assert.equal(events.filter(event => event.eventType === "run_interrupted_action_unknown").length,
+                state === "historic-stop" ? 1 : 0, state);
+            const archived = await archive(state, "after");
+            assert.equal(archived.status, settled ? 200 : 409, JSON.stringify(archived.body));
+            if (settled) {
+                assert.equal(archived.body.status, "accepted");
+                assert.equal(triggersAfterReopen().routeStatus(`stop-${state}`), "routed");
+                const listed = await request(`${projectPath}/goals`);
+                assert.ok((listed.body.goals as Array<{ goalId: string; archived?: boolean }>)
+                    .some(goal => goal.goalId === state && goal.archived === true));
+            }
+        }
+        assert.equal(spawn.mock.callCount(), 0);
     } finally {
         await server.close();
         await environment.cleanup();
