@@ -17,3 +17,4 @@
 | Responses Decide 请求 | 业务工具可在同一回复中批量提出，系统控制调用独立提交。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
 | OpenAI-compatible Decide 请求 | 发出当前可见工具 Schema、`toolChoice: auto` 与允许的结束原因；省略 strict、顶层 Schema、并行及用量尾部选项。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
 | system 缓存断点 | 在最终执行 Step 请求的非空 system 前缀末尾标记单个断点。 | [模型请求准备](../README.md) | [最终请求](../src/prompt.ts) |
+| 请求上下文状态 | 请求计划携带可选的压缩与截断事实，无法判定为 `null`。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |

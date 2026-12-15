@@ -620,6 +620,68 @@ function collectRunCalls(
     return calls;
 }
 
+/**
+ * 单次模型调用在指标事实中的逐条投影。
+ *
+ * @remarks
+ * 同一 `callId` 的重复相同事实只保留一次，互相冲突的同类事实按
+ * `SessionMetricsProjectionError` 拒绝；`gap` 表示该调用只有写入失败的缺口标记。
+ * 与汇总投影共享读取、去重和身份核验规则。
+ *
+ * @example
+ * ```ts
+ * const details = projectModelCallDetails("goal-1", "run-1", records, gaps);
+ * ```
+ */
+export interface ModelCallMetricDetail {
+    /** 调用稳定标识。 */
+    readonly callId: string;
+    /** 开始事实；只有缺口或只记录结束时省略。 */
+    readonly started?: ModelCallStartedMetricRecord;
+    /** 结束事实；调用尚未收束或只有缺口时省略。 */
+    readonly finished?: ModelCallFinishedMetricRecord;
+    /** 是否记录了指标写入缺口。 */
+    readonly gap: boolean;
+}
+
+/**
+ * 按会话指标的同一去重与身份规则投影逐调用明细。
+ *
+ * @param goalId - Goal 稳定标识；事实中的身份必须与之一致。
+ * @param runId - Run 稳定标识；仅返回该 Run 的缺口标记。
+ * @param records - 持久化的调用开始与结束事实，按追加顺序传入。
+ * @param gaps - 该 Goal 的指标缺口标记，其他 Run 的缺口会被忽略。
+ * @returns 按 `callId` 首次出现顺序排列的明细。
+ * @throws SessionMetricsProjectionError 事实身份不匹配或同类事实互相冲突时抛出。
+ * @example
+ * ```ts
+ * const details = projectModelCallDetails("goal-1", "run-1", records, gaps);
+ * ```
+ */
+export function projectModelCallDetails(
+    goalId: string,
+    runId: string,
+    records: readonly ModelCallMetricRecord[],
+    gaps: readonly ModelCallMetricsGap[],
+): readonly ModelCallMetricDetail[] {
+    const calls = new Map<string, IndexedRunCall>();
+    for (const record of records) {
+        recordRunCallFact(calls, goalId, runId, record);
+    }
+    const gapIds = new Set<string>();
+    for (const gap of gaps) {
+        if (gap.goalId !== goalId || gap.runId !== runId) continue;
+        gapIds.add(gap.callId);
+        if (!calls.has(gap.callId)) calls.set(gap.callId, {});
+    }
+    return Object.freeze([...calls].map(([callId, call]) => Object.freeze({
+        callId,
+        ...(call.started === undefined ? {} : { started: call.started.record }),
+        ...(call.finished === undefined ? {} : { finished: call.finished.record }),
+        gap: gapIds.has(callId),
+    })));
+}
+
 function projectRunMetrics(
     goalId: string,
     runId: string,

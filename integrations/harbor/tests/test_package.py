@@ -18,10 +18,10 @@ from harbor.environments.base import ExecResult
 from harbor.models.agent.context import AgentContext
 from harbor.trial.errors import AgentTimeoutError
 
-from isolated import Artifact, BASE, DOCKER_HOST, PACKAGE
+from isolated import BASE, DOCKER_HOST, PACKAGE, Artifact
 from lazygoal_agent import INSTALL, USER
 from model_proxy import CANCEL, OFFLINE, relay
-from run import config_for
+from run import config_for, parse_args
 
 
 @unittest.skipUnless(os.getenv("LAZYGOAL_HEADLESS_SHA256"), "Need a trusted Linux archive checksum")
@@ -41,8 +41,8 @@ class PackagedCli(unittest.IsolatedAsyncioTestCase):
             root = Path(tmp)
             work = root / "work"
             subprocess.run(["git", "init", "-q", str(work)], check=True)
-            cfg = config_for(model, root).agents[0]
-            cfg.kwargs["workspace"] = str(work)
+            spec, _ = parse_args([])
+            cfg = config_for(model, root, spec, spec.tasks[0], root, str(work)).agents[0]
             agent = AgentFactory.create_agent_from_config(cfg, logs_dir=root / "logs")
             agent.home, agent.container, agent.image = tmp, "local-stdio", "not-docker"
             agent.artifact = self.artifact

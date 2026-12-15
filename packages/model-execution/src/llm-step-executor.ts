@@ -36,6 +36,9 @@ import {
 } from "../../context-budget/src/index";
 import {
     callModel,
+    type ModelCallContextEstimator,
+    type ModelCallContextObserver,
+    type ModelCallContextState,
     type ModelCallInput,
     recordLlmDiagnosticTrace,
     recordLlmError,
@@ -84,6 +87,8 @@ export interface LLMStepExecutorDependencies {
     readonly modelInputStore?: ModelInputStore;
     /** 可选的独立指标事实 Store；写入失败不会改变执行结果。 */
     readonly metricsRecorder?: ModelCallMetricsRecorder;
+    /** 可选的上下文估算观察通道；失败不会改变模型调用结果。 */
+    readonly contextObserver?: ModelCallContextObserver;
     /** 当前 trajectory-layered@1 调用级上下文组装器。 */
     readonly trajectoryContextAssembler?: TrajectoryModelContextAssembler;
     /** 模型能力；配置后会向 Provider 透传 maxOutputTokens。 */
@@ -136,6 +141,7 @@ export class LLMStepExecutor implements StepExecutor {
     private readonly traceSink: DiagnosticTraceSink | undefined;
     private readonly modelInputStore: ModelInputStore | undefined;
     private readonly metricsRecorder: ModelCallMetricsRecorder | undefined;
+    private readonly contextObserver: ModelCallContextObserver | undefined;
     private readonly trajectoryContextAssembler: TrajectoryModelContextAssembler | undefined;
     private readonly assertEpochCapacity: ((goal: Goal) => void) | undefined;
     /** @param dependencies - 阶段绑定或单 Adapter Decide 入口、共享 Renderer 与共享裁剪策略。 */
@@ -146,6 +152,7 @@ export class LLMStepExecutor implements StepExecutor {
         this.traceSink = dependencies.traceSink;
         this.modelInputStore = dependencies.modelInputStore;
         this.metricsRecorder = dependencies.metricsRecorder;
+        this.contextObserver = dependencies.contextObserver;
         this.assertEpochCapacity = dependencies.assertEpochCapacity;
         this.trajectoryContextAssembler = dependencies.trajectoryContextAssembler;
         if (dependencies.bindingProvider !== undefined) {
@@ -316,6 +323,8 @@ export class LLMStepExecutor implements StepExecutor {
             plan.modelContextFrame.sections.map(section => section.content),
             input.thinkHistory.map(exchange => exchange.output),
             plan.diagnosticReplacements,
+            contextEstimatorFor(binding),
+            plan.contextState,
         );
         let output: string;
         try {
@@ -372,6 +381,8 @@ export class LLMStepExecutor implements StepExecutor {
             plan.modelContextFrame.sections.map(section => section.content),
             thinkHistory.map(exchange => exchange.output),
             plan.diagnosticReplacements,
+            contextEstimatorFor(binding),
+            plan.contextState,
         );
         let classified: DecideResponseOutcome;
         try {
@@ -477,6 +488,8 @@ export class LLMStepExecutor implements StepExecutor {
         sections: readonly string[],
         stageOutputs: readonly string[],
         diagnosticReplacements: NonNullable<ModelCallInput["diagnosticReplacements"]>,
+        contextEstimator: ModelCallContextEstimator,
+        contextState: ModelCallContextState | undefined,
     ): Promise<{ readonly response: LLMResponse; readonly startedAt: number; readonly callId: string }> {
         const { goal, control } = input;
         const selection = goal.state.modelSelection;
@@ -490,6 +503,8 @@ export class LLMStepExecutor implements StepExecutor {
             ...(this.traceSink === undefined ? {} : { traceSink: this.traceSink }),
             ...(this.modelInputStore === undefined ? {} : { modelInputStore: this.modelInputStore }),
             ...(this.metricsRecorder === undefined ? {} : { metricsRecorder: this.metricsRecorder }),
+            ...(this.contextObserver === undefined ? {} : { contextObserver: this.contextObserver }),
+            contextEstimator,
             ...(input.executionStream === undefined ? {} : { executionStream: input.executionStream }),
             estimateInputTokens: (request) => {
                 const estimator = modelCapabilities?.tokenEstimator;
@@ -506,10 +521,13 @@ export class LLMStepExecutor implements StepExecutor {
                 stepIndex: goal.state.run.stepCount + 1,
                 modelId: selection.modelId,
                 conversationMessages: goal.state.messages,
+                conversationOrigins: goal.state.messages.map(message =>
+                    message.role === "user" && message.source.kind === "goal_intent" ? "task" as const : "history" as const),
                 ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
                 sections,
                 ...(stageOutputs.length === 0 ? {} : { stageOutputs }),
             },
+            ...(contextState === undefined ? {} : { contextState }),
             request: reasoningEffort === undefined ? request : { ...request, reasoningEffort },
             stage,
             ...(selection.maxOutputTokens === undefined ? {} : { maxOutputTokens: selection.maxOutputTokens }),
@@ -521,4 +539,14 @@ export class LLMStepExecutor implements StepExecutor {
 
 function traceIdentity(goal: Goal): { readonly goalId: string; readonly runId: string } {
     return { goalId: goal.id, runId: goal.state.run.id };
+}
+
+function contextEstimatorFor(binding: ModelExecutionBinding): ModelCallContextEstimator {
+    const estimator = binding.modelContextPolicy.estimator;
+    return {
+        method: binding.selection.inputEstimator.kind === "token-encoding" ? "token-encoding" : "character-v1",
+        unit: estimator.unit,
+        ...(estimator.encoding === undefined ? {} : { encoding: estimator.encoding }),
+        estimate: (input: unknown) => estimator.estimate(input),
+    };
 }

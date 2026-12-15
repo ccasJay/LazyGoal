@@ -60,8 +60,8 @@ class Artifact:
 
 
 def local_docker():
-    require(platform.system() == "Linux" and platform.machine() == "x86_64" and shutil.which("docker"),
-            "Local Linux amd64 Docker and Compose are required")
+    require(platform.system() in ("Linux", "Darwin") and shutil.which("docker"),
+            "Local Docker and Compose are required")
     require(not os.getenv("DOCKER_CONTEXT") and os.getenv("DOCKER_HOST", "") in ("", DOCKER_HOST),
             "Remote Docker is not supported")
 

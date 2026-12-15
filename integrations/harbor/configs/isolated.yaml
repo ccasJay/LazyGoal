@@ -1,6 +1,7 @@
 services:
   main:
     network_mode: none
+    platform: linux/amd64
     init: true
     security_opt:
       - no-new-privileges:true

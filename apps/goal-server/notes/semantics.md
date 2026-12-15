@@ -67,3 +67,4 @@
 
 | Chat 文本附件 | 用户提交的有界文本快照或需要复核版本的当前 Goal 文件引用；解析后写入普通用户消息，不改变工作区授权。 | [Goal Server](../README.md) | [附件受理](../src/text-attachments.ts)、[浏览器会话端口](../src/browser-session-port.ts) |
 | 单任务 Headless CLI | 单进程一条 stdin 任务，只导出脱敏的运行事实；退出码不表示题目分数。 | [Goal Server](../README.md) | [单任务执行](./overview.md#单任务执行)、[CLI](../src/headless.ts) |
+| 单任务诊断明细 | 清理前按固定文件名导出逐调用用量、请求上下文估算与工具动作；按 `callId`/`actionId` 关联并限制为安全字段，单文件失败隔离且不改变结果、轨迹与退出码。 | [Goal Server](../README.md) | [诊断导出](../src/headless-diagnostics.ts)、[模块说明](./overview.md#单任务执行) |

@@ -6,6 +6,8 @@ import { parseArgs } from "node:util";
 import { readSettingsDocument, resolveSelectionConfig } from "../../../packages/config/src/index";
 import { acceptsEndpointOverride, createDefaultProviderRegistry } from "../../../packages/llm-adapters/src/index";
 import { resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
+import { projectTrajectoryTrace, writeTrialDiagnostics } from "./headless-diagnostics";
+import type { ModelContextObservation } from "../../../packages/model-call/src/index";
 import { createRuntimeComposition, type RuntimeComposition } from "./runtime";
 
 const profile = {
@@ -119,7 +121,7 @@ function outcome(run: RunState): { status: Status; reason: string } {
 }
 
 async function execute(runtime: RuntimeComposition, task: string, model: GoalModelSelection,
-    maxSteps: number, signal: AbortSignal, output: string) {
+    maxSteps: number, signal: AbortSignal, output: string, observations: readonly ModelContextObservation[]) {
     const goalId = randomUUID();
     const launch = await runtime.launcher.launch({
         goalId, profileId: profile.id, intent: task, modelSelection: model, maxSteps,
@@ -144,13 +146,22 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
         ? { status: signal.reason as Stop, reason: signal.reason as Stop } : outcome(run);
     const metrics = await runtime.sessionMetricsService.read(goalId);
     const events = (await runtime.readWorkspaceTrajectory(ref)).committed;
-    const trace = events.map(({ sequence, occurredAt, payload }) => ({
-        sequence, occurredAt, type: payload.type,
-        ...(payload.type === "tool_started" || payload.type === "tool_finished" ? { toolId: payload.toolId } : {}),
-        ...(payload.type === "tool_finished" ? { outcome: payload.observation.kind } : {}),
-    }));
+    const trace = projectTrajectoryTrace(events);
     await writeFile(join(output, "trajectory.jsonl"), trace.map(event => JSON.stringify(event) + "\n").join(""),
         { flag: "wx", mode: 0o600 });
+    try {
+        const [records, coverage, modelInputs] = await Promise.all([
+            runtime.metricsStore.read(ref),
+            runtime.metricsStore.readCoverage(goalId),
+            runtime.readWorkspaceModelInputs(ref.goalId, ref.runId),
+        ]);
+        await writeTrialDiagnostics({
+            outputDir: output, goalId: ref.goalId, runId: ref.runId,
+            records, gaps: coverage?.gaps ?? [], modelInputs, observations, events,
+        });
+    } catch {
+        // 诊断读取或导出失败不改变既有结果、轨迹与退出码。
+    }
     return {
         ...result, ...ref, runStatus: run.status, steps: run.stepCount,
         toolCalls: trace.filter(event => event.type === "tool_started").length,
@@ -185,6 +196,7 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
     let output: string | undefined;
     let root: string | undefined;
     let runtime: RuntimeComposition | undefined;
+    const observations: ModelContextObservation[] = [];
     let result: { status: Status; reason: string } = { status: "environment_error", reason: "setup_failed" };
     const originalEnv = process.env;
     process.on("SIGINT", stop);
@@ -214,8 +226,9 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
         runtime = await createRuntimeComposition({
             cwd: workspace, dataDirectory: join(root, "data"), env: process.env,
             adapter: model.adapter, profile, ...(model.context ? { contextConfig: model.context } : {}),
+            onModelContextObservation: (observation) => { observations.push(observation); },
         });
-        const run = await execute(runtime, task, model.modelSelection, options.maxSteps, controller.signal, output);
+        const run = await execute(runtime, task, model.modelSelection, options.maxSteps, controller.signal, output, observations);
         result = Object.assign(run, {
             model: options.model, provider: model.modelSelection.provider,
             reasoningEffort: model.modelSelection.reasoningEffort ?? "provider-default",

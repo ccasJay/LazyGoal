@@ -1,11 +1,12 @@
-"""本机 Docker 单题入口。默认只校验官方评分及离线接线。"""
+"""本机 Docker 串行评测入口。默认只校验官方评分及离线接线。"""
 
-import argparse
 import asyncio
 import html
+import json
 import os
 import re
 import sys
+import tomllib
 from importlib.metadata import version
 from pathlib import Path
 from uuid import uuid4
@@ -19,41 +20,81 @@ from harbor.api.packages import task_version
 from harbor.job import Job
 from harbor.models.job.config import JobConfig
 from harbor.models.package.version_ref import format_content_hash
+from harbor.publisher.packager import Packager
 from harbor.trial.hooks import TrialHookEvent
 
-from isolated import BASE, DOCKER_HOST, PACKAGE, SHA, Artifact, LazyGoalEnvironmentError, docker, inspect_trial, local_docker, require
+from diagnostics import DIAGNOSTIC_FILES, read_diagnostic_rows
+from experiment import SWE, TB, TB_COMMIT, Experiment, Storage, parse_args, read_yaml, terminal_directory
+from isolated import (
+    BASE,
+    DOCKER_HOST,
+    SHA,
+    Artifact,
+    LazyGoalEnvironmentError,
+    docker,
+    inspect_trial,
+    local_docker,
+    require,
+)
 from lazygoal_agent import LazyGoalAgent
-from model_proxy import CANCEL, LIVE, OFFLINE
+from model_proxy import CANCEL, LIVE, OFFLINE, resolve_upstream
 
 CONTROLS = {"nop": 0, "oracle": 1}
+PINNED_CHECKOUTS = {
+    (SWE, "psf__requests-1142"): ("/testbed", "22623bd8c265b78b161542663ee980738441c307"),
+    (TB, "fix-git"): ("/app/personal-site", "d7d3e4ba9350f634d92d39ace2b471433ee57d50"),
+}
 LABELS = {"nop": "空操作", "oracle": "官方参考解", OFFLINE: "离线接线", CANCEL: "超时清理", LIVE: "正式尝试"}
 
 
-def config_for(stage: str, output: Path) -> JobConfig:
-    raw = yaml.safe_load((BASE / "configs/verified.yaml").read_text(encoding="utf-8"))
-    raw["environment"]["extra_docker_compose"] = [str(BASE / "configs/isolated.yaml")]
+def config_for(stage: str, output: Path, spec: Experiment, task: str, directory: Path,
+               workspace=None, checkout=None) -> JobConfig:
+    raw = read_yaml(BASE / "configs/verified.yaml")
+    compose = [str(BASE / "configs/isolated.yaml")]
+    if spec.dataset == TB:
+        raw["tasks"] = [{"path": str(directory / task)}]
+        compose.append(str(output / "image.yaml"))
+    else:
+        raw["datasets"] = [{"name": "swe-bench/swe-bench-verified", "ref": "2",
+                            "task_names": ["swe-bench/" + task], "n_tasks": 1, "download_dir": directory}]
+    raw["environment"]["extra_docker_compose"] = compose
     require(stage in LABELS and raw["n_samples"] == raw["n_concurrent_trials"] == 1
-            and raw["retry"]["max_retries"] == 0 and len(raw["agents"]) == len(raw["datasets"]) == 1
-            and len(raw["datasets"][0]["task_names"]) == 1 and raw["datasets"][0]["ref"] == "2"
+            and raw["retry"]["max_retries"] == 0 and len(raw["agents"]) == 1
             and not raw["environment"]["mounts"] and not raw["environment"]["kwargs"]["auto_mounting"],
-            "Expected the pinned single-trial configuration")
+            "Expected a single isolated trial")
     if stage in CONTROLS:
         raw["agents"] = [{"name": stage}]
     else:
-        raw["agents"][0]["model_name"] = stage
-        if stage == CANCEL:
-            raw["agents"][0]["kwargs"]["timeout_ms"] = 7000
+        live = stage == LIVE
+        raw["agents"][0].update(model_name=spec.model if live else stage, kwargs={
+            "workspace": workspace, "checkout": checkout,
+            "max_steps": spec.max_steps if live else 4,
+            "timeout_ms": spec.timeout * 1000 if live else (7000 if stage == CANCEL else 300000),
+            "max_requests": spec.max_requests if live else 4,
+            "max_output_tokens": spec.max_output_tokens if live else 4096,
+        })
     return JobConfig.model_validate({**raw, "job_name": stage, "jobs_dir": output, "quiet": True})
 
 
-async def resolve_task(config: JobConfig) -> str:
-    org, name = config.datasets[0].task_names[0].split("/")
-    resolved = await task_version(create_client(), organization=org, name=name, ref="2")
+async def resolve_task(spec, task, directory, output):
+    if spec.dataset == TB:
+        path = directory / task
+        definition = tomllib.loads((path / "task.toml").read_text())
+        require(definition["task"]["name"] == "terminal-bench/" + task, "Task name mismatch")
+        image = definition["environment"].get("docker_image")
+        require(image and ":" in image and "@" not in image, "Expected a tagged Terminal-Bench image")
+        tag = image.rsplit(":", 1)[1]
+        require(re.fullmatch("[a-zA-Z0-9_.-]+", tag), "Expected a tagged task image")
+        prepared = f"lazygoal-tb/{task}:{tag}"
+        override = {"services": {"main": {"image": prepared, "pull_policy": "never"}}}
+        (output / "image.yaml").write_text(yaml.safe_dump(override))
+        return "sha256:" + Packager.compute_content_hash(path)[0]
+    resolved = await task_version(create_client(), organization="swe-bench", name=task, ref="2")
     require(resolved is not None and not resolved.yanked_at, "Task revision 2 is unavailable")
     return format_content_hash(resolved.content_hash)
 
 
-def summarize(stage, result):
+def summarize(stage, result, model):
     error = result.exception_info.exception_type if result.exception_info else None
     rewards = result.verifier_result.rewards if result.verifier_result else {}
     score = (rewards or {}).get("reward") if result.reward_valid else None
@@ -61,7 +102,7 @@ def summarize(stage, result):
     if stage in CONTROLS:
         require(error is None and score == CONTROLS[stage], "Unexpected control result")
         return f"有效得分 {score:g}", None
-    require(facts.get("model") == stage, "Missing Agent evidence")
+    require(facts.get("model") == (model if stage == LIVE else stage), "Missing Agent evidence")
     if stage == OFFLINE:
         require(not error and score == 0 and facts["status"] == "completed"
                 and facts["modelRequests"] == 4 and facts["toolCalls"] == 1, "Offline probe did not settle")
@@ -75,42 +116,184 @@ def summarize(stage, result):
     return ("有效 1 分，已解决" if score else "有效 0 分，未解决"), facts
 
 
+def _cell(value):
+    return html.escape("—" if value is None else str(value))
+
+
+def _signed(value):
+    return ("+" if value > 0 else "") + str(value)
+
+
+def _state(value):
+    return "未知" if value is None else ("是" if value else "否")
+
+
+def _diagnostic_files(acceptance, stage, facts):
+    statuses = facts.get("diagnostics") if isinstance(facts, dict) else None
+    if not isinstance(statuses, dict):
+        statuses = {}
+    expected = {}
+    if isinstance(facts, dict):
+        for key in ("goalId", "runId"):
+            if isinstance(facts.get(key), str):
+                expected[key] = facts[key]
+    trial = acceptance.trial_names.get(stage)
+    agent_dir = None
+    if isinstance(trial, str):
+        candidate = acceptance.output / stage / trial / "agent"
+        if candidate.is_dir():
+            agent_dir = candidate
+    files = {}
+    for name in DIAGNOSTIC_FILES:
+        entry = statuses.get(name)
+        if isinstance(entry, dict) and entry.get("status") == "ok":
+            if agent_dir is None:
+                files[name] = ("gap", "missing", [])
+            else:
+                rows, reason = read_diagnostic_rows(agent_dir, name, expected)
+                files[name] = ("ok", None, rows) if reason is None else ("gap", reason, [])
+        elif isinstance(entry, dict) and entry.get("status") == "gap":
+            files[name] = ("gap", entry.get("reason", "invalid"), [])
+        else:
+            files[name] = ("gap", "missing", [])
+    return files
+
+
+def _model_table(rows):
+    if not rows:
+        return "<p>无模型调用记录</p>"
+    columns = ["调用", "阶段", "模型", "结果", "用量来源", "输入", "缓存输入", "输出",
+               "估算输入", "请求耗时毫秒", "解码耗时毫秒"]
+    head = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
+    body = []
+    for row in rows:
+        anomaly = (row["outcome"] != "completed" or row["gap"]
+                   or row["usageSource"] in ("estimated", "unavailable", None))
+        cells = [row["callId"], row["stage"], row["model"], row["outcome"] + ("+gap" if row["gap"] else ""),
+                 row["usageSource"], row["inputTokens"], row["cachedInputTokens"], row["outputTokens"],
+                 row["estimatedInputTokens"], row["requestDurationMs"], row["decodeDurationMs"]]
+        klass = ' class="anomaly"' if anomaly else ""
+        body.append(f'<tr{klass} data-call="{html.escape(row["callId"])}">'
+                    + "".join(f"<td>{_cell(value)}</td>" for value in cells) + "</tr>")
+    return f"<table><caption>逐调用用量（model-calls.jsonl）</caption><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+
+
+def _context_table(rows):
+    if not rows:
+        return "<p>无上下文估算记录</p>"
+    columns = ["调用", "阶段", "总数", "系统提示", "工具定义", "当前任务", "历史消息", "工具观察",
+               "其他", "消息数", "工具数", "压缩", "截断", "相邻可比增量"]
+    head = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
+    labels = [("systemPrompt", "系统提示"), ("toolDefinitions", "工具定义"),
+              ("currentTask", "当前任务"), ("historyMessages", "历史消息"),
+              ("toolObservations", "工具观察"), ("other", "其他")]
+    body = []
+    previous = None
+    for row in rows:
+        parts = row["parts"]
+        if previous is None:
+            delta = "不可比较（首个调用）"
+            klass = ' class="incomparable"'
+        elif previous["method"] != row["method"] or previous["unit"] != row["unit"]:
+            delta = "不可比较（估算方法或单位不同）"
+            klass = ' class="incomparable"'
+        elif previous["stage"] != row["stage"]:
+            delta = "不可比较（阶段不同）"
+            klass = ' class="incomparable"'
+        elif None in (previous["compaction"], previous["truncation"], row["compaction"], row["truncation"]):
+            delta = "不可比较（压缩或截断状态未知）"
+            klass = ' class="incomparable"'
+        else:
+            changes = ", ".join(
+                f"{label} {_signed(row['parts'][key] - previous['parts'][key])}" for key, label in labels
+            )
+            delta = f"总数 {_signed(row['total'] - previous['total'])}（{changes}）"
+            klass = ""
+        cells = [row["callId"], row["stage"], row["total"], parts["systemPrompt"], parts["toolDefinitions"],
+                 parts["currentTask"], parts["historyMessages"], parts["toolObservations"], parts["other"],
+                 row["messageCount"], row["toolCount"], _state(row["compaction"]), _state(row["truncation"]), delta]
+        body.append(f'<tr{klass} data-call="{html.escape(row["callId"])}">'
+                    + "".join(f"<td>{_cell(value)}</td>" for value in cells) + "</tr>")
+        previous = row
+    return f"<table><caption>上下文估算（context.jsonl）</caption><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+
+
+def _tool_table(rows):
+    if not rows:
+        return "<p>无工具动作记录</p>"
+    columns = ["动作", "工具", "结果", "错误码", "尝试", "耗时毫秒", "输入字节", "输出字节",
+               "截断", "序号范围"]
+    head = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
+    body = []
+    for row in rows:
+        anomaly = row["outcome"] != "success" or row["errorCode"] is not None
+        truncation = f"输入 {_state(row['inputTruncated'])} · 输出 {_state(row['outputTruncated'])}"
+        cells = [row["actionId"], row["toolId"], row["outcome"], row["errorCode"], row["attempts"],
+                 row["durationMs"], row["inputBytes"], row["outputBytes"], truncation,
+                 f"{row['sequenceStart']}–{row['sequenceEnd']}"]
+        klass = ' class="anomaly"' if anomaly else ""
+        body.append(f'<tr{klass} data-action="{html.escape(row["actionId"])}">'
+                    + "".join(f"<td>{_cell(value)}</td>" for value in cells) + "</tr>")
+    return f"<table><caption>工具动作（tool-calls.jsonl）</caption><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+
+
 class Acceptance:
-    def __init__(self, output: Path, artifact: Artifact, task_digest: str):
+    def __init__(self, output: Path, artifact: Artifact, task_digest: str, spec: Experiment, task: str, directory: Path):
+        self.spec = spec
+        self.task = task
+        self.directory = directory
         self.output = output
         self.artifact = artifact
         self.task_digest = task_digest
+        self.reward = None
         self.fingerprint = None
         self.containers = set()
         self.rows = []
+        self.trial_names = {}
+        self.scores = {}
 
-    async def run_stage(self, stage: str, key: str | None = None):
-        config = config_for(stage, self.output)
-        settings = config_for(OFFLINE, self.output).agents[0].kwargs
+    async def run_stage(self, stage: str, upstream=None):
+        workspace, checkout = self.fingerprint[3:] if self.fingerprint else (None, None)
+        config = config_for(stage, self.output, self.spec, self.task, self.directory, workspace, checkout)
         job = await Job.create(config)
         require(len(job) == 1, "Expected exactly one trial")
         results = []
 
         async def check(event: TrialHookEvent):
-            task = event.result.task_id
-            dataset = config.datasets[0]
-            require(event.lock.task.type == "package" and task.get_name() == dataset.task_names[0]
-                    and task.ref == self.task_digest == event.lock.task.digest
-                    and re.fullmatch("sha256:" + SHA, dataset.ref), "Task or dataset revision mismatch")
+            task_id = event.result.task_id
+            if isinstance(event.trial_name, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", event.trial_name):
+                self.trial_names[stage] = event.trial_name
+            require(event.lock.task.digest == self.task_digest, "Task digest mismatch")
+            if self.spec.dataset == TB:
+                require(event.lock.task.type == "local" and task_id.get_name() == self.task,
+                        "Terminal-Bench task mismatch")
+                dataset = TB_COMMIT
+            else:
+                dataset = config.datasets[0].ref
+                require(event.lock.task.type == "package" and task_id.get_name() == "swe-bench/" + self.task
+                        and task_id.ref == self.task_digest and re.fullmatch("sha256:" + SHA, dataset),
+                        "Task or dataset revision mismatch")
             container, image = await inspect_trial(event.trial_name + "__env")
             cwd = await docker("exec", container, "pwd", "-P")
-            require(cwd == settings["workspace"], "Unexpected image working directory")
-            checkout = await docker("exec", container, "git", "-c", f"safe.directory={cwd}", "rev-parse", "HEAD")
-            require(checkout == settings["checkout"], "Unexpected checkout")
-            identity = (dataset.ref, event.result.task_checksum, image, checkout)
+            require(re.fullmatch(r"/(?:app|workspace|testbed)(?:/[a-zA-Z0-9_.-]+)*", cwd),
+                    "Unsupported workspace outside /app, /workspace or /testbed")
+            head = await docker("exec", container, "sh", "-ec",
+                                'if test -d .git; then git -c safe.directory="$PWD" rev-parse HEAD; fi') or None
+            if self.spec.dataset == SWE:
+                require(head, "Missing Git checkout")
+            pinned = PINNED_CHECKOUTS.get((self.spec.dataset, self.task))
+            if pinned:
+                require((cwd, head) == pinned, "Unexpected checkout")
+            identity = (dataset, event.result.task_checksum, image, cwd, head)
             self.fingerprint = self.fingerprint or identity
             require(container not in self.containers and identity == self.fingerprint,
                     "Repeated task container or inconsistent inputs")
             self.containers.add(container)
             if stage == LIVE:
-                require([stage for stage, _, _ in self.rows] == ["nop", "oracle", OFFLINE, CANCEL] and key,
+                require([stage for stage, _, _ in self.rows] == ["nop", "oracle", OFFLINE, CANCEL] and upstream
+                        and upstream.model == self.spec.model,
                         "Missing prerequisite evidence or host credential")
-                LazyGoalAgent.live_grant = (container, key)
+                LazyGoalAgent.live_grant = (container, upstream)
 
         async def collect(event: TrialHookEvent):
             results.append(event.result)
@@ -123,22 +306,99 @@ class Acceptance:
             LazyGoalAgent.live_grant = None
         require(len(results) == 1 and len(self.containers) == len(self.rows) + 1,
                 "Incomplete trial or isolation evidence")
-        verdict, facts = summarize(stage, results[0])
+        result = results[0]
+        verdict, facts = summarize(stage, result, self.spec.model)
+        if result.reward_valid and result.verifier_result is not None and result.verifier_result.rewards:
+            self.scores[stage] = result.verifier_result.rewards.get("reward")
         if facts:
             require(facts["archiveSha256"] == self.artifact.digest and facts["image"] == self.fingerprint[2],
                     "Run artifact or image changed")
+        if stage == LIVE:
+            self.reward = result.verifier_result.rewards["reward"]
         self.rows.append((stage, verdict, facts))
 
+    def stage_report(self, stage: str, verdict: str, facts) -> str:
+        esc = html.escape
+        out = [f'<li data-stage="{esc(stage)}"><strong>{esc(LABELS[stage])}：{esc(verdict)}</strong>']
+        if facts:
+            usage = (facts.get("usage") or {}).get("coverage", "未知")
+            effort = facts.get("requestedEffort") or facts["reasoningEffort"]
+            details = html.escape(f"{facts['model']} · {effort} · {facts['status']} · "
+                                  f"{facts['steps']} 步 · 工具 {facts['toolCalls']} 次 · "
+                                  f"{facts['elapsedMs'] / 1000:.1f} 秒 · 用量覆盖 {usage}")
+            out.append(f"<br><small>{details}</small>")
+        else:
+            out.append("")
+        if facts:
+            out.append(f'<div class="field">CLI 终态：{esc(str(facts.get("status", "未知")))}'
+                       f'（Run {esc(str(facts.get("runStatus", "未知")))}，原因 {esc(str(facts.get("reason", "未知")))}）</div>')
+        else:
+            out.append('<div class="field">CLI 终态：不适用（对照阶段）</div>')
+        if facts and facts.get("status") == "environment_error":
+            out.append(f'<div class="field">环境异常：{esc(str(facts.get("reason", "environment_error")))}</div>')
+        else:
+            out.append('<div class="field">环境异常：无</div>')
+        if stage in self.scores:
+            score = self.scores[stage]
+            out.append(f'<div class="field">验证器得分：{esc("无有效得分" if score is None else f"{score:g}")}</div>')
+        else:
+            out.append('<div class="field">验证器得分：未运行 · 不计分</div>')
+        if facts is None:
+            out.append('<div class="field">诊断明细：不适用（对照阶段）</div></li>')
+            return "".join(out)
+        files = _diagnostic_files(self, stage, facts)
+        model_status, model_reason, model_rows = files["model-calls.jsonl"]
+        context_status, context_reason, context_rows = files["context.jsonl"]
+        tool_status, tool_reason, tool_rows = files["tool-calls.jsonl"]
+        if model_status == "ok":
+            anomalies = [f'{row["callId"]}:{row["outcome"]}' + ("+gap" if row["gap"] else "")
+                         for row in model_rows
+                         if row["outcome"] != "completed" or row["gap"]
+                         or row["usageSource"] in ("estimated", "unavailable", None)]
+            out.append(f'<div class="field">模型调用异常：{esc("；".join(anomalies) if anomalies else "无")}</div>')
+        else:
+            out.append(f'<div class="field">模型调用异常：无法判定（model-calls.jsonl 缺口：{esc(model_reason)}）</div>')
+        if tool_status == "ok":
+            anomalies = [f'{row["actionId"]}:{row["outcome"]}（序号 {row["sequenceStart"]}–{row["sequenceEnd"]}'
+                         + (f'，{row["errorCode"]}' if row["errorCode"] else "") + "）"
+                         for row in tool_rows if row["outcome"] != "success" or row["errorCode"] is not None]
+            out.append(f'<div class="field">工具错误：{esc("；".join(anomalies) if anomalies else "无")}</div>')
+        else:
+            out.append(f'<div class="field">工具错误：无法判定（tool-calls.jsonl 缺口：{esc(tool_reason)}）</div>')
+        if model_status != "ok":
+            out.append(f'<div class="gap">逐调用用量明细（model-calls.jsonl）：缺口（{esc(model_reason)}），不视为无调用</div>')
+        else:
+            usage = facts.get("usage")
+            bits = [f"调用 {len(model_rows)} 次"]
+            if isinstance(usage, dict):
+                bits.extend([
+                    f"用量覆盖 {usage.get('coverage')}", f"实报调用 {usage.get('reportedCalls')}",
+                    f"缺失调用 {usage.get('missingCalls')}", f"输入 {usage.get('inputTokens')}",
+                    f"缓存输入 {usage.get('cachedInputTokens')}", f"输出 {usage.get('outputTokens')}",
+                    f"缓存样本 {usage.get('cacheMeasuredCalls')}",
+                ])
+            out.append(f'<div class="field">逐调用用量：{esc(" · ".join(bits))}</div>')
+            out.append(_model_table(model_rows))
+        if context_status != "ok":
+            out.append(f'<div class="gap">上下文估算明细（context.jsonl）：缺口（{esc(context_reason)}），不视为无增长</div>')
+        else:
+            out.append(f'<div class="field">上下文估算：调用 {len(context_rows)} 次</div>')
+            out.append(_context_table(context_rows))
+        if tool_status != "ok":
+            out.append(f'<div class="gap">工具执行明细（tool-calls.jsonl）：缺口（{esc(tool_reason)}），不视为无工具调用</div>')
+        else:
+            durations = [row["durationMs"] for row in tool_rows if row["durationMs"] is not None]
+            unknown = sum(1 for row in tool_rows if row["durationMs"] is None)
+            summary = f"工具动作 {len(tool_rows)} 次 · 已知耗时合计 {sum(durations)} 毫秒"
+            if unknown:
+                summary += f"（{unknown} 次耗时未知）"
+            out.append(f'<div class="field">工具执行：{esc(summary)}</div>')
+            out.append(_tool_table(tool_rows))
+        out.append("</li>")
+        return "".join(out)
+
     def report(self, live: bool):
-        rows = []
-        for stage, verdict, facts in self.rows:
-            details = ""
-            if facts:
-                usage = (facts.get("usage") or {}).get("coverage", "未知")
-                details = html.escape(f"{facts['model']} · {facts['reasoningEffort']} · {facts['status']} · "
-                                      f"{facts['steps']} 步 · 工具 {facts['toolCalls']} 次 · "
-                                      f"{facts['elapsedMs'] / 1000:.1f} 秒 · 用量覆盖 {usage}")
-            rows.append(f"<li>{LABELS[stage]}：{html.escape(verdict)}<br><small>{details}</small></li>")
+        rows = [self.stage_report(stage, verdict, facts) for stage, verdict, facts in self.rows]
         if not live or all(stage != LIVE for stage, _, _ in self.rows):
             rows.append("<li>正式尝试：未运行 · 不计分</li>")
         metadata = [f"Harbor {version('harbor')}", "LazyGoal " + self.artifact.manifest["commit"],
@@ -148,45 +408,66 @@ class Acceptance:
         page = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width,initial-scale=1">'
                 '<title>LazyGoal · Harbor 单题验收</title>'
-                '<style>body{font:16px/1.6 system-ui;max-width:52rem;margin:5% auto;padding:0 1rem;color:#20333f}'
-                'li{padding:.65rem 0;border-bottom:1px solid #eee}small{color:#536476;overflow-wrap:anywhere}</style>'
-                '<h1>LazyGoal · Harbor 单题验收</h1><p>SWE-bench Verified @2 · psf__requests-1142 @2</p><ol>'
+                '<style>body{font:16px/1.6 system-ui;max-width:72rem;margin:5% auto;padding:0 1rem;color:#20333f}'
+                'li{padding:.65rem 0;border-bottom:1px solid #eee}small{color:#536476;overflow-wrap:anywhere}'
+                '.field{margin:.25rem 0;overflow-wrap:anywhere}.gap{color:#8a2c2c;margin:.25rem 0}'
+                'table{border-collapse:collapse;margin:.5rem 0;max-width:100%}'
+                'caption{text-align:left;font-weight:600;padding:.2rem 0}'
+                'th,td{border:1px solid #d8dee4;padding:.2rem .4rem;font-size:.82rem;overflow-wrap:anywhere}'
+                'tr.anomaly{background:#fff4e5}tr.incomparable{color:#6b7280}</style>'
+                '<h1>LazyGoal · Harbor 单题验收</h1>'
+                f'<p>{html.escape(self.spec.dataset)} · {html.escape(self.task)}</p><ol>'
                 + "".join(rows) + "</ol><small>" + "<br>".join(map(html.escape, metadata)) + "</small></html>")
         (self.output / "report.html").write_text(page, encoding="utf-8")
 
 
-async def main(live: bool):
-    # 模型凭据只在宿主进程中有效，不参与 Docker 或 Harbor 配置以及 CLI 子进程的环境继承。
-    key = os.environ.pop("OPENCODE_GO_API_KEY", None)
+async def main(spec: Experiment, live: bool):
+    upstream = resolve_upstream(spec) if live else None
+    os.environ.pop("OPENCODE_GO_API_KEY", None)
     local_docker()
     os.environ["DOCKER_HOST"] = DOCKER_HOST
-    require(await docker("version", "--format", "{{.Server.Os}}/{{.Server.Arch}}") == "linux/amd64",
-            "Local Linux amd64 Docker engine required")
+    os.environ["DOCKER_DEFAULT_PLATFORM"] = "linux/amd64"
+    require(await docker("version", "--format", "{{.Server.Os}}/{{.Server.Arch}}") in ("linux/amd64", "linux/arm64"),
+            "Local Linux Docker engine required")
     await docker("compose", "version")
-    artifact = Artifact.load(PACKAGE, os.getenv("LAZYGOAL_HEADLESS_SHA256", ""))
-    require(not live or key, "Missing host model credential")
-    output = Path.home() / ".local/state/lazygoal-harbor" / uuid4().hex
+    storage = Storage.load()
+    directory = (terminal_directory(storage, spec.tasks) if spec.dataset == TB
+                 else storage.cache() / "datasets/swe-bench-verified")
+    artifact = Artifact.load(*storage.artifact())
+    output = storage.reports() / uuid4().hex
     require(not output.resolve().is_relative_to(BASE.parents[1]), "Reports must stay outside the repository")
-    digest = await resolve_task(config_for(OFFLINE, output))
     output.mkdir(parents=True, mode=0o700)
-    acceptance = Acceptance(output, artifact, digest)
-    print(f"HTML: {output / 'report.html'}", flush=True)
-    for stage in [*CONTROLS, OFFLINE, CANCEL] + ([LIVE] if live else []):
+    (output / "experiment.json").write_text(spec.model_dump_json(indent=2))
+    print("Results:", output, flush=True)
+    summary = {}
+    for task in spec.tasks:
+        folder = output / task
+        folder.mkdir()
         try:
-            await acceptance.run_stage(stage, key if stage == LIVE else None)
+            digest = await resolve_task(spec, task, directory, folder)
+            acceptance = Acceptance(folder, artifact, digest, spec, task, directory)
+            for stage in [*CONTROLS, OFFLINE, CANCEL] + ([LIVE] if live else []):
+                print(task, stage, flush=True)
+                try:
+                    await acceptance.run_stage(stage, upstream if stage == LIVE else None)
+                except Exception as exc:
+                    acceptance.rows.append((stage, f"未通过（{type(exc).__name__}），不计分", None))
+                    raise
+                finally:
+                    acceptance.report(live)
+            summary[task] = {"status": "scored" if live else "controls_passed",
+                             "reward": acceptance.reward if live else None}
         except Exception as exc:
-            acceptance.rows.append((stage, f"未通过（{type(exc).__name__}），不计分", None))
-            raise
-        finally:
-            acceptance.report(live)
+            label = str(exc) if isinstance(exc, LazyGoalEnvironmentError) else type(exc).__name__
+            print(task, "stopped:", label, file=sys.stderr)
+            summary[task] = {"status": "unscored", "reward": None, "error": label}
+        (output / "summary.json").write_text(json.dumps(summary, indent=2))
+    require(all(row["status"] != "unscored" for row in summary.values()), "Some trials could not be scored")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="LazyGoal / Harbor single-task acceptance", allow_abbrev=False)
-    parser.add_argument("--live", action="store_true", help="Allow one hy4-flash trial after all controls pass")
     try:
-        asyncio.run(main(parser.parse_args().live))
+        asyncio.run(main(*parse_args()))
     except Exception as exc:
-        # 第三方异常可能包含模型载荷和凭据，输出受控诊断。
         label = str(exc) if isinstance(exc, LazyGoalEnvironmentError) else type(exc).__name__
-        sys.exit("Stopped without a score: " + label)
+        sys.exit("Stopped: " + label)

@@ -9,8 +9,14 @@
 export { callModel } from "./model-call";
 export type {
     ModelCallContext,
+    ModelCallContextEstimator,
+    ModelCallContextObserver,
+    ModelCallContextState,
+    ModelCallConversationOrigin,
     ModelCallDependencies,
     ModelCallInput,
+    ModelContextObservation,
+    ModelContextObservationParts,
 } from "./model-call";
 
 export {

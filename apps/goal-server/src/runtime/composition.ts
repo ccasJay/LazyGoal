@@ -64,6 +64,7 @@ import {
 } from "../../../../packages/storage/src/index";
 import { SessionMetricsService } from "../../../../packages/session-metrics/src/index";
 import { createAgentExecutor } from "../../../../packages/agent/src/index";
+import type { ModelCallContextObserver } from "../../../../packages/model-call/src/index";
 import {
     createDefaultModelContextBudgetPolicy,
     createModelContextBudgetPolicy,
@@ -448,6 +449,8 @@ export interface RuntimeCompositionOptions {
         readonly runId: string;
         readonly callId: string;
     }) => void;
+    /** 每次实际模型请求交给适配器前观察上下文估算；回调失败不影响调用与恢复。 */
+    readonly onModelContextObservation?: ModelCallContextObserver;
     readonly adapterFactory?: (
         selection: GoalModelSelection,
         stage: "think" | "decide",
@@ -1486,6 +1489,9 @@ async function assembleRuntimeComposition(
             traceSink,
             modelInputStore,
             metricsRecorder,
+            ...(options.onModelContextObservation === undefined
+                ? {}
+                : { contextObserver: options.onModelContextObservation }),
             trajectoryContextAssembler,
             ...(modelCapabilities === undefined ? {} : { modelCapabilities }),
             assertEpochCapacity: (goal) => {

@@ -10,7 +10,7 @@
 
 `model_started` 公开调用阶段（decide、think）与调用身份，供观察者区分下一步选择与显式分析；阶段不是工作流 Stage。
 
-`generate` 路径发布一次 `model_started`、整块内容与 `model_completed`；`stream` 路径逐事件映射到同一可见性分类，必须收到唯一 `completed` 响应。结构化 JSON 的整块与增量均只进入诊断流。公开正文增量携带块内起始位置，按已发布的未截断正文长度累计；失败或取消时为已开启但未完成的公开正文块逐块发布 `model_block_invalidated`，使源头可确定地释放临时正文。指标失败与诊断失败被隔离，不改变调用结果；取消在 Adapter 调用前、调用期间与流消费中均生效，并抛出 `ExecutionAbortedError`。
+`generate` 路径发布一次 `model_started`、整块内容与 `model_completed`；`stream` 路径逐事件映射到同一可见性分类，必须收到唯一 `completed` 响应。结构化 JSON 的整块与增量均只进入诊断流。公开正文增量携带块内起始位置，按已发布的未截断正文长度累计；失败或取消时为已开启但未完成的公开正文块逐块发布 `model_block_invalidated`，使源头可确定地释放临时正文。若调用方提供 `contextObserver` 与 `contextEstimator`，在 `call_started` 之后、Adapter 调用之前对最终可见请求做一次上下文估算回调：按系统提示、工具定义、当前任务、历史消息、工具观察与其他互斥计量，同时记录消息/工具数量与压缩截断状态；来源歧义或无法归属的消息计入其他，缺失状态为 `null`，只输出数值与枚举。计量或回调失败被隔离，不修改请求与响应。指标失败与诊断失败被隔离，不改变调用结果；取消在 Adapter 调用前、调用期间与流消费中均生效，并抛出 `ExecutionAbortedError`。
 
 ## 记录与来源
 
