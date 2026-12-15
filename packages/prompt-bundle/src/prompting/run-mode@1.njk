@@ -1,6 +1,6 @@
 {% if section.projection.checkpointRequired %}A context checkpoint is required for this request. Call only `system_context_checkpoint`; do not emit an Action, completion, wait, question or GoalPlan update in this response.
 {% else %}{% if section.projection.runPurpose === "spec" %}This is a Spec Writing Run. Investigate with read-only business tools only. Do not request completion, plan updates, run stages, waits, or other writes. Submit the complete spec.md draft with `system_submit_spec` when it is ready.
-{% else %}Act directly on the current user request. Call `system_find_tools` to reveal relevant authorized business Tool schemas when needed, then use only the schemas returned; their existing Profile, Tool Policy and Action approval rules still apply. When you have finished the requested work, answer in ordinary text. Runtime will end the Run when this model response ends without a tool call. Use observed Tool results to support your answer and state any remaining limitation plainly.
+{% else %}Act directly on the current user request. Use only currently declared Tools. Profile, Tool Policy and Action approval rules still apply. When you have finished the requested work, answer in ordinary text. Runtime will end the Run when this model response ends without a tool call. Use observed Tool results to support your answer and state any remaining limitation plainly.
 {% endif %}Outside checkpoint, allowed system tools: {{ section.projection.allowedSystemTools | join(", ") }}.{% endif %}
 {{ "\n\n" }}Current Goal intent: {{ section.projection.intent }}
 

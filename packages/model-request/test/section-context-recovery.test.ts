@@ -208,6 +208,31 @@ async function build(
     );
 }
 
+test("authorized tool counts invalidate a retained section even when no schema is exposed", async () => {
+    const initial = await build(createRunningGoal(), []);
+    const section = initial.modelContextFrame.sections.find(item => item.sectionId === "authorized_tools");
+    assert.ok(section);
+    assert.match(section.content, /0 exposed of 1 authorized/);
+    assert.match(section.content, /system_find_tools/);
+    assert.doesNotMatch(section.content, /read_file|inputSchema/);
+    const goal = createRunningGoal({ boundary: 1 });
+    const events = [frameFor(goal, 1, "decide", [section])];
+    const repeated = await build(goal, events);
+    assert.ok(!repeated.modelContextFrame.sections.some(item => item.sectionId === section.sectionId));
+    assert.ok(repeated.request.messages.some(message => readModelMessageText(message) === section.content));
+
+    const narrowed = await buildStepRequest(
+        goal, [], renderer, compactor, undefined, createEmptyWorkingMemory(),
+        new TrajectoryModelContextAssembler({ trajectoryStore: new MemoryTrajectoryStore(events), policy }),
+    );
+    const update = narrowed.modelContextFrame.sections.find(item => item.sectionId === section.sectionId);
+    assert.ok(update);
+    assert.match(update.content, /operation: replace/);
+    assert.match(update.content, /0 exposed of 0 authorized/);
+    assert.doesNotMatch(update.content, /system_find_tools/);
+    assert.ok(!narrowed.request.messages.some(message => readModelMessageText(message).includes("0 exposed of 1 authorized")));
+});
+
 test("Decide 與 Think 分别从本阶段已提交 frame 恢复，不共享比较基线", async () => {
     const priorGoal = createRunningGoal({ plan: createPlan("旧计划", 1) });
     const goal = createRunningGoal({ plan: createPlan("当前计划", 2), boundary: 2 });

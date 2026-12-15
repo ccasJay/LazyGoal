@@ -1,18 +1,29 @@
-{% for tool in section.projection %}{% if tool.id == "search_code" %}
+{% set tools = section.projection.exposedTools %}
+{% if section.projection.authorizedCount is defined %}
+Business tools: {{ tools | length }} exposed of {{ section.projection.authorizedCount }} authorized.
+{% if section.projection.authorizedCount > (tools | length) %}
+If a needed capability is missing, call `system_find_tools` once with a focused query before concluding it is unavailable. Discovery reveals matching schemas for the next decision; it does not grant permission.
+{% endif %}
+{% else %}
+Business tools exposed to Decide (reference only): {{ tools | length }}.
+{% endif %}
+{% for tool in tools %}{% if tool.id == "search_code" %}
 Use search_code with a literal query and an optional directory path to search source or documents. An empty result does not rule out matches in excluded or unscanned files. If truncated, check partialReasons. Narrow the directory for scan limits, not for file_too_large.
-{% for reader in section.projection %}{% if reader.id == "read_file" %}
+{% for reader in tools %}{% if reader.id == "read_file" %}
 For file_too_large, use read_file with startLine and endLine on known, authorized candidates.
 {% endif %}{% endfor %}
 {% endif %}{% if tool.id == "find_files" %}
 Use find_files for file names and paths, not their contents.
 {% endif %}{% endfor %}
-Authorized business Tool definitions (only these business Tool IDs may be requested; system tools are declared separately for this request):
-{{ section.projection | stableJson }}
-{% for tool in section.projection %}{% if tool.id == "execute_program" %}
+{% if tools | length %}
+Exposed business Tool definitions (only these business Tool IDs may be requested; system tools are declared separately for this request):
+{{ tools | stableJson }}
+{% endif %}
+{% for tool in tools %}{% if tool.id == "execute_program" %}
 Use execute_program({code}) for filtering, aggregation, or conditional processing once all required inner business Tools are declared. Use a direct Tool for one simple operation or when each result needs separate reasoning. A program does not grant permissions to its inner Tools.
 Program code is an async function body in an isolated JavaScript sandbox without require, process, fs, or direct workspace access. Call only currently declared business Tools via tools[toolId](input) and inspect {observation, sourceReferences}. Do not shadow the provided tools object. Check observation.kind before using any result, and report failed paths rather than guessing their contents.
 For a finite read-only audit, return concise {rows, unresolved}, not full files or raw observations. For source references, return the exact {path, line, text} from the observed result. Resolve named gaps without rerunning the entire search. Keep JSON-safe output below 64 KiB, normally a few kilobytes.
-{% for child in section.projection %}{% if child.id == "read_file" %}
+{% for child in tools %}{% if child.id == "read_file" %}
 When calling the declared read_file from a program, a successful result has observation.output.text, startLine, endLine, and eof. Lines are 1-based; a truncated response does not contain the whole file.
 {% endif %}{% if child.id == "search_code" %}
 A successful call to the declared search_code returns observation.output.matches with workspace-relative paths and 1-based lines. If observation.output.truncated, include observation.output.partialReasons in unresolved findings.

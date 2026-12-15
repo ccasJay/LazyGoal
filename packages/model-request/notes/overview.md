@@ -6,7 +6,7 @@
 
 ## 单轮请求
 
-[`buildStepRequest`](../src/prompt.ts) 在一次调用内完成：按 `exposedToolIds` 与授权目录交集筛选可见工具；投影 [模型视图](../../model-view/README.md)；按 [上下文预算](../../context-budget/README.md) 的 Conversation 裁剪或分层组装组装固定输入；渲染固定 system、动态 section 与 Working Context；并返回 `{ request, bundle, toolDeclarations, modelContextFrame, contextState }`；`contextState` 标注本次组装观察到的压缩与截断事实，无法判定时写 `null`，不从请求内容反推。请求契约与 `toolDeclarations` 由同一组可见工具与请求阶段生成，确保解析端与请求端一致。阶段声明额外绑定本次 Goal 快照中的当前阶段，由该请求独有的声明闭包解码；strict 与 prompt_only 使用同一组工具参数契约，模型不回填身份或版本。
+[`buildStepRequest`](../src/prompt.ts) 在一次调用内完成：以 Runtime 按当前 Run 模式筛出的有效授权目录为准，按 `exposedToolIds` 取交集筛选可见工具，其余工具仅计数；投影 [模型视图](../../model-view/README.md)；按 [上下文预算](../../context-budget/README.md) 的 Conversation 裁剪或分层组装组装固定输入；渲染固定 system、动态 section 与 Working Context；并返回 `{ request, bundle, toolDeclarations, modelContextFrame, contextState }`；`contextState` 标注本次组装观察到的压缩与截断事实，无法判定时写 `null`，不从请求内容反推。请求契约与 `toolDeclarations` 由同一组可见工具与请求阶段生成，确保解析端与请求端一致。阶段声明额外绑定本次 Goal 快照中的当前阶段，由该请求独有的声明闭包解码；strict 与 prompt_only 使用同一组工具参数契约，模型不回填身份或版本。
 
 `createStageMessages` 生成带 `source` 标记的临时阶段消息：Think 历史、Think 目标、工具发现结果与 Runtime 反馈；反馈始终移动到请求末尾，且不进入真实 Conversation。
 
@@ -22,7 +22,7 @@ Decide 挂载工具时沿用同一组授权声明和参数 Schema；常规 OpenA
 
 ## Section 更新计划
 
-[`planDynamicSectionUpdates`](../src/dynamic-section-diff.ts) 只比较各 Section 的规范化 JSON 投影：接收当前渲染结果与已由 Runtime 按 Goal/Run、阶段、Epoch、Conversation 起点和 Snapshot 边界筛选的 frame。未变化 Section 沿用已提交消息，变化 Section 产出完整替换或失效 tombstone，并同步生成可持久化 frame 记录。投影或身份违反注册契约时抛 `DYNAMIC_SECTION_DIFF_INVALID`，请求不得继续发送；本包不读取恢复真源，也不把计划当作已提交事实。
+[`planDynamicSectionUpdates`](../src/dynamic-section-diff.ts) 只比较各 Section 的规范化 JSON 投影：接收当前渲染结果与已由 Runtime 按 Goal/Run、阶段、Epoch、Conversation 起点和 Snapshot 边界筛选的 frame。Decide 的工具投影同时包含授权总数和已暴露定义，任一变化都会替换旧提示。未变化 Section 沿用已提交消息，变化 Section 产出完整替换或失效 tombstone，并同步生成可持久化 frame 记录。投影或身份违反注册契约时抛 `DYNAMIC_SECTION_DIFF_INVALID`，请求不得继续发送；本包不读取恢复真源，也不把计划当作已提交事实。
 
 ## 请求检查
 

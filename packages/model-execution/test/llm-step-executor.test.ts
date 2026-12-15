@@ -272,10 +272,7 @@ test("LLMStepExecutor 只调用一次 Adapter 并返回解析后的 AgentDecisio
     assert.match(systemContent, /Profile Instructions:\n1\. 检查当前上下文/);
     assert.match(systemContent, /For an action or control operation, call exactly one declared Tool/);
     const dynamicContent = adapter.requests[0]?.messages.slice(3, -1).map(readModelMessageText).join("\n") ?? "";
-    assert.match(
-        dynamicContent,
-        /Authorized business Tool definitions \(only these business Tool IDs may be requested; system tools are declared separately for this request\):\n\[\]/,
-    );
+    assert.match(dynamicContent, /0 exposed of 0 authorized/);
     assert.match(dynamicContent, /Dynamic section: goal_plan/);
     const workingContext = JSON.parse(
         readModelMessageText(adapter.requests[0]!.messages.at(-1)!),
