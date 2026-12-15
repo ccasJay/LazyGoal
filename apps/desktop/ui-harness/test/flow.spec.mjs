@@ -68,39 +68,90 @@ async function composerBottomSpacing() {
 }
 
 async function checkChatSplitRelease() {
-  const separator = '[role="separator"][aria-label="Resize Chat"]';
-  await ui.waitForDisplayed(separator);
+  const split = '.dock-split-resize[role="separator"]';
+  await ui.waitForDisplayed(split);
   const read = () => browser.execute(selector => {
     const element = document.querySelector(selector);
-    if (!element) return null;
     const bounds = element.getBoundingClientRect();
-    const chat = document.getElementById(element.getAttribute("aria-controls").split(" ")[0]);
+    const body = element.parentElement.getBoundingClientRect();
+    const panelWidth = name => document.querySelector(`[data-dock-slot="${name}"]`).getBoundingClientRect().width;
     return {
       x: Math.round(bounds.x + bounds.width / 2), y: Math.round(bounds.y + bounds.height / 2),
-      left: element.parentElement.getBoundingClientRect().left,
+      left: body.left, right: body.right,
       width: Number(element.getAttribute("aria-valuenow")),
       min: Number(element.getAttribute("aria-valuemin")), max: Number(element.getAttribute("aria-valuemax")),
-      chatWidth: chat.getBoundingClientRect().width, settling: element.getAttribute("aria-disabled") === "true",
+      chat: panelWidth("chat"), stage: panelWidth("stage"), workspace: panelWidth("workspace"), tree: panelWidth("tree"),
+      focus: document.querySelector(".docked-app").getAttribute("data-focus-region"),
     };
-  }, separator);
-  async function dragAndWait(start, x, expected) {
-    const move = x => ({ type: "pointerMove", origin: "viewport", duration: 0, x: Math.round(x), y: start.y });
-    await browser.performActions([{ type: "pointer", id: "chat-split", parameters: { pointerType: "mouse" },
-      actions: [move(start.x), { type: "pointerDown", button: 0 }, move(x), { type: "pointerUp", button: 0 }] }]);
+  }, split);
+  const pointer = (...actions) => browser.performActions([
+    { type: "pointer", id: "chat-split", parameters: { pointerType: "mouse" }, actions },
+  ]);
+  const move = (x, y) => ({ type: "pointerMove", origin: "viewport", duration: 0, x: Math.round(x), y });
+  const begin = (start, endX) => pointer(move(start.x, start.y), { type: "pointerDown", button: 0 }, move(endX, start.y));
+  async function release() {
+    await pointer({ type: "pointerUp", button: 0 });
     await browser.releaseActions();
-    await browser.waitUntil(async () => {
-      const split = await read();
-      return split !== null && !split.settling && Math.abs(split.chatWidth - expected) < 1;
-    }, { timeout: 5_000, timeoutMsg: `Released Chat split did not settle at ${expected}px` });
-    return read();
   }
+  async function waitForLayout(check, description) {
+    let actual;
+    await browser.waitUntil(async () => {
+      actual = await read();
+      return check(actual);
+    }, { timeout: 5_000, timeoutMsg: description });
+    return actual;
+  }
+  const near = (a, b) => Math.abs(a - b) < 1;
+  const sameSides = (before, after) => near(before.workspace, after.workspace) && near(before.tree, after.tree);
   const initial = await read();
   const middle = Math.round((initial.min + initial.max) / 2);
   assert.ok(middle > initial.min + 1, "the fixture needs room to resize Chat");
-  const normal = await dragAndWait(initial, initial.x + middle - initial.width, middle);
-  const minPosition = normal.x + normal.min - normal.width;
-  const clamped = await dragAndWait(normal, (normal.left + minPosition) / 2, normal.min);
-  await dragAndWait(clamped, clamped.x + initial.width - clamped.width, initial.width);
+  try {
+    await begin(initial, initial.x + middle - initial.width);
+    await release();
+    const normal = await waitForLayout(state => near(state.chat, middle), "ordinary release must keep the new width");
+    const outsideLeft = (normal.left + normal.x + normal.min - normal.width) / 2;
+    await begin(normal, outsideLeft);
+    await waitForLayout(state => near(state.chat, state.min) && sameSides(initial, state) && state.focus === null,
+      "left overshoot must not squeeze the side panels or Chat");
+    await release();
+    const clamped = await waitForLayout(state => near(state.chat, state.min) && state.focus === null,
+      "release before the edge must keep the minimum legal width");
+
+    await begin(clamped, clamped.left + 2);
+    await waitForLayout(state => near(state.chat, state.min) && sameSides(initial, state) && state.focus === null,
+      "the held pointer at the left edge must not focus Main yet");
+    await release();
+    const focusedMain = await waitForLayout(state => state.focus === "main", "release at the left edge must focus Main");
+    await begin(focusedMain, focusedMain.left + 200);
+    assert.equal((await read()).focus, "main", "reverse drag must not reveal squeezed panels");
+    await release();
+    const restored = await waitForLayout(state => state.focus === null && near(state.chat, clamped.chat) && sameSides(initial, state),
+      "reverse release must restore the original split");
+
+    await begin(restored, restored.right - 2);
+    await waitForLayout(state => near(state.chat, state.max) && near(state.stage, 400) && sameSides(initial, state) && state.focus === null,
+      "the held pointer at the right edge must keep Main and the side panels readable");
+    await browser.keys("Escape");
+    await release();
+    await waitForLayout(state => state.focus === null && near(state.chat, restored.chat),
+      "cancelled drag must restore its starting width without entering focus");
+
+    await begin(restored, restored.right - 2);
+    await release();
+    const focusedChat = await waitForLayout(state => state.focus === "chat", "release at the right edge must focus Chat");
+    await begin(focusedChat, focusedChat.right - 200);
+    assert.equal((await read()).focus, "chat");
+    await release();
+    const splitAgain = await waitForLayout(state => state.focus === null && near(state.chat, restored.chat) && sameSides(initial, state),
+      "Chat restores the same widths as Main");
+
+    await begin(splitAgain, splitAgain.x + initial.width - splitAgain.width);
+    await release();
+    await waitForLayout(state => near(state.chat, initial.chat), "the original test layout must be restored");
+  } finally {
+    await browser.releaseActions();
+  }
 }
 
 async function checkFileSearchTheme(code) {

@@ -192,4 +192,3 @@
 .dock-split-resize { position: absolute; inset-block: 0; transform: translateX(-50%); }
 .dock-split-resize[data-edge="start"] { transform: none; }
 .dock-split-resize[data-edge="end"] { transform: translateX(-100%); }
-.docked-body[data-split-preview] > [inert] { pointer-events: none; }
