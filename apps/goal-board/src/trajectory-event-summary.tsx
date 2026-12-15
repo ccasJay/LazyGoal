@@ -1,10 +1,11 @@
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "./components/ui/collapsible";
 import React from "react";
-import type {
-  BrowserTrajectoryDetail,
-  BrowserModelRepairAttemptStartedPayload,
-  BrowserModelRepairFeedbackRecordedPayload,
-  BrowserExecutionErrorPayload,
+import {
+  isRecord,
+  type BrowserTrajectoryDetail,
+  type BrowserModelRepairAttemptStartedPayload,
+  type BrowserModelRepairFeedbackRecordedPayload,
+  type BrowserExecutionErrorPayload,
 } from "../../../packages/web-contracts/src/index";
 import { AssistantMarkdown } from "./components/AssistantMarkdown";
 import { ReadOnlySnippet } from "./components/ReadOnlySnippet";
@@ -12,6 +13,31 @@ import { ReadOnlySnippet } from "./components/ReadOnlySnippet";
 export function EventSummary({ event }: { event: BrowserTrajectoryDetail["event"] }) {
   const payload = event.payload;
   const payloadRecord = payload as Readonly<Record<string, unknown>>;
+  if (payload.type === "model_response_received") {
+    const message = payload.message;
+    if (!isRecord(message)) return null;
+    if (!Array.isArray(message.blocks)) return <>
+      {typeof message.content === "string" && message.content && <ReadOnlySnippet label="Response" text={message.content} />}
+      {Array.isArray(message.toolCalls) && <ReadOnlySnippet label="Tool calls"
+        text={JSON.stringify(message.toolCalls, null, 2)} syntaxPath="calls.json" />}
+    </>;
+    return <>{message.blocks.map((block, index) => {
+      if (!isRecord(block)) return null;
+      if (block.type === "reasoning" && typeof block.text === "string") return <Collapsible key={index} defaultOpen>
+        <CollapsibleTrigger className="tr-feedback-summary-trigger">Thinking</CollapsibleTrigger>
+        <CollapsibleContent className="markdown-body" data-selection-content tabIndex={-1}>
+          <AssistantMarkdown content={block.text} />
+        </CollapsibleContent>
+      </Collapsible>;
+      if (block.type === "text" && typeof block.text === "string") {
+        return <ReadOnlySnippet key={index} label="Response" text={block.text} />;
+      }
+      if (block.type === "tool_call" && typeof block.toolId === "string" && typeof block.argumentsJson === "string") {
+        return <ReadOnlySnippet key={index} label={block.toolId} text={block.argumentsJson} syntaxPath="arguments.json" />;
+      }
+      return null;
+    })}</>;
+  }
   if (payload.type === "think_requested" || payload.type === "think_completed") {
     return <section className="markdown-body" data-selection-content tabIndex={-1} aria-label="Think analysis">
       <h4>Think goal</h4><p>{String(payloadRecord.goal)}</p>

@@ -112,7 +112,7 @@ export type AnthropicContinuationBlock =
     | { readonly type: "tool_use"; readonly id: string; readonly name: string; readonly input: Record<string, unknown> };
 
 /**
- * Responses API 可回放的输出项。公开 summary 按原样保留，加密推理保持不透明，函数调用以 call_id 与结果配对。
+ * Responses API 可回放的输出项。summary 与可选 reasoning_text 按原样保留，能否展示由连接决定；加密推理保持不透明，函数调用以 call_id 与结果配对。
  *
  * @example
  * ```ts
@@ -128,6 +128,7 @@ export type OpenAIResponsesItem =
         readonly type: "reasoning";
         readonly id: string;
         readonly summary: readonly { readonly type: "summary_text"; readonly text: string }[];
+        readonly content?: readonly { readonly type: "reasoning_text"; readonly text: string }[] | null;
         readonly encrypted_content?: string | null;
     };
 
@@ -316,6 +317,8 @@ export function isOpenAIResponsesItem(value: unknown): value is OpenAIResponsesI
         case "reasoning":
             return nonempty(value.id) && Array.isArray(value.summary)
                 && value.summary.every(part => isRecord(part) && part.type === "summary_text" && typeof part.text === "string")
+                && (value.content == null || Array.isArray(value.content)
+                    && value.content.every(part => isRecord(part) && part.type === "reasoning_text" && typeof part.text === "string"))
                 && (value.encrypted_content == null || typeof value.encrypted_content === "string");
         default:
             return false;

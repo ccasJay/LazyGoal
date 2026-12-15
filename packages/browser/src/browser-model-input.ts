@@ -22,22 +22,21 @@ const system = (call: ModelInputRecord) => call.messages.flatMap(message => mess
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const messageKey = (message: ModelInputMessage) => JSON.stringify([
     message.role, message.source, message.content,
-    message.role === "assistant" ? [message.reasoning, message.toolCalls, message.continuation] : null,
+    message.role === "assistant" ? message.toolCalls : null,
     message.role === "tool" ? [message.callId, message.toolId] : null,
 ]);
 const messagePreview = (message: ModelInputMessage) => message.role === "assistant"
     ? message.toolCalls === undefined ? message.content : JSON.stringify(message)
     : message.content;
 
-function projectModelInputMessage(message: ModelInputMessage): BrowserModelInputDetail["call"]["messages"][number] {
+// 预览、搜索与详情共用同一白名单；不能从历史输入的命中结果探测原生续接。
+function projectModelInputMessage(message: ModelInputMessage): ModelInputMessage {
     if (message.role === "assistant") {
         return {
             role: "assistant",
             content: message.content,
             source: message.source,
-            ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
             ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls }),
-            ...(message.continuation === undefined ? {} : { continuation: message.continuation }),
         };
     }
     if (message.role === "tool") return {
@@ -91,7 +90,8 @@ export function createBrowserModelInputRoutes(
                 runId: runId!,
                 committedThroughSequence: watermark,
             }));
-            const calls = (await read(goalId, runId!)).filter(call => committed.has(call.callId));
+            const calls = (await read(goalId, runId!)).filter(call => committed.has(call.callId))
+                .map(call => ({ ...call, messages: call.messages.map(projectModelInputMessage) }));
 
             if (callId !== null) {
                 const index = calls.findIndex(call => call.callId === callId);
@@ -99,7 +99,7 @@ export function createBrowserModelInputRoutes(
                 if (!call) return context.json({ error: "model_input_not_recorded" }, 404);
                 const previous = calls[index - 1];
                 const detail: BrowserModelInputDetail = {
-                    call: { ...call, messages: call.messages.map(projectModelInputMessage) },
+                    call,
                     previousCallId: previous?.callId ?? null,
                     previousSystem: previous ? system(previous) : null,
                     systemVersion: hash(system(call)),

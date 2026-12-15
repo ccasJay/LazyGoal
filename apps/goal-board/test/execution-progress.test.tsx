@@ -346,6 +346,43 @@ test("transient model completion and step transitions render as compact status l
   assert.doesNotMatch(stepHtml, /timeline-step-progress/);
 });
 
+test("reasoning updates model progress and the silence clock, without copying its text or hiding the warning", async () => {
+  const { RunFeedback } = await import("../src/components/RunFeedback");
+  const { selectConnectionPresentation } = await import("../src/connection-presentation");
+  const connected = selectConnectionPresentation({ connected: true, synced: true, stale: false });
+  const now = Date.now();
+  const sourceKey = "model_reasoning:call-1:0";
+  const delta = (index: number) => event({ kind: "assistant_reasoning_delta", sourceKey,
+    text: "public analysis", startOffset: index * 15, truncated: false, sourceEventId: "r" + index, sourceCursor: index + 1 });
+  const start = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), now - 130_000);
+  const first = progress(start, delta(0), now - 125_000);
+  const stale = progress(first, delta(1), now - 61_000);
+  assert.equal(stale.length, 2);
+  assert.equal(stale.at(-1)?.startedAt, now - 125_000);
+  assert.equal(stale.at(-1)?.lastObservedAt, now - 61_000);
+  assert.equal(stale.at(-1)?.executionUnitId, "unit-1");
+  assert.doesNotMatch(JSON.stringify(stale), /public analysis/);
+  const render = (entries: typeof stale, streamConnected = true) => renderToStaticMarkup(<SessionTimeline
+    projection={{ items: [], stages: [], actionGroups: [] }}
+    currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts={false}
+    livePreviews={[{ sourceKey, runId: "run-1", active: true, truncated: false, order: 1, channel: "reasoning",
+      content: "public analysis", executionUnitId: "unit-1" }]}
+    progressEntries={entries} streamConnected={streamConnected} brandMark="/logo.svg" />);
+  assert.match(render(stale), /No response update for 60 seconds/);
+  assert.doesNotMatch(render(stale, false), /No response update for 60 seconds/);
+  const resumed = progress(stale, delta(2), now);
+  assert.match(render(resumed), /Thinking/);
+  assert.doesNotMatch(render(resumed), /No response update|Choosing next action|Thinking…|public analysis/);
+  const feedback = renderToStaticMarkup(<RunFeedback connection={connected} progress={resumed.at(-1)} />);
+  assert.match(feedback, /Thinking/);
+  assert.doesNotMatch(feedback, /Waiting for model output/);
+  const writing = progress(resumed, event({ kind: "assistant_text_delta", sourceKey: "model_text:call-1:1",
+    startOffset: 0, text: "Answer", truncated: false, sourceEventId: "answer", sourceCursor: 4 }), now + 1);
+  assert.equal(writing.at(-1)?.executionUnitId, "unit-1");
+  assert.equal(writing.at(-1)?.label, "Writing response…");
+  assert.equal(progress(resumed, event({ kind: "model_completed" }), now + 1).at(-1)?.executionUnitId, "unit-1");
+});
+
 test("live native reasoning renders collapsed by default as Thinking and does not pollute latest text", () => {
   const { state } = applyTextDelta(createLivePreviewState(), {
     sourceKey: "model_reasoning:call-1:0",

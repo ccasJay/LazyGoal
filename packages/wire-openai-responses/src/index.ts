@@ -24,7 +24,7 @@ export interface OpenAIResponsesConnection {
     readonly bearerToken: () => string | Promise<string>;
     /** 供应商所需的非认证请求头。 */
     readonly makeHeaders?: (request: LLMRequest) => Readonly<Record<string, string>>;
-    /** 启用 ChatGPT 套餐 HTTP 预览的请求限制。 */
+    /** 启用 ChatGPT 套餐请求限制和仅展示摘要的策略；套餐续接身份也禁止公开原始推理。 */
     readonly chatGPTPlan?: boolean;
     /** API Key 请求的默认输出上限。 */
     readonly maxOutputTokens?: number;
@@ -107,13 +107,33 @@ function readUsage(value: unknown) {
         ? {} : { cachedInputTokens }) };
 }
 
-function readOutput(response: unknown, format: LLMTextBlockFormat) {
+type ReasoningItem = Extract<OpenAIResponsesItem, { type: "reasoning" }>;
+type ReasoningSource = "summary" | "content";
+type LiveReasoningBlock = { index: number; source: ReasoningSource; parts: string[] };
+type ReasoningState = { id: string; live?: LiveReasoningBlock; done?: string };
+
+function visibleReasoning(item: ReasoningItem, allowText: boolean, streamed?: LiveReasoningBlock): string {
+    // 首个非空增量锁定该项的展示来源。无增量时优先摘要，不能从加密字段推断内容。
+    const source = streamed?.source ?? (allowText && !item.summary.some(part => part.text.length > 0) ? "content" : "summary");
+    const parts = item[source] ?? [];
+    if (streamed !== undefined && (streamed.parts.some((text, index) => text !== parts[index]?.text)
+        || parts.slice(streamed.parts.length).some(part => part.text.length > 0))) {
+        throw new ResponsesProtocolError("Responses reasoning disagrees with its completed output");
+    }
+    return parts.map(part => part.text).join("");
+}
+
+function readOutput(
+    response: unknown, format: LLMTextBlockFormat, allowText: boolean,
+    reasoning: ReadonlyMap<number, ReasoningState>,
+) {
     const data = record(response);
     if (data?.status !== "completed" || !Array.isArray(data.output)) {
         throw new ResponsesProtocolError("Responses completion did not contain a completed output");
     }
     const items: OpenAIResponsesItem[] = [];
-    const blocks: { key: string; block: LLMContentBlock; itemId?: string }[] = [];
+    const blocks: { key: string; block: LLMContentBlock }[] = [];
+    const reasoningIds = new Set<string>();
     const callIds = new Set<string>();
     for (const [index, item] of data.output.entries()) {
         if (!isOpenAIResponsesItem(item)) throw new ResponsesProtocolError("Responses output contained an unsupported item or refusal");
@@ -135,10 +155,22 @@ function readOutput(response: unknown, format: LLMTextBlockFormat) {
                 index: blocks.length, type: "tool_call", callId: item.call_id, toolId: item.name, argumentsJson: item.arguments,
             } });
         } else if (item.type === "reasoning") {
-            const text = item.summary.map(part => part.text).join("");
-            if (text.length > 0) blocks.push({ key: String(index), itemId: item.id, block: {
+            if (reasoningIds.has(item.id)) throw new ResponsesProtocolError("Duplicate Responses reasoning item identity");
+            reasoningIds.add(item.id);
+            const state = reasoning.get(index);
+            const text = visibleReasoning(item, allowText, state?.live);
+            if (state?.done !== undefined && state.done !== text) {
+                throw new ResponsesProtocolError("Responses reasoning changed after output_item.done");
+            }
+            if (text.length > 0) blocks.push({ key: String(index), block: {
                 index: blocks.length, type: "reasoning", text,
             } });
+        }
+    }
+    for (const [index, state] of reasoning) {
+        const item = items[index];
+        if (item?.type !== "reasoning" || item.id !== state.id) {
+            throw new ResponsesProtocolError("Responses reasoning item identity changed");
         }
     }
     const usage = readUsage(data.usage);
@@ -149,7 +181,85 @@ function readOutput(response: unknown, format: LLMTextBlockFormat) {
 }
 
 type LiveBlock = { index: number; delta: string };
-type LiveReasoningBlock = LiveBlock & { readonly itemId: string };
+type Fragment = Extract<LLMStreamEvent, { kind: "content_block_started" | "content_block_delta" }>;
+
+/**
+ * 公开块必须从 0 连续编号。前面的输出项可能只有加密数据，也可能直到终态才给出推理正文；
+ * 遇到这种缺口时只暂存后续块的真实片段，不能先占用一个之后会改变的正文来源键。
+ */
+class BlockOrder {
+    private readonly reserved = new Map<string, { index: number; whole: boolean }>();
+    private readonly pending: Fragment[] = [];
+    private lastOutput = -1;
+    private published = 0;
+
+    // .done 已确定本项是否可见，不必为其阻塞后续正文；仍须由 response.completed 逐项确认。
+    *finishReasoning(outputIndex: number, text: string): Generator<LLMStreamEvent> {
+        if (outputIndex !== this.lastOutput + 1 || this.published !== this.reserved.size) return;
+        if (text.length === 0) {
+            this.lastOutput = outputIndex;
+            return;
+        }
+        const index = this.reserve(String(outputIndex), outputIndex, true);
+        yield* wholeBlock({ index, type: "reasoning", text });
+    }
+
+    reserve(key: string, outputIndex: number, whole = false): number {
+        if (this.reserved.has(key) || outputIndex < this.lastOutput) {
+            throw new ResponsesProtocolError("Responses stream item order is invalid");
+        }
+        const index = this.reserved.size;
+        if (index === this.published && outputIndex <= this.lastOutput + 1) this.published++;
+        this.lastOutput = outputIndex;
+        this.reserved.set(key, { index, whole });
+        return index;
+    }
+
+    *publish(event: Fragment): Generator<Fragment> {
+        if (event.index < this.published && this.pending.length === 0) yield event;
+        else this.pending.push(event);
+    }
+
+    *complete(blocks: ReturnType<typeof readOutput>["blocks"]): Generator<LLMStreamEvent> {
+        const finalIndexes: number[] = [];
+        for (const { key, block } of blocks) {
+            const order = this.reserved.get(key)?.index;
+            if (order === undefined && (block.type === "reasoning" || finalIndexes.length === this.reserved.size)) continue;
+            if (order !== finalIndexes.length || (order < this.published && block.index !== order)) {
+                throw new ResponsesProtocolError("Responses stream item order disagrees with its completed output");
+            }
+            finalIndexes.push(block.index);
+        }
+        if (finalIndexes.length !== this.reserved.size) {
+            throw new ResponsesProtocolError("Responses completed output omitted a streamed item");
+        }
+
+        // 暂存区保留事件先后；两次工具调用的参数即使交错到达，也不能按调用重新分组。
+        let started = this.published;
+        for (const event of this.pending) {
+            const index = finalIndexes[event.index]!;
+            if (event.kind === "content_block_started") {
+                while (started < index) yield* wholeBlock(blocks[started++]!.block);
+                started++;
+            }
+            yield { ...event, index };
+        }
+        for (const { key, block } of blocks) {
+            const reserved = this.reserved.get(key);
+            if (reserved?.whole) continue;
+            if (reserved) yield { kind: "content_block_completed", block, delivery: "incremental" };
+            else if (block.index >= started) yield* wholeBlock(block);
+        }
+    }
+}
+
+function* wholeBlock(block: LLMContentBlock): Generator<LLMStreamEvent> {
+    yield {
+        kind: "content_block_started", index: block.index, blockType: block.type, delivery: "whole",
+        ...(block.type === "text" ? { format: block.format } : {}),
+    };
+    yield { kind: "content_block_completed", block, delivery: "whole" };
+}
 
 /** 已开始的函数调用：按 `output_index` 独立累积，供参数片段按同一索引回放。 */
 type LiveCall = { index: number; callId: string; toolId: string; argumentsJson: string };
@@ -208,7 +318,8 @@ async function httpFailure(response: Response, connection: OpenAIResponsesConnec
  * 通过 Responses SSE 发起单次调用，将已完成的输出映射为通用内容块和原生回放数据。
  *
  * @remarks 文本增量与函数参数片段供展示。可执行响应——调用身份、最终参数与回放项——只从终态读取，
- *   已发出的片段与终态不一致时抛错。
+ *   已发出的片段与终态不一致时抛错。套餐仅发布摘要，其余连接还允许公开 reasoning_text。
+ *   若前序推理是否公开尚未确定，后续块等终态确认顺序后再交付。
  * @param connection - Responses 端点、当前凭据获取方式与身份。
  * @param request - 通用模型请求。
  * @param control - 当前调用的中止信号。
@@ -245,66 +356,80 @@ export async function* streamOpenAIResponses(
         const format = request.structuredOutput === undefined ? "plain" : "json";
         const live = new Map<string, LiveBlock>();
         const calls = new Map<string, LiveCall>();
-        const reasoningItems = new Map<string, string>();
-        const reasoning = new Map<string, LiveReasoningBlock>();
-        const reserved = new Map<string, number>();
+        const reasoning = new Map<number, ReasoningState>();
+        const allowText = connection.chatGPTPlan !== true && connection.identity.credentialScope !== "chatgpt-plan";
+        const order = new BlockOrder();
         let terminal: ReturnType<typeof readOutput> | undefined;
         for await (const sse of readServerSentEvents(response.body.values())) {
             throwIfAborted(control);
             const event = parseEvent(sse.data);
             if (terminal !== undefined) throw new ResponsesProtocolError("Responses stream emitted events after completion");
             if (event.type === "response.completed") {
-                terminal = readOutput(event.response, format);
+                terminal = readOutput(event.response, format, allowText, reasoning);
             } else if (event.type === "error" || event.type === "response.failed" || event.type === "response.incomplete") {
                 throw streamFailure(event, connection);
             } else if (event.type === "response.output_item.added" && record(event.item)?.type === "function_call") {
                 const item = record(event.item);
                 const index = count(event.output_index);
-                if (index === undefined || reserved.has(String(index))) throw new ResponsesProtocolError("Invalid Responses function item index");
+                if (index === undefined || reasoning.has(index)) throw new ResponsesProtocolError("Invalid Responses function item index");
                 // 调用身份与工具名先登记：后续参数片段只按 `output_index` 归属，交错到达也不会串段。
                 const call: LiveCall = {
-                    index: reserved.size,
+                    index: order.reserve(String(index), index),
                     callId: typeof item?.call_id === "string" ? item.call_id : "",
                     toolId: typeof item?.name === "string" ? item.name : "",
                     argumentsJson: "",
                 };
-                reserved.set(String(index), call.index);
                 calls.set(String(index), call);
-                yield { kind: "content_block_started", index: call.index, blockType: "tool_call", delivery: "incremental" };
+                yield* order.publish({
+                    kind: "content_block_started", index: call.index, blockType: "tool_call", delivery: "incremental",
+                });
             } else if (event.type === "response.output_item.added" && record(event.item)?.type === "reasoning") {
                 const item = record(event.item);
                 const index = count(event.output_index);
                 if (index === undefined || typeof item?.id !== "string" || item.id.length === 0
-                    || reasoningItems.has(String(index))) {
+                    || reasoning.has(index) || calls.has(String(index))) {
                     throw new ResponsesProtocolError("Invalid Responses reasoning item identity");
                 }
-                reasoningItems.set(String(index), item.id);
-            } else if (event.type === "response.reasoning_summary_text.delta") {
+                reasoning.set(index, { id: item.id });
+            } else if (event.type === "response.output_item.done" && record(event.item)?.type === "reasoning") {
                 const index = count(event.output_index);
-                const summaryIndex = count(event.summary_index);
-                const itemId = typeof event.item_id === "string" ? event.item_id : undefined;
+                const item = event.item;
+                if (index === undefined || !isOpenAIResponsesItem(item) || item.type !== "reasoning") {
+                    throw new ResponsesProtocolError("Invalid completed Responses reasoning item");
+                }
+                const state = reasoning.get(index) ?? { id: item.id };
+                if (state.id !== item.id || state.done !== undefined || calls.has(String(index))) {
+                    throw new ResponsesProtocolError("Invalid completed Responses reasoning identity");
+                }
+                state.done = visibleReasoning(item, allowText, state.live);
+                reasoning.set(index, state);
+                if (!state.live) yield* order.finishReasoning(index, state.done);
+            } else if (event.type === "response.reasoning_summary_text.delta"
+                || (allowText && event.type === "response.reasoning_text.delta")) {
+                const source = event.type === "response.reasoning_text.delta" ? "content" : "summary";
+                const part = count(source === "content" ? event.content_index : event.summary_index);
+                const index = count(event.output_index);
+                const state = index === undefined ? undefined : reasoning.get(index);
                 const delta = event.delta;
-                if (index === undefined || summaryIndex === undefined || itemId === undefined || typeof delta !== "string") {
-                    throw new ResponsesProtocolError("Invalid Responses reasoning summary delta");
+                if (index === undefined || part === undefined || typeof delta !== "string"
+                    || state === undefined || state.id !== event.item_id || state.done !== undefined) {
+                    throw new ResponsesProtocolError("Invalid Responses reasoning delta");
                 }
-                const key = String(index);
-                const knownItemId = reasoningItems.get(key);
-                if (knownItemId === undefined || itemId !== knownItemId) {
-                    throw new ResponsesProtocolError("Invalid Responses reasoning summary delta");
+                let block = state.live;
+                if (delta.length === 0 || (block !== undefined && block.source !== source)) continue;
+                const nextPart = block?.parts.length ?? 0;
+                if (part !== nextPart && part !== nextPart - 1) {
+                    throw new ResponsesProtocolError("Invalid Responses reasoning part order");
                 }
-                let block = reasoning.get(key);
                 if (block === undefined) {
-                    if (reserved.has(key)) throw new ResponsesProtocolError("Responses reasoning item index was already used");
-                    block = { index: reserved.size, itemId, delta: "" };
-                    reserved.set(key, block.index);
-                    reasoning.set(key, block);
-                    yield { kind: "content_block_started", index: block.index, blockType: "reasoning", delivery: "incremental" };
+                    block = { index: order.reserve(String(index), index), source, parts: [] };
+                    state.live = block;
+                    yield* order.publish({
+                        kind: "content_block_started", index: block.index, blockType: "reasoning", delivery: "incremental",
+                    });
                 }
-                if (block.itemId !== itemId) throw new ResponsesProtocolError("Responses reasoning item identity changed");
-                if (delta.length > 0) {
-                    block.delta += delta;
-                    yield { kind: "content_block_delta", index: block.index, deltaKind: "reasoning", delta };
-                }
+                block.parts[part] = (block.parts[part] ?? "") + delta;
+                yield* order.publish({ kind: "content_block_delta", index: block.index, deltaKind: "reasoning", delta });
             } else if (event.type === "response.function_call_arguments.delta") {
                 const index = count(event.output_index);
                 const call = index === undefined ? undefined : calls.get(String(index));
@@ -313,46 +438,41 @@ export async function* streamOpenAIResponses(
                 }
                 if (event.delta.length > 0) {
                     call.argumentsJson += event.delta;
-                    yield { kind: "content_block_delta", index: call.index, deltaKind: "tool_arguments", delta: event.delta,
-                        ...(call.toolId === "" ? {} : { toolId: call.toolId }) };
+                    yield* order.publish({
+                        kind: "content_block_delta", index: call.index, deltaKind: "tool_arguments", delta: event.delta,
+                        ...(call.toolId === "" ? {} : { toolId: call.toolId }),
+                    });
                 }
             } else if (event.type === "response.output_text.delta"
                 || (event.type === "response.content_part.added" && record(event.part)?.type === "output_text")) {
                 const outputIndex = count(event.output_index), contentIndex = count(event.content_index);
                 const text = event.type === "response.output_text.delta" ? event.delta : record(event.part)?.text;
-                if (outputIndex === undefined || contentIndex === undefined || typeof text !== "string") {
+                if (outputIndex === undefined || contentIndex === undefined || typeof text !== "string"
+                    || reasoning.has(outputIndex) || calls.has(String(outputIndex))) {
                     throw new ResponsesProtocolError("Invalid Responses text delta");
                 }
                 const key = `${outputIndex}:${contentIndex}`;
                 let block = live.get(key);
                 if (block === undefined) {
-                    block = { index: reserved.size, delta: "" };
+                    block = { index: order.reserve(key, outputIndex), delta: "" };
                     live.set(key, block);
-                    reserved.set(key, block.index);
-                    yield { kind: "content_block_started", index: block.index, blockType: "text", format, delivery: "incremental" };
+                    yield* order.publish({
+                        kind: "content_block_started", index: block.index, blockType: "text", format, delivery: "incremental",
+                    });
                 }
                 if (text.length > 0) {
                     block.delta += text;
-                    yield { kind: "content_block_delta", index: block.index, deltaKind: "text", delta: text };
+                    yield* order.publish({ kind: "content_block_delta", index: block.index, deltaKind: "text", delta: text });
                 }
             }
         }
         throwIfAborted(control);
         if (terminal === undefined) throw new ResponsesProtocolError("Responses stream ended without completion");
-        if ([...reserved].some(([key, index]) => terminal.blocks[index]?.key !== key)) {
-            throw new ResponsesProtocolError("Responses stream item order disagrees with its completed output");
-        }
-        for (const { key, block, itemId: terminalItemId } of terminal.blocks) {
+        for (const { key, block } of terminal.blocks) {
             const streamedText = live.get(key);
             const streamedCall = calls.get(key);
-            const streamedReasoning = reasoning.get(key);
             if (streamedText !== undefined && (block.type !== "text" || streamedText.delta !== block.text)) {
                 throw new ResponsesProtocolError("Responses stream text disagrees with its completed output");
-            }
-            if (streamedReasoning !== undefined && (block.type !== "reasoning"
-                || streamedReasoning.itemId !== terminalItemId
-                || streamedReasoning.delta !== block.text)) {
-                throw new ResponsesProtocolError("Responses reasoning summary disagrees with its completed output");
             }
             // 已发出的调用身份必须与终态一致；参数只在确有片段时比对，缺失片段仍以终态为准。
             if (streamedCall !== undefined && (block.type !== "tool_call"
@@ -361,13 +481,8 @@ export async function* streamOpenAIResponses(
                 || (streamedCall.argumentsJson !== "" && streamedCall.argumentsJson !== block.argumentsJson))) {
                 throw new ResponsesProtocolError("Responses stream function call disagrees with its completed output");
             }
-            const incremental = streamedText !== undefined || streamedCall !== undefined || streamedReasoning !== undefined;
-            if (!reserved.has(key)) yield {
-                kind: "content_block_started", index: block.index, blockType: block.type, delivery: "whole",
-                ...(block.type === "text" ? { format: block.format } : {}),
-            };
-            yield { kind: "content_block_completed", block, delivery: incremental ? "incremental" : "whole" };
         }
+        yield* order.complete(terminal.blocks);
         yield { kind: "completed", response: {
             blocks: terminal.blocks.map(({ block }) => block),
             continuation: { identity: connection.identity, responseItems: terminal.items },
