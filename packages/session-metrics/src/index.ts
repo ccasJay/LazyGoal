@@ -1,9 +1,11 @@
 export {
     SessionMetricsProjectionError,
     SessionMetricsService,
+    projectModelCallDetails,
 } from "./session-metrics-service";
 export type {
     MetricsCoverage,
+    ModelCallMetricDetail,
     RunSessionMetrics,
     SessionMetricsContextCapacityResolver,
     SessionMetricsSnapshot,
