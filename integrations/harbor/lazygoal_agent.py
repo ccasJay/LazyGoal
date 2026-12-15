@@ -1,7 +1,6 @@
 """只桥接 Harbor 安装、进程、终态与用量。Agent Loop 在 Linux CLI 内。"""
 
 import json
-import os
 import re
 import shlex
 import tempfile
@@ -9,14 +8,18 @@ from pathlib import Path
 from uuid import uuid4
 
 from harbor.agents.installed.base import (
-    AgentAuthenticationError, BaseInstalledAgent, NonZeroAgentExitCodeError, UnknownApiError,
+    AgentAuthenticationError,
+    BaseInstalledAgent,
+    NonZeroAgentExitCodeError,
+    UnknownApiError,
 )
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 from harbor.trial.errors import AgentTimeoutError
 
-from isolated import BASE, DOCKER_HOST, PACKAGE, Artifact, LazyGoalEnvironmentError, inspect_trial, require
-from model_proxy import CANCEL, LIVE, OFFLINE, MAX_OUTPUT, Gateway, relay
+from experiment import Storage
+from isolated import BASE, DOCKER_HOST, Artifact, LazyGoalEnvironmentError, inspect_trial, require
+from model_proxy import CANCEL, MAX_OUTPUT, OFFLINE, Gateway, Upstream, relay
 
 INSTALL = "/installed-agent/lazygoal"
 USER = "61000:61000"
@@ -85,33 +88,39 @@ async def upload_text(env, path, text):
 
 class LazyGoalAgent(BaseInstalledAgent):
     # 正式模式的授权只绑定一个容器，由同一宿主进程消费一次；不写入 Job 配置。
-    live_grant: tuple[str, str] | None = None
+    live_grant: tuple[str, Upstream] | None = None
 
     @staticmethod
     def name():
         return "lazygoal"
 
-    def __init__(self, logs_dir: Path, model_name: str, *, workspace: str, checkout: str,
-                 max_steps: int, timeout_ms: int, **kwargs):
-        require(model_name in (OFFLINE, CANCEL, LIVE) and not kwargs.get("extra_env")
+    def __init__(self, logs_dir: Path, model_name: str, *, workspace: str, checkout: str | None,
+                 max_steps: int, timeout_ms: int, max_requests: int, max_output_tokens: int, **kwargs):
+        require(not kwargs.get("extra_env")
                 and not kwargs.get("prompt_template_path") and not kwargs.get("mcp_servers"),
                 "Unsupported model, agent environment or prompt override")
         require(re.fullmatch(r"/[a-zA-Z0-9_-][a-zA-Z0-9_./-]*", workspace) and ".." not in workspace
-                and re.fullmatch(r"[a-f0-9]{40}", checkout), "Invalid checkout")
+                and (checkout is None or re.fullmatch(r"[a-f0-9]{40}", checkout)), "Invalid checkout")
         require(natural(max_steps) and 0 < max_steps <= 24 and natural(timeout_ms) and 0 < timeout_ms <= 300000,
                 "Invalid execution budget")
         super().__init__(logs_dir=logs_dir, model_name=model_name, **kwargs)
         self.workspace, self.checkout = workspace, checkout
         self.steps, self.timeout = max_steps, timeout_ms
+        require(natural(max_requests) and 0 < max_requests <= 24
+                and natural(max_output_tokens) and 0 < max_output_tokens <= MAX_OUTPUT, "Invalid model budget")
+        self.max_requests = max_requests
+        self.max_output = max_output_tokens
         self.home = "/run/lg-" + uuid4().hex
         self.summary = None
+        self.upstream = "offline"
+        self.effort = None
 
     async def setup(self, environment: BaseEnvironment):
         require(not environment.auto_mounting and str(self.environment_logs_dir) == "/logs/agent",
                 "Expected an isolated single-agent environment")
         try:
             self.container, self.image = await inspect_trial(environment.session_id)
-            self.artifact = Artifact.load(PACKAGE, os.getenv("LAZYGOAL_HEADLESS_SHA256", ""))
+            self.artifact = Artifact.load(*Storage.load().artifact())
             await super().setup(environment)
         except LazyGoalEnvironmentError:
             raise
@@ -144,9 +153,13 @@ class LazyGoalAgent(BaseInstalledAgent):
             test ! -e /logs/verifier/reward.txt && test ! -e /logs/verifier/reward.json
             test "$(readlink -f {self.workspace})" = "{self.workspace}"
             cd {self.workspace}
-            test -d .git && test ! -L .git
-            test "$(git -c safe.directory="$PWD" rev-parse --show-toplevel)" = "$PWD"
-            test "$(git -c safe.directory="$PWD" rev-parse HEAD)" = "{self.checkout}"
+            if [ -n "{self.checkout or ''}" ]; then
+                test -d .git && test ! -L .git
+                test "$(git -c safe.directory="$PWD" rev-parse --show-toplevel)" = "$PWD"
+                test "$(git -c safe.directory="$PWD" rev-parse HEAD)" = "{self.checkout}"
+            else
+                test ! -e .git && test ! -L .git
+            fi
             test ! -e .lg-cancel-start && test ! -e .lg-cancel-late
             command -v pgrep; command -v pkill
             if pgrep -u 61000,61001; then exit 1; else test "$?" = 1; fi
@@ -163,23 +176,25 @@ class LazyGoalAgent(BaseInstalledAgent):
             test ! -w /logs; test ! -w /logs/verifier; test ! -w /logs/agent
             test ! -r /solution; test ! -r /tests
             test ! -w /installed-agent; test ! -w /installed-agent/lazygoal
-            test "$(git rev-parse --show-toplevel)" = "$PWD"
+            if test -d .git; then test "$(git rev-parse --show-toplevel)" = "$PWD"; fi
         """, user=USER, cwd=self.workspace)
 
     async def _run(self, instruction: str, env: BaseEnvironment):
-        key = None
-        if self.model_name == LIVE:
+        upstream = None
+        if self.model_name not in (OFFLINE, CANCEL):
             grant, type(self).live_grant = self.live_grant, None
             require(grant and grant[0] == self.container, "Controls were not verified for this container")
-            key = grant[1]
-        gateway = Gateway(self.model_name, self.steps, key)
+            upstream = grant[1]
+        gateway = Gateway(self.model_name, self.max_requests, upstream, self.max_output)
+        self.upstream = upstream.provider if upstream else "offline"
+        self.effort = upstream.effort if upstream else None
         bridge = ["docker", "--host=" + DOCKER_HOST, "exec", "-i", "--user", PROXY,
                   self.container, f"{INSTALL}/node", f"{self.home}/relay.mjs"]
         trial = self.home + "/trial"
         async with relay(bridge, gateway, self.timeout) as port:
             settings = {"providers": {"openai-compatible": {"trial": {
                 "baseUrl": f"http://127.0.0.1:{port}/v1", "apiKey": "loopback-only",
-                "models": [{"id": self.model_name, "contextWindow": 128000, "maxOutputTokens": MAX_OUTPUT,
+                "models": [{"id": self.model_name, "contextWindow": 128000, "maxOutputTokens": self.max_output,
                             "tools": True, "nativeStructuredOutput": False}],
             }}}, "selection": {"family": "openai-compatible", "name": "trial", "model": self.model_name}}
             await upload_text(env, trial + "/settings.json", json.dumps(settings))
@@ -244,7 +259,7 @@ class LazyGoalAgent(BaseInstalledAgent):
         trace = self.logs_dir / "trajectory.jsonl"
         require(trace.is_file() and not trace.is_symlink() and trace.stat().st_size > 0, "Missing synchronized trajectory")
         context.metadata = {"lazygoal": {**result, **self.artifact.manifest, "image": self.image,
-                                         "upstream": "opencode-go" if self.model_name == LIVE else "offline",
+                                         "upstream": self.upstream, "requestedEffort": self.effort,
                                          "archiveSha256": self.artifact.digest, "checkout": self.checkout,
                                          "modelRequests": self.requests}}
         usage = result.get("usage")
