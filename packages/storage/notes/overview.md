@@ -69,7 +69,7 @@ Codec 在结构校验前显式拒绝仍携带 Plan Mode 状态的快照：Goal �
 
 Snapshot 原样保存 Goal 级 `commitRevision`、`inputLedger` 与 `messageQueue`。账本记录只保存 `inputId`、种类、`sha256` 载荷摘要、受理序号、`admittedAtRevision` 与 pending／applied／cleared 状态及必要关联；正文只保存在队列项或 Goal 消息中。语义校验要求账本身份唯一、受理序号在账本顺序内严格递增、已应用记录指向真实 user 消息位置、队列项与一条 pending message 记录一一对应，并要求摘要为 `sha256:<64 hex>`；不一致的快照 fail-closed，不自动修正或迁移。
 
-`TriggerStore` 按接收顺序读取指定 Goal 的 Trigger。Worker 等待态 `response.progress` 通过 source 保存逻辑 Worker 与进程 generation，使用顶层 `goalId` 和 `replyTo` 关联创建请求，并在 payload 中携带 Run 与等待类型。Supervisor 核对当前队列绑定和 Goal 快照后持久化等待/终态状态；终态以 Goal Snapshot 与队列记录为准。取消 Trigger 只有在 Runtime 的 `interruption` 进入 `finished`、Goal 为 `cancelled` 且终态快照与队列状态已保存后才标记已路由。未确认或断连时该 Trigger 保持未路由，原队列绑定不变。
+`TriggerStore` 按接收顺序读取指定 Goal 的 Trigger。Worker 等待态 `response.progress` 通过 source 保存逻辑 Worker 与进程 generation，使用顶层 `goalId` 和 `replyTo` 关联创建请求，并在 payload 中携带 Run 与等待类型。Supervisor 核对当前队列绑定和 Goal 快照后持久化等待/终态状态；终态以 Goal Snapshot 与队列记录为准。取消 Trigger 只有在 Runtime 的 `interruption` 进入 `finished`、Goal 为 `cancelled` 且终态快照与队列状态已保存后才标记已路由。未确认或断连时该 Trigger 保持未路由，原队列绑定不变。Worker 的已确认进程退出证据绑定其逻辑身份和进程代次；同代次的该证据可补齐仅失联的待恢复记录。
 
 
 当前 Snapshot 同时校验 `pendingProgram` 与运行中父 Action、子 `pendingAction` 的身份及调用位置；Codec 原位保存恢复指针和已用结果字节数。PTC 子事实的 `programId/callIndex` 随 Trajectory 严格解析，结果仍以 Snapshot 的提交边界为准。`program_time_reserved` 是例外：它在同一 JSONL 中单独同步到磁盘，恢复时无论 Snapshot 是否纳入该事件都要计入预算，防止崩溃重置额度。Storage 不推断工具是否已经产生外部副作用。

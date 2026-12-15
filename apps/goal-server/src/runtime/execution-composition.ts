@@ -158,6 +158,8 @@ export type ExecutionCommands = Pick<
      * @throws Snapshot 或 Trajectory 提交失败时传播原始错误。
      */
     settleExitedBlockedRun(ref: RunRef, reason: string): Promise<SettleExitedBlockedRunResult>;
+    /** 只结算已退出执行者的同一已受理停止。 */
+    settleExitedInterruptedRun(ref: RunRef, requestId: string): Promise<boolean>;
 };
 
 /**
@@ -226,6 +228,7 @@ export function createExecutionComponents(
         compactContext: (ref, control) => runner.compactContextNow(ref, control),
         commands: {
             settleExitedBlockedRun: (ref, reason) => runner.settleExitedBlockedRun(ref, reason),
+            settleExitedInterruptedRun: (ref, requestId) => runner.settleExitedInterruptedRun(ref, requestId),
             launch: (request, control) => launch(
                 request,
                 {

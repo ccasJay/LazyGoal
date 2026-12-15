@@ -474,6 +474,19 @@ export class SupervisorWorkerProcess {
     /** @returns Worker 当前是否保留一个未结算 Goal。 */
     get assignedGoalId(): string | undefined { return this.goalId; }
 
+    /** @returns 是否已观察到操作系统进程退出；仅控制通道断开不算。 */
+    get confirmedExit(): boolean {
+        const exit = this.exitRecord;
+        if (exit === undefined) return false;
+        if (exit.code !== null || exit.signal !== null) return true;
+        try {
+            process.kill(exit.pid, 0);
+            return false;
+        } catch (error) {
+            return isMissingProcess(error);
+        }
+    }
+
     /**
      * 注册此 Supervisor 直接观察 Worker 退出的监听器。
      *

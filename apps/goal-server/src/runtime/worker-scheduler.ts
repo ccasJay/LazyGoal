@@ -121,7 +121,8 @@ interface WorkerSlot {
 
 type WorkerLifecycleEvent =
     | { readonly type: "worker_started" | "worker_reconnected"; readonly pid: number }
-    | { readonly type: "worker_exited"; readonly pid: number; readonly code: number | null; readonly signal: NodeJS.Signals | null; readonly normal: boolean }
+    | { readonly type: "worker_exited"; readonly pid: number; readonly code: number | null;
+        readonly signal: NodeJS.Signals | null; readonly normal: boolean; readonly confirmed: boolean }
     | { readonly type: "worker_unreachable" };
 
 /** 最终答复推送正文上限；与 Activity 消息投影共享同一上限。 */
@@ -292,6 +293,12 @@ export class WorkerScheduler {
             readonly goalId: string;
             readonly runId: string;
         }) => Promise<"settled" | "skipped">;
+        /** 仅结算已验证退出且身份匹配的已受理 Stop，不重新派发。 */
+        readonly settleExitedInterruptedRun?: (input: {
+            readonly goalId: string;
+            readonly runId: string;
+            readonly requestId: string;
+        }) => Promise<boolean>;
         /**
          * 在同一 Goal 内只提交下一 Run 的续接命令；Scheduler 负责排查与重新派发。
          */
@@ -401,7 +408,7 @@ export class WorkerScheduler {
                 if (this.detached) return;
                 await this.recoverWorkers();
                 if (this.detached) return;
-                await this.settleExitedBlockedGoals();
+                await this.settleExitedRecoveries();
                 if (this.detached) return;
                 await this.resumeUnroutedControlTriggers();
                 if (this.detached) return;
@@ -1167,6 +1174,9 @@ export class WorkerScheduler {
                 || ["completed", "failed", "cancelled"].includes(goal.state.run.status)) {
                 throw new Error("Terminal, missing, or stale Goal cannot be resumed");
             }
+            if (goal.state.run.interruption?.status === "requested") {
+                throw new Error("A Run with a confirmed stop cannot be resumed");
+            }
             if (goal.state.run.status === "running" && payload.acknowledgeUnknownEffects !== true) {
                 throw new Error("Resuming a running Goal requires explicit acknowledgement of possible external effects");
             }
@@ -1379,6 +1389,7 @@ export class WorkerScheduler {
             let task!: Promise<void>;
             task = this.recordWorkerLifecycle(slot.workerId, slot.generation, {
                 type: "worker_exited", pid: exit.pid, code: exit.code, signal: exit.signal, normal: exit.normal,
+                confirmed: slot.process.confirmedExit === true || exit.code !== null || exit.signal !== null,
             }).then(async (lifecycleTriggerId) => {
                 if (exit.normal || goalId === undefined) return;
                 const queue = this.options.triggers.queueRecord(goalId);
@@ -1386,7 +1397,7 @@ export class WorkerScheduler {
                     || (queue.status !== "claimed" && queue.status !== "waiting")) return;
                 await this.options.triggers.recordWorkerRecovery(this.options.owner, {
                     goalId, workerId: slot.workerId, generation: slot.generation, lifecycleTriggerId,
-                }).then((recovery) => this.settleExitedBlockedGoal(recovery)).catch(() => undefined);
+                }).then((recovery) => this.settleExitedRecovery(recovery)).catch(() => undefined);
                 await this.autoResumeSupervisor(goalId, lifecycleTriggerId).catch(() => undefined);
             }).catch(() => undefined).finally(() => this.progressTasks.delete(task));
             this.progressTasks.add(task);
@@ -1442,11 +1453,13 @@ export class WorkerScheduler {
                 }
                 : {
                     id: triggerId,
-                    name: event.type === "worker_unreachable" ? "Worker unreachable" : "Worker exited",
+                    name: event.type === "worker_exited" && event.confirmed ? "Worker exited" : "Worker unreachable",
                     type: "lifecycle",
                     source: { role: "supervisor" },
                     target: "supervisor",
-                    payload: { action: "exited", outcome: "unexpected" },
+                    payload: { action: "exited", outcome: "unexpected",
+                        ...(event.type === "worker_exited" && event.confirmed ? { processExit: { workerId, generation } } : {}),
+                    },
                     sentAt,
                 };
             const existing = this.options.triggers.read(triggerId);
@@ -1533,44 +1546,50 @@ export class WorkerScheduler {
         }
     }
 
-    /**
-     * 结算所有已确认退出执行者、处于无交互 blocked 等待的 Goal。
-     *
-     * @remarks
-     * 只处理仍处于待恢复状态的 Goal；单个 Goal 的结算失败不影响其他 Goal。
-     */
-    private async settleExitedBlockedGoals(): Promise<void> {
-        if (this.options.settleExitedBlockedRun === undefined) return;
+    private async settleExitedRecoveries(): Promise<void> {
+        if (this.options.settleExitedBlockedRun === undefined && this.options.settleExitedInterruptedRun === undefined) return;
         for (const recovery of this.options.triggers.workerRecoveries()) {
             if (this.detached) return;
-            await this.settleExitedBlockedGoal(recovery).catch(() => undefined);
+            await this.settleExitedRecovery(recovery).catch(() => undefined);
         }
     }
 
-    /**
-     * 在确认执行者退出后取消 blocked Run，并清理队列绑定与恢复记录。
-     */
-    private async settleExitedBlockedGoal(recovery: TriggerWorkerRecoveryRecord): Promise<void> {
-        const settle = this.options.settleExitedBlockedRun;
-        if (settle === undefined || recovery.status !== "pending") return;
-        let goal: Goal | undefined;
-        try {
-            goal = await this.options.goals.restore(recovery.goalId);
-        } catch {
-            return;
-        }
-        if (goal === undefined) return;
-        const run = goal.state.run;
-        if (run.status !== "waiting") {
-            if (run.status === "cancelled") {
-                await this.options.triggers.settleCancelledRecovery(this.options.owner, recovery);
+    private async settleExitedRecovery(recovery: TriggerWorkerRecoveryRecord): Promise<void> {
+        const { settleExitedBlockedRun, settleExitedInterruptedRun, goals, triggers, owner } = this.options;
+        if (settleExitedBlockedRun === undefined && settleExitedInterruptedRun === undefined) return;
+        const settled = await triggers.settleCancelledRecovery(owner, recovery, async (queue) => {
+            const goal = await goals.restore(recovery.goalId);
+            if (goal === undefined || goal.definition.triggerContext?.triggerId !== queue.triggerId) return false;
+            const run = goal.state.run;
+            if (run.status === "cancelled") return true;
+            if (queue.status === "terminal") return false;
+            if (run.interruption?.status === "requested") {
+                if (settleExitedInterruptedRun === undefined || !this.canSettleExitedInterrupt(recovery)) return false;
+                return settleExitedInterruptedRun({ goalId: goal.id, runId: run.id, requestId: run.interruption.requestId });
             }
-            return;
+            if (run.status !== "waiting" || resolveWaitingFor(run) !== "blocked" || settleExitedBlockedRun === undefined) return false;
+            return await settleExitedBlockedRun({ goalId: goal.id, runId: run.id }) === "settled";
+        });
+        if (!settled) return;
+        const slot = this.workers.get(recovery.workerId);
+        if (slot?.generation === recovery.generation && slot.process.confirmedExit) this.workers.delete(recovery.workerId);
+        const goal = await goals.restore(recovery.goalId);
+        if (goal?.state.run.status === "cancelled") {
+            const stopId = triggers.pendingCancellation(goal.id, goal.state.run.id);
+            if (stopId !== undefined) this.settleCancellationReceipt(goal, stopId);
         }
-        if (resolveWaitingFor(run) !== "blocked") return;
-        const outcome = await settle({ goalId: goal.id, runId: run.id });
-        if (outcome !== "settled") return;
-        await this.options.triggers.settleCancelledRecovery(this.options.owner, recovery);
+        this.options.notifyGoalSaved?.(recovery.goalId);
+    }
+
+    private canSettleExitedInterrupt(recovery: TriggerWorkerRecoveryRecord): boolean {
+        const evidence = this.options.triggers.read(recovery.lifecycleTriggerId);
+        const worker = this.workers.get(recovery.workerId);
+        const processExit = evidence?.type === "lifecycle" && evidence.payload.action === "exited" ? evidence.payload.processExit : undefined;
+        const exited = (processExit?.workerId === recovery.workerId && processExit.generation === recovery.generation)
+            || (worker?.generation === recovery.generation && worker.process.confirmedExit);
+        return exited && ![...this.workers.values()].some(slot =>
+            (slot.workerId === recovery.workerId && slot.generation === recovery.generation
+                || slot.process.assignedGoalId === recovery.goalId) && !slot.process.confirmedExit);
     }
 
     /**
