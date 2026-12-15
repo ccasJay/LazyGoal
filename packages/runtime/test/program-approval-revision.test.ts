@@ -152,7 +152,13 @@ test("PTC 子调用按修订后的最终参数执行，并把修订说明返回�
     const first = await coordinator.advance(ref);
     assert.ok(first.ok, JSON.stringify(first.ok ? {} : first.error));
     if (!first.ok) return;
-    assert.equal(first.kind, "waiting");
+    assert.equal(first.kind, "waiting", first.kind === "waiting" ? "" : JSON.stringify({
+        status: first.goal.state.run.status,
+        trajectory: (await trajectoryStore.read(ref)).map((event) =>
+            event.eventType === "observation_recorded" && event.payload.observation.kind === "failure"
+                ? `${event.eventType}:${event.payload.observation.code}`
+                : event.eventType),
+    }));
     assert.equal(first.waitingFor, "action_approval");
     const childActionId = first.goal.state.run.pendingAction?.action.actionId;
     assert.ok(childActionId !== undefined);

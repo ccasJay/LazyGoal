@@ -174,7 +174,7 @@ export function dockAppearance(input: {
       const remaining = usable - Object.values(occupied).reduce((total, size) => total + size, 0);
       const tracks = slots.map(slot => ({ slot, width: slot === "stage" ? remaining : occupied[slot]! }));
       const left = occupied.workspace === undefined ? 0 : occupied.workspace + gap;
-      split = { width, gap, tracks, origin: left + gap / 2, chat: boundaries.chat };
+      split = { width, tracks, origin: left + gap / 2, chat: boundaries.chat };
     }
   }
   return { room, open, detailsSize, detailsLimit, boundaries, split, areas: `"${slots.join(" ")}"`, columns: sizes, hasStage: slots.includes("stage") };
@@ -183,73 +183,52 @@ export function dockAppearance(input: {
 /** 当前窗口中 Chat / Main 共用边界的原始几何；起拖后冻结直到提交或取消。 */
 type DockSplit = {
   readonly width: number;
-  readonly gap: number;
   readonly tracks: readonly { readonly slot: DockSlot; readonly width: number }[];
   /** Chat 左边缘加右侧接缝半宽；用于计算分隔线中心。 */
   readonly origin: number;
   readonly chat: DockColumnBoundary;
 };
 
-/** 共享边界的实时布局；预览不更改任何偏好或停靠开关。 */
+/** 普通拖动的临时栏宽；不写回偏好，也不进入专注模式。 */
 export type DockSplitPose = {
   readonly columns: string;
-  readonly gap: number;
-  readonly x: number;
   readonly chatWidth: number;
-  /** 非空时另一侧进入不可交互的收纳预览。 */
-  readonly focus: FocusRegion | null;
-  readonly full: boolean;
 };
 
-const SPLIT_OVERSHOOT = 32;
+/**
+ * 将 Chat 的请求宽度限制在普通范围，只有 Chat 和 Main 互让空间。
+ *
+ * @example
+ * ```ts
+ * if (plan.split) dockSplitPose(plan.split, 480);
+ * ```
+ */
+export function dockSplitPose(split: DockSplit, requestedWidth: number): DockSplitPose {
+  const chatWidth = Math.min(split.chat.max, Math.max(split.chat.min, requestedWidth));
+  const gain = chatWidth - split.chat.width;
+  const columns = split.tracks.map(({ slot, width }) =>
+    `${slot === "chat" ? chatWidth : slot === "stage" ? width - gain : width}px`).join(" ");
+  return { columns, chatWidth };
+}
+
 const SPLIT_EDGE_ZONE = 8;
 const SPLIT_RESTORE_DISTANCE = 144;
 
-const between = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
-
 /**
- * 由分隔线位置计算普通互让或专注预览。同一位置始终得到同一布局，反拖没有门槛循环。
+ * 由松手时相对于工作区左边缘的指针位置选择专注区域；返回空表示普通分栏。
+ * 普通分栏只在对应窗边进入专注。已专注时，反拉达到恢复距离才退出，不改保存的栏宽。
  *
- * @remarks
- * 普通态只在 Chat 与 Main 之间分配宽度。继续越过普通墙 32px 才收纳其他栏，至窗口边缘达
- * 专注态；从已专注边缘向内则反向打开原分栏，不产生新宽度偏好。
  * @example
  * ```ts
- * if (plan.split) const pose = dockSplitPose(plan.split, x, null);
+ * if (plan.split) dockSplitFocusOnRelease(plan.split, 4, null); // Main 专注
  * ```
  */
-export function dockSplitPose(split: DockSplit, x: number, from: FocusRegion | null): DockSplitPose {
-  const low = split.origin + split.chat.min;
-  const high = split.origin + split.chat.max;
-  let focus: FocusRegion | null = from;
-  let amount = 0;
-  // 以原始分栏为恢复目标，不用窄窗或专注时的宽度覆盖它。
-  const chatWidth = from === null ? between(x - split.origin, split.chat.min, split.chat.max) : split.chat.width;
+export function dockSplitFocusOnRelease(split: DockSplit, x: number, from: FocusRegion | null): FocusRegion | null {
   if (from !== null) {
     const distance = from === "chat" ? split.width - x : x;
-    amount = 1 - between(distance / SPLIT_RESTORE_DISTANCE, 0, 1);
-  } else if (x > high + SPLIT_OVERSHOOT) {
-    focus = "chat";
-    amount = between((x - high - SPLIT_OVERSHOOT) / Math.max(1, split.width - SPLIT_EDGE_ZONE - high - SPLIT_OVERSHOOT), 0, 1);
-  } else if (x < low - SPLIT_OVERSHOOT) {
-    focus = "main";
-    amount = between((low - SPLIT_OVERSHOOT - x) / Math.max(1, low - SPLIT_OVERSHOOT - SPLIT_EDGE_ZONE), 0, 1);
+    return distance < SPLIT_RESTORE_DISTANCE ? from : null;
   }
-  // 固定原网格槽位以保持分隔线和面板实例，并把空出的宽度全部交给专注目标。
-  const gap = split.gap * (1 - amount);
-  const target = focus === "chat" ? "chat" : "stage";
-  const gain = chatWidth - split.chat.width;
-  let position = 0;
-  const sizes = split.tracks.map(({ slot, width }) => {
-    const ordinary = slot === "chat" ? chatWidth : slot === "stage" ? width - gain : width;
-    const adjusted = (1 - amount) * ordinary + (slot === target ? amount * split.width : 0);
-    return adjusted;
-  });
-  for (let i = 0; i < split.tracks.length; i++) {
-    position += sizes[i]!;
-    if (split.tracks[i]!.slot === "chat") { position += gap / 2; break; }
-    position += gap;
-  }
-  return { columns: sizes.map(size => `${size}px`).join(" "), gap, x: position, chatWidth,
-    focus: amount > 0 ? focus : null, full: amount === 1 };
+  if (x <= SPLIT_EDGE_ZONE) return "main";
+  if (x >= split.width - SPLIT_EDGE_ZONE) return "chat";
+  return null;
 }

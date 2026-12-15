@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULT_DOCK, DOCK_COLUMNS, DOCK_MAIN_MIN, decodeDockPreference, dockAppearance, dockSplitPose, resizeDockColumn, setDockPanel,
+import { DEFAULT_DOCK, DOCK_COLUMNS, DOCK_MAIN_MIN, decodeDockPreference, dockAppearance, dockSplitFocusOnRelease, dockSplitPose, resizeDockColumn, setDockPanel,
   type DockColumn, type DockPanel } from "../src/dock-layout";
 import { decodeWorkspacePreferences, encodeWorkspacePreferences } from "../src/workspace-preferences";
 
@@ -115,12 +115,10 @@ const widths = (pose: ReturnType<typeof dockSplitPose>) => pose.columns.split(" 
 test("共享接缝在普通态按实际空余计算两栏界限，不挤动两侧停靠栏", () => {
   const split = plan(1920, { gap: 0.5 }).split!;
   assert.equal(split.chat.max, 1106.5, "普通态上限由窗口和 Main 最小宽度决定");
-  const left = dockSplitPose(split, split.origin + split.chat.min, null);
-  const right = dockSplitPose(split, split.origin + split.chat.max, null);
+  const left = dockSplitPose(split, split.chat.min);
+  const right = dockSplitPose(split, split.chat.max);
   assert.deepEqual(widths(left), [208, 280, 1226.5, 204]);
   assert.deepEqual(widths(right), [208, 1106.5, 400, 204]);
-  assert.equal(left.focus, null);
-  assert.equal(right.focus, null);
   assert.equal(decodeDockPreference({ ...preference, widths: { chat: 1106.5 } })?.widths?.chat, 1106.5);
   const saved = decodeDockPreference({ ...preference, widths: { chat: 1040 } })!;
   assert.equal(plan(1920, { preference: saved }).split?.chat.width, 1040);
@@ -128,36 +126,29 @@ test("共享接缝在普通态按实际空余计算两栏界限，不挤动两�
   assert.equal(plan(1920, { preference: saved }).split?.chat.width, 1040);
 });
 
-test("只有继续拉过普通边界才收纳；正反拖经过同样的布局且两侧都能专注到整宽", () => {
+test("拖到窗边也不挤压停靠栏；只有在窗边松手才切换专注", () => {
   const split = plan(1440, { gap: 0.5 }).split!;
-  const low = split.origin + split.chat.min, high = split.origin + split.chat.max;
-  assert.equal(dockSplitPose(split, low - 31, null).focus, null);
-  assert.equal(dockSplitPose(split, high + 31, null).focus, null);
-  for (const [edge, points, column] of [
-    ["main", [low - 32, low - 66, 60, 8], 2],
-    ["chat", [high + 32, high + 66, 1380, 1432], 1],
-  ] as const) {
-    const poses = points.map(x => dockSplitPose(split, x, null));
-    assert.equal(poses[0]!.focus, null);
-    assert.equal(poses[1]!.focus, edge);
-    for (let i = 0; i < poses.length; i++) {
-      assert.ok(Math.abs(widths(poses[i]!).reduce((a, b) => a + b) + poses[i]!.gap * 3 - 1440) < 0.01);
-      if (i > 0) assert.ok(widths(poses[i]!)[column]! > widths(poses[i - 1]!)[column]!);
-    }
-    assert.deepEqual([...points].reverse().map(x => dockSplitPose(split, x, null)), [...poses].reverse());
-    assert.equal(poses.at(-1)?.full, true);
-    assert.equal(widths(poses.at(-1)!)[column], 1440);
+  const minWidths = widths(dockSplitPose(split, split.chat.min));
+  const maxWidths = widths(dockSplitPose(split, split.chat.max));
+  for (const x of [0, 8, 9, 200]) {
+    assert.deepEqual(widths(dockSplitPose(split, x - split.origin)), minWidths);
   }
+  for (const x of [1300, 1431, 1432, 1440]) {
+    assert.deepEqual(widths(dockSplitPose(split, x - split.origin)), maxWidths);
+  }
+  assert.equal(dockSplitFocusOnRelease(split, 9, null), null);
+  assert.equal(dockSplitFocusOnRelease(split, 1431, null), null);
+  assert.equal(dockSplitFocusOnRelease(split, 8, null), "main");
+  assert.equal(dockSplitFocusOnRelease(split, 1432, null), "chat");
 });
 
-test("从专注边缘反拖只复原已有分栏；窄窗、无 Chat 或无 Main 时没有该接缝", () => {
+test("从专注边缘反拖松手才恢复分栏；窄窗、无 Chat 或无 Main 时没有该接缝", () => {
   const initial = plan(1440, { preference: { ...preference, widths: { chat: 504, tree: 224 } }, gap: 0.5 });
   const split = initial.split!;
-  const expected = widths(dockSplitPose(split, split.origin + split.chat.width, null));
-  assert.equal(dockSplitPose(split, 1440, "chat").full, true);
-  assert.equal(dockSplitPose(split, 0, "main").full, true);
-  assert.deepEqual(widths(dockSplitPose(split, 1296, "chat")), expected);
-  assert.deepEqual(widths(dockSplitPose(split, 144, "main")), expected);
+  assert.equal(dockSplitFocusOnRelease(split, 1297, "chat"), "chat");
+  assert.equal(dockSplitFocusOnRelease(split, 143, "main"), "main");
+  assert.equal(dockSplitFocusOnRelease(split, 1296, "chat"), null);
+  assert.equal(dockSplitFocusOnRelease(split, 144, "main"), null);
   for (const layout of [plan(390), plan(1440, { draft: true }), plan(1440, { preference: setDockPanel(preference, "chat", false) })]) {
     assert.equal(layout.split, undefined);
   }

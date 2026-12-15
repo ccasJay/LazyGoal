@@ -275,6 +275,25 @@ export async function runProgramSandbox(options: {
     }
 }
 
+function inspectRuntimeLibraries(path: string): string {
+    const inspect = () => execFileSync("/usr/bin/otool", ["-L", path], {
+        encoding: "utf8", timeout: 3000, maxBuffer: 1024 * 1024,
+    });
+    try {
+        return inspect();
+    } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ETIMEDOUT")) {
+            throw new Error("PTC_SANDBOX_UNAVAILABLE", { cause: error });
+        }
+        // 系统的只读元数据探测超时后可重试一次；未得到完整依赖时绝不启动 worker。
+        try {
+            return inspect();
+        } catch (retryError) {
+            throw new Error("PTC_SANDBOX_UNAVAILABLE", { cause: retryError });
+        }
+    }
+}
+
 /**
  * 收集 Node.js 启动所需的已解析动态库，以供同一 Seatbelt 策略及内核探针使用。
  *
@@ -293,14 +312,7 @@ export function collectProgramRuntimeFiles(executable: string): Set<string> {
         if (!statFile(canonical)) throw new Error("PTC_SANDBOX_UNAVAILABLE");
         visited.add(canonical);
         files.add(canonical);
-        let output: string;
-        try {
-            output = execFileSync("/usr/bin/otool", ["-L", canonical], {
-                encoding: "utf8", timeout: 3000, maxBuffer: 1024 * 1024,
-            });
-        } catch {
-            throw new Error("PTC_SANDBOX_UNAVAILABLE");
-        }
+        const output = inspectRuntimeLibraries(canonical);
         for (const line of output.split("\n").slice(1)) {
             const name = line.trim().split(" (")[0];
             if (name === undefined || name === "" || name.startsWith("/usr/lib/")

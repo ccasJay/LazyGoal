@@ -28,7 +28,7 @@ import { DockButton, DockColumnResize, DockSideResize } from "./DockChrome";
 import { MainTabStrip } from "./MainTabStrip";
 import { Tabs, TabsContent } from "./ui/tabs";
 import { TooltipProvider } from "./ui/tooltip";
-import { DEFAULT_DOCK, DOCK_COLUMNS, dockAppearance, dockSplitPose, resizeDockColumn, setDockPanel,
+import { DEFAULT_DOCK, DOCK_COLUMNS, dockAppearance, dockSplitFocusOnRelease, dockSplitPose, resizeDockColumn, setDockPanel,
   type DockColumn, type DockPanel, type DockPreference, type DockSplitPose, type FocusRegion } from "../dock-layout";
 import { pendingIntentOfKind } from "../control/reducer";
 import { selectWaitingArea } from "../session-waiting";
@@ -110,8 +110,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
   const [goalInformation, setGoalInformation] = useState(DEFAULT_GOAL_INFORMATION);
   const [dockPreference, setDockPreference] = useState(DEFAULT_DOCK);
   const [columnSizing, setColumnSizing] = useState<ColumnSizing | null>(null);
-  const [splitMotion, setSplitMotion] = useState<{ frame: string; pose: DockSplitPose; settling?: boolean } | null>(null);
-  const splitAnimation = useRef<number | undefined>(undefined);
+  const [splitSizing, setSplitSizing] = useState<{ frame: string; pose: DockSplitPose } | null>(null);
   const [focusedDock, setFocusedDock] = useState<"chat" | "tree" | "details" | "main" | null>("chat");
   const [workbenchFocus, setWorkbenchFocus] = useState<{
     scope: string; region: FocusRegion; opener: HTMLElement;
@@ -389,21 +388,14 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
   useLayoutEffect(() => {
     currentColumnFrame.current = columnFrame;
     setColumnSizing(previous => previous?.frame === columnFrame ? previous : null);
-    setSplitMotion(previous => previous?.frame === columnFrame ? previous : null);
-    return () => {
-      if (splitAnimation.current !== undefined) cancelAnimationFrame(splitAnimation.current);
-      splitAnimation.current = undefined;
-    };
+    setSplitSizing(previous => previous?.frame === columnFrame ? previous : null);
   }, [columnFrame]);
   const activeSizing = columnSizing?.frame === columnFrame ? columnSizing : null;
   const normalPlan = activeSizing === null ? restingPlan : dockAppearance({ ...layout,
     preference: { ...dockPreference, widths: activeSizing.widths }, detailsWidth: activeSizing.detailsWidth });
   const split = normalPlan.split;
-  const pose = splitMotion?.frame === columnFrame ? splitMotion.pose : undefined;
-  const plan = focused !== null && pose === undefined
-    ? dockAppearance({ ...layout, focusRegion: focused.region }) : normalPlan;
-  const collapsing = (slot: "workspace" | "chat" | "stage" | "tree" | "details") =>
-    pose?.focus != null && slot !== (pose.focus === "chat" ? "chat" : "stage");
+  const pose = splitSizing?.frame === columnFrame ? splitSizing.pose : undefined;
+  const plan = focused === null ? normalPlan : dockAppearance({ ...layout, focusRegion: focused.region });
   const divider = (column: Exclude<DockColumn, "chat">, label: string) => {
     const boundary = pose === undefined ? plan.boundaries[column] : undefined;
     if (!boundary) return null;
@@ -569,81 +561,47 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
     const startWidth = from === null ? split.chat.width : edgePosition;
     const boundary = from === null ? { ...split.chat, width: pose?.chatWidth ?? startWidth }
       : { width: startWidth, min: 0, max: split.width };
-    const x = pose?.x ?? (from === null ? split.origin + split.chat.width : edgePosition);
-    const edge = x <= 0 ? "start" : x >= split.width ? "end" : undefined;
+    const x = from === null ? split.origin + boundary.width : edgePosition;
+    const edge = from === null ? undefined : from === "main" ? "start" : "end";
     return <DockColumnResize column="chat" label="Chat" boundary={boundary}
-      floating={{ x, edge, focused: from !== null }} disabled={splitMotion?.settling}
+      floating={{ x, edge, focused: from !== null }}
       onResize={resize}
-      onCancel={() => setSplitMotion(null)}
+      onCancel={() => setSplitSizing(null)}
       onReset={() => {
         if (from !== null) { leaveFocus(true); return; }
         setColumnSizing(null);
         setDockPreference(current => ({ ...current, widths: { ...current.widths, chat: DOCK_COLUMNS.chat.initial } }));
       }}
       onBegin={opener => {
-        const viewports = captureViewports();
-        let previewed = false;
-        const restoreGesture = () => {
-          if (from === null) restoreViewports(viewports);
-          else requestAnimationFrame(() => {
-            for (const item of viewports) {
-              if (item.element.getClientRects().length) item.element.scrollTo({ left: item.left, top: item.top });
-            }
-          });
-        };
-        const settleAt = (position: number, rest: number) => {
-          if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || rest === position) {
-            setSplitMotion(null);
-            restoreGesture();
-            return;
-          }
-          const started = performance.now();
-          const frame = (now: number) => {
-            if (currentColumnFrame.current !== columnFrame) return;
-            const progress = Math.min(1, (now - started) / 140);
-            if (progress === 1) {
-              setSplitMotion(null);
-              restoreGesture();
-              splitAnimation.current = undefined;
-            } else {
-              const x = rest + (position - rest) * (1 - progress) ** 3;
-              setSplitMotion({ frame: columnFrame, pose: dockSplitPose(split, x, from), settling: true });
-              splitAnimation.current = requestAnimationFrame(frame);
-            }
-          };
-          setSplitMotion({ frame: columnFrame, pose: dockSplitPose(split, position, from), settling: true });
-          splitAnimation.current = requestAnimationFrame(frame);
-        };
+        const left = contentRef.current?.getBoundingClientRect().left ?? 0;
+        const viewports = from === null ? captureViewports() : [];
+        let resized = false;
         return {
-          resize: (requested, commit) => {
+          resize: (requested, commit, pointerX) => {
             if (currentColumnFrame.current !== columnFrame) return;
-            const position = (from === null ? split.origin : 0) + requested;
-            const next = dockSplitPose(split, position, from);
             if (!commit) {
-              previewed ||= next.focus !== null;
-              setSplitMotion({ frame: columnFrame, pose: next });
+              if (from === null) {
+                const next = dockSplitPose(split, requested);
+                resized ||= next.chatWidth !== startWidth;
+                if (resized) setSplitSizing({ frame: columnFrame, pose: next });
+              }
               return;
             }
+            const focus = dockSplitFocusOnRelease(split, pointerX - left, from);
+            setSplitSizing(null);
             if (from !== null) {
-              if (next.focus === null) { setSplitMotion(null); leaveFocus(true); }
-              else if (previewed && position !== edgePosition) settleAt(position, edgePosition);
-              else setSplitMotion(null);
-            } else if (next.full && next.focus !== null) {
-              setSplitMotion(null);
-              enterFocus(next.focus, opener, viewports);
+              if (focus === null) leaveFocus(true);
+            } else if (focus !== null) {
+              enterFocus(focus, opener, viewports);
             } else {
-              resize(next.chatWidth);
-              if (next.focus !== null) settleAt(position, split.origin + next.chatWidth);
-              else {
-                setSplitMotion(null);
-                if (previewed) restoreGesture();
-              }
+              resize(requested);
+              if (resized) restoreViewports(viewports);
             }
           },
           cancel: () => {
             if (currentColumnFrame.current !== columnFrame) return;
-            setSplitMotion(null);
-            if (previewed) restoreGesture();
+            setSplitSizing(null);
+            if (resized) restoreViewports(viewports);
           },
         };
       }} />;
@@ -929,16 +887,15 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
         <TooltipProvider delayDuration={240}>
           <div className="app-frame docked-app" data-focus-region={focused?.region}>
             <main className="docked-body" ref={contentRef} data-room={plan.room} data-activity-width={activityWidth}
-              data-split-preview={pose?.focus ?? undefined}
-              style={{ gridTemplateColumns: pose?.columns ?? plan.columns, gridTemplateAreas: plan.areas, columnGap: pose?.gap }}>
+              style={{ gridTemplateColumns: pose?.columns ?? plan.columns, gridTemplateAreas: plan.areas }}>
               <section id="dock-workspace" className="docked-slot docked-workspace workspace-sidebar" data-dock-slot="workspace"
-                aria-label="Workspace navigation" hidden={!shown("workspace")} inert={collapsing("workspace")}>
+                aria-label="Workspace navigation" hidden={!shown("workspace")}>
                 {navigation}
               </section>
               {divider("workspace", "Workspace navigation")}
               <TextAttachments.Provider value={attachmentDraft}>
               <FilesContext.Provider value={filesScope ? { scope: filesScope, open: openFiles, watermarks: app.sessionContextValue.activityPage?.window ?? [] } : null}>
-                <section id="dock-chat" ref={chatPane} className="docked-slot docked-chat" data-dock-slot="chat" aria-label="Chat" hidden={!chatVisible} inert={collapsing("chat")}>
+                <section id="dock-chat" ref={chatPane} className="docked-slot docked-chat" data-dock-slot="chat" aria-label="Chat" hidden={!chatVisible}>
                   <header className="dock-header dock-chat-header" tabIndex={-1}>
                     <h2 title={app.activeGoal?.intent}><MessageSquare aria-hidden="true" />
                       {app.activeGoal && !app.draftSessionOpen ? goalDisplayTitle(app.activeGoal) : "New goal"}</h2>
@@ -987,7 +944,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                   </SessionBoundary>}
                 </section>
                 {splitDivider()}
-                <div id="dock-main" ref={stagePane} className="docked-slot docked-stage" data-dock-slot="stage" hidden={!plan.hasStage} inert={collapsing("stage")}>
+                <div id="dock-main" ref={stagePane} className="docked-slot docked-stage" data-dock-slot="stage" hidden={!plan.hasStage}>
                   <section className="dock-overview" hidden={sessionVisible}>
                     {preferenceNotice !== undefined && <div className="state-stale" role="status">
                       <span>{preferenceNotice}</span><DockButton label="Dismiss layout notice" onClick={() => setPreferenceNotice(undefined)}><X aria-hidden="true" /></DockButton>
@@ -1036,7 +993,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                             <SessionBoundary label="Architecture" onReload={() => window.location.reload()}>
                               <ArchitecturePage key={filesScopeKey!} projectId={filesScope.projectId} goalId={filesScope.goalId}
                                 workspace={executionWorkspace} visible={architectureVisible} focusControl={focusControl("main", "Architecture")}
-                                transientViewport={focused !== null || pose?.focus != null
+                                transientViewport={focused !== null || pose !== undefined
                                   || pendingViewports.some(item => item.scope === focusScope && graphPane.current?.contains(item.element))}
                                 onViewConversation={() => activateDock("chat")}
                                 onOpenSource={(path, anchor, title, trigger) => openFiles({ kind: "function", path, anchor, title }, trigger)} />
@@ -1077,7 +1034,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                   </Tabs>
                 </div>
                 {divider("tree", "File Tree")}
-                <div id="dock-tree" className="docked-slot" data-dock-slot="tree" hidden={!treeVisible} inert={collapsing("tree")}>
+                <div id="dock-tree" className="docked-slot" data-dock-slot="tree" hidden={!treeVisible}>
                   {filesScope && (treeVisible || visitedTree === filesScopeKey) && <Suspense fallback={<p role="status">Opening File Tree…</p>}>
                     <FileTreePane key={filesScopeKey!} scope={filesScope} visible={treeVisible}
                       selected={activeTab?.kind === "document" && (activeTab.target.kind === "current" || activeTab.target.kind === "function") ? activeTab.target.path : undefined}

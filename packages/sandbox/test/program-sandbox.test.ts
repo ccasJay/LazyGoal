@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,6 +13,43 @@ import {
     SANDBOX_EXEC_PATH,
 } from "../src/index";
 import { collectProgramRuntimeFiles } from "../src/program-sandbox";
+
+test("PTC Node 依赖扫描只重试一次超时，失败时不返回部分依赖", (t) => {
+    const node = realpathSync(process.execPath);
+    const loadCommands = `${node}:\n    /usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n`;
+    const timedOut = Object.assign(new Error("otool timed out"), { code: "ETIMEDOUT" });
+    const unavailable = Object.assign(new Error("otool not found"), { code: "ENOENT" });
+    let probes = 0;
+    let outcomes: (string | Error)[] = [];
+    const scan = t.mock.method(childProcess, "execFileSync", (command: string, args: readonly string[]) => {
+        assert.equal(command, "/usr/bin/otool");
+        assert.deepEqual(args, ["-L", node]);
+        probes++;
+        const outcome = outcomes.shift();
+        assert.notEqual(outcome, undefined, "dependency probe exceeded the expected attempts");
+        if (outcome instanceof Error) throw outcome;
+        return outcome;
+    });
+    syncBuiltinESMExports();
+    try {
+        outcomes = [timedOut, loadCommands];
+        assert.deepEqual([...collectProgramRuntimeFiles(node)], [node]);
+        assert.equal(probes, 2);
+
+        outcomes = [timedOut, timedOut, loadCommands];
+        probes = 0;
+        assert.throws(() => collectProgramRuntimeFiles(node), { message: "PTC_SANDBOX_UNAVAILABLE" });
+        assert.equal(probes, 2);
+
+        outcomes = [unavailable, loadCommands];
+        probes = 0;
+        assert.throws(() => collectProgramRuntimeFiles(node), { message: "PTC_SANDBOX_UNAVAILABLE" });
+        assert.equal(probes, 1);
+    } finally {
+        scan.mock.restore();
+        syncBuiltinESMExports();
+    }
+});
 
 test("PTC worker keeps programs isolated and returns only explicit JSON", {
     skip: !isSeatbeltSupported(),
