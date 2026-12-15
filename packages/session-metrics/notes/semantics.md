@@ -10,4 +10,5 @@
 | Goal 累计 Token | 跨 Run 累加已记录且成功上报用量的调用；重复发送的上下文逐调用计数，未计入的已知调用单列。 | [会话指标](../README.md) | [模块说明](./overview.md#数据流与覆盖状态) |
 | 缓存用量覆盖 | 命中 Token 与可测输入 Token 使用同一批调用；缓存数据不可测不等于命中量为零。 | [会话指标](../README.md) | [模块说明](./overview.md#数据流与覆盖状态) |
 | MetricsCoverage | 用量事实覆盖状态。 | [会话指标](../README.md) | [模块说明](./overview.md) |
+| 逐调用指标明细 | 按 `callId` 返回开始/结束事实与缺口标记，沿用汇总投影的去重与冲突拒绝规则。 | [会话指标](../README.md) | [模块说明](./overview.md#数据流与覆盖状态) |
 | 指标路由 Origin 策略 | Host 必须为回环地址；Origin 默认必须与 Host 同源，可注入 `allowOrigin` 放行指定跨源来源；路由不添加 CORS 响应头。 | [会话指标](../README.md) | [HTTP 路由](../src/session-metrics-http.ts) |

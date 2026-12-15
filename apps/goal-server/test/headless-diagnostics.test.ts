@@ -357,9 +357,16 @@ test("context 行在仅工具定义变化时改变工具定义分项，发送前
 });
 
 test("观察通道隔离回调与计量错误，未知压缩截断状态写 null", async () => {
+    const messages = [
+        { role: "system" as const, content: "sys" },
+        { role: "user" as const, content: "same" },
+        { role: "user" as const, content: "other input" },
+    ];
+    const tools = [{ id: "probe", description: "d", parametersSchema: { type: "object" } }];
     const make = async (observer: (observation: ModelContextObservation) => void, estimateFails = false) => {
+        let received: LLMRequest | null = null;
         const response = await callModel({
-            adapter: { async generate() { return textResponse("ok"); } },
+            adapter: { async generate(request) { received = request; return textResponse("ok"); } },
             contextObserver: observer,
             contextEstimator: {
                 method: "character-v1", unit: "character",
@@ -375,16 +382,11 @@ test("观察通道隔离回调与计量错误，未知压缩截断状态写 null
                 conversationOrigins: ["task", "history"], sections: [],
             },
             contextState: { compaction: null, truncation: null },
-            request: {
-                messages: [
-                    { role: "system", content: "sys" },
-                    { role: "user", content: "same" },
-                    { role: "user", content: "other input" },
-                ],
-                tools: [{ id: "probe", description: "d", parametersSchema: { type: "object" } }],
-            },
+            request: { messages, tools },
             stage: "decide",
         });
+        assert.deepEqual(received?.messages, messages, "观察不修改模型消息");
+        assert.deepEqual(received?.tools, tools, "观察不修改工具定义");
         return response;
     };
     const observations: ModelContextObservation[] = [];

@@ -102,3 +102,7 @@ uv run --frozen python run.py --dataset terminal-bench@2.0 --task fix-git \
 每题重新创建容器，依次要求空操作得 0、官方参考解得 1、离线模型用四次请求通过 Bash 读写探针并得 0、取消探针在 7 秒超时后结算为取消且得 0。[适配器](lazygoal_agent.py)以非 root 身份执行 CLI，在评分前检查残留进程、同步结果和轨迹。模型代理通过 Docker 标准管道与容器回环通信，长期凭据留在宿主。
 
 实验目录中的 `experiment.json` 保存生效参数，`summary.json` 按题记录状态。每题的 `report.html` 与各阶段的原始 Harbor 作业目录并列。仅当 Harbor 的 `reward_valid` 成立并且原验证器返回有效 0 或 1 时记录正式得分。对照通过、环境失败和无效结果的 `reward` 均为空。单题失败后继续下一题，存在未通过的题目时进程以非零状态结束。原始记录仅供本地诊断，不提交到仓库。
+
+每个 LazyGoal 阶段的 trial `agent/` 目录在 `result.json` 与 `trajectory.jsonl` 之外还同步 `model-calls.jsonl`、`context.jsonl` 与 `tool-calls.jsonl` 三份脱敏明细，导出契约见[单任务执行](../../apps/goal-server/notes/overview.md#单任务执行)。宿主只接收这三个固定文件名的普通文件，每份至多 2 MiB；逐文件校验结构、受控值与同一 Run 身份，无效文件被拒绝，并在元数据的 `diagnostics` 和 `report.html` 中按文件记录缺口原因（`missing`、`symlink`、`not_file`、`oversize`、`unreadable`、`malformed`、`invalid`、`duplicate`、`cross_run`）。单份明细缺失或损坏只影响对应文件；既有 `result.json`、必需轨迹、隔离检查和判分门禁保持原规则，不重试模型，也不把缺口当作无调用、无工具或无增长。
+
+`report.html` 按阶段展示调用数、实报用量与覆盖、上下文分项及相邻可比调用的增量、工具次数与耗时，并列出异常对应的 `callId` 或 `actionId` 与事件序号；CLI 终态、模型/工具错误、环境异常和验证器得分分别标注。明细只包含内部安全标识、所选模型与工具名、枚举、时间和数值，不包含任务正文、模型正文、工具参数或凭据。
