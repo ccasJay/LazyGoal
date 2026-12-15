@@ -1,3 +1,4 @@
+import { createRuntimeCompositionWithAgentFixture as createRuntimeComposition } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -14,7 +15,7 @@ import { PERMISSION_PRESETS } from "../../../packages/permission/src/index";
 import { JsonFileGoalStore } from "../../../packages/storage/src/goal-store";
 import { SupervisorOwnership } from "../../../packages/storage/src/supervisor-ownership";
 import { TriggerStore } from "../../../packages/storage/src/trigger-store";
-import { createRuntimeComposition } from "../src/runtime/index";
+
 import { WorkerScheduler } from "../src/runtime/index";
 import { unexpectedModelStageRetry } from "./support/unexpected-model-stage-retry";
 

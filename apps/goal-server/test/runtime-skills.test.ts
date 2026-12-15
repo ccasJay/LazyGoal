@@ -84,7 +84,7 @@ test("每次模型调用复验来源与版本，只有选中的正文进入请�
 });
 
 test("真实 Runner 的首个 Decide 注入所选 Skill，模型输出校验失败后的协议纠错不重复注入", async t => {
-    const { createRuntimeComposition } = await import("../src/runtime/index");
+    const { createRuntimeCompositionWithAgentFixture: createRuntimeComposition } = await import("./profile-fixture");
     const { textResponse, toolCallResponse } = await import("../../../packages/llm-core/test/response-fixtures");
     const root = await mkdtemp(join(await realpath(tmpdir()), "lazygoal-skill-first-call-"));
     t.after(() => rm(root, { recursive: true, force: true }));
@@ -106,7 +106,7 @@ test("真实 Runner 的首个 Decide 注入所选 Skill，模型输出校验失�
     });
     try {
         const seeded = createGoal({ ...currentProtocols, promptBundleVersion: 1, modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
-            id: "user-selected-guide", runId: "user-run", intent: "Review.", profile: runtime.profile });
+            id: "user-selected-guide", runId: "user-run", intent: "Review.", profile: runtime.agentDefinition });
         await runtime.checkpointStore.save({ ...seeded, state: { ...seeded.state,
             activeSkill: { id: selected.id, version: selected.version, source: "user" } } });
         const result = await runtime.commands.advance({ goalId: seeded.id, runId: seeded.state.run.id });
@@ -118,7 +118,7 @@ test("真实 Runner 的首个 Decide 注入所选 Skill，模型输出校验失�
 });
 
 test("无显式选择时，工作 Agent 可从目录发现 load_skill；只有成功执行后的下一次请求收到正文", async t => {
-    const { createRuntimeComposition } = await import("../src/runtime/index");
+    const { createRuntimeCompositionWithAgentFixture: createRuntimeComposition } = await import("./profile-fixture");
     const { textResponse, toolCallResponse } = await import("../../../packages/llm-core/test/response-fixtures");
     const root = await mkdtemp(join(await realpath(tmpdir()), "lazygoal-skill-auto-"));
     t.after(() => rm(root, { recursive: true, force: true }));
@@ -146,7 +146,7 @@ test("无显式选择时，工作 Agent 可从目录发现 load_skill；只有�
     });
     try {
         const seeded = createGoal({ ...currentProtocols, promptBundleVersion: 1, modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
-            id: "auto-guide-goal", runId: "auto-guide-run", intent: "Review local work.", profile: runtime.profile });
+            id: "auto-guide-goal", runId: "auto-guide-run", intent: "Review local work.", profile: runtime.agentDefinition });
         await runtime.checkpointStore.save(seeded);
         const result = await runtime.commands.advance({ goalId: seeded.id, runId: seeded.state.run.id });
         assert.ok(result.ok, JSON.stringify(result));
@@ -163,7 +163,7 @@ test("无显式选择时，工作 Agent 可从目录发现 load_skill；只有�
 });
 
 test("冻结授权没有 load_skill 时即使主动查询工具名，也不展示它的声明或技能目录", async t => {
-    const { createRuntimeComposition } = await import("../src/runtime/index");
+    const { createRuntimeCompositionWithAgentFixture: createRuntimeComposition } = await import("./profile-fixture");
     const { textResponse, toolCallResponse } = await import("../../../packages/llm-core/test/response-fixtures");
     const root = await mkdtemp(join(await realpath(tmpdir()), "lazygoal-skill-frozen-"));
     t.after(() => rm(root, { recursive: true, force: true }));
@@ -182,7 +182,7 @@ test("冻结授权没有 load_skill 时即使主动查询工具名，也不展�
         } } });
     try {
         const seeded = createGoal({ ...currentProtocols, promptBundleVersion: 1, modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
-            id: "restricted-guide", runId: "restricted-run", intent: "Describe allowed tools.", profile: runtime.profile });
+            id: "restricted-guide", runId: "restricted-run", intent: "Describe allowed tools.", profile: runtime.agentDefinition });
         await runtime.checkpointStore.save({ ...seeded, definition: { ...seeded.definition, triggerContext: {
             triggerId: "work-restricted", authorization: { toolIds: [], workspace: { mode: "shared", projectRoot: workspace, executionRoot: workspace } },
         } } });

@@ -1,3 +1,4 @@
+import { createRuntimeCompositionWithAgentFixture as createRuntimeComposition } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,7 +15,7 @@ import {
     TransientToolExecutionFailure,
     type Tool,
 } from "../../../packages/tool-core/src/index";
-import { createRuntimeComposition } from "../src/runtime/index";
+
 import { createTestToolRegistration } from "../../../packages/tool-core/test/helpers";
 
 /** 确定性模型：先请求一次写入，再完成任务。 */
@@ -116,7 +117,6 @@ test("无界面宿主经正式预检返回修订决定，工具按最终参数�
         const launched = await runtime.commands.launch({
             goalId,
             intent: "写入受控文件",
-            profileId: profile.id,
         });
         if (!launched.ok) assert.fail(`${launched.error.code}: ${launched.error.message}`);
         assert.equal(launched.kind, "waiting");
@@ -176,7 +176,6 @@ test("无界面宿主缺少恢复处理器时，未知结果等待不被普通�
         const launched = await runtime.commands.launch({
             goalId,
             intent: "写入受控文件",
-            profileId: profile.id,
         });
         if (!launched.ok) assert.fail(`${launched.error.code}: ${launched.error.message}`);
 

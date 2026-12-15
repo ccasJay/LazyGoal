@@ -12,7 +12,6 @@ import { usesPresetModelDiscovery } from "../../../packages/llm-adapters/src/ind
 import type { LlmModelDescriptor } from "../../../packages/llm-core/src/index";
 import {
     isRunEnded,
-    SUPERVISOR_PROFILE_ID,
     type GoalModelSelection,
 } from "../../../packages/runtime/src/index";
 import type { TriggerStore } from "../../../packages/storage/src/trigger-store";
@@ -322,7 +321,6 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             setPermissionProfile: (profile, expectedRevision) =>
                 runtime.commands.setPermissionProfile(profile, expectedRevision),
         },
-        supervisorProfile: () => runtime.profiles.get(SUPERVISOR_PROFILE_ID),
         findSupervisorGoalId: async () => {
             const history = await goals.listHistory();
             for (const entry of history.entries) {

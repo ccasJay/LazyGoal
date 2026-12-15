@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { readSettingsDocument, resolveSelectionConfig } from "../../../packages/config/src/index";
 import { acceptsEndpointOverride, createDefaultProviderRegistry } from "../../../packages/llm-adapters/src/index";
 import { resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
-import { headlessAgentEvidence, resolveHeadlessAgent } from "./headless-agent";
+import { headlessAgentEvidence } from "./headless-agent";
 import { observeHeadlessAdapter, projectTrajectoryTrace, writeTrialDiagnostics } from "./headless-diagnostics";
 import type { ModelContextObservation } from "../../../packages/model-call/src/index";
 import { createRuntimeComposition, type RuntimeComposition } from "./runtime";
@@ -117,7 +117,7 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
     maxSteps: number, signal: AbortSignal, output: string, observations: readonly ModelContextObservation[]) {
     const goalId = randomUUID();
     const launch = await runtime.launcher.launch({
-        goalId, profileId: runtime.profile.id, intent: task, modelSelection: model, maxSteps,
+        goalId, intent: task, modelSelection: model, maxSteps,
     }, { signal }).catch(error => {
         if (!signal.aborted) throw error;
         return undefined;
@@ -219,18 +219,17 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
             HOME: home, LAZYGOAL_HOME: home, TMPDIR: tmp, PATH: env.PATH ?? "/usr/bin:/bin",
             LANG: env.LANG ?? "C.UTF-8", ...(env.LAZYGOAL_RG_PATH ? { LAZYGOAL_RG_PATH: env.LAZYGOAL_RG_PATH } : {}),
         };
-        const profile = resolveHeadlessAgent();
         modelAdapter = observeHeadlessAdapter(model.adapter);
         runtime = await createRuntimeComposition({
             cwd: workspace, dataDirectory: join(root, "data"), env: process.env,
-            adapter: modelAdapter.adapter, profile, ...(model.context ? { contextConfig: model.context } : {}),
+            adapter: modelAdapter.adapter, agentScope: "headless", ...(model.context ? { contextConfig: model.context } : {}),
             onModelContextObservation: (observation) => { observations.push(observation); },
         });
         const run = await execute(runtime, task, model.modelSelection, options.maxSteps, controller.signal, output, observations);
         result = Object.assign(run, {
             model: options.model, provider: model.modelSelection.provider,
             reasoningEffort: model.modelSelection.reasoningEffort ?? "provider-default",
-            profile: profile.id, maxSteps: options.maxSteps, timeoutMs: options.timeoutMs,
+            profile: runtime.agentDefinition.id, maxSteps: options.maxSteps, timeoutMs: options.timeoutMs,
         });
     } catch (error) {
         if (controller.signal.aborted && !runtime) result = { status: controller.signal.reason, reason: "before_start" };

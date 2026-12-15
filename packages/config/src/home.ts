@@ -20,7 +20,7 @@ export interface LazyGoalHomePaths {
     readonly settingsFile: string;
     /** 用户显式添加过的项目登记表。 */
     readonly projectRegistryFile: string;
-    /** Agent JSON Profile 目录。 */
+    /** 旧 Agent 固定文件兼容目录；新安装不创建。 */
     readonly agentProfilesDir: string;
     /** 项目作用域数据根目录；每个项目在其 `projectId` 子目录下拥有独立数据。 */
     readonly projectsDir: string;
@@ -277,7 +277,6 @@ export async function resolveWorkspaceHomePaths(
 export async function ensureSecureHomeDirectories(paths: LazyGoalHomePaths): Promise<void> {
     const directories = [
         paths.homeDirectory,
-        paths.agentProfilesDir,
         paths.projectsDir,
         paths.workspacesDir,
         paths.cacheDir,

@@ -126,7 +126,7 @@ test("同一 Goal 的 Go 选型保留协议和档位，SubQ 的固定提示词�
     const subq = select("subq-savant-1.4-free");
     assert.equal(subq.protocol, "responses");
     const created = await root.browserLauncher.launch({
-        goalId, intent: "hi", profileId: "default", modelSelection: { ...subq, reasoningEffort: "high" },
+        goalId, intent: "hi", modelSelection: { ...subq, reasoningEffort: "high" },
     });
     assert.ok(created.ok);
 
@@ -170,7 +170,7 @@ test("同一 Goal 的 Go 选型保留协议和档位，SubQ 的固定提示词�
 
     // 如果传入的持久化配置仍为固定上下文留不出空间，不得将本地失败误称为供应商答复无效。
     const legacy = await root.browserLauncher.launch({
-        goalId: "legacy-budget", intent: "hi", profileId: "default",
+        goalId: "legacy-budget", intent: "hi",
         modelSelection: { ...subq, maxOutputTokens: 4_194_303 },
     });
     assert.ok(legacy.ok);

@@ -45,7 +45,6 @@ function createApi(
         selectModel: async () => ({ ok: false, error: "model_selection_failed" }),
         session: createBrowserGoalSessionPort({
             sessions: harness.sessions,
-            profileId: "default",
             isShuttingDown: () => options.shuttingDown === true,
             readControlSnapshot: (goalId) => readBrowserControlSnapshot(goalId, harness.store, () => false),
             resolveModelSelection: async () => ({
@@ -77,6 +76,24 @@ async function waitForState(api: BrowserGoalApiPort, goalId: string, predicate: 
     }
     throw new Error("session state did not reach the expected condition");
 }
+
+test("an obsolete Agent selector is rejected instead of creating a broader default Goal", async () => {
+    const harness = createSessionHarness();
+    const routes = createBrowserGoalRoutes(createApi(harness));
+    const goalId = "retired-selection";
+    const selector = { goalId, inputId: "input-1", intent: "Inspect", profileId: "old-read-only" };
+    const response = await routes.request("/api/goals", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(selector),
+    });
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "invalid_goal_input" });
+    assert.equal(await harness.store.restore(goalId), undefined);
+    const result = await harness.sessions.create({ ...selector, content: selector.intent });
+    assert.equal(result.ok, false);
+    assert.equal(await harness.store.restore(goalId), undefined);
+});
 
 test("POST /api/goals creates a session, persists the first input and returns its receipt", async () => {
     const harness = createSessionHarness();
@@ -197,7 +214,7 @@ test("POST inputs admits messages, deduplicates identity and rejects conflicting
     const harness = createSessionHarness({ onDecide: () => gate.promise });
     const api = createApi(harness);
     const routes = createBrowserGoalRoutes(api);
-    await harness.sessions.create({ goalId: "goal-inputs", inputId: "input-first", content: "首个任务", profileId: "default" });
+    await harness.sessions.create({ goalId: "goal-inputs", inputId: "input-first", content: "首个任务" });
     // 首个 Run 仍然阻塞时受理后续消息：只等待持久化，不等待执行。
     await waitUntil(() => harness.decideCalls() === 1);
 
@@ -233,7 +250,7 @@ test("POST inputs admits messages, deduplicates identity and rejects conflicting
 test("POST inputs validates strict union shapes and text limits", async () => {
     const harness = createSessionHarness();
     const api = createApi(harness);
-    await harness.sessions.create({ goalId: "goal-shape", inputId: "input-first", content: "任务", profileId: "default" });
+    await harness.sessions.create({ goalId: "goal-shape", inputId: "input-first", content: "任务" });
     const invalidBodies: unknown[] = [
         { kind: "unknown", inputId: "input-x" },
         { kind: "message", inputId: "input-x" },
@@ -263,7 +280,7 @@ test("POST inputs validates strict union shapes and text limits", async () => {
 test("POST inputs rejects control commands with the runtime rejection codes and statuses", async () => {
     const harness = createSessionHarness();
     const api = createApi(harness);
-    const created = await harness.sessions.create({ goalId: "goal-reject", inputId: "input-first", content: "任务", profileId: "default" });
+    const created = await harness.sessions.create({ goalId: "goal-reject", inputId: "input-first", content: "任务" });
     assert.equal(created.ok, true);
     const runId = created.ok ? created.receipt.appliedRunId ?? "" : "";
     await waitUntil(() => harness.decideCalls() === 1);
@@ -297,7 +314,7 @@ test("POST inputs accepts Steer and Interrupt for the current Run and reports qu
     const gate = deferred();
     const harness = createSessionHarness({ onDecide: () => gate.promise });
     const api = createApi(harness);
-    const created = await harness.sessions.create({ goalId: "goal-steer", inputId: "input-first", content: "任务", profileId: "default" });
+    const created = await harness.sessions.create({ goalId: "goal-steer", inputId: "input-first", content: "任务" });
     assert.equal(created.ok, true);
     const runId = created.ok ? created.receipt.appliedRunId ?? "" : "";
     await waitUntil(() => harness.decideCalls() === 1);
@@ -329,7 +346,7 @@ test("POST inputs applies queue control for continue and clear with revision che
     const gate = deferred();
     const harness = createSessionHarness({ onDecide: () => gate.promise });
     const api = createApi(harness);
-    await harness.sessions.create({ goalId: "goal-queue", inputId: "input-first", content: "任务", profileId: "default" });
+    await harness.sessions.create({ goalId: "goal-queue", inputId: "input-first", content: "任务" });
     await waitUntil(() => harness.decideCalls() === 1);
     const queued = await postInputs(api, "goal-queue", { kind: "message", inputId: "input-2", content: "排队消息", runId: "run-a" });
     assert.equal(queued.status, 202);
@@ -362,7 +379,7 @@ test("GET inputs/:inputId distinguishes missing receipts from read failures", as
     const harness = createSessionHarness();
     const api = createApi(harness);
     const routes = createBrowserGoalRoutes(api);
-    await harness.sessions.create({ goalId: "goal-read", inputId: "input-first", content: "任务", profileId: "default" });
+    await harness.sessions.create({ goalId: "goal-read", inputId: "input-first", content: "任务" });
 
     const found = await routes.request("/api/goals/goal-read/inputs/input-first");
     assert.equal(found.status, 200);
@@ -399,7 +416,7 @@ test("GET /api/goals/:goalId returns the safe session projection next to the ses
             ? { goalId, intent: "任务", currentRunId: "run-1", runStatus: "completed", currentRunMode: "normal", messages: [], runs: [], historyTruncated: false }
             : undefined,
     }));
-    await harness.sessions.create({ goalId: "goal-state", inputId: "input-first", content: "任务", profileId: "default" });
+    await harness.sessions.create({ goalId: "goal-state", inputId: "input-first", content: "任务" });
 
     const response = await routes.request("/api/goals/goal-state");
     assert.equal(response.status, 200);
@@ -423,7 +440,7 @@ test("GET /api/goals/:goalId/events streams Goal-scoped state sync before input 
     const harness = createSessionHarness();
     const api = createApi(harness);
     const routes = createBrowserGoalRoutes(api);
-    await harness.sessions.create({ goalId: "goal-events", inputId: "input-first", content: "任务", profileId: "default" });
+    await harness.sessions.create({ goalId: "goal-events", inputId: "input-first", content: "任务" });
 
     const response = await routes.request("/api/goals/goal-events/events");
     assert.equal(response.status, 200);
@@ -458,7 +475,7 @@ test("events route rejects run-scoped queries and reports missing or unreadable 
     const harness = createSessionHarness();
     const api = createApi(harness);
     const routes = createBrowserGoalRoutes(api);
-    await harness.sessions.create({ goalId: "goal-events-2", inputId: "input-first", content: "任务", profileId: "default" });
+    await harness.sessions.create({ goalId: "goal-events-2", inputId: "input-first", content: "任务" });
 
     const withRun = await routes.request("/api/goals/goal-events-2/events?runId=run-1");
     assert.equal(withRun.status, 400);
@@ -499,7 +516,7 @@ test("receipts live in the persistent snapshot so a rebuilt session still answer
     const gate = deferred();
     const harness = createSessionHarness({ onDecide: () => gate.promise });
     const api = createApi(harness);
-    await harness.sessions.create({ goalId: "goal-persist", inputId: "input-first", content: "任务", profileId: "default" });
+    await harness.sessions.create({ goalId: "goal-persist", inputId: "input-first", content: "任务" });
     await waitUntil(() => harness.decideCalls() === 1);
     await postInputs(api, "goal-persist", { kind: "message", inputId: "input-2", content: "持久消息", runId: "run-a" });
     const persisted = await waitForState(api, "goal-persist", (candidate) => candidate.pendingMessageCount === 1);

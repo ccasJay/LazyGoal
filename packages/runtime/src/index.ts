@@ -511,8 +511,6 @@ export { InlineScheduler } from "./inline-scheduler";
 export { SUPERVISOR_PROFILE_ID } from "./agent-profile";
 export type {
     AgentProfile,
-    AgentProfileRegistry,
-    AgentProfileStore,
 } from "./agent-profile";
 export {
     createProgramToolRegistration,

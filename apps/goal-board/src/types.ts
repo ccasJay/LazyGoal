@@ -393,7 +393,7 @@ export function errorMessage(error: unknown): string {
         : "The local execution service is unavailable, so this Goal was not started. Retry in a moment. If it keeps failing, restart the app with a shorter TMPDIR: local Worker sockets are limited to roughly 100 characters.";
       case "project_not_open": return "This project is closed. Reopen it from the project list to continue.";
       case "create_failed": return "The local service could not finish creating this Goal. Your draft is kept; retry to try again.";
-      case "profile_not_found": return "The selected Agent profile is no longer available. Choose another profile and retry.";
+      case "profile_not_found": return "The Agent definition is unavailable. Reopen the project and retry.";
       case "goal_unreadable": return "The saved Goal for this request could not be read. Its local data may be from an incompatible version.";
       case "service_shutting_down": return "The local service is shutting down. Restart LazyGoal Desktop before retrying.";
       case "invalid_goal_input":

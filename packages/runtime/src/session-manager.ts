@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { AgentProfileRegistry } from "./agent-profile";
+import type { AgentProfile } from "./agent-profile";
 import { isRunEnded } from "./domain";
 import type { SpecDraftChecker } from "./spec-writing";
 import type { GoalModelSelection, Goal, JsonValue, RunEndStatus, RunRef } from "./domain";
@@ -98,7 +98,6 @@ import type { TrajectoryCheckpointCommitterPort } from "./trajectory-checkpoint-
  *   goalId: "goal-1",
  *   inputId: "input-1",
  *   content: "实现恢复能力",
- *   profileId: "default",
  * };
  * ```
  */
@@ -109,8 +108,6 @@ export interface SessionCreateRequest {
     readonly inputId: string;
     /** 非空首条文本。 */
     readonly content: string;
-    /** 用于冻结 Profile 的 Profile ID。 */
-    readonly profileId: string;
     /** 非负 Step 上限；`0` 或省略表示无限。 */
     readonly maxSteps?: number | undefined;
     /**
@@ -325,7 +322,7 @@ export type SessionOpenResult =
  *
  * @example
  * ```ts
- * const sessions = new SessionManager({ store, committer, coordinator, profiles, runIdGenerator });
+ * const sessions = new SessionManager({ store, committer, coordinator, agentDefinition, runIdGenerator });
  * ```
  */
 export interface SessionManagerDependencies {
@@ -352,8 +349,8 @@ export interface SessionManagerDependencies {
      * @remarks 省略时 `/compact` 以 `CONTEXT_COMPACTION_UNAVAILABLE` 拒绝。
      */
     readonly compactContext?: ((ref: RunRef, control?: ExecutionControl) => Promise<ContextCompactionCommandOutcome>) | undefined;
-    /** 冻结 Profile 解析。 */
-    readonly profiles: AgentProfileRegistry;
+    /** 宿主唯一的新 Goal 定义；连接和恢复只读旧快照。 */
+    readonly agentDefinition: AgentProfile;
     /** 新 Run 身份生成器。 */
     readonly runIdGenerator: RunIdGenerator;
     /** 可选的 Prompt/Memory 协议校验器。 */
@@ -426,8 +423,8 @@ export interface SessionManagerDependencies {
  *
  * @example
  * ```ts
- * const sessions = new SessionManager({ store, committer, coordinator, profiles, runIdGenerator });
- * const created = await sessions.create({ goalId: "goal-1", inputId: "input-1", content: "开始", profileId: "default" });
+ * const sessions = new SessionManager({ store, committer, coordinator, agentDefinition, runIdGenerator });
+ * const created = await sessions.create({ goalId: "goal-1", inputId: "input-1", content: "开始" });
  * ```
  */
 export class SessionManager implements SessionHandlePort {
@@ -445,7 +442,7 @@ export class SessionManager implements SessionHandlePort {
         | "scheduleAuthorizedAction"
         | "reviewActionApproval"
     >;
-    private readonly profiles: AgentProfileRegistry;
+    private readonly agentDefinition: AgentProfile;
     private readonly runIdGenerator: RunIdGenerator;
     private readonly protocolValidator: GoalProtocolValidator | undefined;
     private readonly trajectoryStore: TrajectoryStore | undefined;
@@ -478,7 +475,7 @@ export class SessionManager implements SessionHandlePort {
         this.store = dependencies.store;
         this.committer = dependencies.committer;
         this.coordinator = dependencies.coordinator;
-        this.profiles = dependencies.profiles;
+        this.agentDefinition = dependencies.agentDefinition;
         this.runIdGenerator = dependencies.runIdGenerator;
         this.protocolValidator = dependencies.protocolValidator;
         this.trajectoryStore = dependencies.trajectoryStore;
@@ -535,6 +532,10 @@ export class SessionManager implements SessionHandlePort {
         request: SessionCreateRequest,
         control?: Parameters<typeof createGoalCheckpoint>[2],
     ): Promise<SessionCreateResult> {
+        if ("profileId" in request) {
+            return this.failure("INVALID_INPUT", "Agent profile selection is no longer supported");
+        }
+
         const shape = validateSessionInputShape({
             kind: "message",
             inputId: request.inputId,
@@ -562,7 +563,6 @@ export class SessionManager implements SessionHandlePort {
                     {
                         goalId: request.goalId,
                         intent: request.content,
-                        profileId: request.profileId,
                         ...(request.maxSteps === undefined ? {} : { maxSteps: request.maxSteps }),
                         ...(effectiveSelection === undefined
                             ? {}
@@ -577,7 +577,7 @@ export class SessionManager implements SessionHandlePort {
                         },
                     },
                     {
-                        profiles: this.profiles,
+                        agentDefinition: this.agentDefinition,
                         runIdGenerator: this.runIdGenerator,
                         store: this.store,
                         coordinator: this.coordinator,
@@ -615,12 +615,7 @@ export class SessionManager implements SessionHandlePort {
                     `Goal "${outcome.owner}" currently owns the instance execution slot`,
                 );
             case "rejected":
-                return this.failure(
-                    outcome.created.error.code === "PROFILE_NOT_FOUND"
-                        ? "PROFILE_NOT_FOUND"
-                        : "INVALID_INPUT",
-                    outcome.created.error.message,
-                );
+                return this.failure("INVALID_INPUT", outcome.created.error.message);
             case "existing":
                 return this.connectExistingCreate(request, outcome.goal);
             case "created": {
@@ -1879,7 +1874,7 @@ export class SessionManager implements SessionHandlePort {
      * @throws 创建阶段的存储或 Trajectory 失败时传播原始异常。
      * @example
      * ```ts
-     * const result = await sessions.query({ goalId: "goal-1", inputId: "input-1", content: "一次性任务", profileId: "default" });
+     * const result = await sessions.query({ goalId: "goal-1", inputId: "input-1", content: "一次性任务" });
      * ```
      */
     async query(

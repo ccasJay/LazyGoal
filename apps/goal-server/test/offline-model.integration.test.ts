@@ -1,3 +1,4 @@
+import { createRuntimeCompositionWithAgentFixture as createRuntimeComposition } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -11,7 +12,7 @@ import { createOpenAICompatibleAdapter, DefaultProviderModelFetcher } from "../.
 import { readAssistantText, readToolCalls } from "../../../packages/llm-core/src/index";
 import { ModelRequestFailure } from "../../../packages/execution-control/src/index";
 import { InMemoryToolRegistry } from "../../../packages/tool-core/src/index";
-import { createRuntimeComposition } from "../src/runtime/index";
+
 
 test("离线回复器经正式目录、适配器和 Goal Runtime 工作", { timeout: 30_000 }, async t => {
     const program = fileURLToPath(new URL("../../../scripts/offline-model.mjs", import.meta.url));
@@ -80,7 +81,7 @@ test("离线回复器经正式目录、适配器和 Goal Runtime 工作", { time
                 toolRegistry: new InMemoryToolRegistry([]),
             });
             try {
-                const launch = await runtime.commands.launch({ goalId: "offline-demo", intent: "Demo reply.", profileId: "offline" });
+                const launch = await runtime.commands.launch({ goalId: "offline-demo", intent: "Demo reply." });
                 if (!launch.ok) assert.fail(launch.error.message);
                 const saved = await runtime.workspaceGoalStore.restore("offline-demo");
                 assert.ok(saved);

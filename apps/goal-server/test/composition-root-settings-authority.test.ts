@@ -1,3 +1,4 @@
+import { createCompositionRootWithAgentFixture as createCompositionRoot } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import { LegacySettingsLayoutError } from "../../../packages/config/src/index";
 import { LLMConfigurationError } from "../../../packages/llm-core/src/index";
 import { createGoal, type GoalModelSelection } from "../../../packages/runtime/src/index";
 import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
-import { createCompositionRoot, createDefaultToolPolicy } from "../src/composition-root";
+import { createDefaultToolPolicy } from "../src/composition-root";
 import { ModelBindingUnavailableError } from "../src/runtime/composition";
 
 const SETTINGS_KEY = "sk-canary-settings";
@@ -253,7 +254,7 @@ test("快照引用的连接不可解析时，恢复推进被阻断且不回退�
                 id: "goal-missing-connection",
                 intent: "Restore a Goal whose connection is gone",
                 promptBundleVersion: 1,
-                profile: root.profile,
+                profile: root.agentDefinition,
                 runId: "run-missing-connection",
                 modelSelection: {
                     provider: "openai",
@@ -329,7 +330,7 @@ test("恢复时按连接名从设置文件解析凭据，不使用上一绑定�
                 id: "goal-named-connection",
                 intent: "Restore a Goal bound to the backup connection",
                 promptBundleVersion: 1,
-                profile: root.profile,
+                profile: root.agentDefinition,
                 runId: "run-named-connection",
                 modelSelection: {
                     provider: "openai",

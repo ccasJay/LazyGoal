@@ -9,7 +9,6 @@ import {
     TrajectoryCheckpointCommitter,
     type AgentDecision,
     type AgentProfile,
-    type AgentProfileRegistry,
     type Goal,
     type GoalStore,
     type InteractionHandlerFailure,
@@ -20,8 +19,6 @@ import { InMemoryGoalStore } from "../../storage/src/index";
 import { currentProtocols, trajectoryStoreFor } from "./current-fixtures";
 
 const profile: AgentProfile = { id: "handler-recovery-profile", systemPrompt: "Test", instructions: [], toolIds: [] };
-const profiles: AgentProfileRegistry = { get: (id) => id === profile.id ? profile : undefined };
-
 function deferred() {
     let resolve!: () => void;
     const promise = new Promise<void>((done) => { resolve = done; });
@@ -116,7 +113,7 @@ function createHarness(options: {
         store: options.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: nextRunId,
         resyncIntervalMs: 20,
     });
@@ -143,7 +140,7 @@ async function reachQuestion(
     goalId: string,
     inner: InMemoryGoalStore,
 ): Promise<{ readonly runId: string; readonly requestId: string }> {
-    const created = await harness.sessions.create({ goalId, inputId: "input-first", content: "宿主处理", profileId: profile.id });
+    const created = await harness.sessions.create({ goalId, inputId: "input-first", content: "宿主处理" });
     assert.equal(created.ok, true);
     await harness.sessions.waitForIdle();
     return questionIdentity(goalId, inner);
@@ -407,11 +404,11 @@ test("重建实例后注册处理器不投递历史等待；busy 不解锁，显
     assert.equal((await inner.restore(goalId))!.state.run.status, "waiting");
 
     // 另一个 Goal 占用实例名额时恢复被拒绝：不解锁自动投递。
-    const busy = await rebuilt.sessions.create({ goalId: "goal-handler-busy", inputId: "input-busy", content: "占用名额", profileId: profile.id });
+    const busy = await rebuilt.sessions.create({ goalId: "goal-handler-busy", inputId: "input-busy", content: "占用名额" });
     assert.equal(busy.ok, true);
     // 另一个 Goal 占用名额：恢复被 BUSY 拒绝，不解锁自动投递。
     const busyHarness = rebuilt;
-    await busyHarness.sessions.create({ goalId: "goal-handler-busy", inputId: "input-busy", content: "占用名额", profileId: profile.id });
+    await busyHarness.sessions.create({ goalId: "goal-handler-busy", inputId: "input-busy", content: "占用名额" });
     const busyResume = await rebuilt.sessions.sendSessionInput(goalId, {
         kind: "resume",
         inputId: "resume-busy",

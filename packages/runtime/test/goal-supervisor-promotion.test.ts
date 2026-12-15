@@ -81,11 +81,11 @@ test("promoteSupervisor 原子提交角色与绑定，不扩大触发授权", as
     const store = new InMemoryGoalStore();
     const initial = goal();
     await store.save(initial);
-    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler() });
+    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler(), supervisorDefinition: supervisorProfile });
 
     const result = await coordinator.promoteSupervisor(
         { goalId: initial.id, runId: initial.state.run.id },
-        { profile: supervisorProfile, promotedBy: "run-supervisor" },
+        { promotedBy: "run-supervisor" },
     );
 
     assert.equal(result.ok, true);
@@ -99,7 +99,7 @@ test("promoteSupervisor 原子提交角色与绑定，不扩大触发授权", as
 
     const repeated = await coordinator.promoteSupervisor(
         { goalId: initial.id, runId: initial.state.run.id },
-        { profile: supervisorProfile, promotedBy: "run-supervisor" },
+        { promotedBy: "run-supervisor" },
     );
     assert.equal(repeated.ok, true);
     if (!repeated.ok) return;
@@ -114,11 +114,11 @@ test("promoteSupervisor 拒绝 running Run 且不修改快照", async () => {
         state: { ...initial.state, run: { ...initial.state.run, status: "running" } },
     };
     await store.save(running);
-    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler() });
+    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler(), supervisorDefinition: supervisorProfile });
 
     const result = await coordinator.promoteSupervisor(
         { goalId: running.id, runId: running.state.run.id },
-        { profile: supervisorProfile, promotedBy: "run-supervisor" },
+        { promotedBy: "run-supervisor" },
     );
 
     assert.deepEqual(result, {
@@ -132,11 +132,11 @@ test("promoteSupervisor 允许在结束后提升，并保留原 Profile 供卸�
     const store = new InMemoryGoalStore();
     const initial = ended(goal(), "completed");
     await store.save(initial);
-    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler() });
+    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler(), supervisorDefinition: supervisorProfile });
 
     const result = await coordinator.promoteSupervisor(
         { goalId: initial.id, runId: initial.state.run.id },
-        { profile: supervisorProfile, promotedBy: "run-supervisor" },
+        { promotedBy: "run-supervisor" },
     );
 
     assert.equal(result.ok, true);
@@ -153,11 +153,11 @@ test("promoteSupervisor 不为没有触发授权的 Goal 增加基础定义未�
         definition: { ...original.definition, profile: { ...baseProfile, toolIds: ["read_file"] } },
     };
     await store.save(initial);
-    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler() });
+    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler(), supervisorDefinition: supervisorProfile });
 
     const result = await coordinator.promoteSupervisor(
         { goalId: initial.id, runId: initial.state.run.id },
-        { profile: supervisorProfile, promotedBy: "run-supervisor" },
+        { promotedBy: "run-supervisor" },
     );
 
     assert.equal(result.ok, true);
@@ -171,10 +171,10 @@ test("releaseSupervisor 从持久化恢复原定义，不重建较宽的触发�
     const store = new InMemoryGoalStore();
     const initial = goal();
     await store.save(initial);
-    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler() });
+    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler(), supervisorDefinition: supervisorProfile });
     const promoted = await coordinator.promoteSupervisor(
         { goalId: initial.id, runId: initial.state.run.id },
-        { profile: supervisorProfile, promotedBy: "run-supervisor" },
+        { promotedBy: "run-supervisor" },
     );
     assert.equal(promoted.ok, true);
     if (!promoted.ok) return;
@@ -208,10 +208,10 @@ test("Run 进入终态后仍保留 supervisor 身份", async () => {
         const store = new InMemoryGoalStore();
         const initial = goal();
         await store.save(initial);
-        const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler() });
+        const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler(), supervisorDefinition: supervisorProfile });
         const promoted = await coordinator.promoteSupervisor(
             { goalId: initial.id, runId: initial.state.run.id },
-            { profile: supervisorProfile, promotedBy: "run-supervisor" },
+            { promotedBy: "run-supervisor" },
         );
         if (!promoted.ok) throw new Error("promotion failed");
 
@@ -224,10 +224,10 @@ test("releaseSupervisor 拒绝运行中的 Run", async () => {
     const store = new InMemoryGoalStore();
     const initial = goal();
     await store.save(initial);
-    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler() });
+    const coordinator = new GoalCoordinator({ store, scheduler: new NoopScheduler(), supervisorDefinition: supervisorProfile });
     await coordinator.promoteSupervisor(
         { goalId: initial.id, runId: initial.state.run.id },
-        { profile: supervisorProfile, promotedBy: "run-supervisor" },
+        { promotedBy: "run-supervisor" },
     );
     const running: Goal = {
         ...(await store.restore(initial.id))!,
@@ -251,11 +251,12 @@ test("提升与卸任各写一条轨迹事实且只属于该 Goal", async () => 
         store,
         scheduler: new NoopScheduler(),
         trajectoryStore: trajectory,
+        supervisorDefinition: supervisorProfile,
     });
 
     const promoted = await coordinator.promoteSupervisor(
         { goalId: initial.id, runId: initial.state.run.id },
-        { profile: supervisorProfile, promotedBy: "run-supervisor" },
+        { promotedBy: "run-supervisor" },
     );
     assert.equal(promoted.ok, true);
     const released = await coordinator.releaseSupervisor({

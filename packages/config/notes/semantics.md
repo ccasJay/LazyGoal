@@ -4,7 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
-| LazyGoal Home | 运行时数据及配置根目录。 | [配置解析](../README.md) | [模块说明](./overview.md) |
+| LazyGoal Home | 运行时数据及配置根目录；不为新安装创建旧 Profile 目录。 | [配置解析](../README.md) | [模块说明](./overview.md) |
 | 设置文件 | `<home>/settings.json`（JSONC）是运行时配置的唯一权威：连接声明、GEPA 过渡字段 `selection`、`context`、`executionMode` 与 `workspace`。 | [配置解析](../README.md) | [设置结构](../src/settings-config.ts) |
 | 设置文件写入 | 0600 权限、原子替换、按路径保留注释的修改与版本冲突拒绝。启用首次配置时可凭缺失令牌原子创建。 | [配置解析](../README.md) | [设置文件读写](../src/settings-file.ts) |
 | 项目登记表 | `<home>/projects.json`（schemaVersion 2）记录用户创建的项目：与目录无关的 `projectId`、1..72 字符的 `name`、`mainFolderId` 与本项目内的 `folders[]`，是项目身份、项目名与主目录的权威来源；0600 权限、原子替换、按文件串行写入，条目只增不减。 | [配置解析](../README.md) | [项目登记表](../src/project-registry.ts) |

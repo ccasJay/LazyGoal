@@ -60,8 +60,9 @@ async function service(options: {
         goal: initial,
         service: new BrowserGoalCommandService({
             store,
-            coordinator: options.coordinator ?? new GoalCoordinator({ store, scheduler: new NoopScheduler() }),
-            supervisorProfile: () => options.supervisorProfile ?? supervisorProfile,
+            coordinator: options.coordinator ?? new GoalCoordinator({
+                store, scheduler: new NoopScheduler(), supervisorDefinition: options.supervisorProfile ?? supervisorProfile,
+            }),
             findSupervisorGoalId: async () => options.supervisorGoalId,
         }),
     };
@@ -87,7 +88,7 @@ test("promoteSupervisor 拒绝其他 Goal 已持有 supervisor", async () => {
     });
 });
 
-test("promoteSupervisor 在 Profile 缺失时返回稳定错误", async () => {
+test("promoteSupervisor 在未装配角色时返回稳定错误", async () => {
     const store = new InMemoryGoalStore();
     const initial = goal();
     await store.save(initial);
@@ -128,7 +129,6 @@ test("promoteSupervisor 在协调器缺少能力时返回稳定错误", async ()
     const commands = new BrowserGoalCommandService({
         store,
         coordinator: {},
-        supervisorProfile: () => supervisorProfile,
         findSupervisorGoalId: async () => undefined,
     });
 

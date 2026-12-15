@@ -1,3 +1,4 @@
+import { createRuntimeCompositionWithAgentFixture as createRuntimeComposition } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -26,7 +27,7 @@ import {
 } from "../../../packages/tool-core/src/index";
 import type { JsonValue } from "../../../packages/contracts/src/index";
 import { createTestBinding, objectInputSchema } from "../../../packages/tool-core/test/binding-fixtures";
-import { createRuntimeComposition } from "../src/runtime/index";
+
 import { BashTool } from "../../../packages/tools/src/bash";
 import { createTestToolRegistration } from "../../../packages/tool-core/test/helpers";
 
@@ -181,7 +182,7 @@ test("重建服务后，沙箱审批为真实 Bash 调用恢复绑定 Action 的
             sandboxAccess: { files: [{ path: target, access: "read", kind: "file", purpose: "Read the approved fixture" }], network: null } }),
     ]) });
     try {
-        const waiting = requireLaunchSuccess(await first.commands.launch({ goalId: "sandbox-recovery", intent: "Read the fixture", profileId: baseProfile.id }));
+        const waiting = requireLaunchSuccess(await first.commands.launch({ goalId: "sandbox-recovery", intent: "Read the fixture" }));
         assert.equal(waiting.kind, "waiting", JSON.stringify(waiting.goal.state.run.stopReason));
         const pending = waiting.goal.state.run.pendingAction;
         assert.equal(pending?.approvalKind, "sandbox");
@@ -230,7 +231,6 @@ test("重建实例后恢复同一 Run：匹配交互身份、累计 Step、轨�
         const launched = await first.commands.launch({
             goalId,
             intent: "声明阶段并执行读取",
-            profileId: baseProfile.id,
         });
         if (!launched.ok) assert.fail(`${launched.error.code}: ${launched.error.message}`);
         assert.equal(launched.kind, "waiting");
@@ -370,7 +370,7 @@ test("终态后显式 continue 归档旧 Run 并创建后继 Run", async () => {
         runIdGenerator,
     });
     try {
-        const launched = await first.commands.launch({ goalId, intent: "失败一次", profileId: baseProfile.id });
+        const launched = await first.commands.launch({ goalId, intent: "失败一次" });
         if (!launched.ok) assert.fail(`${launched.error.code}: ${launched.error.message}`);
         assert.equal(launched.kind, "terminal");
         assert.equal(launched.goal.state.run.status, "failed");
@@ -487,7 +487,6 @@ test("结果未知的 manual Tool 在重建后不被盲重试", async () => {
         const launched = await first.commands.launch({
             goalId,
             intent: "触发未知结果",
-            profileId: profile.id,
         });
         if (!launched.ok) assert.fail(`${launched.error.code}: ${launched.error.message}`);
         const runId = launched.goal.state.run.id;
@@ -563,7 +562,7 @@ test("关闭超时的旧实例保持 closing、拒绝新执行，不作为安全
         assert.equal(timedOut.lifecycle.state, "closing");
         assert.equal(resources.pendingResources.length, 1);
         await assert.rejects(
-            timedOut.commands.launch({ goalId: "goal-after-timeout", intent: "不应受理", profileId: baseProfile.id }),
+            timedOut.commands.launch({ goalId: "goal-after-timeout", intent: "不应受理" }),
             RuntimeLifecycleUnavailableError,
         );
         neverSettles = false;

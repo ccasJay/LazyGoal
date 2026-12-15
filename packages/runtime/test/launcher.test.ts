@@ -9,7 +9,6 @@ import {
 } from "../src/index";
 import type {
     AgentProfile,
-    AgentProfileRegistry,
     Goal,
     GoalCoordinator,
     GoalProgressResult,
@@ -31,22 +30,6 @@ function createProfile(): AgentProfile {
         instructions: ["Prepare before execution."],
         toolIds: [],
     };
-}
-
-class FakeProfileRegistry implements AgentProfileRegistry {
-    private readonly profiles = new Map<string, AgentProfile>();
-    readonly requestedProfileIds: string[] = [];
-
-    constructor(profiles: readonly AgentProfile[] = []) {
-        for (const profile of profiles) {
-            this.profiles.set(profile.id, profile);
-        }
-    }
-
-    get(profileId: string): AgentProfile | undefined {
-        this.requestedProfileIds.push(profileId);
-        return this.profiles.get(profileId);
-    }
 }
 
 class RecordingGoalStore implements GoalStore {
@@ -171,7 +154,7 @@ test("launch saves an initial executing Goal before Coordinator.advance", async 
         ...createProfile(),
         instructions,
     };
-    const profiles = new FakeProfileRegistry([mutableProfile]);
+    const agentDefinition = mutableProfile;
     const store = new RecordingGoalStore(events);
     let generatorCalls = 0;
     const expectedGoal: Goal = {
@@ -220,11 +203,10 @@ test("launch saves an initial executing Goal before Coordinator.advance", async 
         {
             goalId: "goal-1",
             intent: "  Build a resumable workflow  ",
-            profileId: "profile-1",
             maxSteps: 7,
         },
         {
-            profiles,
+            agentDefinition,
             runIdGenerator: () => {
                 generatorCalls += 1;
                 return "run-1";
@@ -236,7 +218,7 @@ test("launch saves an initial executing Goal before Coordinator.advance", async 
 
     assert.deepEqual(result, waitingResult(expectedGoal));
     assert.equal(generatorCalls, 1);
-    assert.deepEqual(profiles.requestedProfileIds, ["profile-1"]);
+
     assert.deepEqual(events, ["save:goal-1", "advance:goal-1:run-1"]);
     assert.deepEqual(store.savedGoals, [expectedGoal]);
     assert.deepEqual(coordinator.receivedRefs, [
@@ -258,10 +240,9 @@ test("launch records the initial intent provenance before saving the Snapshot", 
         {
             goalId: "goal-provenance",
             intent: "  Preserve the original intent  ",
-            profileId: "profile-1",
         },
         {
-            profiles: new FakeProfileRegistry([createProfile()]),
+            agentDefinition: createProfile(),
             runIdGenerator: () => "run-provenance",
             store,
             coordinator,
@@ -298,10 +279,9 @@ test("launch stops before saving or advancing when initial provenance append fai
             {
                 goalId: "goal-provenance-failure",
                 intent: "Preserve provenance",
-                profileId: "profile-1",
             },
             {
-                profiles: new FakeProfileRegistry([createProfile()]),
+                agentDefinition: createProfile(),
                 runIdGenerator: () => "run-provenance-failure",
                 store,
                 coordinator,
@@ -322,28 +302,25 @@ test("launch validates intent and maxSteps before all dependencies", async () =>
         {
             goalId: "goal-empty",
             intent: "   ",
-            profileId: "profile-1",
         },
         {
             goalId: "goal-negative",
             intent: "Valid",
-            profileId: "profile-1",
             maxSteps: -1,
         },
         {
             goalId: "goal-fractional",
             intent: "Valid",
-            profileId: "profile-1",
             maxSteps: 1.5,
         },
     ]) {
-        const profiles = new FakeProfileRegistry([createProfile()]);
+        const agentDefinition = createProfile();
         const store = new RecordingGoalStore();
         const coordinator: FakeCoordinator = new FakeCoordinator(unusedResult);
         let generatorCalls = 0;
 
         const result = await launch(request, {
-            profiles,
+            agentDefinition,
             runIdGenerator: () => {
                 generatorCalls += 1;
                 return "unexpected-run";
@@ -356,25 +333,39 @@ test("launch validates intent and maxSteps before all dependencies", async () =>
         if (!result.ok) {
             assert.equal(result.error.code, "INVALID_GOAL_INPUT");
         }
-        assert.deepEqual(profiles.requestedProfileIds, []);
+
         assert.equal(generatorCalls, 0);
         assert.deepEqual(store.savedGoals, []);
         assert.deepEqual(coordinator.receivedRefs, []);
     }
 });
 
+test("launch rejects obsolete selectors without falling back to the bound Agent", async () => {
+    const store = new RecordingGoalStore();
+    const coordinator = new FakeCoordinator(unusedResult);
+    const request = { goalId: "old-selector", intent: "Inspect", profileId: "retired-narrow-agent" };
+    const result = await launch(request, {
+        agentDefinition: createProfile(),
+        runIdGenerator: () => "unexpected",
+        store,
+        coordinator,
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, "INVALID_GOAL_INPUT");
+    assert.deepEqual(store.savedGoals, []);
+    assert.deepEqual(coordinator.receivedRefs, []);
+});
+
 test("launch 拒绝以 supervisor Profile 新建 Goal", async () => {
-    const profiles = new FakeProfileRegistry([
-        { id: "supervisor", systemPrompt: "supervise", instructions: [], toolIds: [] },
-    ]);
+    const agentDefinition = { id: "supervisor", systemPrompt: "supervise", instructions: [], toolIds: [] };
     const store = new RecordingGoalStore();
     const coordinator = new FakeCoordinator(unusedResult);
     let generatorCalls = 0;
 
     const result = await launch(
-        { goalId: "goal-1", intent: "Valid", profileId: "supervisor" },
+        { goalId: "goal-1", intent: "Valid" },
         {
-            profiles,
+            agentDefinition,
             runIdGenerator: () => {
                 generatorCalls++;
                 return "run-1";
@@ -386,52 +377,24 @@ test("launch 拒绝以 supervisor Profile 新建 Goal", async () => {
 
     assert.equal(result.ok, false);
     if (!result.ok) {
-        assert.equal(result.error.code, "PROFILE_NOT_FOUND");
-        assert.match(result.error.message, /reserved for supervisor promotion/);
+        assert.equal(result.error.code, "INVALID_GOAL_INPUT");
+        assert.match(result.error.message, /supervisor role cannot create a Goal/);
     }
-    assert.deepEqual(profiles.requestedProfileIds, []);
+
     assert.equal(generatorCalls, 0);
     assert.equal(store.savedGoals.length, 0);
-});
-
-test("launch returns PROFILE_NOT_FOUND without generating, saving, or advancing", async () => {
-    const profiles = new FakeProfileRegistry();
-    const store = new RecordingGoalStore();
-    const coordinator = new FakeCoordinator(unusedResult);
-    let generatorCalls = 0;
-
-    const result = await launch(
-        { goalId: "goal-1", intent: "Valid", profileId: "missing" },
-        {
-            profiles,
-            runIdGenerator: () => {
-                generatorCalls += 1;
-                return "unexpected-run";
-            },
-            store,
-            coordinator,
-        },
-    );
-
-    assert.equal(result.ok, false);
-    if (!result.ok) {
-        assert.equal(result.error.code, "PROFILE_NOT_FOUND");
-    }
-    assert.equal(generatorCalls, 0);
-    assert.equal(store.savedGoals.length, 0);
-    assert.deepEqual(coordinator.receivedRefs, []);
 });
 
 test("launch propagates ID generation and initial save failures without advancing", async () => {
     const generatorError = new Error("ID generation failed");
-    const profiles = new FakeProfileRegistry([createProfile()]);
+    const agentDefinition = createProfile();
     const generatorCoordinator = new FakeCoordinator(unusedResult);
 
     await assertRejectsWithSameError(
         () => launch(
-            { goalId: "goal-1", intent: "Valid", profileId: "profile-1" },
+            { goalId: "goal-1", intent: "Valid" },
             {
-                profiles,
+                agentDefinition,
                 runIdGenerator: () => {
                     throw generatorError;
                 },
@@ -447,9 +410,9 @@ test("launch propagates ID generation and initial save failures without advancin
     const saveCoordinator = new FakeCoordinator(unusedResult);
     await assertRejectsWithSameError(
         () => launch(
-            { goalId: "goal-1", intent: "Valid", profileId: "profile-1" },
+            { goalId: "goal-1", intent: "Valid" },
             {
-                profiles,
+                agentDefinition,
                 runIdGenerator: () => "run-1",
                 store: new RecordingGoalStore([], saveError),
                 coordinator: saveCoordinator,
@@ -468,9 +431,9 @@ test("launch propagates Coordinator failures only after saving the initial Goal"
 
     await assertRejectsWithSameError(
         () => launch(
-            { goalId: "goal-1", intent: "Valid", profileId: "profile-1" },
+            { goalId: "goal-1", intent: "Valid" },
             {
-                profiles: new FakeProfileRegistry([createProfile()]),
+                agentDefinition: createProfile(),
                 runIdGenerator: () => "run-1",
                 store,
                 coordinator,
@@ -494,9 +457,9 @@ test("launch returns Coordinator business failures unchanged", async () => {
     const coordinator = new FakeCoordinator(coordinatorResult);
 
     const result = await launch(
-        { goalId: "goal-1", intent: "Valid", profileId: "profile-1" },
+        { goalId: "goal-1", intent: "Valid" },
         {
-            profiles: new FakeProfileRegistry([createProfile()]),
+            agentDefinition: createProfile(),
             runIdGenerator: () => "run-1",
             store: new RecordingGoalStore(),
             coordinator,
@@ -507,16 +470,16 @@ test("launch returns Coordinator business failures unchanged", async () => {
 });
 
 test("launch validates the fixed current protocol before external side effects", async () => {
-    const profiles = new FakeProfileRegistry([createProfile()]);
+    const agentDefinition = createProfile();
     const store = new RecordingGoalStore();
     const coordinator = new FakeCoordinator(unusedResult);
     let generatorCalls = 0;
     const seen: unknown[] = [];
 
     const result = await launch(
-        { goalId: "goal-structured", intent: "Use structured memory", profileId: "profile-1" },
+        { goalId: "goal-structured", intent: "Use structured memory" },
         {
-            profiles,
+            agentDefinition,
             runIdGenerator: () => {
                 generatorCalls += 1;
                 return "run-structured";
@@ -532,7 +495,7 @@ test("launch validates the fixed current protocol before external side effects",
         promptBundleVersion: 1,
         ...currentProtocols,
     }]);
-    assert.deepEqual(profiles.requestedProfileIds, ["profile-1"]);
+
     assert.equal(generatorCalls, 1);
     assert.equal(store.savedGoals.length, 1);
     assert.equal(store.savedGoals[0]?.definition.promptBundleVersion, 1);
@@ -544,8 +507,8 @@ test("launch validates the fixed current protocol before external side effects",
     ]);
 });
 
-test("launch propagates protocol validator failures before Profile lookup", async () => {
-    const profiles = new FakeProfileRegistry([createProfile()]);
+test("launch propagates protocol validator failures before the initial checkpoint", async () => {
+    const agentDefinition = createProfile();
     const store = new RecordingGoalStore();
     const coordinator = new FakeCoordinator(unusedResult);
     let generatorCalls = 0;
@@ -553,9 +516,9 @@ test("launch propagates protocol validator failures before Profile lookup", asyn
 
     await assertRejectsWithSameError(
         () => launch(
-            { goalId: "goal-mismatch", intent: "Reject mismatch", profileId: "profile-1" },
+            { goalId: "goal-mismatch", intent: "Reject mismatch" },
             {
-                profiles,
+                agentDefinition,
                 runIdGenerator: () => {
                     generatorCalls += 1;
                     return "run-mismatch";
@@ -572,7 +535,6 @@ test("launch propagates protocol validator failures before Profile lookup", asyn
         error,
     );
 
-    assert.deepEqual(profiles.requestedProfileIds, []);
     assert.equal(generatorCalls, 0);
     assert.deepEqual(store.savedGoals, []);
     assert.deepEqual(coordinator.receivedRefs, []);

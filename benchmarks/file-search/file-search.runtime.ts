@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChatGPTPlan, planErrorCode } from "../../apps/goal-server/src/chatgpt-plan";
-import { createRuntimeComposition, resolveAgentDefinition } from "../../apps/goal-server/src/runtime/index";
+import { createRuntimeComposition } from "../../apps/goal-server/src/runtime/index";
 import { CHATGPT_PLAN_CONNECTION, readSettingsDocument } from "../../packages/config/src/index";
 import { isExecutionAbortedError, ModelRequestFailure } from "../../packages/execution-control/src/index";
 import { createOpenAIChatGPTPlanAdapter } from "../../packages/llm-adapters/src/index";
@@ -13,7 +13,6 @@ import { taskIntent, verifyTargets, type SearchCase, type corpus } from "./file-
 import { grade, measure } from "./file-search.grade";
 
 export const budget = { maxSteps: 20, timeoutMs: 180_000 };
-const fileSearchTools = ["list_directory", "find_files", "search_code", "read_file"] as const;
 
 export async function openPlan(modelId: string, env = process.env) {
     const document = await readSettingsDocument({ env }).catch(() => { throw new Error("Cannot read settings.json."); });
@@ -75,14 +74,14 @@ export async function execute(
             env: { HOME: home, LAZYGOAL_HOME: home },
             dataDirectory: join(root, "data"),
             adapter: plan ? plan.adapter() : replay(task),
-            profile: resolveAgentDefinition(fileSearchTools),
+            agentScope: "file-search",
         });
         try {
             const goalId = task.id;
             const signal = AbortSignal.timeout(budget.timeoutMs);
             const started = performance.now();
             const launch = await runtime.browserLauncher.launch({
-                goalId, profileId: runtime.profile.id, intent: taskIntent(task), maxSteps: budget.maxSteps,
+                goalId, intent: taskIntent(task), maxSteps: budget.maxSteps,
                 modelSelection: plan ? {
                     provider: "openai", name: CHATGPT_PLAN_CONNECTION, modelId: plan.model.id,
                     inputEstimator: { kind: "character-v1" }, contextWindowTokens: plan.model.contextWindowTokens,

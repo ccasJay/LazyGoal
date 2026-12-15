@@ -67,7 +67,7 @@ test("returns undefined for a missing Profile and rejects unsafe IDs", async () 
 
     assert.equal(await store.load("default"), undefined);
     await assert.rejects(
-        store.load("../me"),
+        store.load("../me" as never),
         (error: unknown) => error instanceof AgentProfileConfigurationError
             && error.code === "INVALID_AGENT_PROFILE",
     );
@@ -215,33 +215,12 @@ test("loaded Profile metadata survives Goal snapshot persistence", async () => {
     assert.equal(snapshot.definition?.profile?.name, "Default");
 });
 
-test("list returns an empty array for a missing Profile directory", async () => {
-    const directory = join(await mkdtemp(join(tmpdir(), "lazygoal-profiles-list-missing-")), "absent");
-    assert.deepEqual(await new JsonFileAgentProfileStore(directory).list(), []);
-});
-
-test("list reads every JSON Profile in id order and ignores other entries", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "lazygoal-profiles-list-"));
-    await writeProfileFile(directory, "zeta.json", { ...defaultProfile, id: "zeta", name: "Zeta" });
-    await writeProfileFile(directory, "alpha.json", { ...defaultProfile, id: "alpha", name: "Alpha" });
-    await writeProfileFile(directory, "notes.txt", "not a profile");
-    await mkdir(join(directory, "nested.json"), { recursive: true });
-
-    const profiles = await new JsonFileAgentProfileStore(directory).list();
-
-    assert.deepEqual(profiles.map((profile) => profile.id), ["alpha", "zeta"]);
-    assert.equal(profiles[0]?.name, "Alpha");
-});
-
-test("list rejects a corrupted Profile instead of skipping it", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "lazygoal-profiles-list-invalid-"));
+test("a fixed compatibility read does not enumerate or inject retired profiles", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lazygoal-profile-fixed-"));
     await writeProfileFile(directory, "default.json", defaultProfile);
     await writeProfileFile(directory, "broken.json", "not json");
-
-    await assert.rejects(
-        new JsonFileAgentProfileStore(directory).list(),
-        (error: unknown) => error instanceof AgentProfileConfigurationError
-            && error.code === "INVALID_AGENT_PROFILE"
-            && error.profileId === "broken",
-    );
+    const store = new JsonFileAgentProfileStore(directory);
+    assert.equal((await store.load("default"))?.name, defaultProfile.name);
+    assert.equal(await store.load("supervisor"), undefined);
+    await assert.rejects(store.load("broken" as never), /Only default and supervisor/);
 });

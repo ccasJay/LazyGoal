@@ -5,7 +5,6 @@ import {
     createGoal, DEFAULT_GOAL_MODEL_SELECTION,
     SessionManager,
     TrajectoryCheckpointCommitter,
-    type AgentProfileRegistry,
     type Goal,
     type GoalCoordinator,
     type GoalStore,
@@ -14,7 +13,7 @@ import {
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { currentProtocols, trajectoryStoreFor } from "./current-fixtures";
 
-const profiles: AgentProfileRegistry = { get: () => undefined };
+const unusedDefinition = { id: "not-launched", systemPrompt: "", instructions: [], toolIds: [] };
 
 const coordinator = {
     advance: async () => undefined,
@@ -85,7 +84,7 @@ function createManager(store: GoalStore, failures: FailureReport[]): SessionMana
         store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: unusedDefinition,
         runIdGenerator: () => "run-consumption-1",
         onBackgroundFailure: (goalId, error) => {
             failures.push({ goalId, message: error instanceof Error ? error.message : String(error) });

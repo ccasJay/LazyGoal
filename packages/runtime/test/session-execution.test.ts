@@ -13,7 +13,6 @@ import {
     TrajectoryCheckpointCommitter,
     type AgentDecision,
     type AgentProfile,
-    type AgentProfileRegistry,
     type Goal,
     type GoalStore,
     type StepExecutionInput,
@@ -28,12 +27,6 @@ const profile: AgentProfile = {
     systemPrompt: "Test",
     instructions: ["Test"],
     toolIds: [],
-};
-
-const profiles: AgentProfileRegistry = {
-    get(profileId: string): AgentProfile | undefined {
-        return profileId === profile.id ? profile : undefined;
-    },
 };
 
 function deferred() {
@@ -104,7 +97,7 @@ function createHarness(options: {
         store: options.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: () => {
             runCounter += 1;
             return `${options.runIdPrefix}-${runCounter}`;
@@ -137,7 +130,6 @@ test("create persists the first input before returning and keeps executing in th
         goalId: "goal-create",
         inputId: "input-first",
         content: "首次任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -194,7 +186,6 @@ test("a failed first save rejects creation without calling the model", async () 
         goalId: "goal-fail",
         inputId: "input-fail",
         content: "不会执行",
-        profileId: profile.id,
     }));
     assert.equal(harness.started(), 0);
     assert.equal(await inner.restore("goal-fail"), undefined);
@@ -205,7 +196,6 @@ test("a failed first save rejects creation without calling the model", async () 
         goalId: "goal-fail",
         inputId: "input-fail",
         content: "不会执行",
-        profileId: profile.id,
     });
     assert.equal(retried.ok, true);
     await harness.sessions.waitForIdle();
@@ -230,7 +220,6 @@ test("two handles and a creation retry share one executor and never resume impli
         goalId: "goal-handles",
         inputId: "input-1",
         content: "共享执行者",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -260,7 +249,6 @@ test("two handles and a creation retry share one executor and never resume impli
         goalId: "goal-handles",
         inputId: "input-1",
         content: "共享执行者",
-        profileId: profile.id,
     });
     assert.equal(retried.ok, true);
     assert.equal(retried.ok && retried.existing, true);
@@ -271,7 +259,6 @@ test("two handles and a creation retry share one executor and never resume impli
         goalId: "goal-handles",
         inputId: "input-1",
         content: "改写后的创建载荷",
-        profileId: profile.id,
     });
     assert.equal(conflicted.ok, false);
     assert.equal(conflicted.ok === false && conflicted.error.code, "INPUT_CONFLICT");
@@ -323,7 +310,6 @@ test("another Goal is busy for execution and input while the active slot is held
         goalId: "goal-active",
         inputId: "input-active",
         content: "占用活动名额",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     assert.equal(harness.sessions.activeGoal, "goal-active");
@@ -332,7 +318,6 @@ test("another Goal is busy for execution and input while the active slot is held
         goalId: "goal-second",
         inputId: "input-second",
         content: "不应启动",
-        profileId: profile.id,
     });
     assert.equal(otherCreate.ok, false);
     assert.equal(otherCreate.ok === false && otherCreate.error.code, "BUSY");
@@ -401,7 +386,6 @@ test("terminal and waiting Runs keep their Session open and report the real stat
         goalId: "goal-completed",
         inputId: "input-completed",
         content: "完成这个任务",
-        profileId: profile.id,
     });
     assert.equal(completed.ok, true);
     if (!completed.ok) return;
@@ -414,7 +398,6 @@ test("terminal and waiting Runs keep their Session open and report the real stat
         goalId: "goal-failed",
         inputId: "input-failed",
         content: "失败的任务",
-        profileId: profile.id,
     });
     assert.equal(failed.ok, true);
     if (!failed.ok) return;
@@ -438,7 +421,6 @@ test("terminal and waiting Runs keep their Session open and report the real stat
         goalId: "goal-cancelled",
         inputId: "input-cancelled",
         content: "需要取消的任务",
-        profileId: profile.id,
     });
     assert.equal(cancellingCreated.ok, true);
     if (!cancellingCreated.ok) return;
@@ -464,7 +446,6 @@ test("terminal and waiting Runs keep their Session open and report the real stat
         goalId: "goal-waiting",
         inputId: "input-waiting",
         content: "等待型任务",
-        profileId: profile.id,
     });
     assert.equal(waitingCreated.ok, true);
     if (!waitingCreated.ok) return;

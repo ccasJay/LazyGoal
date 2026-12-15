@@ -158,7 +158,7 @@ flowchart LR
 ## 执行装配组件
 
 `src/runtime/` 提供按职责组织的执行装配：`execution-composition.ts` 接收调用方准备
-的 StepExecutor、Profile Registry、Store、工具与可选 Port，内部组合 Launcher、
+的 StepExecutor、唯一的新 Goal 定义、Store、工具与可选 Port，内部组合 Launcher、
 Runner、InlineScheduler、共享 `TrajectoryCheckpointCommitter` 与 GoalCoordinator，
 并只暴露调用方需要的执行与控制命令；目录入口 `src/runtime/index.ts` 不重新导出内部
 执行对象。该层不解析配置、不创建模型供应商或默认文件存储、不启动 HTTP、不注册
@@ -195,7 +195,11 @@ Composition Root 构造 `RuntimeLifecycle` 并把实例 Gate、`ManagedResourceR
 
 ## 正式 Agent 定义
 
-[定义解析](../src/runtime/agent-definition.ts)为 Desktop 的内置默认、Headless 和 File Search 提供同一 System Prompt、Instructions 与候选工具来源。内联宿主只传入各自允许的工具范围，解析取交集，不修改项目权限或审批。Desktop 仍读取显式配置的 `agent-profiles/default.json`；已有 Goal 和已归档历史从快照恢复，不用启动定义回填。Supervisor 只有受理提升时才能进入运行快照。模型与连接仍独立选择。
+[定义解析](../src/runtime/agent-definition.ts)是正式 System Prompt、Instructions 与候选工具的单一来源。Desktop、Headless（含 Harbor）和 File Search 在新 Goal 装配时绑定此定义的宿主范围。创建命令不接受 Agent 选择或运行时替换，也不把旧 Profile 选择静默回退为默认。模型、连接、工作区权限和审批仍独立。
+
+Desktop 只读取旧目录中的固定 `agent-profiles/default.json` 和可选 `agent-profiles/supervisor.json`，不枚举其他文件。存在有效的 `default.json` 时，保留其中的提示、指令和候选工具，坏文件停止装配，不回退到更广工具；没有该文件时使用正式定义。其他旧定义不会被重写或自动生效。若确需延续某个旧自定义配置，先备份现有文件、核对工具范围与指令，再显式决定是否把选中的单份配置作为 `default.json`（文件内 `id` 要为 `default`）；移除已有默认配置可能改变后续 Goal 的候选和指令。Headless 与 File Search 不读取这些工作区兼容文件。
+
+Supervisor 角色由宿主绑定，显式提升时才在安全边界保存角色；单次命令不携带替代 Prompt 或工具。恢复、续接和已归档历史始终使用各自快照的定义，保留历史助手身份与轨迹，不做批量迁移。
 
 ## 启动连接解析
 

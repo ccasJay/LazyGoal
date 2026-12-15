@@ -1,3 +1,4 @@
+import { createCompositionRootWithAgentFixture as createCompositionRoot } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { access, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
@@ -5,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { createCompositionRoot } from "../src/composition-root";
+
 import {
     type AgentProfile,
     type ToolPolicy,
@@ -83,6 +84,7 @@ test("虚拟工作区持久化将 Store/Trace/Sidecar 隔离到 dataDirectory �
     // 3. 执行 Attempt 1
     const root1 = await createCompositionRoot({
         cwd: workspaceDir,
+        env: { LAZYGOAL_HOME: join(outputDir, "fixture-home") },
         dataDirectory: attempt1Dir,
         adapter,
         profile,
@@ -98,7 +100,6 @@ test("虚拟工作区持久化将 Store/Trace/Sidecar 隔离到 dataDirectory �
     await root1.launcher.launch({
         goalId: "goal-attempt-1",
         intent: "Run attempt 1",
-        profileId: profile.id,
     });
 
     // 验证 Attempt 1 持久化事实
@@ -122,6 +123,7 @@ test("虚拟工作区持久化将 Store/Trace/Sidecar 隔离到 dataDirectory �
     // 4. 执行 Attempt 2（独立尝试，不覆盖 Attempt 1）
     const root2 = await createCompositionRoot({
         cwd: workspaceDir,
+        env: { LAZYGOAL_HOME: join(outputDir, "fixture-home") },
         dataDirectory: attempt2Dir,
         adapter,
         profile,
@@ -134,7 +136,6 @@ test("虚拟工作区持久化将 Store/Trace/Sidecar 隔离到 dataDirectory �
     await root2.launcher.launch({
         goalId: "goal-attempt-2",
         intent: "Run attempt 2",
-        profileId: profile.id,
     });
 
     // 验证 Attempt 2 的持久化独立且不影响 Attempt 1

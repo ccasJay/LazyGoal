@@ -25,7 +25,7 @@ Activity 响应项数有界；当前文件 JSONL 读取器仍可扫描整个 Run
 
 Goal 列表包含持久化的归档标记。Goal information 面板仅允许对已完成、失败或取消的 Goal 归档与删除；归档保留 Snapshot 和运行记录，从最近列表隐藏但仍可由搜索打开，可取消归档。`POST /api/goals/:goalId/archive` 设置或清除归档标记。`DELETE /api/goals/:goalId` 清理该 Goal 的 Snapshot、Trajectory、模型输入、指标、诊断 Trace、检索 Sidecar 和 Goal 级授权，保留 Workspace 级授权与工作区文件。终态管理拒绝仍有未处理输入或未完成收尾的 Goal；删除先清理附属数据、最后删除快照，清理失败时可重试。两条路由都受会话令牌保护，缺失返回 404，非终态返回 409。
 
-`POST /api/goals` 只接受有界 JSON 中的稳定 Goal ID、稳定首条 `inputId`、非空意图与可选的模型 ID 和连接名，并委派现有无界面装配的会话所有者创建 Session。省略模型时解析当前工作区 Web 模型偏好，也可由装配提供进程默认选择；模型 ID 由服务端目录重新验证，Profile 和执行策略仍由本机决定。受理仅在 Goal、首条用户消息、Run 与受理收据成功保存后返回，执行由 Runtime 会话所有者在后台推进；同身份同载荷的重试返回既有收据与原 Goal，异载荷返回身份冲突。另一个 Goal 持有实例执行名额时拒绝新建。页面断开不会取消已受理的执行。
+`POST /api/goals` 只接受有界 JSON 中的稳定 Goal ID、稳定首条 `inputId`、非空意图与可选的模型 ID 和连接名，并委派现有无界面装配的会话所有者创建 Session。省略模型时解析当前工作区 Web 模型偏好，也可由装配提供进程默认选择；模型 ID 由服务端目录重新验证，Agent 定义和执行策略由本机装配，旧 Profile 选择字段会被拒绝。受理仅在 Goal、首条用户消息、Run 与受理收据成功保存后返回，执行由 Runtime 会话所有者在后台推进；同身份同载荷的重试返回既有收据与原 Goal，异载荷返回身份冲突。另一个 Goal 持有实例执行名额时拒绝新建。页面断开不会取消已受理的执行。
 
 所有 JSON 请求体先经传输层校验（Content-Type、字节上限与 UTF-8/JSON 解码），再由 `@lazygoal/web-contracts` 生成的命令绑定读取并剥离未知字段；route 保留 wire ID、路径身份、kind/跨字段关系、固定 HTTP 错误映射与有界未知字段诊断，不维护第二套 body 字段白名单。Provider 动作端点只接受已声明的查询字段，`apiKey: null` 与空白值被合同拒绝。
 
@@ -35,7 +35,7 @@ Goal 列表包含持久化的归档标记。Goal information 面板仅允许对�
 
 普通 `message` 不绑定发送时的旧 Run：运行中或等待交互时按受理顺序进入该 Goal 的持久化队列，Goal 处于可启动终态且无恢复或队列暂停约束时由 Runtime 为队首创建后继 Run。终止态或 Interrupt 暂停保留队列与暂停原因，只有显式 `queue_control` 继续才解除。`steer` 只面向当前 running Run，受理不取消在途调用，应用发生在既有模型安全边界并写入真实用户消息；旧 Run、已进入中断或非 running 目标明确拒绝，不会静默降级为普通队列消息。`interrupt` 按目标 Run 与稳定身份在同一提交内保存中断意图并暂停队列，随后委派执行器中止执行并直接结算取消，不再调用模型，重复请求返回同一收据。用户终止只影响目标 Run，最终以 cancelled 结算；普通服务关闭或断连不生成该意图。会话投影按顺序公开已受理、尚未应用的 Steer，并区分队列、暂停、提交修订、中断阶段与是否需要显式恢复。
 
-`POST /api/goals/:goalId/supervisor` 提升当前 Goal，`DELETE /api/goals/:goalId/supervisor` 卸任；两者只接受当前 `runId`，由管理命令服务串行校验 Run 边界与单例后交给 Coordinator。单例查询范围由当前 API 端口的数据所有者决定；桌面端在项目实例内查询与保存。没有其他 supervisor 时提升成功，已有其他 supervisor 或 Profile 缺失时返回稳定拒绝码；重复提升与无绑定的卸任返回 `existing: true`。
+`POST /api/goals/:goalId/supervisor` 提升当前 Goal，`DELETE /api/goals/:goalId/supervisor` 卸任；两者只接受当前 `runId`，由管理命令服务串行校验 Run 边界与单例后交给 Coordinator。单例查询范围由当前 API 端口的数据所有者决定；桌面端在项目实例内查询与保存。只有已装配独立角色且没有其他 supervisor 时才能提升；调用不携带替代定义。角色未配置时返回稳定拒绝码；重复提升与无绑定的卸任返回 `existing: true`。
 
 `GET /api/goals/:goalId/events` 订阅整个 Goal，不再要求客户端绑定单一当前 Run，也不接受 `runId` 查询参数。该路由用 Hono `streamSSE` 写出 `event: update` 与 JSON `data:`，并在返回前恢复 `cache-control: no-cache, no-transform` 与 `x-accel-buffering: no`；客户端断开、feed 正常结束或迭代失败都会结束响应，并只释放本连接的一次 Browser feed 订阅。Goal 事件不设置 metrics 的 5 秒写超时：慢客户端由 128 项有界 `LiveEventQueue` 关闭本连接订阅，HTTP 连接可能保持到客户端断开。首项是 `state_sync` 安全会话状态，并可携带同一提交的 `BrowserControlSnapshot`；其后按来源顺序输出 `input_result`（按 `inputId` 关联受理与拒绝）、控制事实与公开执行活动；后继 Run 开始不关闭订阅、不遗漏开始事件。事件仅投影白名单活动和长度受限的助手文本与公开思考流：内部块协议中公开普通正文增量与整块完成映射为 `assistant_text_delta`，公开原生推理增量与整块完成映射为 `assistant_reasoning_delta`，两者均携带独立来源键与块内起始位置；正文来源确定不会提交时另发 `assistant_text_invalidated`，结构化 JSON、Tool 参数、调用失败摘要及未识别载荷不转发。Trajectory／Checkpoint 事件与 Goal 保存发送带 `eventTypes`、可选 `actionId`／`executionUnitId` 与提交修订的 `state_committed`，并只声明实际变化的 `ControlScope`；订阅缺口、同步读取失败、背压关闭或连接故障发送带稳定 `code` 与 `resync` 的 `stream_fault`，不代表 Run 完成。
 

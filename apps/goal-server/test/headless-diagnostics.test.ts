@@ -1,3 +1,4 @@
+import { createRuntimeCompositionWithAgentFixture as createRuntimeComposition } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -13,7 +14,7 @@ import type { Tool } from "../../../packages/tool-core/src/index";
 import { InMemoryToolRegistry } from "../../../packages/tool-core/src/index";
 import { createTestBinding, objectInputSchema } from "../../../packages/tool-core/test/binding-fixtures";
 import { createTestToolRegistration } from "../../../packages/tool-core/test/helpers";
-import { createRuntimeComposition } from "../src/runtime/index";
+
 import { TransientModelRequestFailure } from "../../../packages/execution-control/src/index";
 import {
     createGoal,
@@ -263,7 +264,7 @@ async function observeNativeGoal(options: {
         onModelContextObservation: (observation) => { observations.push(observation); },
     });
     try {
-        await runtime.commands.launch({ goalId: "goal-context", intent: options.intent, profileId: "context-test" });
+        await runtime.commands.launch({ goalId: "goal-context", intent: options.intent });
         const goal = await runtime.workspaceGoalStore.restore("goal-context");
         return { observations, requests, goal };
     } finally {
@@ -429,7 +430,7 @@ test("重试沿用内容仍产生独立上下文行", async () => {
         onModelContextObservation: (observation) => { observations.push(observation); },
     });
     try {
-        await runtime.commands.launch({ goalId: "retry-goal", intent: "Retry once.", profileId: "retry-test" });
+        await runtime.commands.launch({ goalId: "retry-goal", intent: "Retry once." });
         const rows = buildContextRows(observations);
         assert.equal(rows.length, 2, "重试沿用内容仍分行");
         assert.notEqual(rows[0]!.callId, rows[1]!.callId);

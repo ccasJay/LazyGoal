@@ -29,7 +29,7 @@ Goal Snapshot 的模型选择保存当前 Run 的显式推理档位及已选 Ope
 | [Trigger ingress](../src/trigger-ingress.ts) | 校验生成绑定、已认证 Actor 与 Goal 访问权；`validateAuthorizedTrigger` 只验证不持久化，`receiveAuthorizedTrigger` 验证后写入 TriggerStore | Run 状态判断、Worker 路由或授权决定 |
 | [串行队列](../src/keyed-serial-queue.ts) | `KeyedSerialQueue` 的按键 FIFO 串行、失败隔离、簿记释放与 `drain` | 跨进程锁、事务或 exactly-once |
 | [AgentProfileFile](../src/agent-profile-file.ts) | Profile 文件 DTO（`schemaVersion: 1`）、具名 `NonEmptyString` 约束、生成绑定与 `AgentProfileConfigurationError` | 读取文件系统、构造 Runtime Profile |
-| [JsonFileAgentProfileStore](../src/json-file-agent-profile-store.ts) | 实现 Runtime `AgentProfileStore` Port，读取单个 `<profileId>.json` | 扫描其它 Profile、读取 Tool 实例、校验 Tool 注册 |
+| [JsonFileAgentProfileStore](../src/json-file-agent-profile-store.ts) | 只读固定的 `default.json` 或 `supervisor.json` | 扫描其它 Profile、读取 Tool 实例、校验 Tool 注册 |
 | [GoalSnapshotV1 协议](../src/goal-snapshot.ts) | 当前唯一 Snapshot DTO、生成结构绑定与字段级/跨字段语义校验；创建 Goal 的 Trigger ID 与冻结权限范围随 Goal 保存；模型选择可保存动态执行 API、容量和能力；并保存当前 Prompt/Memory/Model Context/Retrieval 组合、完整消息、GoalPlan、`completedRuns`、Run 的唯一 `exposedToolIds`、Context Epoch、内部阶段（`currentStage`）、待执行 Action 的授权引用、Goal 提交修订（`commitRevision`）、输入账本（`inputLedger`）与消息队列（`messageQueue`） | 文件系统 I/O、构造 Runtime Goal、迁移历史 Snapshot |
 | [GoalSnapshotCodec](../src/goal-snapshot-codec.ts) | Runtime Goal↔v1 Snapshot 的 encode/decode 转换；隔离由 `binding.read` 的副本提供，不再叠加外层 `structuredClone`；只接受当前 v1，不迁移或回写历史版本 | 文件系统 I/O、读写 Store |
 | [InMemoryGoalStore](../src/goal-store.ts) | 实现 Runtime `GoalStore` Port：save 经 Codec encode、restore 经 decode | 跨实例或跨进程恢复 |
@@ -47,13 +47,13 @@ Catalog 启用项从 TS 文件 DTO 生成 JSON Schema、Ajv 校验器、Manifest
 
 结构 Schema 覆盖字段类型、封闭对象、版本常量与可由 JSDoc 表达的非空和数组约束；其余字段级规则、摘要格式、跨字段不变量、身份绑定、版本校验和错误映射仍在 Store 或 Codec。读取失败不迁移、不回退旧 Schema、不写回。
 
-Retrieval Index Sidecar 顶层已使用生成绑定；嵌套文档、倒排索引与查询缓存结果仍由 `context-retrieval` 的索引重建与查询缓存校验执行。Goal Context Index 的 Note 来源与类别以 Storage 文件表示显式声明。Agent Profile 的标量字段与数组元素共用 TS 具名 `NonEmptyString`，空数组合法，含空字符串的数组元素由生成绑定拒绝。`JsonFileAgentProfileStore.list` 读取目录下全部 `.json` 普通文件并按 `id` 升序返回，目录不存在返回空数组，任一条目非法即失败。Snapshot 的 `definition.supervisor` 保存提升时刻、触发身份与提升前 Profile。
+Retrieval Index Sidecar 顶层已使用生成绑定；嵌套文档、倒排索引与查询缓存结果仍由 `context-retrieval` 的索引重建与查询缓存校验执行。Goal Context Index 的 Note 来源与类别以 Storage 文件表示显式声明。Agent Profile 的标量字段与数组元素共用 TS 具名 `NonEmptyString`，空数组合法，含空字符串的数组元素由生成绑定拒绝。兼容入口不枚举目录，只读取工作区指定的固定文件；其他文件不参与校验。Snapshot 的 `definition.supervisor` 保存提升时刻、触发身份与提升前 Profile。
 
 ## 生命周期与错误
 
 正式消息的 Snapshot 位置由当前或完成 Run 的事实边界约束；语义校验同时拒绝未知 Run、越界序列、Run 内逆序和同锚点不连续的次序。
 
-每次 Profile `load` 只访问 `<directory>/<profileId>.json`：文件缺失返回 `undefined`；不安全 ID、读取失败、非法 JSON、生成绑定拒绝或文件内 ID 不一致抛出 `AgentProfileConfigurationError`（稳定错误码 `INVALID_AGENT_PROFILE`）。结构错误保留 Profile ID、文件路径和有界的字段路径/问题分类，不包含字段值或原始正文；非法 JSON 不保留可能回显正文的解析异常。
+固定兼容文件缺失返回 `undefined`；符号链接、非普通文件、读取失败、非法 JSON、生成绑定拒绝或文件内 ID 不一致抛出 `AgentProfileConfigurationError`（稳定错误码 `INVALID_AGENT_PROFILE`）。结构错误保留 Profile ID、文件路径和有界的字段路径/问题分类，不包含字段值或原始正文；非法 JSON 不保留可能回显正文的解析异常。
 
 Goal 快照统一经 `GoalSnapshotCodec`：`save` 先对 Runtime Goal 按当前 v1 生成结构与语义规则校验（拒绝多余字段、非法 StepRecord，非法的 `modelSelection`，以及非法的 Trajectory/Memory/Model Context/Retrieval 组合）再深复制 encode；`restore`/decode 只接受当前 v1；`modelSelection` 可以缺失，表示该 Goal 尚未确定工作模型。语义校验同时保证 GoalPlan 的 Todo ID 唯一、position 连续且至多一个 in_progress，历史 Run 的消息区间有序且不包含当前 Run。历史 Snapshot、未知版本和不完整的当前恢复状态统一在 Codec 边界抛出 `INVALID_GOAL_SNAPSHOT`，不会自动迁移、保存或回写。
 

@@ -16,7 +16,6 @@ import { BaseTestStepExecutor, committedToolEvidenceSequence, InMemoryTrajectory
 import type {
     AgentDecision,
     AgentProfile,
-    AgentProfileRegistry,
     Goal,
     GoalProgressResult,
     GoalStore,
@@ -51,12 +50,6 @@ const readFileTool: Tool = {
         };
     },
 };
-
-class SingleProfileRegistry implements AgentProfileRegistry {
-    get(profileId: string): AgentProfile | undefined {
-        return profileId === profile.id ? profile : undefined;
-    }
-}
 
 class WorkflowStore implements GoalStore {
     private readonly delegate = new InMemoryGoalStore();
@@ -170,10 +163,9 @@ test("runs the complete ask_user, ordinary read, blocked resume, and execution f
         {
             goalId: ref.goalId,
             intent: "Build resumable persistence",
-            profileId: profile.id,
         },
         {
-            profiles: new SingleProfileRegistry(),
+            agentDefinition: profile,
             runIdGenerator: () => ref.runId,
             store,
             coordinator,

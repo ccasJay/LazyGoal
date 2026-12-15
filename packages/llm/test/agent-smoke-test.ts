@@ -89,11 +89,11 @@ export async function runAgentSmoke(
     const ref = { goalId: "live-llm-goal", runId: "live-llm-run" };
     const startedAt = performance.now();
     const started = await launch({
-        goalId: ref.goalId, profileId: profile.id,
+        goalId: ref.goalId,
         intent: "Verify connectivity by calling smoke_evidence once and completing with its observation. No other work is needed.",
         maxSteps: 4,
     }, {
-        profiles: { get: id => id === profile.id ? profile : undefined },
+        agentDefinition: profile,
         runIdGenerator: () => ref.runId, store, coordinator, trajectoryStore,
     }, control);
     if (!started.ok) throw new Error(`${started.error.code}: ${started.error.message}`);

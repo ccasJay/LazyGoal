@@ -12,7 +12,7 @@ import type {
     RunState,
     RunWaitingFor,
 } from "./domain";
-import type { AgentProfile } from "./agent-profile";
+import { SUPERVISOR_PROFILE_ID, type AgentProfile } from "./agent-profile";
 import { applyUserSkillSelection, createRun, isRunEnded, resolveWaitingFor, type SkillSelection } from "./domain";
 import type { GoalTextAttachment, GoalUserAction } from "./trigger";
 export type { GoalUserAction } from "./trigger";
@@ -136,6 +136,7 @@ export type GoalProgressErrorCode =
     | "INVALID_CONTEXT_LOOKUP"
     | "CONTEXT_LOOKUP_CHAIN_LIMIT"
     | "SUPERVISOR_BUSY"
+    | "SUPERVISOR_UNAVAILABLE"
     | "QUEUE_REVISION_MISMATCH"
     | "QUEUE_PAUSED"
     | "TOOL_NOT_AUTHORIZED"
@@ -381,6 +382,8 @@ export interface GoalCoordinatorDependencies {
     readonly contextLookupPort?: ContextLookupPort;
     /** 可选的项目权限档位存储端口。 */
     readonly permissionProfileStore?: ProjectPermissionProfileStore;
+    /** 已装配的 Supervisor 专用定义；不从单次命令读取 Prompt 或工具。 */
+    readonly supervisorDefinition?: AgentProfile;
     /** 可选的 Goal/Run 实时事件发布端口；发布故障不得改变执行语义。 */
     readonly executionStream?: ExecutionStreamPublisher;
 }
@@ -408,6 +411,7 @@ export class GoalCoordinator {
     private readonly toolRegistry: ToolRegistry;
     private readonly sandboxGrantStore: SandboxGrantStore | undefined;
     private readonly permissionProfileStore: ProjectPermissionProfileStore | undefined;
+    private readonly supervisorDefinition: AgentProfile | undefined;
     private readonly workspaceId: string | undefined;
     private readonly workspaceRoot: string | undefined;
     private readonly checkpointCommitter: TrajectoryCheckpointCommitterPort;
@@ -427,6 +431,8 @@ export class GoalCoordinator {
         this.toolRegistry = dependencies.toolRegistry ?? new InMemoryToolRegistry();
         this.sandboxGrantStore = dependencies.sandboxGrantStore;
         this.permissionProfileStore = dependencies.permissionProfileStore;
+        const supervisor = dependencies.supervisorDefinition;
+        this.supervisorDefinition = supervisor === undefined ? undefined : cloneAgentProfile(supervisor);
         this.workspaceId = dependencies.workspaceId;
         this.workspaceRoot = dependencies.workspaceRoot;
         this.trajectoryStore = dependencies.trajectoryStore;
@@ -567,23 +573,24 @@ export class GoalCoordinator {
      * 把当前 Goal 提升为 workspace 的 supervisor。
      *
      * @remarks
-     * 只在已提交的 Run 边界执行：当前 Run 必须是 `created` 或已终态。提升更换 Profile
-     * 并保存原定义；候选工具不得超出原 Profile 或已冻结的 Goal 授权。同一 Goal 重复提升是幂等的；
+     * 只在已提交的 Run 边界执行：当前 Run 必须是 `created` 或已终态。提升使用已装配的
+     * 专用角色并保存原定义；候选工具不得超出原定义或已冻结的 Goal 授权。
+     * 未装配角色时拒绝，不修改 Goal。同一 Goal 重复提升是幂等的；
      * 跨 Goal 的单例判定由调用方在同一串行边界内完成。
      *
      * @param ref - 目标 Goal 与当前 Run 的稳定身份。
-     * @param input - supervisor Profile 与触发提升的稳定输入身份。
+     * @param input - 触发提升的稳定输入身份。
      * @param control - 当前调用共享的可选中止控制。
      * @returns 提升后的 Goal，或 Run 不在边界时的稳定拒绝。
      * @throws Snapshot、Trajectory 或协议校验失败时传播原始异常。
      * @example
      * ```ts
-     * const result = await coordinator.promoteSupervisor({ goalId, runId }, { profile, promotedBy: "input-1" });
+     * const result = await coordinator.promoteSupervisor({ goalId, runId }, { promotedBy: "input-1" });
      * ```
      */
     async promoteSupervisor(
         ref: RunRef,
-        input: { readonly profile: AgentProfile; readonly promotedBy: string },
+        input: { readonly promotedBy: string },
         control?: ExecutionControl,
     ): Promise<GoalProgressResult> {
         return withGoalMutationGate(this.store, ref.goalId, async () => {
@@ -598,14 +605,18 @@ export class GoalCoordinator {
             }
             const status = goal.state.run.status;
             if (status !== "created" && !isRunEnded(status)) return this.supervisorBusy();
+            const role = this.supervisorDefinition;
+            if ("profile" in input || role?.id !== SUPERVISOR_PROFILE_ID) {
+                return { ok: false, error: { code: "SUPERVISOR_UNAVAILABLE", message: "The supervisor role is not configured" } };
+            }
 
             const nextGoal: Goal = {
                 ...goal,
                 definition: {
                     ...goal.definition,
                     profile: {
-                        ...cloneAgentProfile(input.profile),
-                        toolIds: input.profile.toolIds.filter(toolId => goal.definition.profile.toolIds.includes(toolId)),
+                        ...cloneAgentProfile(role),
+                        toolIds: role.toolIds.filter(toolId => goal.definition.profile.toolIds.includes(toolId)),
                     },
                     supervisor: {
                         promotedAt: new Date().toISOString(),
@@ -622,7 +633,7 @@ export class GoalCoordinator {
                     eventType: "supervisor_promoted",
                     payload: {
                         type: "supervisor_promoted",
-                        supervisorProfileId: input.profile.id,
+                        supervisorProfileId: role.id,
                         baseProfileId: goal.definition.profile.id,
                     },
                 }],

@@ -1,5 +1,4 @@
 import type {
-    AgentProfile,
     Goal,
     GoalModelSelection,
     GoalModelSelectionCoordinator,
@@ -129,7 +128,7 @@ export interface BrowserGoalCoordinator {
  * @example
  * ```ts
  * const dependencies: BrowserGoalCommandDependencies = {
- *     store, coordinator, profileId: "default",
+ *     store, coordinator,
  *     activeGoalIds: () => sessions.activeGoalIds(),
  * };
  * ```
@@ -165,8 +164,6 @@ export interface BrowserGoalCommandDependencies {
     readonly saveModelPreference?: (selection: GoalModelSelection) => Promise<void>;
     /** 读取 Runtime 会话所有者当前持有的全部活动 Goal；按目标身份检查，避免遗漏并行绑定。 */
     readonly activeGoalIds?: () => readonly string[];
-    /** 当前加载的 supervisor Profile；缺失时提升返回稳定错误。 */
-    readonly supervisorProfile?: () => AgentProfile | undefined;
     /** 返回同一 workspace 中已持有 supervisor 身份的非终态 Goal。 */
     readonly findSupervisorGoalId?: () => Promise<string | undefined>;
     /** 是否允许在安全文本等待点切换模型；Desktop 必须同时提供 Worker 提交端口。 */
@@ -347,8 +344,6 @@ export class BrowserGoalCommandService {
             if (status !== "created" && !isRunEnded(status)) {
                 return { ok: false, error: "supervisor_busy" };
             }
-            const profile = this.dependencies.supervisorProfile?.();
-            if (profile === undefined) return { ok: false, error: "supervisor_profile_unavailable" };
             const findSupervisorGoalId = this.dependencies.findSupervisorGoalId;
             if (findSupervisorGoalId === undefined) return { ok: false, error: "supervisor_failed" };
             if (await findSupervisorGoalId() !== undefined) return { ok: false, error: "supervisor_exists" };
@@ -359,7 +354,7 @@ export class BrowserGoalCommandService {
             try {
                 const result = await this.dependencies.coordinator.promoteSupervisor(
                     { goalId, runId: command.runId },
-                    { profile, promotedBy: command.runId },
+                    { promotedBy: command.runId },
                 );
                 return result.ok
                     ? { ok: true, goalId, runId: command.runId, existing: false }
@@ -367,7 +362,8 @@ export class BrowserGoalCommandService {
                         ok: false,
                         error: result.error.code === "RUN_NOT_FOUND" ? "stale_run"
                             : result.error.code === "SUPERVISOR_BUSY" ? "supervisor_busy"
-                                : "supervisor_failed",
+                                : result.error.code === "SUPERVISOR_UNAVAILABLE" ? "supervisor_profile_unavailable"
+                                    : "supervisor_failed",
                     };
             } catch {
                 return { ok: false, error: "supervisor_failed" };

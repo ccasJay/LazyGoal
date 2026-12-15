@@ -2,14 +2,9 @@ import { createHash } from "node:crypto";
 import type { AgentProfile } from "../../../packages/runtime/src/index";
 import { resolveAgentDefinition } from "./runtime";
 
-const allowedTools = [
-    "list_directory", "find_files", "search_code", "read_file", "write_file", "edit_file",
-    "apply_patch", "bash", "git_status", "git_diff", "git_log", "git_show",
-] as const;
-
 /** 独立 CLI 使用正式 Agent，但不解锁桌面专属或高权限能力。 */
 export function resolveHeadlessAgent(): AgentProfile {
-    return resolveAgentDefinition(allowedTools);
+    return resolveAgentDefinition("headless");
 }
 
 /**

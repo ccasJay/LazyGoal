@@ -389,7 +389,7 @@ async function executeGoalCreation(message: Extract<ParentMessage, { readonly ki
             memoryProtocol: { kind: "structured", version: 1 },
             modelContextProtocol: { kind: "trajectory-layered", version: 1 },
             contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
-            profile: currentRuntime.profile,
+            profile: currentRuntime.agentDefinition,
             runId: currentRuntime.runIdGenerator(),
             ...(selection === undefined ? {} : { modelSelection: selection }),
         });

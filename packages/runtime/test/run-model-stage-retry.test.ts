@@ -142,7 +142,7 @@ test("a retry resumes the same failed Run after its committed Tool result withou
         store,
         committer: new TrajectoryCheckpointCommitter({ store, trajectoryStore: trajectory }),
         coordinator,
-        profiles: { get: () => profile },
+        agentDefinition: profile,
         runIdGenerator: () => "unused-run",
     });
 
@@ -217,7 +217,7 @@ test("a Run that failed without a model request failure is not retryable", async
         store,
         committer: new TrajectoryCheckpointCommitter({ store, trajectoryStore: trajectory }),
         coordinator,
-        profiles: { get: () => profile },
+        agentDefinition: profile,
         runIdGenerator: () => "unused-run",
     });
 

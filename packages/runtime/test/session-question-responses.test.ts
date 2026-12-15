@@ -12,7 +12,6 @@ import {
     TrajectoryCheckpointCommitter,
     type AgentDecision,
     type AgentProfile,
-    type AgentProfileRegistry,
     type Goal,
     type StepExecutionInput,
     type StepExecutor,
@@ -27,12 +26,6 @@ const profile: AgentProfile = {
     systemPrompt: "Test",
     instructions: ["Test"],
     toolIds: [],
-};
-
-const profiles: AgentProfileRegistry = {
-    get(profileId: string): AgentProfile | undefined {
-        return profileId === profile.id ? profile : undefined;
-    },
 };
 
 const workingMemory: WorkingMemory = {
@@ -105,7 +98,7 @@ function createHarness(options: {
         store: options.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: nextRunId,
         onBackgroundFailure: (_goalId, error) => { failures.push(error); },
     });
@@ -152,7 +145,6 @@ async function reachQuestion(
         goalId,
         inputId: "input-first",
         content: "需要回答问卷的任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     await harness.sessions.waitForIdle();
@@ -386,7 +378,6 @@ test("文件存储重建后，已提交回答与模型输入保持一致", async
             goalId,
             inputId: "input-first",
             content: "文件存储问答",
-            profileId: profile.id,
         });
         assert.equal(created.ok, true);
         await harness.sessions.waitForIdle();
@@ -484,7 +475,6 @@ async function reachTwoQuestions(): Promise<{
         goalId,
         inputId: "input-first",
         content: "需要回答两个问题的任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     await harness.sessions.waitForIdle();
@@ -601,7 +591,6 @@ test("连续问答以请求身份关联：B 使用新身份，A 的迟到回应�
         goalId,
         inputId: "input-first",
         content: "需要连续回答两次",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     await harness.sessions.waitForIdle();

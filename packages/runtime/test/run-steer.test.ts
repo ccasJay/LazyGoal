@@ -8,7 +8,6 @@ import {
     SessionManager,
     TrajectoryCheckpointCommitter,
     type AgentProfile,
-    type AgentProfileRegistry,
     type GoalMessage,
     type StepExecutor,
 } from "../src/index";
@@ -292,14 +291,11 @@ function createSteerSessions(input: {
         checkpointCommitter: committer,
         runIdGenerator: () => `run-session-steer-${calls + 1}`,
     });
-    const profiles: AgentProfileRegistry = {
-        get: (profileId) => profileId === profile.id ? profile : undefined,
-    };
     const sessions = new SessionManager({
         store: input.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: () => `run-session-steer-${calls + 1}`,
     });
     return { sessions, calls: () => calls };
@@ -335,7 +331,6 @@ test("session Steer writes a durable receipt, keeps the run alive and never dupl
         goalId: "goal-session-steer",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -449,7 +444,6 @@ test("converting a queued message to Steer atomically consumes its queue entry",
         goalId: "goal-session-queued-steer",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -514,7 +508,7 @@ test("a queued Skill set or clear cannot be promoted to a plain Steer or lose it
         return { kind: "decision", decision: { kind: "fail", error: "test terminal" } };
     } });
     const goalId = "goal-steer-skill";
-    const created = await harness.sessions.create({ goalId, inputId: "start", content: "Initial", profileId: profile.id });
+    const created = await harness.sessions.create({ goalId, inputId: "start", content: "Initial" });
     assert.ok(created.ok);
     await entered.promise;
     try {
@@ -562,7 +556,6 @@ test("session Steer rejects stale or non-running targets without queueing the me
         goalId: "goal-session-steer-reject",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
