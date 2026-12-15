@@ -1,0 +1,110 @@
+"""离线端到端：实际 Linux 归档、适配器、模型回环、CLI、Git、Bash。"""
+
+import asyncio
+import os
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+
+from harbor.agents.factory import AgentFactory
+from harbor.environments.base import ExecResult
+from harbor.models.agent.context import AgentContext
+from harbor.trial.errors import AgentTimeoutError
+
+from isolated import Artifact, BASE, DOCKER_HOST, PACKAGE
+from lazygoal_agent import INSTALL, USER
+from model_proxy import CANCEL, OFFLINE, relay
+from run import config_for
+
+
+@unittest.skipUnless(os.getenv("LAZYGOAL_HEADLESS_SHA256"), "Need a trusted Linux archive checksum")
+class PackagedCli(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.artifact = Artifact.load(PACKAGE, os.environ["LAZYGOAL_HEADLESS_SHA256"])
+        cls.install = Path(temp.name)
+        with tarfile.open(PACKAGE, "r:gz") as archive:
+            archive.extractall(cls.install, filter="data")
+        subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], check=True, cwd=cls.install)
+
+    async def exercise(self, model):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "work"
+            subprocess.run(["git", "init", "-q", str(work)], check=True)
+            cfg = config_for(model, root).agents[0]
+            cfg.kwargs["workspace"] = str(work)
+            agent = AgentFactory.create_agent_from_config(cfg, logs_dir=root / "logs")
+            agent.home, agent.container, agent.image = tmp, "local-stdio", "not-docker"
+            agent.artifact = self.artifact
+            trial = root / "trial"
+            trial.mkdir()
+            task = "中文\n$(touch injected); ' && echo canary' \n"
+            context = AgentContext()
+
+            async def upload(src, dst):
+                self.assertIn(Path(dst), [trial / "task", trial / "settings.json"])
+                shutil.copyfile(src, dst)
+
+            async def execute(*, command, user, cwd, timeout_sec):
+                # 传输、UID 与 Docker 挂载由测试替代，不执行 root 指令。
+                if user == "root":
+                    if "trajectory.jsonl" in command:
+                        shutil.copytree(trial / "out", agent.logs_dir)
+                    return ExecResult(return_code=0)
+                self.assertEqual(user, USER)
+                self.assertEqual(cwd, str(work))
+                self.assertNotIn("injected", command)
+                self.assertEqual((trial / "task").read_text(), task)
+                proc = await asyncio.create_subprocess_exec(
+                    "/bin/bash", "-c", command.replace(INSTALL, str(self.install)), cwd=work,
+                    env={"PATH": os.environ["PATH"]}, stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT)
+                try:
+                    output, _ = await asyncio.wait_for(proc.communicate(), timeout_sec)
+                finally:
+                    if proc.returncode is None:
+                        proc.kill()
+                        await proc.wait()
+                return ExecResult(return_code=proc.returncode, stdout=output.decode())
+
+            def local_relay(command, gateway, timeout):
+                self.assertEqual(command[:4], ["docker", "--host=" + DOCKER_HOST, "exec", "-i"])
+                return relay([str(self.install / "node"), str(BASE / "relay.mjs")], gateway, timeout)
+
+            env = SimpleNamespace(upload_file=upload, exec=execute)
+            with patch("lazygoal_agent.relay", local_relay):
+                if model == CANCEL:
+                    with self.assertRaises(AgentTimeoutError):
+                        await agent.run(task, env, context)
+                    self.assertTrue((work / ".lg-cancel-start").is_file())
+                    self.assertFalse((work / ".lg-cancel-late").exists())
+                else:
+                    await agent.run(task, env, context)
+                    self.assertEqual([file.name for file in work.iterdir()], [".git"])
+            agent.populate_context_post_run(context)
+            meta = context.metadata["lazygoal"]
+            self.assertEqual(meta["status"], "timeout" if model == CANCEL else "completed")
+            self.assertEqual(meta["runStatus"], "cancelled" if model == CANCEL else "completed")
+            self.assertEqual(meta["modelRequests"], 3 if model == CANCEL else 4)
+            self.assertEqual(meta["toolCalls"], 1)
+            self.assertIsNone(context.n_input_tokens)
+            self.assertFalse(any(trial.glob(".lazygoal-trial-*")))
+            self.assertFalse((work / "injected").exists())
+            for saved in agent.logs_dir.iterdir():
+                self.assertNotRegex(saved.read_text(), "injected|canary|loopback-only|lg-probe-success")
+
+    async def test_packaged_agent_uses_the_checkout_and_verified_logs(self):
+        await self.exercise(OFFLINE)
+
+    async def test_packaged_agent_persists_cancellation(self):
+        await self.exercise(CANCEL)

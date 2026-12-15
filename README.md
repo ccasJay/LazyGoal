@@ -39,6 +39,7 @@ LazyGoal 是 Goal 驱动、可恢复的 Agent Runtime。交互 Goal 在 LazyGoal
 - [Goal Board](apps/goal-board/README.md)
 - [Goal Server](apps/goal-server/README.md)
 - [产品实测](benchmarks/README.md)
+- [Harbor 能力评测（独立安装）](integrations/harbor/README.md)
 - [ACP 服务与客户端](packages/acp/README.md)
 - [Agent 默认装配](packages/agent/README.md)
 - [浏览器服务边界](packages/browser/README.md)
