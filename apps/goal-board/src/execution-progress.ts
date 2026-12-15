@@ -27,7 +27,7 @@ export interface ExecutionProgressEntry {
   readonly detail: string;
   /** 模型事件来源时间，或浏览器实际观察时间（毫秒）。 */
   readonly startedAt: number;
-  /** 最近收到同一操作公开事件的浏览器时间；正文分片更新此值而不重置开始时间。 */
+  /** 最近收到同一操作公开事件的浏览器时间；正文或推理分片更新此值而不重置开始时间。 */
   readonly lastObservedAt: number;
   /** 是否具有真实调用开始时间；false 时只能显示观察时长。 */
   readonly hasSourceTime: boolean;
@@ -37,9 +37,14 @@ export interface ExecutionProgressEntry {
   readonly actionId?: string;
 }
 
+/** 同一模型调用的正文与公开推理均表示收到新响应。 */
+export function isModelOutput(kind: ExecutionProgressEntry["kind"] | undefined): boolean {
+  return kind === "assistant_text_delta" || kind === "assistant_reasoning_delta";
+}
+
 /**
  * 将有意义的进度变化追加到当前连接的有界记录中。
- * @remarks 正文增量只记录首次开始到达，不为重复文本片段追加一行或重置观察时钟。
+ * @remarks 正文与公开推理增量各只记录首次开始到达，不为重复文本片段追加一行或重置观察时钟。
  * @param entries - 此连接已观察的进度。
  * @param event - 已通过 wire 校验的公开事件。
  * @param observedAt - 浏览器实际接收时间。
@@ -65,6 +70,10 @@ export function recordExecutionProgress(entries: readonly ExecutionProgressEntry
     case "step_started":
       label = "Starting next step…";
       detail = "Waiting for a model or tool event.";
+      break;
+    case "assistant_reasoning_delta":
+      label = "Thinking…";
+      detail = "The model is analyzing the request.";
       break;
     case "assistant_text_delta":
       label = "Writing response…";
@@ -92,8 +101,8 @@ export function recordExecutionProgress(entries: readonly ExecutionProgressEntry
   const sourceTime = activity.kind === "model_started" ? activity.occurredAt : undefined;
   const actionId = "actionId" in activity ? activity.actionId : undefined;
   const origin = actionId === undefined
-    ? previous?.runId === event.runId && (previous.kind === "model_started" || previous.kind === "assistant_text_delta")
-      && (activity.kind === "model_completed" || activity.kind === "assistant_text_delta") ? previous : undefined
+    ? previous?.runId === event.runId && (previous.kind === "model_started" || isModelOutput(previous.kind))
+      && (activity.kind === "model_completed" || isModelOutput(activity.kind)) ? previous : undefined
     : [...entries].reverse().find(entry => entry.runId === event.runId && entry.actionId === actionId);
   const executionUnitId = "executionUnitId" in activity ? activity.executionUnitId : origin?.executionUnitId;
   if (previous?.runId === event.runId && previous.kind === activity.kind && previous.label === label && previous.detail === detail

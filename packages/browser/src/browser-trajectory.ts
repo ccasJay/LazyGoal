@@ -6,11 +6,13 @@ import {
     trajectoryWatermark,
     type Goal,
     type GoalStore,
+    type TrajectoryEventPayload,
     type TrajectoryEventSummary,
     type TrajectoryQueryPort,
     type TrajectoryStore,
 } from "../../runtime/src/index";
 import type {
+    BrowserJsonValue,
     BrowserExecutionUnitPage,
     BrowserTrajectoryDetail,
     BrowserTrajectoryEntry,
@@ -36,13 +38,46 @@ const MAX_DETAIL_BYTES = 256 * 1024;
 const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 const categories = ["lifecycle", "decision", "memory", "action", "tool", "observation", "terminal", "commit"] as const;
 
+/** 原生续接只用于重放。详情、复制与独立 payload 下载必须使用同一公开视图。 */
+function publicPayload(payload: TrajectoryEventPayload): BrowserTrajectoryEventPayloadWire {
+    if (payload.type !== "model_response_received") return payload as unknown as BrowserTrajectoryEventPayloadWire;
+    const { type, modelCallId, stage, form, conversationPosition, epochNumber, message } = payload;
+    const metadata = { type, modelCallId, stage, form, conversationPosition, epochNumber };
+    if (!("blocks" in message)) {
+        return { ...metadata, message: {
+            role: message.role, content: message.content,
+            ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls.map(call => ({ ...call })) }),
+        } };
+    }
+
+    // 套餐只允许与已保存的公开摘要相符的展示块，绝不回退到原生正文。
+    const continuation = message.continuation;
+    const summaries = continuation?.identity.credentialScope === "chatgpt-plan" ? new Set(
+        continuation.responseItems?.flatMap(item => item.type === "reasoning"
+            ? [item.summary.map(part => part.text).join("")] : []),
+    ) : undefined;
+    const blocks: BrowserJsonValue[] = [];
+    for (const block of message.blocks) {
+        const { index, type } = block;
+        if (type === "text") blocks.push({ index, type, text: block.text, format: block.format });
+        if (type === "tool_call") blocks.push({
+            index, type, callId: block.callId, toolId: block.toolId, argumentsJson: block.argumentsJson,
+        });
+        if (type === "reasoning" && block.source === undefined && (summaries === undefined || summaries.has(block.text))) {
+            blocks.push({ index, type, text: block.text });
+        }
+    }
+    return { ...metadata, message: { role: message.role, blocks } };
+}
+
 /**
  * 挂载正式工作区的只读 Run、轨迹分页、执行单元、时间线与事件详情路由。
  *
  * @param store - 正式工作区 Snapshot 端口，禁止使用 Benchmark 聚合 Store。
  * @param query - 固定 Snapshot 水位的轨迹查询端口及程序预览使用的已提交事实读取端口。
  * @returns 须由 BrowserSessionAccess 保护的 Hono 路由；不修改 Snapshot 或 Trajectory。
- * @remarks 列表查询不读取 payload；事件详情按索引读取。程序预览单独按固定水位读取已提交事实，不进入列表。
+ * @remarks 列表查询不读取 payload；事件详情按索引读取。模型响应的详情与独立载荷都移除原生续接。
+ *   程序预览单独按固定水位读取已提交事实，不进入列表。
  * @throws 创建路由不执行 I/O；请求中的存储错误转换为稳定错误码。
  * @example
  * ```ts
@@ -276,6 +311,8 @@ export function createBrowserTrajectoryRoutes(
             if (Buffer.byteLength(payload, "utf8") > MAX_PAYLOAD_BYTES) {
                 return context.json({ error: "trajectory_payload_too_large", maximumBytes: MAX_PAYLOAD_BYTES }, 413);
             }
+            const parsed: TrajectoryEventPayload = JSON.parse(payload);
+            if (parsed.type === "model_response_received") return context.json(publicPayload(parsed));
             return context.body(payload, 200, { "Content-Type": "application/json; charset=utf-8" });
         } catch (error) {
             return failure(context, error);
@@ -306,7 +343,10 @@ export function createBrowserTrajectoryRoutes(
                 Number(sequence),
             );
             if (detail === undefined) return context.json({ error: "event_not_found" }, 404);
-            if (detail.payloadBytes > MAX_DETAIL_BYTES) {
+            const payload = publicPayload(detail.event.payload);
+            const projected = detail.event.eventType === "model_response_received";
+            const payloadBytes = projected ? Buffer.byteLength(JSON.stringify(payload)) : detail.payloadBytes;
+            if (payloadBytes > MAX_DETAIL_BYTES) {
                 return context.json({ error: "trajectory_detail_too_large", maximumBytes: MAX_DETAIL_BYTES }, 413);
             }
             const event: BrowserTrajectoryEventWire = {
@@ -323,7 +363,7 @@ export function createBrowserTrajectoryRoutes(
                 ...(detail.event.programId === undefined ? {} : { programId: detail.event.programId }),
                 ...(detail.event.callIndex === undefined ? {} : { callIndex: detail.event.callIndex }),
                 ...(detail.correlation.parentActionId === undefined ? {} : { parentActionId: detail.correlation.parentActionId }),
-                payload: detail.event.payload as unknown as BrowserTrajectoryEventPayloadWire,
+                payload,
                 eventSchemaVersion: detail.event.eventSchemaVersion,
             };
             const response: BrowserTrajectoryDetail = {
@@ -337,8 +377,8 @@ export function createBrowserTrajectoryRoutes(
                 committedThroughSequence: watermark,
                 correlation: detail.correlation,
                 related: detail.related,
-                payloadBytes: detail.payloadBytes,
-                ...(detail.payloadRef === undefined ? {} : { payloadRef: detail.payloadRef }),
+                payloadBytes,
+                ...(projected || detail.payloadRef === undefined ? {} : { payloadRef: detail.payloadRef }),
             };
             return context.json(response);
         } catch (error) {

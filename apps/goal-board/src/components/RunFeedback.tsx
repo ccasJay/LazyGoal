@@ -1,7 +1,7 @@
 import { Clock3, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ConnectionPresentation } from "../connection-presentation";
-import type { ExecutionProgressEntry } from "../execution-progress";
+import { isModelOutput, type ExecutionProgressEntry } from "../execution-progress";
 
 /** 只计本次等待或已同步观察的时长，不表示服务端运行起点或 Provider 心跳。 */
 function ElapsedTime({ label }: { label: string }) {
@@ -38,7 +38,8 @@ export function RunFeedback({ connection, progress }: {
   }
   return <div className="run-feedback">
     <span role="status"><LoaderCircle size={14} className="activity-spinner" aria-hidden="true" />
-      {progress?.kind === "model_started" ? "Waiting for model output…" : "Run active"}
+      {progress?.kind === "model_started" ? "Waiting for model output…"
+        : progress && isModelOutput(progress.kind) ? progress.label : "Run active"}
     </span>
     <ElapsedTime label="Observed for" />
   </div>;

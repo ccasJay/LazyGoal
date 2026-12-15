@@ -9,6 +9,29 @@ import { ReadOnlySnippet } from "../src/components/ReadOnlySnippet";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 
+test("model responses render public Thinking blocks in order without inspecting provider replay items", () => {
+  const event = { payload: { type: "model_response_received", message: {
+    role: "assistant",
+    blocks: [
+      { index: 0, type: "reasoning", text: "**First analysis**" },
+      { index: 1, type: "text", format: "plain", text: "Answer" },
+      { index: 2, type: "reasoning", text: "Second analysis" },
+    ],
+    continuation: { responseItems: [{ type: "reasoning", content: [{ type: "reasoning_text", text: "private content" }] }] },
+  } } } as BrowserTrajectoryDetail["event"];
+  const html = renderToStaticMarkup(<EventSummary event={event} />);
+  assert.equal(html.match(/>Thinking</g)?.length, 2);
+  assert.match(html, /<strong>First analysis<\/strong>.*Answer.*Second analysis/s);
+  assert.doesNotMatch(html, /private content|continuation|responseItems/);
+  const flat = { payload: { type: "model_response_received", message: {
+    role: "assistant", content: "", toolCalls: [{ callId: "call-1", toolId: "read_file", argumentsJson: "{}" }],
+    continuation: { thought: "PRIVATE_REPLAY_TEXT" },
+  } } } as BrowserTrajectoryDetail["event"];
+  const snippet = renderToStaticMarkup(<EventSummary event={flat} />);
+  assert.match(snippet, /read_file/);
+  assert.doesNotMatch(snippet, /PRIVATE_REPLAY_TEXT|continuation/);
+});
+
 test("Think details show the explicit goal and complete Markdown analysis without Raw", () => {
   const output = "**Compare approaches**\n\n" + "Evidence remains visible. ".repeat(100) + "FINAL ANALYSIS";
   const event = { payload: { type: "think_completed", goal: "Choose a recovery path", output } } as BrowserTrajectoryDetail["event"];

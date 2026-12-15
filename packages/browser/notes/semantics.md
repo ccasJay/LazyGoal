@@ -54,6 +54,7 @@
 | Activity grouping context | 从已提交声明提取有界阶段目标，按 Run 及阶段／Action 提供本页完整性。 | [浏览器服务边界](../README.md) | [Session Projection](../src/browser-projection.ts) |
 | 程序活动预览 | 同一项目、Goal、Run 的 Activity 水位内，由已提交程序身份和调用序号关联。仅按需返回有界父程序源码、已提交返回或白名单错误说明及子工具摘要，不修改执行状态。 | [浏览器服务边界](../README.md) | [预览路由](../src/browser-trajectory.ts)、[程序投影](../src/browser-projection.ts) |
 | 轨迹 Run 顺序 | 归档顺序与 Activity 一致，目录按新到旧分页不改变 `runOrder`；直达历史事件页也携带该序号。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |
+| 轨迹模型响应 | 详情与独立载荷只返回公开消息；模型输入预览、搜索与详情同样排除原生回放。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts)、[模型输入](../src/browser-model-input.ts) |
 | 轨迹查询水位 | 轨迹首屏固定 `committedThroughSequence` 与被放弃事实序号并随请求传递；后续页、详情、单元与时间线在同一可见边界内解释。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |
 | 轨迹不透明游标 | 绑定 Run、水位与过滤条件；跨水位或跨过滤复用返回 `invalid_trajectory_cursor`，不静默改写可见边界。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |
 | 轨迹执行单元查询 | 定位只返回首条已提交序号；单元分页只返回显式携带该 `executionUnitId` 的事件，不混入上下文邻居。 | [浏览器服务边界](../README.md) | [轨迹路由](../src/browser-trajectory.ts) |

@@ -9,7 +9,7 @@
 | AgentDecision 生成绑定校验 | Runtime 使用同源生成绑定校验非工具决策；工具输入由实际 Tool 绑定准备。 | [模型协议契约](../README.md) | [决策校验](../src/model-output/decision-validation.ts) |
 | ModelConversation | 有序模型对话消息协议。 | [模型协议契约](../README.md) | [模块说明](./overview.md) |
 | ModelContentBlock | OpenAI-compatible Goal 的正文、reasoning 与工具调用共享有序词表；block-only assistant 消息是该路径的唯一内容权威。 | [模型协议契约](../README.md) | [消息协议](../src/model-conversation.ts) |
-| Responses 续接 | 同一身份的原始输出项按顺序回放；reasoning summary 与加密推理项按供应商契约保留，函数调用与共享块逐条配对。 | [模型协议契约](../README.md) | [消息协议](../src/model-conversation.ts) |
+| Responses 续接 | 同一身份的原始输出项按顺序回放；推理摘要、可选 `reasoning_text` 和加密内容按供应商契约保留，展示范围另由连接决定，函数调用与共享块逐条配对。 | [模型协议契约](../README.md) | [消息协议](../src/model-conversation.ts) |
 | Context Lookup 声明 | 历史检索能力不等于工作区文件读取或证据授权；目录 limit 是条目数，来源展开 limit/offset 是 UTF-16 长度。 | [模型协议契约](../README.md) | [工具声明](../src/model-output/tool-declaration.ts) |
 | Run 阶段控制声明 | 阶段新建、修订与候选提交的系统工具声明。 | [模型协议契约](../README.md) | [工具声明](../src/model-output/tool-declaration.ts) |
 | Run 终答 | 普通 Run 的模型以普通正文结束，不提交完成工具或证据序号；Runtime 将该终答映射为内部完成状态。 | [模型协议契约](../README.md) | [模型请求组合器](../src/model-output/bound-factory.ts)、[Run 执行器](../../runtime/src/runner.ts) |

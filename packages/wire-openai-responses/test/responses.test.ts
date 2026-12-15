@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { test } from "node:test";
-import { createOpenAIAdapter, createOpenAIChatGPTPlanAdapter } from "../../llm-adapters/src/index";
+import { createOpenAIAdapter, createOpenAIChatGPTPlanAdapter, createOpenCodeGoAdapter } from "../../llm-adapters/src/index";
 import { createContentBlockStreamTracker, type LLMStreamEvent } from "../../llm-core/src/index";
 import { nativeResponseMessage } from "../../model-response/src/index";
 import { isModelAssistantMessage } from "../../model-contracts/src/index";
@@ -221,6 +221,180 @@ function argumentDelta(outputIndex: number, callId: string, delta: string) {
 function completedResponse(output: unknown[]) {
     return { type: "response.completed", response: { id: "resp_args", status: "completed", output } };
 }
+
+const reasoningItem = (text: string, summary = "", id = "rs_1") => ({
+    type: "reasoning", id,
+    summary: summary ? [{ type: "summary_text", text: summary }] : [],
+    content: [{ type: "reasoning_text", text }],
+    encrypted_content: "replay-only",
+});
+const reasoningStart = (output_index = 0, id = "rs_1") => ({
+    type: "response.output_item.added", output_index, item: { type: "reasoning", id, summary: [] },
+});
+const rawDelta = (delta: string, output_index = 0, item_id = "rs_1", content_index = 0) => ({
+    type: "response.reasoning_text.delta", output_index, item_id, content_index, delta,
+});
+const summaryDelta = (delta: string) => ({
+    type: "response.reasoning_summary_text.delta", output_index: 0, item_id: "rs_1", summary_index: 0, delta,
+});
+const answer = { type: "message", role: "assistant", content: [{ type: "output_text", text: "Done" }] };
+const answerDelta = { type: "response.output_text.delta", output_index: 1, content_index: 0, delta: "Done" };
+
+async function readEvents(events: readonly unknown[], plan = false) {
+    const adapter = plan
+        ? createOpenAIChatGPTPlanAdapter("fixture", async () => "fixture")
+        : createOpenCodeGoAdapter({
+            provider: "opencode-go", apiKey: "fixture", model: "subq-savant-1.4-free",
+            protocol: "responses", reasoningEfforts: ["max"],
+        });
+    const tracker = createContentBlockStreamTracker();
+    const received: LLMStreamEvent[] = [];
+    const original = globalThis.fetch;
+    try {
+        globalThis.fetch = async () => new Response(events.map(event => "data: " + JSON.stringify(event) + "\n\n").join(""));
+        for await (const event of adapter.stream!({ messages: [], reasoningEffort: "max" })) {
+            tracker.accept(event);
+            received.push(event);
+        }
+        return { response: tracker.result(), received };
+    } finally {
+        globalThis.fetch = original;
+    }
+}
+
+test("Go Responses publishes actual reasoning deltas once and preserves the original items for replay", async () => {
+    const text = "R".repeat(35_188);
+    const item = reasoningItem(text);
+    const { response, received } = await readEvents([
+        reasoningStart(), rawDelta(text.slice(0, 10)), rawDelta(text.slice(10)),
+        answerDelta, completedResponse([item, answer]),
+    ]);
+    assert.deepEqual(received.flatMap(event => event.kind === "content_block_delta" ? [event.delta] : []),
+        [text.slice(0, 10), text.slice(10), "Done"]);
+    assert.deepEqual(response.blocks, [
+        { index: 0, type: "reasoning", text }, { index: 1, type: "text", format: "plain", text: "Done" },
+    ]);
+    assert.deepEqual(response.continuation?.responseItems, [item, answer]);
+    assert.ok(isModelAssistantMessage(nativeResponseMessage(response)));
+});
+
+test("terminal-only reasoning keeps its position ahead of streamed text and calls without fabricating a delta", async () => {
+    const call = functionItem("a", "read_file", "{}");
+    for (const start of [[], [reasoningStart()]]) {
+        const { response, received } = await readEvents([
+            ...start, answerDelta, functionStart(2, "a", "read_file"), argumentDelta(2, "a", "{}"),
+            completedResponse([reasoningItem("Late"), answer, call]),
+        ]);
+        assert.deepEqual(response.blocks.map(block => block.type), ["reasoning", "text", "tool_call"]);
+        assert.deepEqual(received.flatMap(event => event.kind === "content_block_delta" ? [event.delta] : []), ["Done", "{}"]);
+        assert.deepEqual(received.flatMap(event => event.kind === "content_block_completed" ? [event.delivery] : []),
+            ["whole", "incremental", "incremental"]);
+    }
+});
+
+test("one visible source per reasoning item, including mixed raw and summary streams", async () => {
+    const item = reasoningItem("Full", "Short");
+    for (const [script, expected] of [
+        [[rawDelta("Fu"), summaryDelta("Short"), rawDelta("ll")], "Full"],
+        [[rawDelta(""), summaryDelta("Short"), rawDelta("Full")], "Short"],
+        [[], "Short"],
+    ] as const) {
+        const { response, received } = await readEvents([
+            reasoningStart(), ...script, reasoningStart(1, "rs_2"), rawDelta("Next", 1, "rs_2"),
+            completedResponse([item, reasoningItem("Next", "", "rs_2"), answer]),
+        ]);
+        assert.deepEqual(response.blocks.slice(0, 2), [
+            { index: 0, type: "reasoning", text: expected }, { index: 1, type: "reasoning", text: "Next" },
+        ]);
+        assert.equal(received.flatMap(event => event.kind === "content_block_delta" ? [event.delta] : []).join(""),
+            (script.length > 0 ? expected : "") + "Next");
+    }
+});
+
+test("ChatGPT Plan ignores raw reasoning in deltas and terminal content, including an empty summary", async () => {
+    for (const summary of ["", "Public"]) {
+        const item = reasoningItem("hidden", summary);
+        const { response, received } = await readEvents([
+            reasoningStart(), rawDelta("hidden"), answerDelta, completedResponse([item, answer]),
+        ], true);
+        assert.deepEqual(response.blocks.flatMap(block => block.type === "reasoning" ? [block.text] : []), summary ? [summary] : []);
+        assert.doesNotMatch(JSON.stringify(received.filter(event => event.kind !== "completed")), /hidden|replay-only/);
+        assert.deepEqual(response.continuation?.responseItems, [item, answer]);
+    }
+});
+
+test("a complete reasoning item releases the following live text before response.completed", async t => {
+    for (const preview of ["", "Visible"]) {
+        const item = reasoningItem(preview);
+        let release!: () => void;
+        const released = new Promise<void>(resolve => { release = resolve; });
+        let completed = false;
+        const baseURL = await withResponsesServer(t, async send => {
+            send(reasoningStart());
+            send({ type: "response.output_item.done", output_index: 0, item });
+            send(answerDelta);
+            await released;
+            completed = true;
+            send(completedResponse([item, answer]));
+        });
+        const timer = setTimeout(release, 2_000);
+        const observed: string[] = [];
+        const tracker = createContentBlockStreamTracker();
+        try {
+            for await (const event of responsesAdapter(baseURL).stream!({ messages: [] })) {
+                tracker.accept(event);
+                if (event.kind === "content_block_completed" && event.block.type === "reasoning") {
+                    assert.equal(event.delivery, "whole");
+                    observed.push(event.block.text);
+                }
+                if (event.kind !== "content_block_delta") continue;
+                assert.equal(completed, false);
+                observed.push(event.delta);
+                release();
+            }
+            assert.deepEqual(observed, preview ? [preview, "Done"] : ["Done"]);
+            assert.equal(tracker.result().blocks.length, observed.length);
+        } finally {
+            clearTimeout(timer);
+            release();
+        }
+    }
+});
+
+test("terminal-only reasoning preserves interleaved tool argument fragments and their block identities", async () => {
+    const { received } = await readEvents([
+        functionStart(1, "a", "read_file"), functionStart(2, "b", "read_file"),
+        argumentDelta(1, "a", "{"), argumentDelta(2, "b", "{"), argumentDelta(1, "a", "}"), argumentDelta(2, "b", "}"),
+        completedResponse([reasoningItem("Late"), functionItem("a", "read_file", "{}"), functionItem("b", "read_file", "{}")]),
+    ]);
+    assert.deepEqual(received.flatMap(event => event.kind === "content_block_delta" ? [[event.index, event.delta]] : []),
+        [[1, "{"], [2, "{"], [1, "}"], [2, "}"]]);
+});
+
+test("Responses rejects mismatched reasoning identity, part, text, unsupported content and reordered blocks", async () => {
+    const item = reasoningItem("Visible");
+    for (const script of [
+        [rawDelta("Visible"), completedResponse([item])],
+        [reasoningStart(), rawDelta("Visible", 0, "unknown"), completedResponse([item])],
+        [reasoningStart(), rawDelta("Visible", 0, "rs_1", 1), completedResponse([item])],
+        [reasoningStart(), rawDelta("Visible"), completedResponse([reasoningItem("Different")])],
+        [reasoningStart(), completedResponse([{ ...item, id: "changed" }])],
+        [reasoningStart(), { type: "response.output_item.done", output_index: 0, item: { ...item, id: "changed" } },
+            completedResponse([item])],
+        [reasoningStart(), { type: "response.output_item.done", output_index: 0, item },
+            completedResponse([reasoningItem("Changed")])],
+        [reasoningStart(), { type: "response.output_item.done", output_index: 0, item },
+            rawDelta("Visible"), completedResponse([item])],
+        [reasoningStart(), completedResponse([answer])],
+        [completedResponse([item, item])],
+        [completedResponse([{ ...item, content: [{ type: "output_text", text: "Unexpected" }] }])],
+        [completedResponse([{ ...item, content: [{ type: "reasoning_text", text: 1 }] }])],
+        [answerDelta, completedResponse([answer, answer])],
+        [answerDelta, reasoningStart(), rawDelta("Visible"), completedResponse([item, answer])],
+    ]) {
+        await assert.rejects(readEvents(script), { code: "OPENAI_RESPONSES_PROTOCOL_ERROR" });
+    }
+});
 
 const READ_TOOLS = [{ id: "read_file", description: "Read a file", parametersSchema: { type: "object" } }];
 

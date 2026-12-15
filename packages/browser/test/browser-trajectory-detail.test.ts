@@ -55,6 +55,48 @@ test("accepted output links to its preceding stage frame without borrowing anoth
     });
 });
 
+test("Responses details and payload only expose public blocks, not provider replay or hidden fields", async () => {
+    const text = "思".repeat(35_188);
+    for (const plan of [false, true]) {
+        const event = fact(1, { ...metadata, eventType: "model_response_received", payload: {
+            type: "model_response_received", stage: "decide", modelCallId: "call-1", form: "text_answer",
+            epochNumber: 1, conversationPosition: 0, message: {
+                role: "assistant", blocks: [
+                    { index: 0, type: "reasoning", text: plan ? "Visible summary" : text },
+                    { index: 1, type: "text", format: "plain", text: "Done" },
+                    ...(plan ? [{ index: 2, type: "reasoning" as const, text: "hidden" }] : []),
+                ],
+                continuation: {
+                    identity: { provider: "openai", endpoint: "https://example.test/v1", model: "fixture",
+                        protocol: "openai-responses", ...(plan ? { credentialScope: "chatgpt-plan" as const } : {}) },
+                    responseItems: [
+                        { type: "reasoning", id: "rs_1", summary: plan ? [{ type: "summary_text", text: "Visible summary" }] : [],
+                            content: [{ type: "reasoning_text", text: plan ? "hidden" : text }],
+                            encrypted_content: "opaque".repeat(30_000) },
+                        { type: "message", role: "assistant", content: [{ type: "output_text", text: "Done" }] },
+                    ],
+                },
+            },
+        } });
+        await withTrajectory(goal(1), { [runId]: [event] }, async ({ app }) => {
+            const base = "/api/goals/goal-1/trajectory/events/1";
+            const response = await app.request(base + "?runId=run-1");
+            assert.equal(response.status, 200);
+            const detail = await response.json() as BrowserTrajectoryDetail;
+            assert.ok(browserTrajectoryDetailBinding.read(detail, "strip").ok);
+            const payload = await (await app.request(base + "/payload?runId=run-1")).json();
+            assert.deepEqual(payload, detail.event.payload);
+            assert.doesNotMatch(JSON.stringify(detail), /hidden|opaque|responseItems|continuation|encrypted_content/);
+            assert.equal(detail.payloadRef, undefined);
+            assert.equal(detail.payloadBytes, Buffer.byteLength(JSON.stringify(payload)));
+            assert.deepEqual(detail.event.payload.message, { role: "assistant", blocks: [
+                { index: 0, type: "reasoning", text: plan ? "Visible summary" : text },
+                { index: 1, type: "text", format: "plain", text: "Done" },
+            ] });
+        });
+    }
+});
+
 test("oversized details are rejected while the payload endpoint returns the recorded JSON", async () => {
     const summary = "x".repeat(300_000) + "tail";
     const event = fact(1, { goalId, runId, phase: "executing", eventType: "run_completed", payload: { type: "run_completed", summary } });

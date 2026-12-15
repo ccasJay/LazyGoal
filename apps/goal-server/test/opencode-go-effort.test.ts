@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { createCompositionRoot } from "../src/composition-root";
 import { createDesktopHttpServer } from "../src/desktop-http";
-import type { GoalModelSelection } from "../../../packages/runtime/src/index";
+import { classifySessionStreamEvent, MAX_LIVE_TEXT_LENGTH, type GoalModelSelection } from "../../../packages/runtime/src/index";
+import { createBrowserTrajectoryRoutes, projectGenerationActivity } from "../../../packages/browser/src/index";
 
 function model(id: string, protocol: string, effort: readonly string[], context: number, output: number) {
     return {
@@ -180,3 +181,96 @@ test("同一 Goal 的 Go 选型保留协议和档位，SubQ 的固定提示词�
     assert.equal(old.state.run.stopReason.code, "CONTEXT_ASSEMBLY_FAILED");
     assert.equal(sent.length, 4);
 });
+
+test("SubQ 的公开推理先于答复到达，完整内容保留在轨迹", { timeout: 15_000 }, t => checkReasoning(t, true));
+
+test("SubQ 只在终态给出推理时发布有界预览，轨迹保留全文", { timeout: 15_000 }, t => checkReasoning(t, false));
+
+async function checkReasoning(t: TestContext, streamed: boolean) {
+    const { home, project } = await setup();
+    const goalId = "subq-reasoning";
+    const text = "R".repeat(35_188);
+    const chunks = text.match(/.{1,1024}/g)!;
+    const firstDelta = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    t.mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+        if (url === srcDir) return Response.json({ data: models });
+        assert.equal(url, responsesUrl);
+        assert.deepEqual(JSON.parse(String(init?.body)).reasoning, { effort: "max" });
+        return new Response(new ReadableStream({
+            async start(controller) {
+                const send = (event: unknown) => controller.enqueue(new TextEncoder().encode("data: " + JSON.stringify(event) + "\n\n"));
+                send({ type: "response.output_item.added", output_index: 0, item: { type: "reasoning", id: "rs", summary: [] } });
+                if (streamed) {
+                    for (const delta of chunks) {
+                        send({ type: "response.reasoning_text.delta", output_index: 0, content_index: 0, item_id: "rs", delta });
+                    }
+                }
+                await finish.promise;
+                send({ type: "response.output_text.delta", output_index: 1, content_index: 0, delta: "Hello!" });
+                send({ type: "response.completed", response: { status: "completed", output: [
+                    { type: "reasoning", id: "rs", summary: [], encrypted_content: "replay-only",
+                        content: [{ type: "reasoning_text", text }] },
+                    { type: "message", role: "assistant", content: [{ type: "output_text", text: "Hello!" }] },
+                ] } });
+                controller.close();
+            },
+        }), { headers: { "Content-Type": "text/event-stream" } });
+    });
+    const root = await createCompositionRoot({ allowUnconfiguredModels: true, cwd: project, dataDirectory: join(home, "data"),
+        env: { LAZYGOAL_HOME: home } });
+    const subscription = root.executionStream.subscribeGoal(goalId);
+    t.after(async () => {
+        finish.resolve();
+        subscription.close();
+        await root.resources.closeAll();
+        await rm(home, { recursive: true, force: true });
+    });
+    const reasoning: { text: string; truncated: boolean }[] = [];
+    const answer: string[] = [];
+    subscription.onEvent(event => {
+        if (event.durability !== "live") return;
+        const output = classifySessionStreamEvent(event);
+        if (output?.type !== "generation_event") return;
+        const { activity } = projectGenerationActivity(goalId, output.event);
+        if (activity.kind === "assistant_reasoning_delta") {
+            reasoning.push({ text: activity.text, truncated: activity.truncated });
+            firstDelta.resolve();
+        }
+        if (activity.kind === "assistant_text_delta") answer.push(activity.text);
+    });
+    const launched = root.browserLauncher.launch({
+        goalId, intent: "hi", modelSelection: {
+            provider: "opencode-go", name: "opencode-go", modelId: models[0]!.id, protocol: "responses",
+            contextWindowTokens: 4_194_304, maxOutputTokens: 65_536, reasoning: true,
+            reasoningEfforts: ["low", "high", "max"], reasoningEffort: "max", supportsRequiredToolChoice: false,
+            inputEstimator: { kind: "character-v1" },
+        },
+    });
+    try {
+        if (streamed) {
+            await Promise.race([firstDelta.promise, launched, delay(5_000, undefined, { ref: false })]);
+            assert.equal(reasoning[0]?.text, chunks[0]);
+            assert.deepEqual(answer, []);
+        }
+    } finally {
+        finish.resolve();
+    }
+    assert.ok((await launched).ok);
+    const goal = await root.workspaceGoalStore.restore(goalId);
+    assert.equal(goal?.state.run.status, "completed");
+    assert.deepEqual(reasoning, streamed ? chunks.map(text => ({ text, truncated: false }))
+        : [{ text: text.slice(0, MAX_LIVE_TEXT_LENGTH), truncated: true }]);
+    assert.equal(answer.join(""), "Hello!");
+    const runId = goal.state.run.id;
+    const response = (await root.readWorkspaceTrajectory({ goalId, runId })).committed
+        .find(event => event.eventType === "model_response_received");
+    assert.ok(response && response.payload.type === "model_response_received");
+    assert.equal(response.payload.message.continuation?.responseItems?.[0]?.type, "reasoning");
+    const routes = createBrowserTrajectoryRoutes(root.workspaceGoalStore, root.workspaceTrajectoryStore);
+    const detail = await routes.request("/api/goals/" + goalId + "/trajectory/events/" + response.sequence + "?runId=" + runId);
+    assert.equal(detail.status, 200);
+    const json = await detail.text();
+    assert.equal(json.split(text).length, 2);
+    assert.doesNotMatch(json, /continuation|replay-only|responseItems/);
+}

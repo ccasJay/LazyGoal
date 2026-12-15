@@ -230,6 +230,7 @@ function inspectionTitle(entry: BrowserTrajectoryEntry | undefined, detail: Brow
 const detailTitleLabels = new Map([
   ["think_requested", "Think requested"],
   ["think_completed", "Think completed"],
+  ["model_response_received", "Model response"],
   ["execution_error", "Execution stopped"],
   ["run_completed", "Run finished"],
 ]);
@@ -385,7 +386,8 @@ function canInspectModelInput(selectedModelCallId: string | undefined, eventType
 }
 
 function summaryVisible(eventType: string): boolean {
-  return eventType !== "model_repair_feedback_recorded"
+  return eventType !== "model_response_received"
+    && eventType !== "model_repair_feedback_recorded"
     && eventType !== "model_repair_attempt_started"
     && eventType !== "execution_error";
 }

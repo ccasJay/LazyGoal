@@ -83,3 +83,30 @@ test("model input access is denied before any private input read", async () => {
     assert.equal((await app.request("http://127.0.0.1:43127/api/goals/goal-1/model-inputs?runId=run-1", { headers: { host: "127.0.0.1:43127" } })).status, 401);
     assert.equal(reads, 0);
 });
+
+test("model input previews, details and search do not expose native replay", async () => {
+    const goal = goalWithBoundary(1);
+    const call: ModelInputRecord = {
+        goalId: goal.id, runId: "run-1", callId: "call-1", stepIndex: 1, stage: "decide", occurredAt: new Date().toISOString(),
+        messages: [{
+            role: "assistant", source: "native_history", content: "Visible",
+            toolCalls: [{ callId: "tool-1", toolId: "read_file", argumentsJson: "{}" }],
+            continuation: {
+                identity: { provider: "openai", endpoint: "https://example.test", model: "fixture",
+                    protocol: "openai-responses", credentialScope: "chatgpt-plan" },
+                responseItems: [{ type: "reasoning", id: "rs", summary: [], encrypted_content: "opaque",
+                    content: [{ type: "reasoning_text", text: "unpublished" }] }],
+            },
+        }],
+    };
+    const app = createBrowserModelInputRoutes({ restore: async () => goal }, async () => [call], queryPort([call.callId]));
+    const path = "/api/goals/goal-1/model-inputs?runId=run-1";
+    for (const suffix of ["", "&callId=call-1"]) {
+        const result = await (await app.request(path + suffix)).text();
+        assert.match(result, /Visible/);
+        assert.match(result, /read_file/);
+        assert.doesNotMatch(result, /unpublished|opaque|continuation/);
+    }
+    const search = await (await app.request(path + "&q=unpublished")).json() as { total: number };
+    assert.equal(search.total, 0);
+});

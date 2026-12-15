@@ -21,7 +21,7 @@ import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription, TraceCollaps
 
 import { runStatusChip } from "../run-status-chip";
 import { isTerminalRun } from "../types";
-import type { ExecutionProgressEntry } from "../execution-progress";
+import { isModelOutput, type ExecutionProgressEntry } from "../execution-progress";
 
 type MessageEntry = Extract<SessionTimelineEntry, { kind: "message" }>;
 type LiveTextEntry = Extract<SessionTimelineEntry, { kind: "live-preview" }>;
@@ -242,7 +242,9 @@ const technicalEventTypes = new Set([
 
 const failureEventTypes = new Set(["action_rejected", "tool_attempt_failed", "context_lookup_failed", "run_stage_rejected"]);
 const compactStepKinds = new Set(["model_started", "model_completed", "step_started"]);
-const streamingRedundantStepKinds = new Set(["model_started", "model_completed", "step_started", "assistant_text_delta"]);
+function NoResponseWarning() {
+  return <p className="timeline-step-warning" role="status">No response update for 60 seconds. The Run is still waiting for the model; you can pause it below.</p>;
+}
 
 /**
  * Run 折叠的默认展开规则。
@@ -337,13 +339,16 @@ export function SessionTimeline({
   const [expandedGroups, setExpandedGroups] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [expandedRuns, setExpandedRuns] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [progressNow, setProgressNow] = useState(Date.now);
-  const hasTextProgress = runStatus === "running"
-    && progressEntries.some((entry) => entry.runId === currentRunId && entry.kind === "assistant_text_delta");
+  const progress = runStatus === "running" && newerItemCount === 0
+    ? progressEntries.filter(entry => entry.runId === currentRunId) : [];
+  const latest = progress.at(-1);
+  const observingOutput = streamConnected && isModelOutput(latest?.kind);
+  const outputSilent = observingOutput && latest !== undefined && progressNow - latest.lastObservedAt >= 60_000;
   useEffect(() => {
-    if (!hasTextProgress) return;
+    if (!observingOutput) return;
     const timer = window.setInterval(() => setProgressNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
-  }, [hasTextProgress]);
+  }, [observingOutput]);
   const toggleGroup = useCallback((groupId: string, expanded: boolean) => {
     setExpandedGroups((current) => {
       const next = new Map(current);
@@ -363,8 +368,6 @@ export function SessionTimeline({
   }
   const progressByItem = new Map<string, ExecutionProgressEntry[]>();
   const pendingSteps = new Map<string, ExecutionProgressEntry[]>();
-  const progress = runStatus === "running" && newerItemCount === 0
-    ? progressEntries.filter(entry => entry.runId === currentRunId) : [];
   for (const entry of progress) {
     if (entry.executionUnitId === undefined) continue;
     const activity = projection.items.find(item => item.kind === "activity" && item.runId === entry.runId
@@ -386,8 +389,7 @@ export function SessionTimeline({
   const options = {
     currentRunId, stages: projection.stages, actionGroups: projection.actionGroups, runStatus,
     streamConnected, showExecutionFacts, brandMark, supervisor, expandedGroups, progressByItem, liveTextByMessageId: byMessageId,
-    progressEntries, now: progressNow,
-    latestProgressId: progress.at(-1)?.id,
+    latestProgressId: latest?.id,
     onToggleGroup: toggleGroup, onOpenTrajectory, laterAnswers, onLoadEarlier, onLoadNewer,
     olderAvailable, newerItemCount,
   };
@@ -466,23 +468,14 @@ export function SessionTimeline({
     };
   };
 
-  /** 实时正文、进度与工具节点按其首次出现顺序追加，避免已显示内容被重新排序；已有流式正文输出且连接正常时收敛重复的等待/生成状态行。 */
+  /** 实时正文、推理、进度与工具节点按首次出现顺序追加；已有公开输出时隐藏重复的等待和生成状态行。 */
   const renderLiveTail = (
     visible: readonly SessionTimelineEntry[],
     pending: ReadonlyMap<string, readonly ExecutionProgressEntry[]>,
     live: readonly SessionTimelineEntry[] = [],
     renderOptions: TimelineRenderOptions = options,
   ) => {
-    const recentText = [...renderOptions.progressEntries].reverse().find((entry) =>
-      entry.runId === renderOptions.currentRunId && entry.kind === "assistant_text_delta");
-    const activeText = [...renderOptions.liveTextByMessageId.values(), ...live].some((entry) =>
-      entry.kind === "live-preview" && entry.channel !== "reasoning" && entry.active)
-      && (recentText === undefined || renderOptions.now - recentText.lastObservedAt < 60_000);
-    const streamingActive = streamConnected && (
-      activeText
-      || live.some((entry) => entry.kind === "live-preview" && entry.channel === "reasoning" && entry.active)
-      || (renderOptions.activeStageReasoning?.some((entry) => entry.active) ?? false)
-    );
+    const streamingActive = streamConnected && liveEntries.some(entry => entry.kind === "live-preview" && entry.active);
     const actionProgress = selectActionProgress(visible, renderOptions.currentRunId, renderOptions.progressByItem);
     const visiblePending = [...pending.entries()]
       .filter(([, entries]) => {
@@ -492,7 +485,7 @@ export function SessionTimeline({
         if (compact && actionProgress.inProgress) return false;
         const stale = compact && actionProgress.latestToolStartOrder !== undefined
           && latest.order < actionProgress.latestToolStartOrder;
-        return !stale && (!streamingActive || !streamingRedundantStepKinds.has(latest.kind));
+        return !stale && (!streamingActive || !(compact || isModelOutput(latest.kind)));
       });
     let latestCompactUnitId: string | undefined;
     let latestCompactOrder = -1;
@@ -521,7 +514,10 @@ export function SessionTimeline({
           node: renderStepGroup(unitId, entries),
         })),
     ].sort((left, right) => left.order - right.order);
-    return nodes.map((item) => item.node);
+    const rows = nodes.map((item) => item.node);
+    // 超时提示独立于折叠块与步骤归属，避免被活跃的 Thinking 或正文行遮住。
+    if (outputSilent) rows.push(<NoResponseWarning key="no-response" />);
+    return rows;
   };
 
   return (
@@ -706,7 +702,7 @@ function StepProgressDetails({ entries, active, currentInHeading = false, stream
   }, [active]);
   const seconds = Math.max(0, Math.floor((now - current.startedAt) / 1000));
   const elapsed = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-  const silent = active && streamConnected && (current.kind === "model_started" || current.kind === "assistant_text_delta")
+  const silent = active && streamConnected && current.kind === "model_started"
     && now - current.lastObservedAt >= 60_000;
   // 当前阶段标签已作为折叠标题展示时，日志不再重复该行。
   const earlier = active && currentInHeading ? entries.slice(0, -1) : entries;
@@ -732,7 +728,7 @@ function StepProgressDetails({ entries, active, currentInHeading = false, stream
         <ArrowUpRight size={13} aria-hidden="true" />
       </Button>}
     </div>}
-    {silent && <p className="timeline-step-warning" role="status">No response update for 60 seconds. The Run is still waiting for the model; you can pause it below.</p>}
+    {silent && <NoResponseWarning />}
   </div>;
 }
 
@@ -749,8 +745,6 @@ type TimelineRenderOptions = {
     readonly expandedGroups: ReadonlyMap<string, boolean>;
     readonly progressByItem: ReadonlyMap<string, readonly ExecutionProgressEntry[]>;
     readonly liveTextByMessageId: ReadonlyMap<string, LiveTextEntry>;
-    readonly progressEntries: readonly ExecutionProgressEntry[];
-    readonly now: number;
     readonly latestProgressId: number | undefined;
     readonly onToggleGroup: (groupId: string, expanded: boolean) => void;
     readonly onOpenTrajectory: SessionTimelineProps["onOpenTrajectory"];
@@ -1291,7 +1285,7 @@ function renderLiveReasoningBlock(
 ): React.ReactNode {
   const expanded = options.expandedGroups.get(item.itemId) ?? false;
   const status = item.active ? "running" : "completed";
-  const statusLabel = item.active ? (options.streamConnected ? "In progress" : "Reconnecting") : "Summary ready";
+  const statusLabel = item.active ? (options.streamConnected ? "In progress" : "Reconnecting") : "Ready";
   const icon = item.active
     ? (options.streamConnected ? <LoaderCircle className="activity-spinner" /> : <Clock3 />)
     : <Lightbulb />;
@@ -1316,7 +1310,8 @@ function renderLiveReasoningBlock(
       <TraceCollapsibleContent id={detailId}>
         <div className="message-body markdown-body timeline-activity-member-think" data-selection-content tabIndex={-1}>
           <AssistantMarkdown content={item.content} />
-          {item.active && <span className="cursor" />}
+          {item.truncated ? <small className="candidate-settlement-note">Preview truncated</small>
+            : item.active && <span className="cursor" />}
         </div>
       </TraceCollapsibleContent>
     </TraceCollapsible>
