@@ -23,6 +23,7 @@ from harbor.models.package.version_ref import format_content_hash
 from harbor.publisher.packager import Packager
 from harbor.trial.hooks import TrialHookEvent
 
+from diagnostics import DIAGNOSTIC_FILES, read_diagnostic_rows
 from experiment import SWE, TB, TB_COMMIT, Experiment, Storage, parse_args, read_yaml, terminal_directory
 from isolated import (
     BASE,
@@ -115,6 +116,127 @@ def summarize(stage, result, model):
     return ("有效 1 分，已解决" if score else "有效 0 分，未解决"), facts
 
 
+def _cell(value):
+    return html.escape("—" if value is None else str(value))
+
+
+def _signed(value):
+    return ("+" if value > 0 else "") + str(value)
+
+
+def _state(value):
+    return "未知" if value is None else ("是" if value else "否")
+
+
+def _diagnostic_files(acceptance, stage, facts):
+    statuses = facts.get("diagnostics") if isinstance(facts, dict) else None
+    if not isinstance(statuses, dict):
+        statuses = {}
+    expected = {}
+    if isinstance(facts, dict):
+        for key in ("goalId", "runId"):
+            if isinstance(facts.get(key), str):
+                expected[key] = facts[key]
+    trial = acceptance.trial_names.get(stage)
+    agent_dir = None
+    if isinstance(trial, str):
+        candidate = acceptance.output / stage / trial / "agent"
+        if candidate.is_dir():
+            agent_dir = candidate
+    files = {}
+    for name in DIAGNOSTIC_FILES:
+        entry = statuses.get(name)
+        if isinstance(entry, dict) and entry.get("status") == "ok":
+            if agent_dir is None:
+                files[name] = ("gap", "missing", [])
+            else:
+                rows, reason = read_diagnostic_rows(agent_dir, name, expected)
+                files[name] = ("ok", None, rows) if reason is None else ("gap", reason, [])
+        elif isinstance(entry, dict) and entry.get("status") == "gap":
+            files[name] = ("gap", entry.get("reason", "invalid"), [])
+        else:
+            files[name] = ("gap", "missing", [])
+    return files
+
+
+def _model_table(rows):
+    if not rows:
+        return "<p>无模型调用记录</p>"
+    columns = ["调用", "阶段", "模型", "结果", "用量来源", "输入", "缓存输入", "输出",
+               "估算输入", "请求耗时毫秒", "解码耗时毫秒"]
+    head = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
+    body = []
+    for row in rows:
+        anomaly = (row["outcome"] != "completed" or row["gap"]
+                   or row["usageSource"] in ("estimated", "unavailable", None))
+        cells = [row["callId"], row["stage"], row["model"], row["outcome"] + ("+gap" if row["gap"] else ""),
+                 row["usageSource"], row["inputTokens"], row["cachedInputTokens"], row["outputTokens"],
+                 row["estimatedInputTokens"], row["requestDurationMs"], row["decodeDurationMs"]]
+        klass = ' class="anomaly"' if anomaly else ""
+        body.append(f'<tr{klass} data-call="{html.escape(row["callId"])}">'
+                    + "".join(f"<td>{_cell(value)}</td>" for value in cells) + "</tr>")
+    return f"<table><caption>逐调用用量（model-calls.jsonl）</caption><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+
+
+def _context_table(rows):
+    if not rows:
+        return "<p>无上下文估算记录</p>"
+    columns = ["调用", "阶段", "总数", "系统提示", "工具定义", "当前任务", "历史消息", "工具观察",
+               "其他", "消息数", "工具数", "压缩", "截断", "相邻可比增量"]
+    head = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
+    labels = [("systemPrompt", "系统提示"), ("toolDefinitions", "工具定义"),
+              ("currentTask", "当前任务"), ("historyMessages", "历史消息"),
+              ("toolObservations", "工具观察"), ("other", "其他")]
+    body = []
+    previous = None
+    for row in rows:
+        parts = row["parts"]
+        if previous is None:
+            delta = "不可比较（首个调用）"
+            klass = ' class="incomparable"'
+        elif previous["method"] != row["method"] or previous["unit"] != row["unit"]:
+            delta = "不可比较（估算方法或单位不同）"
+            klass = ' class="incomparable"'
+        elif previous["stage"] != row["stage"]:
+            delta = "不可比较（阶段不同）"
+            klass = ' class="incomparable"'
+        elif None in (previous["compaction"], previous["truncation"], row["compaction"], row["truncation"]):
+            delta = "不可比较（压缩或截断状态未知）"
+            klass = ' class="incomparable"'
+        else:
+            changes = ", ".join(
+                f"{label} {_signed(row['parts'][key] - previous['parts'][key])}" for key, label in labels
+            )
+            delta = f"总数 {_signed(row['total'] - previous['total'])}（{changes}）"
+            klass = ""
+        cells = [row["callId"], row["stage"], row["total"], parts["systemPrompt"], parts["toolDefinitions"],
+                 parts["currentTask"], parts["historyMessages"], parts["toolObservations"], parts["other"],
+                 row["messageCount"], row["toolCount"], _state(row["compaction"]), _state(row["truncation"]), delta]
+        body.append(f'<tr{klass} data-call="{html.escape(row["callId"])}">'
+                    + "".join(f"<td>{_cell(value)}</td>" for value in cells) + "</tr>")
+        previous = row
+    return f"<table><caption>上下文估算（context.jsonl）</caption><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+
+
+def _tool_table(rows):
+    if not rows:
+        return "<p>无工具动作记录</p>"
+    columns = ["动作", "工具", "结果", "错误码", "尝试", "耗时毫秒", "输入字节", "输出字节",
+               "截断", "序号范围"]
+    head = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
+    body = []
+    for row in rows:
+        anomaly = row["outcome"] != "success" or row["errorCode"] is not None
+        truncation = f"输入 {_state(row['inputTruncated'])} · 输出 {_state(row['outputTruncated'])}"
+        cells = [row["actionId"], row["toolId"], row["outcome"], row["errorCode"], row["attempts"],
+                 row["durationMs"], row["inputBytes"], row["outputBytes"], truncation,
+                 f"{row['sequenceStart']}–{row['sequenceEnd']}"]
+        klass = ' class="anomaly"' if anomaly else ""
+        body.append(f'<tr{klass} data-action="{html.escape(row["actionId"])}">'
+                    + "".join(f"<td>{_cell(value)}</td>" for value in cells) + "</tr>")
+    return f"<table><caption>工具动作（tool-calls.jsonl）</caption><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+
+
 class Acceptance:
     def __init__(self, output: Path, artifact: Artifact, task_digest: str, spec: Experiment, task: str, directory: Path):
         self.spec = spec
@@ -127,6 +249,8 @@ class Acceptance:
         self.fingerprint = None
         self.containers = set()
         self.rows = []
+        self.trial_names = {}
+        self.scores = {}
 
     async def run_stage(self, stage: str, upstream=None):
         workspace, checkout = self.fingerprint[3:] if self.fingerprint else (None, None)
@@ -137,6 +261,8 @@ class Acceptance:
 
         async def check(event: TrialHookEvent):
             task_id = event.result.task_id
+            if isinstance(event.trial_name, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", event.trial_name):
+                self.trial_names[stage] = event.trial_name
             require(event.lock.task.digest == self.task_digest, "Task digest mismatch")
             if self.spec.dataset == TB:
                 require(event.lock.task.type == "local" and task_id.get_name() == self.task,
@@ -180,25 +306,99 @@ class Acceptance:
             LazyGoalAgent.live_grant = None
         require(len(results) == 1 and len(self.containers) == len(self.rows) + 1,
                 "Incomplete trial or isolation evidence")
-        verdict, facts = summarize(stage, results[0], self.spec.model)
+        result = results[0]
+        verdict, facts = summarize(stage, result, self.spec.model)
+        if result.reward_valid and result.verifier_result is not None and result.verifier_result.rewards:
+            self.scores[stage] = result.verifier_result.rewards.get("reward")
         if facts:
             require(facts["archiveSha256"] == self.artifact.digest and facts["image"] == self.fingerprint[2],
                     "Run artifact or image changed")
         if stage == LIVE:
-            self.reward = results[0].verifier_result.rewards["reward"]
+            self.reward = result.verifier_result.rewards["reward"]
         self.rows.append((stage, verdict, facts))
 
+    def stage_report(self, stage: str, verdict: str, facts) -> str:
+        esc = html.escape
+        out = [f'<li data-stage="{esc(stage)}"><strong>{esc(LABELS[stage])}：{esc(verdict)}</strong>']
+        if facts:
+            usage = (facts.get("usage") or {}).get("coverage", "未知")
+            effort = facts.get("requestedEffort") or facts["reasoningEffort"]
+            details = html.escape(f"{facts['model']} · {effort} · {facts['status']} · "
+                                  f"{facts['steps']} 步 · 工具 {facts['toolCalls']} 次 · "
+                                  f"{facts['elapsedMs'] / 1000:.1f} 秒 · 用量覆盖 {usage}")
+            out.append(f"<br><small>{details}</small>")
+        else:
+            out.append("")
+        if facts:
+            out.append(f'<div class="field">CLI 终态：{esc(str(facts.get("status", "未知")))}'
+                       f'（Run {esc(str(facts.get("runStatus", "未知")))}，原因 {esc(str(facts.get("reason", "未知")))}）</div>')
+        else:
+            out.append('<div class="field">CLI 终态：不适用（对照阶段）</div>')
+        if facts and facts.get("status") == "environment_error":
+            out.append(f'<div class="field">环境异常：{esc(str(facts.get("reason", "environment_error")))}</div>')
+        else:
+            out.append('<div class="field">环境异常：无</div>')
+        if stage in self.scores:
+            score = self.scores[stage]
+            out.append(f'<div class="field">验证器得分：{esc("无有效得分" if score is None else f"{score:g}")}</div>')
+        else:
+            out.append('<div class="field">验证器得分：未运行 · 不计分</div>')
+        if facts is None:
+            out.append('<div class="field">诊断明细：不适用（对照阶段）</div></li>')
+            return "".join(out)
+        files = _diagnostic_files(self, stage, facts)
+        model_status, model_reason, model_rows = files["model-calls.jsonl"]
+        context_status, context_reason, context_rows = files["context.jsonl"]
+        tool_status, tool_reason, tool_rows = files["tool-calls.jsonl"]
+        if model_status == "ok":
+            anomalies = [f'{row["callId"]}:{row["outcome"]}' + ("+gap" if row["gap"] else "")
+                         for row in model_rows
+                         if row["outcome"] != "completed" or row["gap"]
+                         or row["usageSource"] in ("estimated", "unavailable", None)]
+            out.append(f'<div class="field">模型调用异常：{esc("；".join(anomalies) if anomalies else "无")}</div>')
+        else:
+            out.append(f'<div class="field">模型调用异常：无法判定（model-calls.jsonl 缺口：{esc(model_reason)}）</div>')
+        if tool_status == "ok":
+            anomalies = [f'{row["actionId"]}:{row["outcome"]}（序号 {row["sequenceStart"]}–{row["sequenceEnd"]}'
+                         + (f'，{row["errorCode"]}' if row["errorCode"] else "") + "）"
+                         for row in tool_rows if row["outcome"] != "success" or row["errorCode"] is not None]
+            out.append(f'<div class="field">工具错误：{esc("；".join(anomalies) if anomalies else "无")}</div>')
+        else:
+            out.append(f'<div class="field">工具错误：无法判定（tool-calls.jsonl 缺口：{esc(tool_reason)}）</div>')
+        if model_status != "ok":
+            out.append(f'<div class="gap">逐调用用量明细（model-calls.jsonl）：缺口（{esc(model_reason)}），不视为无调用</div>')
+        else:
+            usage = facts.get("usage")
+            bits = [f"调用 {len(model_rows)} 次"]
+            if isinstance(usage, dict):
+                bits.extend([
+                    f"用量覆盖 {usage.get('coverage')}", f"实报调用 {usage.get('reportedCalls')}",
+                    f"缺失调用 {usage.get('missingCalls')}", f"输入 {usage.get('inputTokens')}",
+                    f"缓存输入 {usage.get('cachedInputTokens')}", f"输出 {usage.get('outputTokens')}",
+                    f"缓存样本 {usage.get('cacheMeasuredCalls')}",
+                ])
+            out.append(f'<div class="field">逐调用用量：{esc(" · ".join(bits))}</div>')
+            out.append(_model_table(model_rows))
+        if context_status != "ok":
+            out.append(f'<div class="gap">上下文估算明细（context.jsonl）：缺口（{esc(context_reason)}），不视为无增长</div>')
+        else:
+            out.append(f'<div class="field">上下文估算：调用 {len(context_rows)} 次</div>')
+            out.append(_context_table(context_rows))
+        if tool_status != "ok":
+            out.append(f'<div class="gap">工具执行明细（tool-calls.jsonl）：缺口（{esc(tool_reason)}），不视为无工具调用</div>')
+        else:
+            durations = [row["durationMs"] for row in tool_rows if row["durationMs"] is not None]
+            unknown = sum(1 for row in tool_rows if row["durationMs"] is None)
+            summary = f"工具动作 {len(tool_rows)} 次 · 已知耗时合计 {sum(durations)} 毫秒"
+            if unknown:
+                summary += f"（{unknown} 次耗时未知）"
+            out.append(f'<div class="field">工具执行：{esc(summary)}</div>')
+            out.append(_tool_table(tool_rows))
+        out.append("</li>")
+        return "".join(out)
+
     def report(self, live: bool):
-        rows = []
-        for stage, verdict, facts in self.rows:
-            details = ""
-            if facts:
-                usage = (facts.get("usage") or {}).get("coverage", "未知")
-                effort = facts.get("requestedEffort") or facts["reasoningEffort"]
-                details = html.escape(f"{facts['model']} · {effort} · {facts['status']} · "
-                                      f"{facts['steps']} 步 · 工具 {facts['toolCalls']} 次 · "
-                                      f"{facts['elapsedMs'] / 1000:.1f} 秒 · 用量覆盖 {usage}")
-            rows.append(f"<li>{LABELS[stage]}：{html.escape(verdict)}<br><small>{details}</small></li>")
+        rows = [self.stage_report(stage, verdict, facts) for stage, verdict, facts in self.rows]
         if not live or all(stage != LIVE for stage, _, _ in self.rows):
             rows.append("<li>正式尝试：未运行 · 不计分</li>")
         metadata = [f"Harbor {version('harbor')}", "LazyGoal " + self.artifact.manifest["commit"],
@@ -208,8 +408,13 @@ class Acceptance:
         page = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width,initial-scale=1">'
                 '<title>LazyGoal · Harbor 单题验收</title>'
-                '<style>body{font:16px/1.6 system-ui;max-width:52rem;margin:5% auto;padding:0 1rem;color:#20333f}'
-                'li{padding:.65rem 0;border-bottom:1px solid #eee}small{color:#536476;overflow-wrap:anywhere}</style>'
+                '<style>body{font:16px/1.6 system-ui;max-width:72rem;margin:5% auto;padding:0 1rem;color:#20333f}'
+                'li{padding:.65rem 0;border-bottom:1px solid #eee}small{color:#536476;overflow-wrap:anywhere}'
+                '.field{margin:.25rem 0;overflow-wrap:anywhere}.gap{color:#8a2c2c;margin:.25rem 0}'
+                'table{border-collapse:collapse;margin:.5rem 0;max-width:100%}'
+                'caption{text-align:left;font-weight:600;padding:.2rem 0}'
+                'th,td{border:1px solid #d8dee4;padding:.2rem .4rem;font-size:.82rem;overflow-wrap:anywhere}'
+                'tr.anomaly{background:#fff4e5}tr.incomparable{color:#6b7280}</style>'
                 '<h1>LazyGoal · Harbor 单题验收</h1>'
                 f'<p>{html.escape(self.spec.dataset)} · {html.escape(self.task)}</p><ol>'
                 + "".join(rows) + "</ol><small>" + "<br>".join(map(html.escape, metadata)) + "</small></html>")

@@ -26,6 +26,7 @@ from harbor.models.verifier.result import VerifierResult
 from harbor.trial.errors import AgentTimeoutError
 
 import run
+from diagnostics import DIAGNOSTIC_FILES, MAX_DIAGNOSTIC_BYTES
 from experiment import TB, Storage, parse_args, terminal_directory
 from isolated import Artifact, inspect_trial
 from isolated import LazyGoalEnvironmentError as Blocked
@@ -45,6 +46,44 @@ from model_proxy import (
 
 MODEL = "deepseek-v4.1-flash"
 UPSTREAM = Upstream(MODEL, "test-only", effort="high")
+RUN_ID = "00000000-0000-0000-0000-000000000001"
+GOAL_ID = "goal-1"
+
+
+def model_call_row(call_id, **changes):
+    row = {"goalId": GOAL_ID, "runId": RUN_ID, "callId": call_id, "stepIndex": 1,
+           "executionUnitId": None, "stage": "decide", "model": MODEL,
+           "startedAt": "2026-01-01T00:00:00.000Z", "endedAt": "2026-01-01T00:00:01.000Z",
+           "outcome": "completed", "gap": False, "requestDurationMs": 1000, "decodeDurationMs": 200,
+           "usageSource": "provider_reported", "inputTokens": 100, "cachedInputTokens": 20,
+           "outputTokens": 10, "estimatedInputTokens": None}
+    row.update(changes)
+    return row
+
+
+def context_row(call_id, **changes):
+    row = {"goalId": GOAL_ID, "runId": RUN_ID, "callId": call_id, "stepIndex": 1,
+           "executionUnitId": None, "stage": "decide", "method": "character-v1", "unit": "character",
+           "total": 200, "messageCount": 2, "toolCount": 1,
+           "parts": {"systemPrompt": 10, "toolDefinitions": 20, "currentTask": 30,
+                     "historyMessages": 20, "toolObservations": 100, "other": 20},
+           "compaction": False, "truncation": False}
+    row.update(changes)
+    return row
+
+
+def tool_call_row(action_id, **changes):
+    row = {"goalId": GOAL_ID, "runId": RUN_ID, "actionId": action_id, "toolId": "bash",
+           "executionUnitId": None, "stepIndex": 1, "sequenceStart": 4, "sequenceEnd": 8,
+           "startedAt": "2026-01-01T00:00:00.000Z", "endedAt": "2026-01-01T00:00:01.000Z",
+           "durationMs": 1000, "attempts": 1, "outcome": "success", "errorCode": None,
+           "inputBytes": 10, "outputBytes": 20, "inputTruncated": False, "outputTruncated": None}
+    row.update(changes)
+    return row
+
+
+def write_jsonl(path, rows):
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
 
 def facts(**changes):
@@ -316,6 +355,187 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(messages[-1]["status"], 307)
             with self.assertRaises(Blocked):
                 await grant.respond(body(), send)
+
+    def report_setup(self):
+        agent = self.agent()
+        agent.requests = 4
+        agent.image = "test"
+        agent.artifact = SimpleNamespace(manifest={}, digest="0" * 64)
+        (self.path / "trajectory.jsonl").write_text('{"type":"tool_started"}\n')
+        usage = {"coverage": "complete", "reportedCalls": 4, "missingCalls": 0,
+                 "cacheMeasuredCalls": 4, "inputTokens": 100, "cachedInputTokens": 60, "outputTokens": 20}
+        data = facts(usage=usage)
+        agent.summary = data
+        (self.path / "result.json").write_text(json.dumps({**data, "goalId": GOAL_ID}))
+        return agent, data, usage
+
+    def test_host_validates_diagnostics_and_marks_gaps_without_touching_scores(self):
+        agent, _, _ = self.report_setup()
+        calls = [model_call_row("call-1"),
+                 model_call_row("call-2", outcome="unresolved", endedAt=None, usageSource=None,
+                                inputTokens=None, cachedInputTokens=None, outputTokens=None, gap=True,
+                                requestDurationMs=None, decodeDurationMs=None)]
+        write_jsonl(self.path / "model-calls.jsonl", calls)
+        write_jsonl(self.path / "context.jsonl", [context_row("call-1"), context_row("call-2", truncation=None)])
+        write_jsonl(self.path / "tool-calls.jsonl", [tool_call_row("action-1")])
+        context = AgentContext()
+        agent.populate_context_post_run(context)
+        statuses = context.metadata["lazygoal"]["diagnostics"]
+        self.assertEqual(statuses, {name: {"status": "ok"} for name in DIAGNOSTIC_FILES})
+        self.assertEqual((context.n_input_tokens, context.n_cache_tokens, context.n_output_tokens), (100, 60, 20))
+        valid_context = (self.path / "context.jsonl").read_text()
+        valid_tools = (self.path / "tool-calls.jsonl").read_text()
+        cases = [
+            ("malformed", "{\"broken\"\n"),
+            ("duplicate", valid_context + valid_context.splitlines()[0] + "\n"),
+            ("cross_run", json.dumps(context_row("call-9", runId="00000000-0000-0000-0000-000000000009")) + "\n"),
+            ("invalid", json.dumps(context_row("外部 canary 标识")) + "\n"),
+            ("invalid", json.dumps(context_row("call-1", total=201)) + "\n"),
+            ("oversize", "x" * (MAX_DIAGNOSTIC_BYTES + 1)),
+            ("symlink", None),
+            ("not_file", None),
+            ("missing", None),
+        ]
+        target = self.path / "outside.jsonl"
+        target.write_text(valid_context)
+        for reason, content in cases:
+            path = self.path / "context.jsonl"
+            if path.is_dir():
+                path.rmdir()
+            elif path.exists() or path.is_symlink():
+                path.unlink()
+            if reason == "symlink":
+                os.symlink(target, path)
+            elif reason == "not_file":
+                path.mkdir()
+            elif content is not None:
+                path.write_text(content)
+            fresh = AgentContext()
+            agent.populate_context_post_run(fresh)
+            statuses = fresh.metadata["lazygoal"]["diagnostics"]
+            self.assertEqual(statuses["context.jsonl"], {"status": "gap", "reason": reason})
+            self.assertEqual(statuses["model-calls.jsonl"], {"status": "ok"})
+            self.assertEqual(statuses["tool-calls.jsonl"], {"status": "ok"})
+            self.assertEqual((fresh.n_input_tokens, fresh.n_cache_tokens, fresh.n_output_tokens), (100, 60, 20))
+            self.assertEqual(agent.requests, 4, "校验失败不重试模型")
+            if reason not in ("missing", "not_file"):
+                self.assertFalse(path.exists() or path.is_symlink(), reason)
+            if reason == "symlink":
+                self.assertEqual(target.read_text(), valid_context, "符号链接目标不被修改")
+            if reason == "not_file":
+                path.rmdir()
+            (self.path / "tool-calls.jsonl").write_text(valid_tools)
+        # 下层文件无效时保留独立的有效证据；无效文件本身被拒绝。
+        write_jsonl(self.path / "model-calls.jsonl", [model_call_row("call-1")])
+        write_jsonl(self.path / "context.jsonl", [context_row("call-1")])
+        write_jsonl(self.path / "tool-calls.jsonl", [tool_call_row("action-1")])
+        (self.path / "model-calls.jsonl").write_text(json.dumps(model_call_row("call-1", outcome="bad")) + "\n")
+        fresh = AgentContext()
+        agent.populate_context_post_run(fresh)
+        statuses = fresh.metadata["lazygoal"]["diagnostics"]
+        self.assertEqual(statuses["model-calls.jsonl"], {"status": "gap", "reason": "invalid"})
+        self.assertEqual(statuses["context.jsonl"], {"status": "ok"})
+        self.assertEqual(statuses["tool-calls.jsonl"], {"status": "ok"})
+        self.assertFalse((self.path / "model-calls.jsonl").exists())
+        self.assertTrue((self.path / "context.jsonl").is_file())
+        self.assertEqual(fresh.n_input_tokens, 100)
+
+    def test_required_artifacts_still_reject_with_valid_diagnostics(self):
+        agent, _, _ = self.report_setup()
+        write_jsonl(self.path / "model-calls.jsonl", [model_call_row("call-1")])
+        write_jsonl(self.path / "context.jsonl", [context_row("call-1")])
+        write_jsonl(self.path / "tool-calls.jsonl", [tool_call_row("action-1")])
+        (self.path / "trajectory.jsonl").unlink()
+        context = AgentContext()
+        with self.assertRaises(Blocked):
+            agent.populate_context_post_run(context)
+        self.assertIsNone(context.metadata)
+        self.assertIsNone(context.n_input_tokens)
+        (self.path / "trajectory.jsonl").write_text('{"type":"tool_started"}\n')
+        data = agent.summary
+        (self.path / "result.json").write_text(json.dumps({**data, "goalId": GOAL_ID, "steps": 99}))
+        with self.assertRaises(Blocked):
+            agent.populate_context_post_run(AgentContext())
+
+    def test_single_task_report_shows_growth_anomalies_gaps_and_score(self):
+        root = self.path / "task"
+        root.mkdir()
+        artifact = SimpleNamespace(manifest={"commit": "c" * 40}, digest="d" * 64)
+        acceptance = run.Acceptance(root, artifact, "sha256:" + "b" * 64, self.spec, self.spec.tasks[0], self.path)
+        live_dir = root / LIVE / "live-trial" / "agent"
+        live_dir.mkdir(parents=True)
+        acceptance.trial_names[LIVE] = "live-trial"
+        acceptance.scores[LIVE] = 0
+        write_jsonl(live_dir / "model-calls.jsonl", [
+            model_call_row("call-1"), model_call_row("call-2"),
+            model_call_row("call-anomaly-3", outcome="unresolved", endedAt=None, usageSource=None,
+                           inputTokens=None, cachedInputTokens=None, outputTokens=None, gap=True,
+                           requestDurationMs=None, decodeDurationMs=None),
+        ])
+        write_jsonl(live_dir / "context.jsonl", [
+            context_row("call-1"),
+            context_row("call-2", total=450,
+                        parts={"systemPrompt": 10, "toolDefinitions": 20, "currentTask": 30,
+                               "historyMessages": 20, "toolObservations": 350, "other": 20}),
+            context_row("call-3", truncation=None),
+        ])
+        write_jsonl(live_dir / "tool-calls.jsonl", [
+            tool_call_row("action-1", durationMs=500, endedAt="2026-01-01T00:00:00.500Z"),
+            tool_call_row("action-2", sequenceStart=9, sequenceEnd=12, durationMs=250,
+                          endedAt="2026-01-01T00:00:00.250Z", attempts=2, outcome="failure",
+                          errorCode="INVALID_TOOL_INPUT"),
+        ])
+        usage = {"coverage": "partial", "reportedCalls": 2, "missingCalls": 1,
+                 "cacheMeasuredCalls": 2, "inputTokens": 300, "cachedInputTokens": 50, "outputTokens": 30}
+        live_facts = facts(model=MODEL, runId=RUN_ID, usage=usage, toolCalls=2, steps=4, elapsedMs=1500,
+                           diagnostics={name: {"status": "ok"} for name in DIAGNOSTIC_FILES})
+        acceptance.rows.append((LIVE, "有效 0 分，未解决", live_facts))
+        offline_dir = root / OFFLINE / "offline-trial" / "agent"
+        offline_dir.mkdir(parents=True)
+        acceptance.trial_names[OFFLINE] = "offline-trial"
+        acceptance.scores[OFFLINE] = 0
+        (offline_dir / "model-calls.jsonl").write_text(json.dumps(model_call_row("call-x",
+            callId="gap-canary")) + "\n")
+        (offline_dir / "tool-calls.jsonl").write_text("")
+        offline_facts = facts(model=OFFLINE, runId=RUN_ID, usage=usage, diagnostics={
+            "model-calls.jsonl": {"status": "gap", "reason": "malformed"},
+            "context.jsonl": {"status": "gap", "reason": "oversize"},
+            "tool-calls.jsonl": {"status": "ok"}})
+        acceptance.rows.append((OFFLINE, "接线通过，不计能力分", offline_facts))
+        acceptance.report(True)
+        page = (root / "report.html").read_text()
+        live_section = page[page.index('data-stage="live"'):page.index('data-stage="offline"')]
+        self.assertIn("CLI 终态：completed", live_section)
+        self.assertIn("验证器得分：0", live_section)
+        self.assertIn("有效 0 分，未解决", live_section)
+        self.assertIn("调用 3 次", live_section)
+        self.assertIn("用量覆盖 partial", live_section)
+        self.assertIn("输入 300", live_section)
+        self.assertIn("工具观察 +250", live_section)
+        self.assertIn("总数 +250", live_section)
+        self.assertIn("不可比较（压缩或截断状态未知）", live_section)
+        self.assertIn("模型调用异常", live_section)
+        self.assertIn("call-anomaly-3:unresolved+gap", live_section)
+        self.assertIn("工具动作 2 次", live_section)
+        self.assertIn("已知耗时合计 750 毫秒", live_section)
+        self.assertIn("action-2", live_section)
+        self.assertIn("INVALID_TOOL_INPUT", live_section)
+        self.assertIn("9–12", live_section)
+        self.assertIn("环境异常：无", live_section)
+        self.assertIn("缺口（malformed）", page)
+        self.assertIn("缺口（oversize）", page)
+        self.assertIn("不视为无调用", page)
+        self.assertIn("不视为无增长", page)
+        self.assertNotIn("gap-canary", page)
+
+    def test_host_validates_diagnostics_does_not_mutate_requests(self):
+        agent, _, _ = self.report_setup()
+        write_jsonl(self.path / "model-calls.jsonl", [model_call_row("call-1")])
+        write_jsonl(self.path / "context.jsonl", [context_row("call-1")])
+        write_jsonl(self.path / "tool-calls.jsonl", [tool_call_row("action-1")])
+        agent.populate_context_post_run(AgentContext())
+        self.assertEqual(agent.requests, 4)
+        self.assertFalse((self.path / "context.jsonl").is_symlink())
 
     async def test_stages_gate_live_and_mark_unrun_report(self):
         image = "sha256:" + "a" * 64

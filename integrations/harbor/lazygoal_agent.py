@@ -18,6 +18,7 @@ from harbor.models.agent.context import AgentContext
 from harbor.trial.errors import AgentTimeoutError
 
 from experiment import Storage
+from diagnostics import DIAGNOSTIC_FILES, accept_diagnostics
 from isolated import BASE, DOCKER_HOST, Artifact, LazyGoalEnvironmentError, inspect_trial, require
 from model_proxy import CANCEL, MAX_OUTPUT, OFFLINE, Gateway, Upstream, relay
 
@@ -241,6 +242,11 @@ class LazyGoalAgent(BaseInstalledAgent):
                     test -f "$file"; test ! -L "$file"; test "$(stat -c%s "$file")" -le 2097152
                     install -m 644 -- "$file" /logs/agent/
                 done
+                for file in {' '.join(DIAGNOSTIC_FILES)}; do
+                    if test -f "$file" && test ! -L "$file" && test "$(stat -c%s "$file")" -le 2097152; then
+                        install -m 644 -- "$file" /logs/agent/ || true
+                    fi
+                done
             """)
             self.summary = summary
         except LazyGoalEnvironmentError:
@@ -254,14 +260,20 @@ class LazyGoalAgent(BaseInstalledAgent):
             return
         file = self.logs_dir / "result.json"
         require(file.is_file() and not file.is_symlink(), "Missing synchronized CLI result")
-        result = read_summary(file.read_text(), self.model_name, self.steps, self.timeout)
+        text = file.read_text()
+        result = read_summary(text, self.model_name, self.steps, self.timeout)
         require(result == self.summary, "Synchronized CLI result mismatch")
+        raw = json.loads(text)
+        expected = {"runId": result["runId"]}
+        if isinstance(raw, dict) and isinstance(raw.get("goalId"), str):
+            expected["goalId"] = raw["goalId"]
+        statuses = accept_diagnostics(self.logs_dir, expected)
         trace = self.logs_dir / "trajectory.jsonl"
         require(trace.is_file() and not trace.is_symlink() and trace.stat().st_size > 0, "Missing synchronized trajectory")
         context.metadata = {"lazygoal": {**result, **self.artifact.manifest, "image": self.image,
                                          "upstream": self.upstream, "requestedEffort": self.effort,
                                          "archiveSha256": self.artifact.digest, "checkout": self.checkout,
-                                         "modelRequests": self.requests}}
+                                         "modelRequests": self.requests, "diagnostics": statuses}}
         usage = result.get("usage")
         if usage and usage["coverage"] == "complete" and usage["reportedCalls"] == self.requests > 0 \
                 and usage["missingCalls"] == 0:
