@@ -68,4 +68,4 @@
 | Chat 文本附件 | 用户提交的有界文本快照或需要复核版本的当前 Goal 文件引用；解析后写入普通用户消息，不改变工作区授权。 | [Goal Server](../README.md) | [附件受理](../src/text-attachments.ts)、[浏览器会话端口](../src/browser-session-port.ts) |
 | 正式 Agent 定义 | 内置 System Prompt、Instructions 和候选工具的单一来源。宿主可收窄候选，恢复已有 Goal 不重算其快照。 | [Goal Server](../README.md) | [定义解析](../src/runtime/agent-definition.ts) |
 | 单任务 Headless CLI | 单进程一条 stdin 任务，只导出脱敏运行事实，并在创建 Goal 后附带 Agent 指纹与候选工具；退出码不表示题目分数。 | [Goal Server](../README.md) | [单任务执行](./overview.md#单任务执行)、[CLI](../src/headless.ts) |
-| 单任务诊断明细 | 清理前按固定文件名导出逐调用用量、请求上下文估算与工具动作；按 `callId`/`actionId` 关联并限制为安全字段，单文件失败隔离且不改变结果、轨迹与退出码。 | [Goal Server](../README.md) | [诊断导出](../src/headless-diagnostics.ts)、[模块说明](./overview.md#单任务执行) |
+| 单任务诊断明细 | 摘要附适配器尝试及完成数和有界枚举失败；清理前按固定文件名导出逐调用用量、请求上下文估算与工具动作；按 `callId`/`actionId` 关联并限制为安全字段，单文件失败隔离且不改变结果、轨迹与退出码。 | [Goal Server](../README.md) | [诊断导出](../src/headless-diagnostics.ts)、[模块说明](./overview.md#单任务执行) |

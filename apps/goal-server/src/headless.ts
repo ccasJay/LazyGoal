@@ -7,7 +7,7 @@ import { readSettingsDocument, resolveSelectionConfig } from "../../../packages/
 import { acceptsEndpointOverride, createDefaultProviderRegistry } from "../../../packages/llm-adapters/src/index";
 import { resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
 import { headlessAgentEvidence, resolveHeadlessAgent } from "./headless-agent";
-import { projectTrajectoryTrace, writeTrialDiagnostics } from "./headless-diagnostics";
+import { observeHeadlessAdapter, projectTrajectoryTrace, writeTrialDiagnostics } from "./headless-diagnostics";
 import type { ModelContextObservation } from "../../../packages/model-call/src/index";
 import { createRuntimeComposition, type RuntimeComposition } from "./runtime";
 
@@ -191,6 +191,7 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
     let output: string | undefined;
     let root: string | undefined;
     let runtime: RuntimeComposition | undefined;
+    let modelAdapter: ReturnType<typeof observeHeadlessAdapter> | undefined;
     const observations: ModelContextObservation[] = [];
     let result: { status: Status; reason: string } = { status: "environment_error", reason: "setup_failed" };
     const originalEnv = process.env;
@@ -219,9 +220,10 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
             LANG: env.LANG ?? "C.UTF-8", ...(env.LAZYGOAL_RG_PATH ? { LAZYGOAL_RG_PATH: env.LAZYGOAL_RG_PATH } : {}),
         };
         const profile = resolveHeadlessAgent();
+        modelAdapter = observeHeadlessAdapter(model.adapter);
         runtime = await createRuntimeComposition({
             cwd: workspace, dataDirectory: join(root, "data"), env: process.env,
-            adapter: model.adapter, profile, ...(model.context ? { contextConfig: model.context } : {}),
+            adapter: modelAdapter.adapter, profile, ...(model.context ? { contextConfig: model.context } : {}),
             onModelContextObservation: (observation) => { observations.push(observation); },
         });
         const run = await execute(runtime, task, model.modelSelection, options.maxSteps, controller.signal, output, observations);
@@ -246,16 +248,17 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
         process.off("SIGTERM", stop);
         process.off("SIGINT", stop);
     }
+    const modelDiagnostics = modelAdapter === undefined ? {} : { modelAdapter: modelAdapter.snapshot() };
     const elapsedMs = Math.round(performance.now() - started);
     if (output) {
         try {
-            await writeFile(join(output, "result.json"), JSON.stringify({ ...result, elapsedMs }) + "\n",
+            await writeFile(join(output, "result.json"), JSON.stringify({ ...result, ...modelDiagnostics, elapsedMs }) + "\n",
                 { flag: "wx", mode: 0o600 });
         } catch {
             result = { ...result, status: "environment_error", reason: "output_failed" };
         }
     }
     if (result.status !== "completed") writeError("Headless run: " + result.reason);
-    writeOutput(JSON.stringify({ ...result, elapsedMs }));
+    writeOutput(JSON.stringify({ ...result, ...modelDiagnostics, elapsedMs }));
     return exitCodes[result.status];
 }

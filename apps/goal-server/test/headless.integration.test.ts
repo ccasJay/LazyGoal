@@ -12,7 +12,7 @@ import { resolveAgentDefinition } from "../src/runtime";
 const cli = fileURLToPath(new URL("../../../bin/lazygoal.cjs", import.meta.url));
 const model = "offline-test";
 const instruction = "Check this repository. 中文\nQuoted $() ' content, task-text-canary.\n";
-type Reply = [name: string, args: Record<string, unknown>] | "answer" | "stall" | 401 | 400;
+type Reply = [name: string, args: Record<string, unknown>] | "answer" | "stall" | "invalid_stream" | 401 | 400;
 const begin: Reply = ["system_start_run_stage", { target: "Inspect workspace", acceptanceCriteria: ["Report result"] }];
 const discover: Reply = ["system_find_tools", { query: "bash" }];
 
@@ -43,6 +43,10 @@ async function fixture(replies: Reply[], options: {
         if (reply === "stall") {
             res.on("close", () => { streamClosed = true; });
             emit({ id: "msg-" + n, model, choices: [{ index: 0, delta: { role: "assistant" } }] });
+            return;
+        }
+        if (reply === "invalid_stream") {
+            res.end("data: not-a-json-frame-canary\n\ndata: [DONE]\n\n");
             return;
         }
         const delta = reply === "answer" ? { content: options.answerText ?? "Finished fixture" } : {
@@ -106,7 +110,7 @@ async function fixture(replies: Reply[], options: {
         const resultFile = await readFile(join(output, "result.json"), "utf8").catch(() => undefined);
         if (resultFile) assert.deepEqual(JSON.parse(resultFile), result);
         assert.doesNotMatch(trace + stdout + stderr + Object.values(diagnostics).join(""),
-            /task-text-canary|env-canary|loopback-placeholder|model-text-canary|stage-canary/);
+            /task-text-canary|env-canary|loopback-placeholder|model-text-canary|stage-canary|not-a-json-frame-canary/);
         const files = await readdir(work);
         const dirs = await readdir(root);
         assert.ok(!dirs.some(dir => dir.startsWith(".lazygoal-trial-")));
@@ -242,10 +246,25 @@ test("headless diagnostics stay projected and do not enter requests or outputs",
     ], { answerText: "model-text-canary finished" });
     assert.equal(run.code, 0, JSON.stringify(run.result));
     const outputs = [run.trace, run.stdout, run.stderr, ...Object.values(run.diagnostics).map(value => value ?? "")].join("");
-    assert.doesNotMatch(outputs, /task-text-canary|env-canary|loopback-placeholder|model-text-canary|stage-canary/);
+    assert.doesNotMatch(outputs, /task-text-canary|env-canary|loopback-placeholder|model-text-canary|stage-canary|not-a-json-frame-canary/);
     for (const request of run.requests) {
         assert.ok(!request.includes("model-calls.jsonl"));
         assert.ok(!request.includes("context.jsonl"));
         assert.ok(!request.includes("tool-calls.jsonl"));
     }
+});
+
+test("headless keeps stable request and stream failures without recording payloads", async () => {
+    const rejected = await fixture([401]);
+    assert.equal(rejected.result.status, "authentication");
+    assert.deepEqual(rejected.result.modelAdapter.failures, [
+        { attempt: 1, code: "REQUEST_REJECTED" },
+    ]);
+
+    const malformed = await fixture(Array<Reply>(8).fill("invalid_stream"), { budget: "3" });
+    assert.ok(malformed.result.modelAdapter.failures.length > 0);
+    assert.equal(malformed.result.modelAdapter.failures[0].code, "CHAT_STREAM_UNSUPPORTED_CONTENT");
+    assert.ok(malformed.result.modelAdapter.failures.every(({ attempt, code }: { attempt: number; code: string }) =>
+        Number.isSafeInteger(attempt)
+        && (code === "CHAT_STREAM_UNSUPPORTED_CONTENT" || code === "REQUEST_SERVICE_UNAVAILABLE")));
 });

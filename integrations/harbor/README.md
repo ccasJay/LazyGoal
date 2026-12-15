@@ -105,4 +105,6 @@ uv run --frozen python run.py --dataset terminal-bench@2.0 --task fix-git \
 
 每个 LazyGoal 阶段的 trial `agent/` 目录在 `result.json` 与 `trajectory.jsonl` 之外还同步 `model-calls.jsonl`、`context.jsonl` 与 `tool-calls.jsonl` 三份脱敏明细，导出契约见[单任务执行](../../apps/goal-server/notes/overview.md#单任务执行)。宿主只接收这三个固定文件名的普通文件，每份至多 2 MiB；逐文件校验结构、受控值与同一 Run 身份，无效文件被拒绝，并在元数据的 `diagnostics` 和 `report.html` 中按文件记录缺口原因（`missing`、`symlink`、`not_file`、`oversize`、`unreadable`、`malformed`、`invalid`、`duplicate`、`cross_run`）。单份明细缺失或损坏只影响对应文件；既有 `result.json`、必需轨迹、隔离检查和判分门禁保持原规则，不重试模型，也不把缺口当作无调用、无工具或无增长。
 
+模型链路诊断分开保存宿主 `modelRoute` 与 CLI `modelAdapter` 事实。宿主记录请求序号、上游 HTTP 状态、已核验模型身份、分片数、受控终态、管道写入数和 Node 环回 HTTP 回执。回执表示写完或客户端提前关闭，不能证明 CLI 解析成功；CLI 的适配器序号也不等同于宿主收到的请求序号。合成读探针额外记录只读守门判断，只允许 `probe.txt` 或指向同一文件的 `./probe.txt`，不转发被拒绝的工具动作。正式题目不启用该守门，仍使用原容器与权限边界。与现有用量和评分分开，所有诊断禁止保存请求或响应正文、工具参数、路径值、密钥及原始异常。
+
 `report.html` 分开记录宿主适配器契约和 LazyGoal 运行包提交，按阶段展示调用数、实报用量与覆盖、上下文分项及相邻可比调用的增量、工具次数与耗时，并列出异常对应的 `callId` 或 `actionId` 与事件序号；CLI 终态、模型/工具错误、环境异常和验证器得分分别标注。明细只包含内部安全标识、所选模型与工具名、枚举、时间和数值，不包含任务正文、模型正文、工具参数或凭据。

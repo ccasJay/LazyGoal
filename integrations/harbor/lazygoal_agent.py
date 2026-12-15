@@ -29,6 +29,14 @@ PROXY = "61001:61001"
 CODES = {0: "completed", 1: "failed", 2: "invalid_input", 3: "waiting", 4: "step_limit",
          5: "authentication", 6: "model_error", 70: "environment_error", 124: "timeout", 130: "cancelled"}
 
+MODEL_ADAPTER_CODES = frozenset({
+    "CHAT_STREAM_LENGTH", "CHAT_STREAM_CONTENT_FILTER", "CHAT_STREAM_PROVIDER_ERROR", "CHAT_STREAM_EMPTY_STREAM",
+    "CHAT_STREAM_MISSING_FINISH_REASON", "CHAT_STREAM_DUPLICATE_FINISH_REASON", "CHAT_STREAM_UNSUPPORTED_FINISH_REASON",
+    "CHAT_STREAM_TOOL_CALLS_WITHOUT_CALL", "CHAT_STREAM_MISSING_TOOL_CALL_ID", "CHAT_STREAM_UNSUPPORTED_CONTENT",
+    "CHAT_STREAM_REFUSAL", "MODEL_STREAM_PROTOCOL_ERROR", "REQUEST_CONTEXT_WINDOW", "REQUEST_RATE_LIMITED",
+    "REQUEST_SERVICE_UNAVAILABLE", "REQUEST_CONNECTION", "REQUEST_TIMEOUT", "REQUEST_REJECTED",
+    "REQUEST_MODE_MISMATCH", "REQUEST_CANCELLED", "ADAPTER_ERROR",
+})
 
 class LazyGoalCancelled(RuntimeError):
     """主动取消不计作无效答案。"""
@@ -46,6 +54,26 @@ def classify(code: int):
 
 def natural(n):
     return type(n) is int and 0 <= n < 2 ** 53
+
+
+def model_adapter_evidence(value):
+    keys = ("attempts", "completed", "omittedFailures", "failures")
+    if (not isinstance(value, dict) or set(value) != set(keys)
+            or not all(natural(value[key]) for key in keys[:-1])):
+        return None
+    failures = value["failures"]
+    if not isinstance(failures, list) or len(failures) > 24:
+        return None
+    previous = 0
+    for row in failures:
+        if (not isinstance(row, dict) or set(row) != {"attempt", "code"} or not natural(row["attempt"])
+                or not previous < row["attempt"] <= value["attempts"]
+                or not isinstance(row["code"], str) or row["code"] not in MODEL_ADAPTER_CODES):
+            return None
+        previous = row["attempt"]
+    if value["omittedFailures"] + len(failures) + value["completed"] > value["attempts"]:
+        return None
+    return value
 
 
 def read_summary(text: str, model: str, max_steps: int, timeout_ms: int, *, expected_agent=None) -> dict:
@@ -77,6 +105,9 @@ def read_summary(text: str, model: str, max_steps: int, timeout_ms: int, *, expe
                     and all(natural(usage[k]) for k in counters)
                     and all(usage[k] is None or natural(usage[k]) for k in values), "Invalid CLI usage")
             result["usage"] = {k: usage[k] for k in ("coverage", *counters, *values)}
+        adapter = model_adapter_evidence(raw.get("modelAdapter"))
+        if adapter is not None:
+            result["modelAdapter"] = adapter
         return result
     except (KeyError, TypeError, ValueError):
         raise LazyGoalEnvironmentError("Missing or malformed CLI summary") from None
@@ -123,6 +154,7 @@ class LazyGoalAgent(BaseInstalledAgent):
         self.summary = None
         self.upstream = "offline"
         self.effort = None
+        self.model_route = []
 
     async def setup(self, environment: BaseEnvironment):
         require(not environment.auto_mounting and str(self.environment_logs_dir) == "/logs/agent",
@@ -200,22 +232,25 @@ class LazyGoalAgent(BaseInstalledAgent):
         bridge = ["docker", "--host=" + DOCKER_HOST, "exec", "-i", "--user", PROXY,
                   self.container, f"{INSTALL}/node", f"{self.home}/relay.mjs"]
         trial = self.home + "/trial"
-        async with relay(bridge, gateway, self.timeout) as port:
-            settings = {"providers": {"openai-compatible": {"trial": {
-                "baseUrl": f"http://127.0.0.1:{port}/v1", "apiKey": "loopback-only",
-                "models": [{"id": self.model_name, "contextWindow": 128000, "maxOutputTokens": self.max_output,
-                            "tools": True, "nativeStructuredOutput": False}],
-            }}}, "selection": {"family": "openai-compatible", "name": "trial", "model": self.model_name}}
-            await upload_text(env, trial + "/settings.json", json.dumps(settings))
-            await upload_text(env, trial + "/task", instruction)
-            await run_checked(env, f"cd {trial}; chown {USER} settings.json task; chmod 600 settings.json task")
-            command = shlex.join([f"{INSTALL}/lazygoal", "run", "--headless", "--model", self.model_name,
-                                  "--workspace", self.workspace, "--max-steps", str(self.steps),
-                                  "--timeout-ms", str(self.timeout), "--output-dir", trial + "/out"])
-            result = await env.exec(command=f'exec env -i PATH="$PATH" HOME={trial} LAZYGOAL_HOME={trial} '
-                                    f'LANG=C.UTF-8 {command} < {trial}/task 2> {trial}/stderr',
-                                    user=USER, cwd=self.workspace, timeout_sec=self.timeout // 1000 + 12)
-        self.requests = gateway.requests
+        try:
+            async with relay(bridge, gateway, self.timeout) as port:
+                settings = {"providers": {"openai-compatible": {"trial": {
+                    "baseUrl": f"http://127.0.0.1:{port}/v1", "apiKey": "loopback-only",
+                    "models": [{"id": self.model_name, "contextWindow": 128000, "maxOutputTokens": self.max_output,
+                                "tools": True, "nativeStructuredOutput": False}],
+                }}}, "selection": {"family": "openai-compatible", "name": "trial", "model": self.model_name}}
+                await upload_text(env, trial + "/settings.json", json.dumps(settings))
+                await upload_text(env, trial + "/task", instruction)
+                await run_checked(env, f"cd {trial}; chown {USER} settings.json task; chmod 600 settings.json task")
+                command = shlex.join([f"{INSTALL}/lazygoal", "run", "--headless", "--model", self.model_name,
+                                      "--workspace", self.workspace, "--max-steps", str(self.steps),
+                                      "--timeout-ms", str(self.timeout), "--output-dir", trial + "/out"])
+                result = await env.exec(command=f'exec env -i PATH="$PATH" HOME={trial} LAZYGOAL_HOME={trial} '
+                                        f'LANG=C.UTF-8 {command} < {trial}/task 2> {trial}/stderr',
+                                        user=USER, cwd=self.workspace, timeout_sec=self.timeout // 1000 + 12)
+        finally:
+            self.requests = gateway.requests
+            self.model_route = gateway.evidence()
         return result
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext):
@@ -266,6 +301,8 @@ class LazyGoalAgent(BaseInstalledAgent):
 
     def populate_context_post_run(self, context: AgentContext):
         if self.summary is None:
+            if self.model_route:
+                context.metadata = {"lazygoal": {"modelRequests": self.requests, "modelRoute": self.model_route}}
             return
         file = self.logs_dir / "result.json"
         require(file.is_file() and not file.is_symlink(), "Missing synchronized CLI result")
@@ -284,7 +321,8 @@ class LazyGoalAgent(BaseInstalledAgent):
                                          "upstream": self.upstream, "requestedEffort": self.effort,
                                          "archiveSha256": self.artifact.digest, "checkout": self.checkout,
                                          "hostAdapterContract": HOST_ADAPTER_CONTRACT,
-                                         "modelRequests": self.requests, "diagnostics": statuses}}
+                                         "modelRequests": self.requests, "modelRoute": self.model_route,
+                                         "diagnostics": statuses}}
         usage = result.get("usage")
         if usage and usage["coverage"] == "complete" and usage["reportedCalls"] == self.requests > 0 \
                 and usage["missingCalls"] == 0:

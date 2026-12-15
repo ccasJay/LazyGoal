@@ -1,6 +1,8 @@
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { classifyModelAdapterFailure } from "../../../packages/llm-adapters/src/index";
+import type { LLMAdapter } from "../../../packages/llm-core/src/index";
 import type { ModelContextObservation } from "../../../packages/model-call/src/index";
 import type {
     ModelCallMetricsGap,
@@ -10,6 +12,68 @@ import type {
     TrajectoryEvent,
 } from "../../../packages/runtime/src/index";
 import { projectModelCallDetails } from "../../../packages/session-metrics/src/index";
+
+const MAX_ADAPTER_FAILURES = 24;
+
+/**
+ * 记录 Headless 适配器调用和归一化完成数，不改变返回值、错误类型或重试。
+ *
+ * @remarks
+ * 调用序号只在本 CLI 内有效，未必发出了 HTTP。失败仅保留最近 24 条本地枚举；
+ * 不保存异常消息、模型响应、请求或凭据。完成表示适配器已产生完整响应，不等于工具已执行。
+ *
+ * @param adapter - 本进程正常执行使用的适配器。
+ * @returns 等价适配器和限量统计读取口。
+ */
+export function observeHeadlessAdapter(adapter: LLMAdapter) {
+    let attempts = 0;
+    let completed = 0;
+    let omittedFailures = 0;
+    const failures: Array<{ attempt: number; code: string }> = [];
+
+    function record(attempt: number, error: unknown): void {
+        if (failures.length === MAX_ADAPTER_FAILURES) {
+            failures.shift();
+            omittedFailures += 1;
+        }
+        failures.push({ attempt, code: classifyModelAdapterFailure(error) });
+    }
+
+    const stream = adapter.stream;
+    const observed: LLMAdapter = {
+        ...(adapter.nativeConversationIdentity === undefined ? {} : {
+            nativeConversationIdentity: adapter.nativeConversationIdentity,
+        }),
+        async generate(request, control) {
+            const attempt = ++attempts;
+            try {
+                const response = await adapter.generate(request, control);
+                completed += 1;
+                return response;
+            } catch (error) {
+                record(attempt, error);
+                throw error;
+            }
+        },
+        ...(stream === undefined ? {} : {
+            async *stream(request, control) {
+                const attempt = ++attempts;
+                try {
+                    let finished = false;
+                    for await (const event of stream.call(adapter, request, control)) {
+                        finished ||= event.kind === "completed";
+                        yield event;
+                    }
+                    if (finished) completed += 1;
+                } catch (error) {
+                    record(attempt, error);
+                    throw error;
+                }
+            },
+        }),
+    };
+    return { adapter: observed, snapshot: () => ({ attempts, completed, omittedFailures, failures: [...failures] }) };
+}
 
 /** 单次 Headless 执行导出的逐调用用量文件名。 */
 export const MODEL_CALLS_FILE = "model-calls.jsonl";

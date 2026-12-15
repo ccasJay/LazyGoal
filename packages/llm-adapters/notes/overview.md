@@ -9,6 +9,7 @@
 - [目录来源](../src/catalog-sources.ts)：为 OpenAI、Anthropic、Google、DeepSeek、OpenRouter、OpenCode Go 与 `openai-compatible` 声明 `CatalogSource`（类型归 `llm-core`）。静态模型元数据来自 [锁定静态目录数据](../src/static-catalog-data.json)（迁移前锁定版本目录的逐项固化）；在线发现委托同一适配器拥有的 fetcher，并把原生响应映射为 `ProviderModel`。
 - [在线发现](../src/catalog-fetchers.ts)：按供应商拼装端点与认证头，处理 Google `pageToken`、Anthropic cursor 分页、共享超时与取消；成功响应映射为统一的 `ProviderModel`，失败映射为脱敏的 `ModelCatalogError`。
 - [开放注册表](../src/registry.ts)：供应商标识为开放字符串，声明协议、目录来源与执行工厂；未注册标识在解析时以 `LLMConfigurationError` 拒绝并列出已知供应商。
+- [适配错误分类](../src/diagnostic-code.ts)：把已知请求和协议错误投影为受控的诊断码，不写响应内容、不改变重试。
 - [协议实现清单](../src/protocols.ts)：登记已实现 wire 的协议；分发前校验，未实现时明确失败并列出已实现协议，不回退到其它协议。
 - [OpenAI 适配器](../src/openai.ts)：声明官方端点、Bearer 认证、目录来源与执行工厂。OpenAI 连接默认使用 Chat Completions，连接声明 `protocol: "responses"` 时使用 [Responses](../../wire-openai-responses/notes/overview.md)。套餐推理工厂接收宿主提供的令牌读取函数。
 - [Anthropic 适配器](../src/anthropic.ts)：声明官方端点、`x-api-key` 认证与 Messages 执行工厂；thinking 签名续接与事件映射归 [wire-anthropic-messages](../../wire-anthropic-messages/notes/overview.md)。
