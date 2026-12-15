@@ -16,6 +16,7 @@ const discover: Reply = ["system_find_tools", { query: "bash" }];
 
 async function fixture(replies: Reply[], options: {
     budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
+    answerText?: string;
 } = {}) {
     const root = await mkdtemp(join(tmpdir(), "lazygoal-headless-test-"));
     const home = join(root, "config");
@@ -42,7 +43,7 @@ async function fixture(replies: Reply[], options: {
             emit({ id: "msg-" + n, model, choices: [{ index: 0, delta: { role: "assistant" } }] });
             return;
         }
-        const delta = reply === "answer" ? { content: "Finished fixture" } : {
+        const delta = reply === "answer" ? { content: options.answerText ?? "Finished fixture" } : {
             tool_calls: [{ type: "function", index: 0, id: "probe-" + n,
                 function: { name: reply[0], arguments: JSON.stringify(reply[1]) } }],
         };
@@ -96,13 +97,18 @@ async function fixture(replies: Reply[], options: {
         assert.ok(stdout.trim(), stderr);
         const result = JSON.parse(stdout);
         const trace = await readFile(join(output, "trajectory.jsonl"), "utf8").catch(() => "");
+        const diagnostics: Record<string, string | undefined> = {};
+        for (const name of ["model-calls.jsonl", "context.jsonl", "tool-calls.jsonl"]) {
+            diagnostics[name] = await readFile(join(output, name), "utf8").catch(() => undefined);
+        }
         const resultFile = await readFile(join(output, "result.json"), "utf8").catch(() => undefined);
         if (resultFile) assert.deepEqual(JSON.parse(resultFile), result);
-        assert.doesNotMatch(trace + stdout + stderr, /task-text-canary|env-canary|loopback-placeholder/);
+        assert.doesNotMatch(trace + stdout + stderr + Object.values(diagnostics).join(""),
+            /task-text-canary|env-canary|loopback-placeholder|model-text-canary|stage-canary/);
         const files = await readdir(work);
         const dirs = await readdir(root);
         assert.ok(!dirs.some(dir => dir.startsWith(".lazygoal-trial-")));
-        return { code, result, trace, requests, files, dirs, streamClosed,
+        return { code, result, trace, requests, files, dirs, streamClosed, diagnostics, stdout, stderr,
             marker: await readFile(marker, "utf8").catch(() => undefined) };
     } finally {
         clearTimeout(timer);
@@ -169,3 +175,69 @@ test("SIGTERM reaches the actual CLI and kills its Bash child before a delayed w
         assert.equal(run.result.runStatus, "cancelled");
         assert.deepEqual(run.files, ["marker"]);
     });
+
+function diagnosticLines(content: string | undefined): Record<string, unknown>[] {
+    assert.notEqual(content, undefined, "诊断文件应在清理前导出");
+    return content === "" ? [] : content!.trimEnd().split("\n").map(line => JSON.parse(line) as Record<string, unknown>);
+}
+
+test("headless exports bounded diagnostics before cleanup and matches the summary", async () => {
+    const run = await fixture([begin, discover, "answer"]);
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    const modelCalls = diagnosticLines(run.diagnostics["model-calls.jsonl"]);
+    const context = diagnosticLines(run.diagnostics["context.jsonl"]);
+    assert.notEqual(run.diagnostics["tool-calls.jsonl"], undefined);
+    assert.equal(run.diagnostics["tool-calls.jsonl"], "", "无工具调用时生成有效空明细");
+    assert.equal(modelCalls.length, run.requests.length);
+    assert.equal(context.length, modelCalls.length);
+    assert.deepEqual(
+        new Set(context.map(row => row.callId)),
+        new Set(modelCalls.map(row => row.callId)),
+    );
+    for (const row of modelCalls) {
+        assert.equal(row.goalId, run.result.goalId);
+        assert.equal(row.runId, run.result.runId);
+        assert.equal(row.outcome, "completed");
+        assert.equal(row.usageSource, "provider_reported");
+        assert.equal(typeof row.callId, "string");
+    }
+    const sum = (key: string) => modelCalls.reduce((total, row) => total + (row[key] as number), 0);
+    assert.equal(sum("inputTokens"), run.result.usage.inputTokens);
+    assert.equal(sum("outputTokens"), run.result.usage.outputTokens);
+    assert.equal(sum("cachedInputTokens"), run.result.usage.cachedInputTokens);
+    assert.equal(run.files.length, 0, "诊断导出不改变工作区");
+    assert.ok(!run.dirs.some(dir => dir.startsWith(".lazygoal-trial-")), "临时目录已清理");
+    for (const row of context) {
+        const parts = row.parts as Record<string, number>;
+        assert.equal(parts.systemPrompt + parts.toolDefinitions + parts.currentTask
+            + parts.historyMessages + parts.toolObservations + parts.other, row.total);
+        assert.equal(row.method, "character-v1");
+        assert.equal(row.unit, "character");
+    }
+});
+
+test("headless keeps result output and records an empty tool-calls file without tools", async () => {
+    const run = await fixture(["answer"]);
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(run.requests.length, 1);
+    assert.equal(run.result.runStatus, "completed");
+    assert.equal(run.diagnostics["tool-calls.jsonl"], "");
+    assert.equal(diagnosticLines(run.diagnostics["model-calls.jsonl"]).length, 1);
+    assert.equal(diagnosticLines(run.diagnostics["context.jsonl"]).length, 1);
+    assert.deepEqual(run.files, []);
+});
+
+test("headless diagnostics stay projected and do not enter requests or outputs", async () => {
+    const run = await fixture([
+        ["system_start_run_stage", { target: "stage-canary", acceptanceCriteria: ["ok"] }],
+        "answer",
+    ], { answerText: "model-text-canary finished" });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    const outputs = [run.trace, run.stdout, run.stderr, ...Object.values(run.diagnostics).map(value => value ?? "")].join("");
+    assert.doesNotMatch(outputs, /task-text-canary|env-canary|loopback-placeholder|model-text-canary|stage-canary/);
+    for (const request of run.requests) {
+        assert.ok(!request.includes("model-calls.jsonl"));
+        assert.ok(!request.includes("context.jsonl"));
+        assert.ok(!request.includes("tool-calls.jsonl"));
+    }
+});

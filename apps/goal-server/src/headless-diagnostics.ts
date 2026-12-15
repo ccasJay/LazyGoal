@@ -1,3 +1,6 @@
+import { rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import type { ModelContextObservation } from "../../../packages/model-call/src/index";
 import type {
     ModelCallMetricsGap,
@@ -598,6 +601,71 @@ function finalObservation(
 
 function byteLength(value: unknown): number {
     return Buffer.byteLength(JSON.stringify(value) ?? "null", "utf8");
+}
+
+/** 诊断导出的逐文件结果；`written` 表示文件已落盘，`skipped` 表示该文件被隔离跳过。 */
+export type TrialDiagnosticsExportStatus = Readonly<Record<"modelCalls" | "context" | "toolCalls", "written" | "skipped">>;
+
+/** `writeTrialDiagnostics` 的输入；所有事实均来自同一 Goal/Run 及其临时执行目录。 */
+export interface TrialDiagnosticsExportInput {
+    readonly outputDir: string;
+    readonly goalId: string;
+    readonly runId: string;
+    readonly records: readonly ModelCallMetricRecord[];
+    readonly gaps: readonly ModelCallMetricsGap[];
+    readonly modelInputs: readonly ModelInputRecord[];
+    readonly observations: readonly ModelContextObservation[];
+    readonly events: readonly TrajectoryEvent[];
+}
+
+/**
+ * 在临时执行目录清理前写出三份受限诊断明细。
+ *
+ * @remarks
+ * 每份文件独立构建、校验大小并写入；任何一份的构建、超限或写入失败只跳过该文件，
+ * 不抛错、不删除其它文件、不重试模型，也不改变既有结果与退出码。每份文件至多
+ * `MAX_DIAGNOSTIC_FILE_BYTES`；无内容的明细写为空文件。
+ *
+ * @param input - 同一 Goal/Run 的指标、缺口、输入记录、上下文观察与已提交事件。
+ * @returns 每份明细的写入或跳过结果。
+ * @example
+ * ```ts
+ * const status = await writeTrialDiagnostics(input);
+ * ```
+ */
+export async function writeTrialDiagnostics(
+    input: TrialDiagnosticsExportInput,
+): Promise<TrialDiagnosticsExportStatus> {
+    const status = { modelCalls: "skipped", context: "skipped", toolCalls: "skipped" } as {
+        modelCalls: "written" | "skipped";
+        context: "written" | "skipped";
+        toolCalls: "written" | "skipped";
+    };
+    const artifacts = [
+        ["modelCalls", MODEL_CALLS_FILE, () => buildModelCallRows({
+            goalId: input.goalId, runId: input.runId, records: input.records,
+            gaps: input.gaps, modelInputs: input.modelInputs,
+        })],
+        ["context", CONTEXT_FILE, () => buildContextRows(input.observations.filter(
+            observation => observation.goalId === input.goalId && observation.runId === input.runId,
+        ))],
+        ["toolCalls", TOOL_CALLS_FILE, () => buildToolCallRows({
+            goalId: input.goalId, runId: input.runId, events: input.events,
+        })],
+    ] as const;
+    for (const [key, name, build] of artifacts) {
+        let attempted = false;
+        try {
+            const content = build().map(row => JSON.stringify(row) + "\n").join("");
+            if (Buffer.byteLength(content, "utf8") > MAX_DIAGNOSTIC_FILE_BYTES) continue;
+            attempted = true;
+            await writeFile(join(input.outputDir, name), content, { flag: "wx", mode: 0o600 });
+            status[key] = "written";
+        } catch {
+            if (attempted) await rm(join(input.outputDir, name), { force: true }).catch(() => {});
+        }
+    }
+    return status;
 }
 
 function positiveElapsed(startedAt: string, endedAt: string): number | null {

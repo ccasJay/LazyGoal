@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,7 +27,8 @@ import type {
     ModelInputRecord,
 } from "../../../packages/runtime/src/index";
 import { SessionMetricsService } from "../../../packages/session-metrics/src/index";
-import { buildContextRows, buildModelCallRows, buildToolCallRows, projectTrajectoryTrace } from "../src/headless-diagnostics";
+import { buildContextRows, buildModelCallRows, buildToolCallRows, projectTrajectoryTrace, writeTrialDiagnostics } from "../src/headless-diagnostics";
+import { MAX_DIAGNOSTIC_FILE_BYTES } from "../src/headless-diagnostics";
 import type { TrajectoryEvent } from "../../../packages/runtime/src/index";
 
 const protocol = {
@@ -593,4 +594,51 @@ test("无法安全匹配的外部标识按 Trial 内局部编号投影", () => {
     assert.equal(trace[1]!.actionId, "action-1");
     assert.ok(!JSON.stringify(rows).includes("canary"));
     assert.ok(!JSON.stringify(trace).includes("canary"));
+});
+
+function contextObservation(callId: string): ModelContextObservation {
+    return {
+        goalId: "goal-1", runId: "run-1", callId, stepIndex: 1, stage: "decide",
+        occurredAt: "2026-01-01T00:00:00.000Z", method: "character-v1", unit: "character",
+        total: 10, messageCount: 1, toolCount: 0,
+        parts: { systemPrompt: 0, toolDefinitions: 0, currentTask: 10, historyMessages: 0, toolObservations: 0, other: 0 },
+        compaction: false, truncation: false,
+    };
+}
+
+test("writeTrialDiagnostics 隔离单文件导出失败与超限且不抛错", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lazygoal-diag-export-"));
+    try {
+        // 让 model-calls.jsonl 路径不可写（已存在的目录），其余文件仍应正常写出。
+        await mkdir(join(dir, "model-calls.jsonl"));
+        const status = await writeTrialDiagnostics({
+            outputDir: dir, goalId: "goal-1", runId: "run-1",
+            records: [], gaps: [], modelInputs: [], observations: [contextObservation("call-1")], events: [],
+        });
+        assert.equal(status.modelCalls, "skipped");
+        assert.equal(status.context, "written");
+        assert.equal(status.toolCalls, "written");
+        assert.equal((await readFile(join(dir, "context.jsonl"), "utf8")).trimEnd().split("\n").length, 1);
+        assert.equal(await readFile(join(dir, "tool-calls.jsonl"), "utf8"), "");
+
+        const big = await mkdtemp(join(tmpdir(), "lazygoal-diag-export-big-"));
+        try {
+            const observations = Array.from({ length: 8000 }, (_, index) => contextObservation("call-" + index));
+            const oversized = await writeTrialDiagnostics({
+                outputDir: big, goalId: "goal-1", runId: "run-1",
+                records: [], gaps: [], modelInputs: [], observations, events: [],
+            });
+            assert.ok(observations.length > 0);
+            assert.equal(oversized.context, "skipped", "超过 2 MiB 的明细文件被跳过");
+            assert.equal(oversized.modelCalls, "written");
+            assert.equal(oversized.toolCalls, "written");
+            await assert.rejects(readFile(join(big, "context.jsonl"), "utf8"), /ENOENT/);
+            const sample = JSON.stringify(buildContextRows([contextObservation("call-0")])[0]);
+            assert.ok(Buffer.byteLength(sample) * 8000 > MAX_DIAGNOSTIC_FILE_BYTES);
+        } finally {
+            await rm(big, { recursive: true, force: true });
+        }
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
 });
