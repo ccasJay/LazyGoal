@@ -65,17 +65,17 @@ export function useControlIntents() {
     update((current) => current.view === view ? rejectControlStream(current, reason) : current);
   }, [update]);
 
-  const submit = useCallback(async (intent: BrowserControlIntentCommand): Promise<BrowserControlReceipt> => {
+  const submit = useCallback(async (intent: BrowserControlIntentCommand, projectId?: string): Promise<BrowserControlReceipt> => {
     update((current) => beginControlIntent(current, intent));
-    const receipt = await browserApi.submitControl(intent);
+    const receipt = await browserApi.submitControl(intent, projectId);
     update((current) => settleControlIntent(current, receipt));
     return receipt;
   }, [update]);
 
-  const verify = useCallback(async (intentId: string): Promise<ControlVerification> => {
+  const verify = useCallback(async (intentId: string, archiveProjectId?: string): Promise<ControlVerification> => {
     const entry = stateRef.current.intents.find((candidate) => candidate.intent.intentId === intentId);
     if (entry === undefined) return "unknown";
-    const verification = await verifyControlIntent(entry.intent);
+    const verification = await verifyControlIntent(entry.intent, archiveProjectId);
     update((current) => verifyIntentState(current, intentId, verification));
     return verification;
   }, [update]);

@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BrowserGoalListItem } from "../../../../packages/web-contracts/src/index";
 import { BrowserApiError, browserApi } from "../api";
+import { readConnection, readSelectedWorkspaceId } from "../api-connection";
 import { type MetricsState, errorMessage } from "../types";
 import { pendingIntentOfKind } from "../control/reducer";
 import type { ControlIntents } from "./useControlIntents";
+
+/** 归档命令结算后，通知仍在同一桌面连接中的目标项目目录重新读取。 */
+export const GOAL_ARCHIVE_CHANGED = "lazygoal:goal-archive-changed";
 
 /** 目标已不存在：读取与订阅都返回该码，此时不再沿用已清空目标的数字。 */
 function isGoalGone(error: unknown): boolean {
@@ -42,7 +46,10 @@ export function useGoals({
   const unreadableCount = goalList?.unreadableCount ?? 0;
   const [metricsByGoal, setMetricsByGoal] = useState<Record<string, MetricsState>>({});
   const [manageError, setManageError] = useState<string | null>(null);
-  const manageBusyId = pendingIntentOfKind(control.state, "goal_archive")?.goalId
+  const projectId = readSelectedWorkspaceId() ?? undefined;
+  const archivePending = useRef(false);
+  const [archiving, setArchiving] = useState<{ projectId: string | undefined; goalId: string } | null>(null);
+  const manageBusyId = (archiving !== null && archiving.projectId === projectId ? archiving.goalId : null)
     ?? pendingIntentOfKind(control.state, "goal_delete")?.goalId
     ?? null;
 
@@ -78,6 +85,15 @@ export function useGoals({
       controller.abort();
     };
   }, [goalsAvailable, hasToken, accessToken, onError, refreshGoals]);
+
+  useEffect(() => {
+    if (projectId === undefined) return;
+    const onArchiveChanged = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === projectId) void refreshGoals();
+    };
+    window.addEventListener(GOAL_ARCHIVE_CHANGED, onArchiveChanged);
+    return () => window.removeEventListener(GOAL_ARCHIVE_CHANGED, onArchiveChanged);
+  }, [projectId, refreshGoals]);
 
   useEffect(() => {
     if (selectedGoalId === null) return;
@@ -136,15 +152,16 @@ export function useGoals({
   }, [selectedGoalId]);
 
   const applyArchived = useCallback((goalId: string, archived: boolean) => {
-    const current = control.state.resources.goals;
+    const current = control.currentState().resources.goals;
     if (current === undefined) return;
+    ++requestVersion.current;
     control.mergeResources({
       goals: {
         ...current,
-        goals: current.goals.map((item) => (item.goalId === goalId ? { ...item, archived } : item)),
+        goals: current.goals.map(item => item.goalId === goalId ? { ...item, archived } : item),
       },
     });
-  }, [control.mergeResources, control.state.resources.goals]);
+  }, [control.currentState, control.mergeResources]);
 
   const applyDeleted = useCallback((goalId: string) => {
     const current = control.state.resources.goals;
@@ -162,32 +179,43 @@ export function useGoals({
   }, [control.mergeResources, control.state.resources.goals]);
 
   const changeArchive = useCallback(
-    async (goal: BrowserGoalListItem, archived: boolean) => {
+    async (goal: BrowserGoalListItem, archived: boolean, targetProjectId = projectId) => {
+      if (archivePending.current) return;
+      const connection = readConnection();
+      archivePending.current = true;
+      setArchiving({ projectId: targetProjectId, goalId: goal.goalId });
       setManageError(null);
-      const receipt = await control.submit({
-        kind: "goal_archive",
-        intentId: crypto.randomUUID(),
-        goalId: goal.goalId,
-        archived,
-      });
-      if (receipt.status === "accepted" || receipt.status === "existing") {
-        applyArchived(goal.goalId, archived);
-        return;
-      }
-      if (receipt.status === "unknown") {
-        const verification = await control.verify(receipt.intentId);
-        if (verification === "applied") {
-          applyArchived(goal.goalId, archived);
-          return;
+      try {
+        const receipt = await control.submit({
+          kind: "goal_archive",
+          intentId: crypto.randomUUID(),
+          goalId: goal.goalId,
+          archived,
+        }, targetProjectId);
+        if (readConnection() !== connection) return;
+        const applied = receipt.status === "accepted" || receipt.status === "existing"
+          || (receipt.status === "unknown" && await control.verify(receipt.intentId, targetProjectId) === "applied");
+        if (readConnection() !== connection) return;
+
+        const isCurrentProject = (readSelectedWorkspaceId() ?? undefined) === projectId;
+        if (applied && targetProjectId === projectId && isCurrentProject) applyArchived(goal.goalId, archived);
+        if (!applied && isCurrentProject) {
+          const action = archived ? "archive" : "unarchive";
+          setManageError(receipt.status === "unknown"
+            ? "The archive result could not be confirmed. Check the Goal before trying again."
+            : receipt.status === "rejected" && (receipt.error === "goal_not_terminal" || receipt.error === "goal_has_pending_inputs")
+              ? "This Goal still has pending work."
+              : `Could not ${action} this Goal. Check its project and try again.`);
         }
-        setManageError("The archive result could not be confirmed. Reload before trying again.");
-        await refreshGoals();
-        return;
+        if (targetProjectId !== undefined) {
+          window.dispatchEvent(new CustomEvent(GOAL_ARCHIVE_CHANGED, { detail: targetProjectId }));
+        } else if (!applied) await refreshGoals();
+      } finally {
+        archivePending.current = false;
+        setArchiving(null);
       }
-      setManageError("Archive failed: the Goal is not in a terminal state or has pending inputs.");
-      await refreshGoals();
     },
-    [refreshGoals, applyArchived, control.submit, control.verify]
+    [projectId, refreshGoals, applyArchived, control.submit, control.verify]
   );
 
   const deleteGoal = useCallback(
@@ -225,6 +253,7 @@ export function useGoals({
     unreadableCount,
     metricsByGoal,
     manageBusyId,
+    archiveBusy: archiving !== null,
     manageError,
     clearManageError: () => setManageError(null),
     refreshGoals,

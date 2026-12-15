@@ -18,7 +18,7 @@ import {
 } from "../desktop-project-presentation";
 import { chooseProjectDirectory } from "../desktop-selection";
 import { refreshProjectRegistry } from "../hooks/useProjectRegistry";
-import { cardStatusPresentation } from "../types";
+import { cardStatusPresentation, goalDisplayTitle, isTerminalRun } from "../types";
 import { Button } from "./ui/button";
 import {
   AlertDialog,
@@ -52,8 +52,10 @@ export interface ProjectOverviewProps {
   readonly onLanded?: () => void;
   /** 从项目主目录开始一个新 Goal。 */
   readonly onNewGoal: () => void;
-  /** 打开仅显示已归档 Goal 的列表，允许查看其历史。 */
-  readonly onViewArchivedGoals: () => void;
+  /** 恢复本项目已归档的 Goal，不打开会话。 */
+  readonly onUnarchiveGoal: (goal: BrowserGoalListItem) => Promise<void>;
+  /** 归档或恢复请求尚未结算时禁用恢复操作。 */
+  readonly archiveBusy?: boolean;
 }
 
 /**
@@ -69,11 +71,12 @@ export interface ProjectOverviewProps {
  * @example
  * ```tsx
  * <ProjectOverview project={project} goals={goals} goalsError={null}
- *   onSelectGoal={selectGoal} onNewGoal={startNewGoal} onViewArchivedGoals={viewArchivedGoals} />
+ *   onSelectGoal={selectGoal} onNewGoal={startNewGoal} onUnarchiveGoal={unarchiveGoal} />
  * ```
  */
-export function ProjectOverview({ project, goals, goalsError, goalsLoading = false, onRetryGoals, onSelectGoal, onNewGoal, onViewArchivedGoals, landing, onLanded }: ProjectOverviewProps) {
+export function ProjectOverview({ project, goals, goalsError, goalsLoading = false, onRetryGoals, onSelectGoal, onNewGoal, onUnarchiveGoal, archiveBusy = false, landing, onLanded }: ProjectOverviewProps) {
   const [busy, setBusy] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<DesktopProjectFolder | null>(null);
 
@@ -82,6 +85,15 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
   const setupButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const newGoal = useRef<HTMLButtonElement>(null);
+  const archiveToggle = useRef<HTMLButtonElement>(null);
+  const restoreFocusFrom = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    const goalId = restoreFocusFrom.current;
+    if (goalId === null || goals.some(goal => goal.goalId === goalId && goal.archived)) return;
+    restoreFocusFrom.current = null;
+    if (document.activeElement === document.body) archiveToggle.current?.focus();
+  }, [goals]);
   const [message, setMessage] = useState<string | null>(null);
   const focusAfterWrite = useRef<{ folderId: string } | "new-goal" | "add" | null>(null);
   const removeTrigger = useRef<HTMLButtonElement | null>(null);
@@ -170,7 +182,8 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
 
   const notice = describeProjectState(project);
   const activeGoals = goals.filter(goal => !goal.archived);
-  const archivedCount = goals.length - activeGoals.length;
+  const archivedGoals = goals.filter(goal => goal.archived);
+  const archivedCount = archivedGoals.length;
   const main = mainFolderOf(project);
   const setup = folderSetupAction(project);
   const firstAvailable = project.folders.find(folder => !folder.missing);
@@ -240,11 +253,6 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
         {goalsError === null && activeGoals.length === 0 && archivedCount > 0 && (
           <p className="project-section-hint">No active goals. This project has archived goals.</p>
         )}
-        {archivedCount > 0 && (
-          <Button variant="outline" size="sm" type="button" onClick={onViewArchivedGoals}>
-            {archivedCount === 1 ? "View 1 archived goal" : `View ${archivedCount} archived goals`}
-          </Button>
-        )}
         {activeGoals.map((goal) => {
           const row = selectGoalRowState(goal, project);
           const status = cardStatusPresentation(goal.runStatus, goal.execution?.state, goal.waitingFor);
@@ -272,6 +280,34 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
             </button>
           );
         })}
+        {(archivedCount > 0 || showArchived) && (
+          <Button variant="outline" size="sm" type="button" className="project-archived-toggle" ref={archiveToggle}
+            aria-controls="project-archived-goals" aria-expanded={showArchived}
+            onClick={() => setShowArchived(value => !value)}>
+            {showArchived ? `Archived (${archivedCount})`
+              : archivedCount === 1 ? "View 1 archived goal" : `View ${archivedCount} archived goals`}
+          </Button>
+        )}
+        <div id="project-archived-goals" className="project-archived-list" hidden={!showArchived}>
+          {showArchived && (archivedCount === 0 ? <p className="project-section-hint">No archived goals.</p>
+            : archivedGoals.map(goal => {
+              const title = goalDisplayTitle(goal);
+              const canRestore = isTerminalRun(goal.runStatus) && goal.execution?.state === "inactive";
+              return (
+                <div className="project-archived-row" key={goal.goalId}>
+                  <button className="project-archived-open" type="button" title={goal.intent}
+                    onClick={() => onSelectGoal(goal.goalId)}>
+                    <span className="recent-title">{title}</span>
+                  </button>
+                  <Button variant="outline" size="sm" type="button" aria-label={`Unarchive ${title}`}
+                    disabled={!canRestore || archiveBusy} onClick={() => {
+                      restoreFocusFrom.current = goal.goalId;
+                      void onUnarchiveGoal(goal);
+                    }}>Unarchive</Button>
+                </div>
+              );
+            }))}
+        </div>
       </section>
 
       <AlertDialog open={removing !== null} onOpenChange={open => { if (!open) setRemoving(null); }}>

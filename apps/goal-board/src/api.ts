@@ -171,8 +171,10 @@ export const browserApi = {
       isRecord(value) && typeof value.authorizationURL === "string", undefined, { method: "POST" });
   },
 
-  listGoals(signal?: AbortSignal): Promise<BrowserGoalList> {
-    return requestContract("/api/goals", browserGoalListBinding, signal);
+  /** 读取目标项目的 Goal 目录；省略项目时沿用当前工作区。 */
+  listGoals(signal?: AbortSignal, projectId?: string): Promise<BrowserGoalList> {
+    const path = projectId === undefined ? "/api/goals" : projectApiPath(projectId, "/api/goals");
+    return requestContract(path, browserGoalListBinding, signal);
   },
 
   /**
@@ -183,16 +185,18 @@ export const browserApi = {
    * `unknown`，不把传输失败当作已受理。
    *
    * @param intent - 已冻结的控制意图。
+   * @param projectId - 显式目标项目；省略时沿用当前工作区。
    * @returns 服务端受理收据，或稳定的本地 `unknown`。
    * @example
    * ```ts
    * const receipt = await browserApi.submitControl(intent);
    * ```
    */
-  async submitControl(intent: BrowserControlIntentCommand): Promise<BrowserControlReceipt> {
+  async submitControl(intent: BrowserControlIntentCommand, projectId?: string): Promise<BrowserControlReceipt> {
+    const path = projectId === undefined ? "/api/control" : projectApiPath(projectId, "/api/control");
     let value: unknown;
     try {
-      const response = await fetch(apiUrl("/api/control"), {
+      const response = await fetch(apiUrl(path), {
         method: "POST",
         headers: authorizedHeaders({ "content-type": "application/json" }),
         body: JSON.stringify(intent),

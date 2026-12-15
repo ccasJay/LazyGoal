@@ -230,3 +230,36 @@ test("只有 applied 收据确认已保存：pending 与 cleared 保持可核验
     restoreWindow(previous);
   }
 });
+
+test("归档提交与未知结果核验始终使用同一个显式项目", async (t) => {
+  const { browserApi } = await import("../src/api");
+  const { verifyControlIntent } = await import("../src/control/verify");
+  const { setConnection, selectWorkspace, readSelectedWorkspaceId, clearConnection } = await import("../src/api-connection");
+  setConnection({ baseUrl: "http://127.0.0.1:9000", token: "fixture-token", hostEpoch: "archive-test" });
+  try {
+    selectWorkspace("current");
+    const intent = { kind: "goal_archive", intentId: "archive-1", goalId: "same-goal", archived: true } as const;
+    const requests: string[] = [];
+    t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      requests.push(path);
+      if (init?.method === "POST") throw new Error("response lost");
+      return Response.json({
+        goals: [{
+          goalId: intent.goalId, runId: "run-1", intent: "scope check", workflowPhase: "executing",
+          runStatus: "completed", updatedAt: "2026-01-01T00:00:00.000Z", archived: path.includes("/target/"),
+        }],
+        unreadableCount: 0,
+      });
+    });
+    assert.equal((await browserApi.submitControl(intent, "target")).status, "unknown");
+    assert.equal(await verifyControlIntent(intent, "target"), "applied");
+    assert.equal(await verifyControlIntent(intent), "not_applied");
+    assert.equal(readSelectedWorkspaceId(), "current");
+    assert.deepEqual(requests, [
+      "/api/projects/target/api/control", "/api/projects/target/api/goals", "/api/projects/current/api/goals",
+    ]);
+  } finally {
+    clearConnection();
+  }
+});

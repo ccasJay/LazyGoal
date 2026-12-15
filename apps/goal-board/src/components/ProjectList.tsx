@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { AlertCircle, ChevronDown, ChevronRight, Ellipsis, Plus } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AlertCircle, Archive, ChevronDown, ChevronRight, Ellipsis, Plus } from "lucide-react";
 import type { BrowserGoalListItem } from "../../../../packages/web-contracts/src/index";
 import { readConnection, readSelectedWorkspaceId, selectWorkspace } from "../api-connection";
 import {
@@ -25,8 +25,9 @@ import {
   selectProjectRowState,
 } from "../desktop-project-presentation";
 import { refreshProjectRegistry } from "../hooks/useProjectRegistry";
+import { GOAL_ARCHIVE_CHANGED } from "../hooks/useGoals";
 import type { WorkspaceView } from "../workspace-view";
-import { cardStatusPresentation, goalDisplayTitle } from "../types";
+import { cardStatusPresentation, goalDisplayTitle, isTerminalRun } from "../types";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { NewProjectDialog } from "./NewProjectDialog";
@@ -52,6 +53,10 @@ interface ProjectListProps {
   readonly pendingGoalId?: string | undefined;
   /** 当前打开的 Goal。 */
   readonly selectedGoalId?: string | null;
+  /** 归档命令必须绑定行所属项目，不切换当前会话。 */
+  readonly onArchiveGoal?: (projectId: string, goal: BrowserGoalListItem) => Promise<void>;
+  /** 有记录正在归档或恢复时，不再提交第二条命令。 */
+  readonly archiveBusy?: boolean;
 }
 
 /**
@@ -78,6 +83,8 @@ export function ProjectList({
   selectedGoals,
   selectedGoalId,
   pendingGoalId,
+  onArchiveGoal,
+  archiveBusy = false,
 }: ProjectListProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Readonly<Record<string, string>>>({});
@@ -89,6 +96,18 @@ export function ProjectList({
   const [goalErrors, setGoalErrors] = useState<Readonly<Record<string, string>>>({});
   const goalRequests = useRef(new Map<string, number>());
   const rowContainer = useRef<HTMLDivElement>(null);
+  const archiveFocus = useRef<{ projectId: string; goalId: string } | null>(null);
+
+  useLayoutEffect(() => {
+    const target = archiveFocus.current;
+    if (target === null || rowContainer.current === null) return;
+    const entries = [...rowContainer.current.querySelectorAll<HTMLElement>("[data-nav-key]")];
+    if (entries.some(entry => entry.dataset.navKey === target.projectId + "/" + target.goalId)) return;
+    archiveFocus.current = null;
+    if (document.activeElement === document.body) {
+      entries.find(entry => entry.dataset.navKey === target.projectId + "/project")?.focus({ preventScroll: true });
+    }
+  });
 
   useEffect(() => {
     const navKey = takeSidebarFocus();
@@ -110,7 +129,10 @@ export function ProjectList({
 
   useEffect(() => {
     if (openedKey.length === 0) return;
-    const controllers = openedKey.split(",").map((projectId) => {
+    const openedIds = new Set(openedKey.split(","));
+    const controllers = new Map<string, AbortController>();
+    const refresh = (projectId: string) => {
+      controllers.get(projectId)?.abort();
       const requestId = (goalRequests.current.get(projectId) ?? 0) + 1;
       goalRequests.current.set(projectId, requestId);
       const controller = new AbortController();
@@ -130,9 +152,18 @@ export function ProjectList({
           setGoalErrors((current) => ({ ...current, [projectId]: describeProjectFailure(cause) }));
         },
       );
-      return controller;
-    });
-    return () => { for (const controller of controllers) controller.abort(); };
+      controllers.set(projectId, controller);
+    };
+    for (const projectId of openedIds) refresh(projectId);
+    const onArchiveChanged = (event: Event) => {
+      const projectId = (event as CustomEvent<string>).detail;
+      if (openedIds.has(projectId)) refresh(projectId);
+    };
+    window.addEventListener(GOAL_ARCHIVE_CHANGED, onArchiveChanged);
+    return () => {
+      window.removeEventListener(GOAL_ARCHIVE_CHANGED, onArchiveChanged);
+      for (const controller of controllers.values()) controller.abort();
+    };
   }, [openedKey]);
 
   const projectGoalsFor = (projectId: string): readonly BrowserGoalListItem[] | undefined =>
@@ -410,21 +441,36 @@ export function ProjectList({
                       const status = cardStatusPresentation(goal.runStatus, goal.execution?.state, goal.waitingFor);
                       const attention = (goal.runStatus === "waiting" && goal.waitingFor !== undefined)
                         || goal.runStatus === "failed" || status.label === "Interrupted";
-                      return <Button
-                        variant="ghost"
-                        size="sm"
-                        className="project-list-goal"
-                        data-attention={attention ? "" : undefined}
-                        key={goal.goalId}
-                        title={goal.intent}
-                        data-nav-key={`${project.projectId}/${goal.goalId}`}
-                        aria-current={project.projectId === selectedProjectId && selectedGoalId === goal.goalId ? "true" : undefined}
-                        disabled={busy}
-                        onClick={() => void openGoal(project, goal.goalId)}
-                      >
-                        <span className="recent-title">{goalDisplayTitle(goal)}</span>
-                        {attention && <small className={`goal-list-status ${status.className}`}>{status.label}</small>}
-                      </Button>;
+                      const canArchive = isTerminalRun(goal.runStatus) && goal.execution?.state === "inactive";
+                      return (
+                        <div className="project-list-goal-row" key={goal.goalId}>
+                          <Button variant="ghost" size="sm" className="project-list-goal"
+                            data-attention={attention ? "" : undefined} title={goal.intent}
+                            data-nav-key={`${project.projectId}/${goal.goalId}`}
+                            aria-current={project.projectId === selectedProjectId && selectedGoalId === goal.goalId ? "true" : undefined}
+                            disabled={busy} onClick={() => void openGoal(project, goal.goalId)}>
+                            <span className="recent-title">{goalDisplayTitle(goal)}</span>
+                            {attention && <small className={`goal-list-status ${status.className}`}>{status.label}</small>}
+                          </Button>
+                          {onArchiveGoal && <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button type="button" variant="ghost" size="sm" className="icon project-list-action"
+                                aria-label={`Goal actions for ${goalDisplayTitle(goal)}`} disabled={busy}>
+                                <Ellipsis aria-hidden="true" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start" side="right" sideOffset={6}>
+                              <DropdownMenuItem disabled={archiveBusy || !canArchive}
+                                onSelect={() => {
+                                  archiveFocus.current = { projectId: project.projectId, goalId: goal.goalId };
+                                  void onArchiveGoal(project.projectId, goal);
+                                }}>
+                                <Archive aria-hidden="true" /> Archive
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>}
+                        </div>
+                      );
                     })}
                   </div>
                 )}

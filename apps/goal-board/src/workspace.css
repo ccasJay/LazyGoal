@@ -69,7 +69,13 @@
 .project-list-create { width: 26px; min-height: 28px; opacity: 1; }
 .project-list-create:hover { background: var(--line); }
 .project-list-goals { display: flex; flex-direction: column; gap: 2px; }
-.project-list-goal { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 28px; margin-left: 24px; width: calc(100% - 24px); padding: 4px var(--space-2); border-radius: var(--radius-small); color: var(--muted); font-size: var(--font-size-xs); font-weight: 400; text-align: left; }
+.project-list-goal-row { display: flex; align-items: center; gap: 2px; min-width: 0; margin-left: 24px; }
+.project-list-goal-row:hover .project-list-action,
+.project-list-goal-row:focus-within .project-list-action { opacity: 1; }
+@media (hover: none) {
+  .project-list-goal-row .project-list-action { opacity: 1; }
+}
+.project-list-goal { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 28px; flex: 1; padding: 4px var(--space-2); border-radius: var(--radius-small); color: var(--muted); font-size: var(--font-size-xs); font-weight: 400; text-align: left; }
 .project-list-goal:hover { background: var(--surface-raised); color: var(--text); }
 .project-list-goal[aria-current="true"] { background: var(--accent-selected); color: var(--accent-selected-ink); font-weight: 550; }
 .project-list-goal[data-attention] { height: auto; flex-direction: column; align-items: flex-start; gap: 2px; }
@@ -348,6 +354,11 @@
 .tag-missing { color: var(--danger); }
 .project-goal-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); width: 100%; padding: 11px var(--space-2); border-top: var(--border-width) solid var(--line); color: var(--text); font-size: var(--font-size-base); text-align: left; }
 .project-goal-row:hover { background: var(--surface-raised); }
+.project-archived-toggle { margin-top: var(--space-2); }
+.project-archived-list { margin-top: var(--space-2); }
+.project-archived-row { display: flex; align-items: center; gap: var(--space-2); border-top: var(--border-width) solid var(--line); }
+.project-archived-open { display: flex; flex: 1; min-width: 0; padding: var(--space-2); text-align: left; }
+.project-archived-open:hover { background: var(--surface-raised); }
 .project-goal-copy { display: grid; min-width: 0; flex: 1; gap: var(--space-1); }
 .project-goal-meta, .project-goal-artifacts { display: flex; min-width: 0; flex-wrap: wrap; gap: 0 var(--space-2); color: var(--muted); font-size: var(--font-size-xs); }
 .project-goal-meta small { font-size: var(--font-size-xs); }

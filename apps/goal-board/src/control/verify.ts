@@ -17,13 +17,14 @@ export type { ControlVerification };
  * 读取失败一律返回 `unknown`，不推断“未执行”。
  *
  * @param intent - 原始冻结意图。
+ * @param archiveProjectId - 归档命令所属项目；省略则核验当前工作区。
  * @returns 核验结论。
  * @example
  * ```ts
  * const verification = await verifyControlIntent(intent);
  * ```
  */
-export async function verifyControlIntent(intent: BrowserControlIntentCommand): Promise<ControlVerification> {
+export async function verifyControlIntent(intent: BrowserControlIntentCommand, archiveProjectId?: string): Promise<ControlVerification> {
   switch (intent.kind) {
     case "create_session":
       return verifyCreateSession(intent.goalId, intent.inputId);
@@ -36,7 +37,7 @@ export async function verifyControlIntent(intent: BrowserControlIntentCommand): 
     case "exemption_revoke":
       return verifyExemptionRevoked(intent.goalId, intent.runId, intent.exemptionId);
     case "goal_archive":
-      return verifyGoalArchive(intent.goalId, intent.archived);
+      return verifyGoalArchive(intent.goalId, intent.archived, archiveProjectId);
     case "goal_delete":
       return verifyGoalDeleted(intent.goalId);
     case "action_review":
@@ -155,9 +156,9 @@ async function verifyExemptionRevoked(
   }
 }
 
-async function verifyGoalArchive(goalId: string, archived: boolean): Promise<ControlVerification> {
+async function verifyGoalArchive(goalId: string, archived: boolean, projectId?: string): Promise<ControlVerification> {
   try {
-    const list = await browserApi.listGoals();
+    const list = await browserApi.listGoals(undefined, projectId);
     const goal = list.goals.find((item) => item.goalId === goalId);
     if (goal === undefined) return "unknown";
     return goal.archived === archived ? "applied" : "not_applied";

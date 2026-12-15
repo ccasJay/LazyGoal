@@ -49,7 +49,7 @@ test("项目概览展示目录、Main 标签与非主目录的 Set as main", () 
     goals: [goal("goal-1", "Improve recovery", "/workspace/alpha"), goal("goal-2", "Retired folder work", "/workspace/gamma")],
     goalsError: null,
     onSelectGoal: () => {},
-    onNewGoal: () => {}, onViewArchivedGoals: () => {},
+    onNewGoal: () => {}, onUnarchiveGoal: async () => {},
   }));
 
   assert.match(html, /Desktop Suite/);
@@ -67,7 +67,7 @@ test("没有目录的项目概览给出添加目录的空态", () => {
     goals: [],
     goalsError: null,
     onSelectGoal: () => {},
-    onNewGoal: () => {}, onViewArchivedGoals: () => {},
+    onNewGoal: () => {}, onUnarchiveGoal: async () => {},
   }));
 
   assert.doesNotMatch(html, />New goal<|project is (not open|closed)/i);
@@ -82,7 +82,7 @@ test("有目录但没有主目录时提示设置主目录", () => {
     goals: [],
     goalsError: null,
     onSelectGoal: () => {},
-    onNewGoal: () => {}, onViewArchivedGoals: () => {},
+    onNewGoal: () => {}, onUnarchiveGoal: async () => {},
   }));
 
   assert.doesNotMatch(html, />New goal<|project is (not open|closed)/i);
@@ -97,8 +97,9 @@ test("侧栏项目行分别渲染展开与新建入口，并保留全部 Goal", 
     registryError: null,
     onRefreshRegistry: () => {},
     currentView: "conversation",
-    selectedGoals: goals,
+    selectedGoals: [...goals, { ...goal("archived", "Archived sidebar item", "/workspace/alpha"), archived: true }],
     selectedGoalId: "goal-3",
+    onArchiveGoal: async () => {},
   }));
 
   assert.match(html, /data-nav-key="project-1\/project"/);
@@ -106,6 +107,8 @@ test("侧栏项目行分别渲染展开与新建入口，并保留全部 Goal", 
   assert.match(html, /aria-label="New goal in Release Tools"/);
   assert.match(html, /Goal 0/);
   assert.match(html, /Goal 7/);
+  assert.match(html, /aria-label="Goal actions for Goal 7"/);
+  assert.doesNotMatch(html, /Archived sidebar item|Delete goal/);
   assert.match(html, /data-nav-key="project-1\/goal-3" aria-current="true"/);
   assert.doesNotMatch(html, /Recents/);
   assert.doesNotMatch(html, /status-dot/);
@@ -135,7 +138,7 @@ test("项目概览、折叠与新建是三个独立的键盘入口", () => {
 test("缺失的主目录不可开始草稿，已关闭且目录可用的项目可以重新打开", () => {
   const render = (entry: DesktopRegisteredProject) =>
     renderToStaticMarkup(React.createElement(ProjectOverview, {
-      project: entry, goals: [], goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onViewArchivedGoals: () => {},
+      project: entry, goals: [], goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onUnarchiveGoal: async () => {},
     }));
   const closed = { ...project, state: "closed" as const };
   assert.match(render(closed), /aria-label="New goal for Desktop Suite"/);
@@ -155,15 +158,16 @@ test("缺失的主目录不可开始草稿，已关闭且目录可用的项目�
 test("只有归档 Goal 时说明归档状态，而不是提示从未创建 Goal", () => {
   const html = renderToStaticMarkup(React.createElement(ProjectOverview, {
     project, goals: [{ ...goal("archived-1", "Archived item", "/workspace/alpha"), archived: true }],
-    goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onViewArchivedGoals: () => {},
+    goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onUnarchiveGoal: async () => {},
   }));
   assert.match(html, /No active goals/);
   assert.match(html, />View 1 archived goal</);
+  assert.match(html, /aria-controls="project-archived-goals" aria-expanded="false"/);
   assert.doesNotMatch(html, /No Goals yet|Archived item/);
 });
 
 test("项目首次读取不把在途当成空结果；503 留下可操作的重试，成功后才显示空态", () => {
-  const props = { project, goals: [], onSelectGoal() {}, onNewGoal() {}, onViewArchivedGoals() {}, onRetryGoals() {} };
+  const props = { project, goals: [], onSelectGoal() {}, onNewGoal() {}, async onUnarchiveGoal() {}, onRetryGoals() {} };
   const overview = (loading: boolean, error: string | null) => renderToStaticMarkup(
     React.createElement(ProjectOverview, { ...props, goalsLoading: loading, goalsError: error }));
   assert.match(overview(true, null), /Loading goals…/);
@@ -195,7 +199,7 @@ test("overview and sidebar distinguish input, approval and failure automatically
       runStatus: "completed" as const, recentArtifactPaths: ["reports/question-report.md"] },
   ];
   const overview = renderToStaticMarkup(React.createElement(ProjectOverview, {
-    project, goals, goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onViewArchivedGoals: () => {},
+    project, goals, goalsError: null, onSelectGoal: () => {}, onNewGoal: () => {}, onUnarchiveGoal: async () => {},
   }));
   const sidebar = renderToStaticMarkup(React.createElement(ProjectList, {
     selectedProjectId: project.projectId, projects: [project], registryError: null, onRefreshRegistry: () => {},
