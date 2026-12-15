@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { readSettingsDocument, resolveSelectionConfig } from "../../../packages/config/src/index";
 import { acceptsEndpointOverride, createDefaultProviderRegistry } from "../../../packages/llm-adapters/src/index";
 import { resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
+import { projectTrajectoryTrace } from "./headless-diagnostics";
 import { createRuntimeComposition, type RuntimeComposition } from "./runtime";
 
 const profile = {
@@ -144,11 +145,7 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
         ? { status: signal.reason as Stop, reason: signal.reason as Stop } : outcome(run);
     const metrics = await runtime.sessionMetricsService.read(goalId);
     const events = (await runtime.readWorkspaceTrajectory(ref)).committed;
-    const trace = events.map(({ sequence, occurredAt, payload }) => ({
-        sequence, occurredAt, type: payload.type,
-        ...(payload.type === "tool_started" || payload.type === "tool_finished" ? { toolId: payload.toolId } : {}),
-        ...(payload.type === "tool_finished" ? { outcome: payload.observation.kind } : {}),
-    }));
+    const trace = projectTrajectoryTrace(events);
     await writeFile(join(output, "trajectory.jsonl"), trace.map(event => JSON.stringify(event) + "\n").join(""),
         { flag: "wx", mode: 0o600 });
     return {

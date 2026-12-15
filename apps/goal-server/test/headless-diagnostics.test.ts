@@ -27,7 +27,8 @@ import type {
     ModelInputRecord,
 } from "../../../packages/runtime/src/index";
 import { SessionMetricsService } from "../../../packages/session-metrics/src/index";
-import { buildContextRows, buildModelCallRows } from "../src/headless-diagnostics";
+import { buildContextRows, buildModelCallRows, buildToolCallRows, projectTrajectoryTrace } from "../src/headless-diagnostics";
+import type { TrajectoryEvent } from "../../../packages/runtime/src/index";
 
 const protocol = {
     memoryProtocol: { kind: "structured" as const, version: 1 as const },
@@ -454,4 +455,142 @@ test("context 行拒绝重复冲突与跨 Run 观察", () => {
         () => buildContextRows([base, { ...base, callId: "call-2", runId: "run-2" }]),
         /identity/,
     );
+});
+
+function traceEvent(sequence: number, type: string, fields: {
+    actionId?: string;
+    executionUnitId?: string;
+    stepIndex?: number;
+    payload?: Record<string, unknown>;
+    occurredAt?: string;
+    goalId?: string;
+    runId?: string;
+} = {}): TrajectoryEvent {
+    const { payload, ...envelope } = fields;
+    return {
+        eventSchemaVersion: 1,
+        eventId: "event-" + sequence,
+        sequence,
+        occurredAt: fields.occurredAt ?? new Date(Date.UTC(2026, 0, 1, 0, 0, sequence)).toISOString(),
+        goalId: fields.goalId ?? "goal-1",
+        runId: fields.runId ?? "run-1",
+        phase: "executing",
+        eventType: type,
+        payload: { type, ...payload },
+        ...(envelope.actionId === undefined ? {} : { actionId: envelope.actionId }),
+        ...(envelope.executionUnitId === undefined ? {} : { executionUnitId: envelope.executionUnitId }),
+        ...(envelope.stepIndex === undefined ? {} : { stepIndex: envelope.stepIndex }),
+    } as unknown as TrajectoryEvent;
+}
+
+test("tool-calls 从已提交事件重建同名交错动作、重试与中文字节数", () => {
+    const chineseInput = { command: "echo 中文" };
+    const inputJson = JSON.stringify(chineseInput);
+    const observationA = { kind: "success", output: { text: "done", truncated: true }, summary: "ok" };
+    const events: TrajectoryEvent[] = [
+        traceEvent(1, "action_staged", { actionId: "raw-a", payload: { action: { actionId: "raw-a", toolId: "bash" }, approvalStatus: "approved" } }),
+        traceEvent(2, "tool_attempt_started", { actionId: "raw-a", payload: { actionId: "raw-a", attempt: 1 } }),
+        traceEvent(3, "tool_started", { actionId: "raw-a", executionUnitId: "unit-1", stepIndex: 2,
+            payload: { actionId: "raw-a", toolId: "bash", input: chineseInput } }),
+        traceEvent(4, "action_staged", { actionId: "raw-b", payload: { action: { actionId: "raw-b", toolId: "bash" }, approvalStatus: "approved" } }),
+        traceEvent(5, "tool_attempt_started", { actionId: "raw-b", payload: { actionId: "raw-b", attempt: 1 } }),
+        traceEvent(6, "tool_started", { actionId: "raw-b", payload: { actionId: "raw-b", toolId: "bash", input: { command: "false" } } }),
+        traceEvent(7, "tool_attempt_failed", { actionId: "raw-a", payload: { actionId: "raw-a", attempt: 1, reason: "timeout" } }),
+        traceEvent(8, "tool_attempt_started", { actionId: "raw-a", payload: { actionId: "raw-a", attempt: 2 } }),
+        traceEvent(9, "tool_started", { actionId: "raw-a", payload: { actionId: "raw-a", toolId: "bash", input: chineseInput } }),
+        traceEvent(10, "tool_finished", { actionId: "raw-b", payload: { actionId: "raw-b", toolId: "bash",
+            observation: { kind: "failure", code: "TOOL_EXECUTION_ERROR", message: "free canary", retryable: false } } }),
+        traceEvent(11, "observation_recorded", { actionId: "raw-b", payload: { actionId: "raw-b",
+            observation: { kind: "failure", code: "TOOL_EXECUTION_ERROR", message: "free canary", retryable: false } } }),
+        traceEvent(12, "tool_finished", { actionId: "raw-a", payload: { actionId: "raw-a", toolId: "bash", observation: observationA } }),
+        traceEvent(13, "observation_recorded", { actionId: "raw-a", payload: { actionId: "raw-a", observation: observationA } }),
+    ];
+    const rows = buildToolCallRows({ goalId: "goal-1", runId: "run-1", events });
+    assert.equal(rows.length, 2);
+    const [rowA, rowB] = rows;
+    assert.equal(rowA!.actionId, "raw-a");
+    assert.equal(rowB!.actionId, "raw-b");
+    assert.equal(rowA!.toolId, "bash");
+    assert.equal(rowA!.attempts, 2);
+    assert.deepEqual([rowA!.sequenceStart, rowA!.sequenceEnd], [1, 13]);
+    assert.deepEqual([rowB!.sequenceStart, rowB!.sequenceEnd], [4, 11]);
+    assert.equal(rowA!.executionUnitId, "unit-1");
+    assert.equal(rowA!.stepIndex, 2);
+    assert.equal(rowA!.inputBytes, Buffer.byteLength(inputJson, "utf8"));
+    assert.ok(rowA!.inputBytes! > inputJson.length, "中文字符按 UTF-8 字节计量");
+    assert.equal(rowA!.outputBytes, Buffer.byteLength(JSON.stringify(observationA), "utf8"));
+    assert.equal(rowA!.outputTruncated, true);
+    assert.equal(rowA!.outcome, "success");
+    assert.equal(rowB!.outcome, "failure");
+    assert.equal(rowB!.errorCode, "TOOL_EXECUTION_ERROR");
+    assert.equal(rowA!.durationMs, 10_000);
+    assert.equal(rowA!.startedAt, events[2]!.occurredAt);
+    assert.equal(rowA!.endedAt, events[12]!.occurredAt);
+    assert.ok(!JSON.stringify(rows).includes("free canary"));
+    assert.ok(!JSON.stringify(rows).includes("echo 中文"));
+
+    const trace = projectTrajectoryTrace(events);
+    assert.equal(trace.find(row => row.sequence === 3)?.actionId, "raw-a");
+    assert.equal(trace.find(row => row.sequence === 3)?.toolId, "bash");
+    assert.equal(trace.find(row => row.sequence === 3)?.executionUnitId, "unit-1");
+    assert.equal(trace.find(row => row.sequence === 3)?.stepIndex, 2);
+    assert.ok(!JSON.stringify(trace).includes("free canary"));
+    assert.ok(!JSON.stringify(trace).includes("echo 中文"));
+});
+
+test("tool-calls 区分有证据取消与未知结果，且不使用未提交尾部事件", () => {
+    const toolInput = { command: "sleep 20" };
+    const interrupted: TrajectoryEvent[] = [
+        traceEvent(20, "tool_attempt_started", { actionId: "raw-c", payload: { actionId: "raw-c", attempt: 1 } }),
+        traceEvent(21, "tool_started", { actionId: "raw-c", payload: { actionId: "raw-c", toolId: "bash", input: toolInput } }),
+        traceEvent(22, "run_interrupt_requested", { payload: { requestId: "r-1" } }),
+        traceEvent(23, "run_interrupted_action_unknown", { actionId: "raw-c", payload: { requestId: "r-1", actionId: "raw-c", toolId: "bash" } }),
+        traceEvent(24, "run_cancelled", { payload: { reason: "user_interrupt" } }),
+    ];
+    const cancelled = buildToolCallRows({ goalId: "goal-1", runId: "run-1", events: interrupted });
+    assert.equal(cancelled.length, 1);
+    assert.equal(cancelled[0]!.outcome, "cancelled");
+    assert.equal(cancelled[0]!.startedAt, interrupted[1]!.occurredAt);
+    assert.equal(cancelled[0]!.endedAt, null);
+    assert.equal(cancelled[0]!.durationMs, null);
+    assert.equal(cancelled[0]!.outputBytes, null);
+    assert.equal(cancelled[0]!.attempts, 1);
+
+    const unfinished = [
+        traceEvent(30, "tool_attempt_started", { actionId: "raw-d", payload: { actionId: "raw-d", attempt: 1 } }),
+        traceEvent(31, "tool_started", { actionId: "raw-d", payload: { actionId: "raw-d", toolId: "bash", input: toolInput } }),
+    ];
+    // 尾部事件不传入：只使用已提交事件，不用下一动作或尾部推算。
+    const tail = [traceEvent(32, "tool_finished", { actionId: "raw-d", payload: { actionId: "raw-d", toolId: "bash",
+        observation: { kind: "success", output: "late", summary: "late" } } })];
+    assert.equal(tail.length, 1);
+    const unknown = buildToolCallRows({ goalId: "goal-1", runId: "run-1", events: unfinished });
+    assert.equal(unknown.length, 1);
+    assert.equal(unknown[0]!.outcome, "unknown");
+    assert.equal(unknown[0]!.endedAt, null);
+    assert.equal(unknown[0]!.durationMs, null);
+    assert.equal(unknown[0]!.outputBytes, null);
+    assert.notEqual(unknown[0]!.outcome, cancelled[0]!.outcome);
+    assert.throws(
+        () => buildToolCallRows({ goalId: "goal-1", runId: "run-1", events: [traceEvent(40, "tool_started", {
+            actionId: "raw-e", goalId: "other-goal", payload: { actionId: "raw-e", toolId: "bash", input: {} },
+        })] }),
+        /Cross-run/,
+    );
+});
+
+test("无法安全匹配的外部标识按 Trial 内局部编号投影", () => {
+    const rawActionId = "外部 / 自由标识 canary";
+    const events: TrajectoryEvent[] = [
+        traceEvent(1, "tool_attempt_started", { actionId: rawActionId, payload: { actionId: rawActionId, attempt: 1 } }),
+        traceEvent(2, "tool_started", { actionId: rawActionId, payload: { actionId: rawActionId, toolId: "bash", input: { command: "true" } } }),
+    ];
+    const rows = buildToolCallRows({ goalId: "goal-1", runId: "run-1", events });
+    const trace = projectTrajectoryTrace(events);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]!.actionId, "action-1");
+    assert.equal(trace[0]!.actionId, "action-1");
+    assert.equal(trace[1]!.actionId, "action-1");
+    assert.ok(!JSON.stringify(rows).includes("canary"));
+    assert.ok(!JSON.stringify(trace).includes("canary"));
 });

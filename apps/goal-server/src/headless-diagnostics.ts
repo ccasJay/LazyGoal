@@ -4,6 +4,7 @@ import type {
     ModelCallMetricRecord,
     ModelInputRecord,
     ProviderReportedModelCallUsage,
+    TrajectoryEvent,
 } from "../../../packages/runtime/src/index";
 import { projectModelCallDetails } from "../../../packages/session-metrics/src/index";
 
@@ -249,4 +250,359 @@ export function buildContextRows(
         seen.set(observation.callId, { serialized, row });
     }
     return [...seen.values()].map(entry => entry.row);
+}
+
+/** 可用关联标识的安全格式；外部无法匹配的标识按 Trial 内局部编号替代。 */
+const SAFE_IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+/** 已声明工具名的安全格式。 */
+const SAFE_TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
+/** 受控错误码的安全格式。 */
+const SAFE_ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/**
+ * `trajectory.jsonl` 的关联投影行。
+ *
+ * @remarks
+ * 保留原序号、时间、类型与可用的内部关联标识；不包含工具参数、观察正文或其他自由文本。
+ * 无法匹配合法格式的外部标识使用 Trial 内局部编号。
+ *
+ * @example
+ * ```ts
+ * const row: TrajectoryTraceRow = {
+ *     sequence: 4, occurredAt: "2026-01-01T00:00:00.000Z", type: "tool_started",
+ *     actionId: "action-1", toolId: "bash",
+ * };
+ * ```
+ */
+export interface TrajectoryTraceRow {
+    readonly sequence: number;
+    readonly occurredAt: string;
+    readonly type: TrajectoryEvent["eventType"];
+    readonly executionUnitId?: string;
+    readonly stepIndex?: number;
+    readonly actionId?: string;
+    readonly toolId?: string;
+    readonly outcome?: string;
+    readonly callId?: string;
+}
+
+/**
+ * 将已提交轨迹事件投影为带关联标识的 JSONL 行。
+ *
+ * @param events - 同一 Goal/Run 的已提交轨迹事件。
+ * @returns 按 `sequence` 升序排列的投影行；不改变原始事件。
+ * @throws Error 事件属于其他 Goal/Run 时抛出。
+ * @example
+ * ```ts
+ * const trace = projectTrajectoryTrace(events);
+ * ```
+ */
+export function projectTrajectoryTrace(events: readonly TrajectoryEvent[]): readonly TrajectoryTraceRow[] {
+    const sorted = [...events].sort((left, right) => left.sequence - right.sequence);
+    const identity = transitionIdentity(sorted);
+    const actionIds = actionIdMap(sorted);
+    return sorted.map((event) => {
+        assertEventIdentity(event, identity);
+        const rawActionId = eventActionId(event);
+        const toolId = eventToolId(event);
+        const outcome = eventOutcome(event);
+        const callId = eventCallId(event);
+        return {
+            sequence: event.sequence,
+            occurredAt: event.occurredAt,
+            type: event.eventType,
+            ...(event.executionUnitId !== undefined && SAFE_IDENTIFIER.test(event.executionUnitId)
+                ? { executionUnitId: event.executionUnitId } : {}),
+            ...(event.stepIndex === undefined ? {} : { stepIndex: event.stepIndex }),
+            ...(rawActionId === undefined ? {} : { actionId: actionIds.get(rawActionId)! }),
+            ...(toolId !== undefined && SAFE_TOOL_NAME.test(toolId) ? { toolId } : {}),
+            ...(outcome === undefined ? {} : { outcome }),
+            ...(callId !== undefined && SAFE_IDENTIFIER.test(callId) ? { callId } : {}),
+        };
+    });
+}
+
+/** 单次工具动作的 PowerShell 中立诊断结果类别。 */
+export type ToolCallDiagnosticOutcome = "success" | "failure" | "rejected" | "cancelled" | "unknown";
+
+/**
+ * `tool-calls.jsonl` 的单个工具动作行。
+ *
+ * @remarks
+ * 从已提交轨迹事件按 `actionId` 重建；耗时仅由有效的开始/结束时间对计算，无法确定的
+ * 耗时、结果、输出字节数写 null，不从其它动作推算。字节数是紧凑 JSON 的 UTF-8 字节数。
+ *
+ * @example
+ * ```ts
+ * const row: ToolCallDiagnosticRow = {
+ *     goalId: "goal-1", runId: "run-1", actionId: "action-1", toolId: "bash",
+ *     executionUnitId: null, stepIndex: null, sequenceStart: 4, sequenceEnd: 7,
+ *     startedAt: "2026-01-01T00:00:00.000Z", endedAt: "2026-01-01T00:00:01.000Z",
+ *     durationMs: 1000, attempts: 1, outcome: "success", errorCode: null,
+ *     inputBytes: 20, outputBytes: 80, inputTruncated: false, outputTruncated: null,
+ * };
+ * ```
+ */
+export interface ToolCallDiagnosticRow {
+    readonly goalId: string;
+    readonly runId: string;
+    readonly actionId: string;
+    readonly toolId: string;
+    readonly executionUnitId: string | null;
+    readonly stepIndex: number | null;
+    readonly sequenceStart: number;
+    readonly sequenceEnd: number;
+    readonly startedAt: string | null;
+    readonly endedAt: string | null;
+    readonly durationMs: number | null;
+    readonly attempts: number | null;
+    readonly outcome: ToolCallDiagnosticOutcome;
+    /** 受控错误码；缺失或非受控自由文本时为 null。 */
+    readonly errorCode: string | null;
+    readonly inputBytes: number | null;
+    readonly outputBytes: number | null;
+    /** 实际输入是否被截断；无输入事实时为 null。 */
+    readonly inputTruncated: boolean | null;
+    /** 最终观察是否声明了截断；工具未报告时为 null。 */
+    readonly outputTruncated: boolean | null;
+}
+
+/** 构建 `tool-calls.jsonl` 所需的已提交轨迹。 */
+export interface ToolCallRowsInput {
+    readonly goalId: string;
+    readonly runId: string;
+    readonly events: readonly TrajectoryEvent[];
+}
+
+/**
+ * 从已提交轨迹重建每个可执行工具动作的一行诊断。
+ *
+ * @param input - 同一 Goal/Run 已提交的轨迹事件，不得包含未提交尾部事件。
+ * @returns 按首个关联事件序号升序排列的动作行。
+ * @throws Error 事件属于其他 Goal/Run，或动作工具名缺失/冲突时抛出。
+ * @example
+ * ```ts
+ * const rows = buildToolCallRows({ goalId, runId, events: committed });
+ * ```
+ */
+export function buildToolCallRows(input: ToolCallRowsInput): readonly ToolCallDiagnosticRow[] {
+    const sorted = [...input.events].sort((left, right) => left.sequence - right.sequence);
+    const actionIds = actionIdMap(sorted);
+    interface Group {
+        readonly rawActionId: string;
+        readonly events: TrajectoryEvent[];
+        readonly toolIds: Set<string>;
+        readonly executionUnits: Set<string>;
+        readonly stepIndexes: Set<number>;
+        attempts: number;
+        firstStarted: TrajectoryEvent | null;
+        lastStarted: TrajectoryEvent | null;
+        finished: TrajectoryEvent | null;
+        observed: TrajectoryEvent | null;
+        interrupted: TrajectoryEvent | null;
+        executable: boolean;
+    }
+    const groups = new Map<string, Group>();
+    for (const event of sorted) {
+        if (event.goalId !== input.goalId || event.runId !== input.runId) {
+            throw new Error("Cross-run trajectory event");
+        }
+        const rawActionId = eventActionId(event);
+        if (rawActionId === undefined) continue;
+        let group = groups.get(rawActionId);
+        if (group === undefined) {
+            group = {
+                rawActionId, events: [], toolIds: new Set(), executionUnits: new Set(), stepIndexes: new Set(),
+                attempts: 0, firstStarted: null, lastStarted: null, finished: null, observed: null,
+                interrupted: null, executable: false,
+            };
+            groups.set(rawActionId, group);
+        }
+        group.events.push(event);
+        if (event.executionUnitId !== undefined) group.executionUnits.add(event.executionUnitId);
+        if (event.stepIndex !== undefined) group.stepIndexes.add(event.stepIndex);
+        const toolId = eventToolId(event);
+        if (toolId !== undefined) group.toolIds.add(toolId);
+        switch (event.eventType) {
+            case "tool_attempt_started":
+                group.attempts += 1;
+                group.executable = true;
+                break;
+            case "tool_attempt_failed":
+                group.executable = true;
+                break;
+            case "tool_started":
+                group.executable = true;
+                group.firstStarted ??= event;
+                group.lastStarted = event;
+                break;
+            case "tool_finished":
+                group.executable = true;
+                group.finished = event;
+                break;
+            case "observation_recorded":
+                group.executable = true;
+                group.observed = event;
+                break;
+            case "run_interrupted_action_unknown":
+                group.executable = true;
+                group.interrupted = event;
+                break;
+        }
+    }
+    const rows: ToolCallDiagnosticRow[] = [];
+    for (const group of groups.values()) {
+        if (!group.executable) continue;
+        if (group.toolIds.size !== 1) throw new Error("Missing or conflicting tool identifier");
+        const toolId = [...group.toolIds][0]!;
+        if (!SAFE_TOOL_NAME.test(toolId)) throw new Error("Unsafe tool identifier");
+        const actionId = actionIds.get(group.rawActionId)!;
+        const sequences = group.events.map(event => event.sequence);
+        const startedAt = group.firstStarted?.occurredAt ?? null;
+        const finalEvent = group.observed ?? group.finished;
+        const endedAt = finalEvent?.occurredAt ?? null;
+        const durationMs = startedAt === null || endedAt === null ? null : positiveElapsed(startedAt, endedAt);
+        const observation = finalObservation(group.observed, group.finished);
+        const outcome: ToolCallDiagnosticOutcome = observation !== undefined
+            ? observation.kind
+            : group.interrupted !== null ? "cancelled" : "unknown";
+        const toolInput = group.lastStarted === null ? undefined : startedInput(group.lastStarted);
+        const inputBytes = toolInput === undefined ? null : byteLength(toolInput);
+        const outputBytes = observation === undefined ? null : byteLength(observation.raw);
+        rows.push({
+            goalId: input.goalId,
+            runId: input.runId,
+            actionId,
+            toolId,
+            executionUnitId: group.executionUnits.size === 1 ? [...group.executionUnits][0]! : null,
+            stepIndex: group.stepIndexes.size === 1 ? [...group.stepIndexes][0]! : null,
+            sequenceStart: Math.min(...sequences),
+            sequenceEnd: Math.max(...sequences),
+            startedAt,
+            endedAt,
+            durationMs,
+            attempts: group.attempts > 0 ? group.attempts : null,
+            outcome,
+            errorCode: observation?.errorCode ?? null,
+            inputBytes,
+            outputBytes,
+            inputTruncated: inputBytes === null ? null : false,
+            outputTruncated: observation?.outputTruncated ?? null,
+        });
+    }
+    return rows.sort((left, right) => left.sequenceStart - right.sequenceStart);
+}
+
+function actionIdMap(events: readonly TrajectoryEvent[]): ReadonlyMap<string, string> {
+    const safe = new Set<string>();
+    const mapping = new Map<string, string>();
+    for (const event of events) {
+        const raw = eventActionId(event);
+        if (raw !== undefined && SAFE_IDENTIFIER.test(raw)) safe.add(raw);
+    }
+    let local = 0;
+    for (const event of events) {
+        const raw = eventActionId(event);
+        if (raw === undefined || mapping.has(raw)) continue;
+        if (SAFE_IDENTIFIER.test(raw)) {
+            mapping.set(raw, raw);
+            continue;
+        }
+        let candidate: string;
+        do {
+            local += 1;
+            candidate = `action-${local}`;
+        } while (safe.has(candidate));
+        safe.add(candidate);
+        mapping.set(raw, candidate);
+    }
+    return mapping;
+}
+
+function transitionIdentity(events: readonly TrajectoryEvent[]) {
+    const first = events[0];
+    return first === undefined ? undefined : { goalId: first.goalId, runId: first.runId };
+}
+
+function assertEventIdentity(
+    event: TrajectoryEvent,
+    identity: ReturnType<typeof transitionIdentity>,
+): void {
+    if (identity !== undefined && (event.goalId !== identity.goalId || event.runId !== identity.runId)) {
+        throw new Error("Cross-run trajectory event");
+    }
+}
+
+function eventActionId(event: TrajectoryEvent): string | undefined {
+    if (event.actionId !== undefined && event.actionId.length > 0) return event.actionId;
+    const payload = event.payload as { actionId?: unknown; action?: { actionId?: unknown } };
+    if (typeof payload.actionId === "string" && payload.actionId.length > 0) return payload.actionId;
+    if (typeof payload.action?.actionId === "string" && payload.action.actionId.length > 0) return payload.action.actionId;
+    return undefined;
+}
+
+function eventToolId(event: TrajectoryEvent): string | undefined {
+    const payload = event.payload as { toolId?: unknown; action?: { toolId?: unknown } };
+    if (typeof payload.toolId === "string") return payload.toolId;
+    if (typeof payload.action?.toolId === "string") return payload.action.toolId;
+    return undefined;
+}
+
+function eventOutcome(event: TrajectoryEvent): string | undefined {
+    if (event.eventType !== "tool_finished") return undefined;
+    const observation = (event.payload as { observation?: { kind?: unknown } }).observation;
+    return typeof observation?.kind === "string" ? observation.kind : undefined;
+}
+
+function eventCallId(event: TrajectoryEvent): string | undefined {
+    const payload = event.payload as { modelCallId?: unknown };
+    return typeof payload.modelCallId === "string" ? payload.modelCallId : undefined;
+}
+
+function startedInput(event: TrajectoryEvent): unknown {
+    const payload = event.payload as { input?: unknown };
+    return payload.type === "tool_started" ? payload.input : undefined;
+}
+
+interface FinalObservationView {
+    readonly raw: unknown;
+    readonly kind: "success" | "failure" | "rejected";
+    readonly errorCode: string | null;
+    readonly outputTruncated: boolean | null;
+}
+
+function finalObservation(
+    observed: TrajectoryEvent | null,
+    finished: TrajectoryEvent | null,
+): FinalObservationView | undefined {
+    const event = observed ?? finished;
+    if (event === null) return undefined;
+    const observation = (event.payload as { observation?: { kind?: unknown; output?: unknown; code?: unknown } }).observation;
+    if (observation?.kind === "success") {
+        const output = observation.output;
+        const outputTruncated = typeof output === "object" && output !== null
+            && typeof (output as { truncated?: unknown }).truncated === "boolean"
+            ? (output as { truncated: boolean }).truncated : null;
+        return { raw: observation, kind: "success", errorCode: null, outputTruncated };
+    }
+    if (observation?.kind === "failure") {
+        const errorCode = typeof observation.code === "string" && SAFE_ERROR_CODE.test(observation.code)
+            ? observation.code : null;
+        return { raw: observation, kind: "failure", errorCode, outputTruncated: null };
+    }
+    if (observation?.kind === "rejected") {
+        return { raw: observation, kind: "rejected", errorCode: null, outputTruncated: null };
+    }
+    return undefined;
+}
+
+function byteLength(value: unknown): number {
+    return Buffer.byteLength(JSON.stringify(value) ?? "null", "utf8");
+}
+
+function positiveElapsed(startedAt: string, endedAt: string): number | null {
+    const started = Date.parse(startedAt);
+    const ended = Date.parse(endedAt);
+    if (!Number.isFinite(started) || !Number.isFinite(ended) || ended < started) return null;
+    return ended - started;
 }
