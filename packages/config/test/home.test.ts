@@ -59,7 +59,7 @@ test("ensureSecureHomeDirectories 创建 Home 目录并设置 POSIX 安全权限
     assert.ok((await stat(paths.projectsDir)).isDirectory());
     if (process.platform !== "win32") {
         assert.equal((await stat(paths.homeDirectory)).mode & 0o777, 0o700);
-        assert.equal((await stat(paths.agentProfilesDir)).mode & 0o777, 0o700);
+        await assert.rejects(stat(paths.agentProfilesDir), { code: "ENOENT" });
     }
 });
 

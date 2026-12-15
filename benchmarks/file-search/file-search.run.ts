@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { CHATGPT_PLAN_CONNECTION, writeFileAtomic } from "../../packages/config/src/index";
 import { ModelRequestFailure } from "../../packages/execution-control/src/index";
 import { goalSnapshotCodec } from "../../packages/storage/src/index";
-import { cases, corpus, revision, type SearchCase } from "./file-search.cases";
+import { cases, corpus, revision, taskIntent, type SearchCase } from "./file-search.cases";
 import { budget, execute, openPlan } from "./file-search.runtime";
 import { publishBatch } from "../benchmark.report";
 
@@ -76,7 +76,9 @@ async function batch(selected: SearchCase[], model?: string) {
         head: git("rev-parse", "HEAD"), dirty: Boolean(git("status", "--porcelain")),
         node: process.version, platform: process.platform, arch: process.arch,
         revision, fileCount: files.size,
-        suiteDigest: createHash("sha256").update(JSON.stringify(selected)).digest("hex"),
+        suiteDigest: createHash("sha256")
+            .update(JSON.stringify(selected.map(task => ({ ...task, intent: taskIntent(task) }))))
+            .digest("hex"),
         connection: model ? CHATGPT_PLAN_CONNECTION : undefined, model,
         budget, selected: selected.map(task => task.id), results,
     };

@@ -7,8 +7,9 @@ import { CHATGPT_PLAN_CONNECTION, readSettingsDocument } from "../../packages/co
 import { isExecutionAbortedError, ModelRequestFailure } from "../../packages/execution-control/src/index";
 import { createOpenAIChatGPTPlanAdapter } from "../../packages/llm-adapters/src/index";
 import type { LLMAdapter } from "../../packages/llm-core/src/index";
+import { resolveAuthorizedToolDefinitions } from "../../packages/runtime/src/index";
 import { peakRssBytes } from "../benchmark.report";
-import { verifyTargets, type SearchCase, type corpus } from "./file-search.cases";
+import { taskIntent, verifyTargets, type SearchCase, type corpus } from "./file-search.cases";
 import { grade, measure } from "./file-search.grade";
 
 export const budget = { maxSteps: 20, timeoutMs: 180_000 };
@@ -73,22 +74,14 @@ export async function execute(
             env: { HOME: home, LAZYGOAL_HOME: home },
             dataDirectory: join(root, "data"),
             adapter: plan ? plan.adapter() : replay(task),
-            profile: {
-                id: "file-search",
-                systemPrompt: "You are LazyGoal, a goal-driven, resumable agent runtime.",
-                instructions: [
-                    "Locate files efficiently using the available read-only tools. Verify each submitted path with tool results.",
-                    "Return only a JSON array of repository-relative file paths, with no prose, Markdown or line numbers.",
-                ],
-                toolIds: ["list_directory", "find_files", "search_code", "read_file"],
-            },
+            agentScope: "file-search",
         });
         try {
             const goalId = task.id;
             const signal = AbortSignal.timeout(budget.timeoutMs);
             const started = performance.now();
             const launch = await runtime.browserLauncher.launch({
-                goalId, profileId: runtime.profile.id, intent: task.intent, maxSteps: budget.maxSteps,
+                goalId, intent: taskIntent(task), maxSteps: budget.maxSteps,
                 modelSelection: plan ? {
                     provider: "openai", name: CHATGPT_PLAN_CONNECTION, modelId: plan.model.id,
                     inputEstimator: { kind: "character-v1" }, contextWindowTokens: plan.model.contextWindowTokens,
@@ -120,6 +113,7 @@ export async function execute(
                 score, search,
                 evidence: {
                     runId: run.id, status, elapsedMs, peakRssBytes: peak, steps: run.stepCount,
+                    toolIds: resolveAuthorizedToolDefinitions(goal, runtime.toolRegistry).map(({ id }) => id),
                     reason: launch?.kind === "waiting" ? launch.waitingFor : authCode ?? reason,
                     usage: metrics && {
                         reportedCalls: metrics.reportedCalls, missingCalls: metrics.missingCalls,

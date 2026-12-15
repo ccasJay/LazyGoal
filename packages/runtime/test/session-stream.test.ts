@@ -12,7 +12,6 @@ import {
     SessionManager,
     TrajectoryCheckpointCommitter,
     type AgentProfile,
-    type AgentProfileRegistry,
     type Goal,
     type SessionOutputEvent,
     type StepExecutionInput,
@@ -27,10 +26,6 @@ const profile: AgentProfile = {
     systemPrompt: "Test",
     instructions: ["Test"],
     toolIds: [],
-};
-
-const profiles: AgentProfileRegistry = {
-    get: (profileId) => profileId === profile.id ? profile : undefined,
 };
 
 function deferred() {
@@ -163,7 +158,7 @@ function createHarness(options: {
         store: options.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: nextRunId,
         executionStream: publisher,
         ...(options.clock === undefined
@@ -206,7 +201,6 @@ test("a Goal subscription starts with state_sync and survives successor Runs wit
         goalId: "goal-stream",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -266,7 +260,6 @@ test("buffered handoff drops stale deltas from previous Runs and keeps the curre
         goalId: "goal-handoff",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -332,7 +325,6 @@ test("a lost final notification is reconciled by the merged revision check withi
         goalId: "goal-notify",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -385,7 +377,6 @@ test("a failing snapshot read reports a sync fault instead of a fabricated resul
         goalId: "goal-fault",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -447,7 +438,6 @@ test("a slow consumer is closed with a backpressure reason while execution conti
         goalId: "goal-slow",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -493,7 +483,6 @@ test("detaching a handle releases only its own subscriptions", async () => {
         goalId: "goal-detach",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -580,7 +569,6 @@ test("successor Run 的首个实时片段在原订阅上交付，迟到的前一
         goalId: "goal-successor",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;

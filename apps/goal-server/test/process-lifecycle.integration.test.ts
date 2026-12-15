@@ -1,3 +1,4 @@
+import { createCompositionRootWithAgentFixture as createCompositionRoot } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -23,7 +24,7 @@ import {
     SHUTDOWN_EXIT_CODE,
     type ExitPort,
 } from "../src/process-exit";
-import { createCompositionRoot } from "../src/composition-root";
+
 
 class RecordingExitPort implements ExitPort {
     readonly codes: number[] = [];

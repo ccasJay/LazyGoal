@@ -14,6 +14,15 @@ export type SearchCase = {
     replay: { tool: "find_files" | "search_code"; input: { pattern: string } | { query: string } }[];
 };
 
+export function taskIntent(task: SearchCase): string {
+    return [
+        task.intent,
+        "",
+        "Locate files efficiently using the available read-only tools. Verify each submitted path with tool results.",
+        "Return only a JSON array of repository-relative file paths, with no prose, Markdown or line numbers.",
+    ].join("\n");
+}
+
 export const cases: SearchCase[] = [
     {
         id: "file-name",

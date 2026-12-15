@@ -13,7 +13,6 @@ import {
     hasUnsettledSessionWork,
     type AgentDecision,
     type AgentProfile,
-    type AgentProfileRegistry,
     type Goal,
     type GoalStore,
     type StepExecutionInput,
@@ -27,12 +26,6 @@ const profile: AgentProfile = {
     systemPrompt: "Test",
     instructions: ["Test"],
     toolIds: [],
-};
-
-const profiles: AgentProfileRegistry = {
-    get(profileId: string): AgentProfile | undefined {
-        return profileId === profile.id ? profile : undefined;
-    },
 };
 
 function deferred() {
@@ -101,7 +94,7 @@ function createHarness(options: {
         store: options.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: nextRunId,
         onBackgroundFailure: (_goalId, error) => { failures.push(error); },
     });
@@ -122,7 +115,6 @@ async function createSession(
         goalId: options.goalId,
         inputId: options.inputId,
         content: options.content,
-        profileId: profile.id,
     });
     assert.equal(created.ok, true, JSON.stringify(created));
     if (!created.ok) throw new Error("session creation failed");

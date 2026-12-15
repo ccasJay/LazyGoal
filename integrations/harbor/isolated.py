@@ -17,6 +17,10 @@ BASE = Path(__file__).resolve().parent
 PACKAGE = BASE.parents[1] / "apps/goal-server/build/headless.tar.gz"
 SHA = r"[0-9a-f]{64}"
 DOCKER_HOST = "unix:///var/run/docker.sock"
+HEADLESS_TOOL_IDS = (
+    "list_directory", "find_files", "search_code", "read_file", "write_file", "edit_file",
+    "apply_patch", "bash", "git_status", "git_diff", "git_log", "git_show",
+)
 
 
 class LazyGoalEnvironmentError(RuntimeError):
@@ -51,11 +55,18 @@ class Artifact:
                     files.add(name)
                 manifest = json.load(archive.extractfile("./manifest.json"))
                 checks = archive.extractfile("./SHA256SUMS").read()
-        require(set(manifest) == {"commit", "lockSha256", "node", "arch", "platform"}
+        required = {"commit", "lockSha256", "node", "arch", "platform"}
+        require(isinstance(manifest, dict) and set(manifest) in (required, required | {"headlessAgent"})
                 and manifest["platform"] == "linux" and manifest["arch"] == "x64"
                 and manifest["node"] == "v24.24.0"
                 and re.fullmatch(r"[a-f0-9]{40}", manifest["commit"])
                 and re.fullmatch(SHA, manifest["lockSha256"]), "Unsupported artifact")
+        if "headlessAgent" in manifest:
+            agent = manifest["headlessAgent"]
+            require(isinstance(agent, dict) and set(agent) == {"id", "promptSha256", "toolIds"}
+                    and agent["id"] == "default" and isinstance(agent["promptSha256"], str)
+                    and re.fullmatch(SHA, agent["promptSha256"])
+                    and agent["toolIds"] == list(HEADLESS_TOOL_IDS), "Unsupported artifact Agent definition")
         return cls(path, digest, hashlib.sha256(checks).hexdigest(), manifest)
 
 

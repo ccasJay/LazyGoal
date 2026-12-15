@@ -10,7 +10,6 @@ import {
     TrajectoryCheckpointCommitter,
     type AgentDecision,
     type AgentProfile,
-    type AgentProfileRegistry,
     type Goal,
     type GoalStore,
     type StepExecutionInput,
@@ -25,12 +24,6 @@ const profile: AgentProfile = {
     systemPrompt: "Test",
     instructions: ["Test"],
     toolIds: [],
-};
-
-const profiles: AgentProfileRegistry = {
-    get(profileId: string): AgentProfile | undefined {
-        return profileId === profile.id ? profile : undefined;
-    },
 };
 
 function deferred<T = void>() {
@@ -131,7 +124,7 @@ function createHarness(options: {
         store: options.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: () => {
             runCounter += 1;
             return `${options.runIdPrefix}-${runCounter}`;
@@ -167,7 +160,6 @@ async function reachQuestion(
         goalId,
         inputId: "input-first",
         content: "需要回答的任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     await harness.sessions.waitForIdle();
@@ -218,7 +210,6 @@ test("并发首次创建只提交一个首 Run，同身份重复请求返回原�
         goalId: "goal-create-race",
         inputId: "input-first",
         content: "只创建一次",
-        profileId: profile.id,
     };
     const first = harness.sessions.create(request);
     // 让首次保存停住，第二个同身份创建在 Gate 上排队。
@@ -262,7 +253,6 @@ test("创建冲突：不同 inputId、同身份不同正文、后续消息冒充
         goalId: "goal-create-conflict",
         inputId: "input-first",
         content: "原始创建载荷",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     await harness.sessions.waitForIdle();
@@ -271,7 +261,6 @@ test("创建冲突：不同 inputId、同身份不同正文、后续消息冒充
         goalId: "goal-create-conflict",
         inputId: "input-other",
         content: "原始创建载荷",
-        profileId: profile.id,
     });
     assert.equal(differentId.ok, false);
     assert.equal(differentId.ok === false && differentId.error.code, "INPUT_CONFLICT");
@@ -280,7 +269,6 @@ test("创建冲突：不同 inputId、同身份不同正文、后续消息冒充
         goalId: "goal-create-conflict",
         inputId: "input-first",
         content: "改写的创建载荷",
-        profileId: profile.id,
     });
     assert.equal(differentPayload.ok, false);
     assert.equal(differentPayload.ok === false && differentPayload.error.code, "INPUT_CONFLICT");
@@ -299,7 +287,6 @@ test("创建冲突：不同 inputId、同身份不同正文、后续消息冒充
         goalId: "goal-create-conflict",
         inputId: "input-later",
         content: "后续消息",
-        profileId: profile.id,
     });
     assert.equal(impersonated.ok, false);
     assert.equal(impersonated.ok === false && impersonated.error.code, "INPUT_CONFLICT");
@@ -340,7 +327,6 @@ test("创建在提交 marker 失败后保留首 Run：重试连接原收据且�
         goalId: "goal-create-marker",
         inputId: "input-first",
         content: "marker 失败",
-        profileId: profile.id,
     }));
     assert.equal(harness.sessions.activeGoal, undefined);
 
@@ -349,7 +335,6 @@ test("创建在提交 marker 失败后保留首 Run：重试连接原收据且�
         goalId: "goal-create-marker",
         inputId: "input-first",
         content: "marker 失败",
-        profileId: profile.id,
     });
     assert.equal(replayed.ok, true);
     assert.equal(replayed.ok && replayed.existing, true);
@@ -561,7 +546,6 @@ test("回答推进期间另一 Goal 的创建返回 BUSY 且无部分受理", as
         goalId: "goal-slot-other",
         inputId: "input-other",
         content: "不应创建",
-        profileId: profile.id,
     });
     assert.equal(other.ok, false);
     assert.equal(other.ok === false && other.error.code, "BUSY");
@@ -599,7 +583,6 @@ test("另一 Goal 占用名额时，原身份重试仍返回已存收据", async
         goalId: "goal-replay-busy-other",
         inputId: "input-other",
         content: "占用名额",
-        profileId: profile.id,
     });
     assert.equal(other.ok, true);
     await new Promise((resolve) => setImmediate(resolve));
@@ -641,7 +624,6 @@ test("关闭期限到达时报告仍持有名额的 Goal，并拒绝新的推进
         goalId: "goal-close",
         inputId: "input-first",
         content: "关闭测试",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     await entered.promise;
@@ -659,7 +641,6 @@ test("关闭期限到达时报告仍持有名额的 Goal，并拒绝新的推进
         goalId: "goal-close-other",
         inputId: "input-other",
         content: "关闭后不得创建",
-        profileId: profile.id,
     });
     assert.equal(rejected.ok, false);
     assert.equal(rejected.ok === false && rejected.error.code, "BUSY");
@@ -713,7 +694,6 @@ test("blocked 等待的显式恢复把正文与收据放在同一次提交", asy
         goalId: "goal-blocked",
         inputId: "input-first",
         content: "blocked 恢复",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     await harness.sessions.waitForIdle();

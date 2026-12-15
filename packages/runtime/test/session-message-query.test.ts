@@ -155,7 +155,7 @@ test("Session 读取按稳定身份返回列表与正文，且不写回状态", 
         store,
         committer: { async commit() { throw new Error("读取不得提交状态"); }, async append() { return undefined; }, async saveCheckpoint() { throw new Error("读取不得保存状态"); } },
         coordinator: {} as never,
-        profiles: { get: () => undefined },
+        agentDefinition: { id: "not-launched", systemPrompt: "", instructions: [], toolIds: [] },
         runIdGenerator: () => "run-1",
     });
     const opened = await sessions.open("goal-session-read");

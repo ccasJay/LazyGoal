@@ -4,6 +4,8 @@
 
 ## 职责
 
+Home 路径仍可定位工作区兼容的固定旧 Agent 文件，但不会为新安装初始化 Profile 目录。读取规则见 [Agent 定义](../../../apps/goal-server/notes/overview.md#正式-agent-定义)。
+
 `@lazygoal/config` 拥有 LazyGoal Home、项目作用域与 workspace 路径、项目清单与 workspace 身份清单、项目登记表、设置文件读写、
 运行配置加载及模型连接配置的读取与校验。共享模型调用契约（`LLMConfig`、`LLMProvider`、
 `LLMConfigurationError`）归 [`@lazygoal/llm-core`](../../llm-core/notes/overview.md)，

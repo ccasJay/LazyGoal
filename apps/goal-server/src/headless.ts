@@ -5,18 +5,11 @@ import { parseArgs } from "node:util";
 
 import { readSettingsDocument, resolveSelectionConfig } from "../../../packages/config/src/index";
 import { acceptsEndpointOverride, createDefaultProviderRegistry } from "../../../packages/llm-adapters/src/index";
-import { resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
-import { projectTrajectoryTrace, writeTrialDiagnostics } from "./headless-diagnostics";
+import { resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
+import { headlessAgentEvidence } from "./headless-agent";
+import { observeHeadlessAdapter, projectTrajectoryTrace, writeTrialDiagnostics } from "./headless-diagnostics";
 import type { ModelContextObservation } from "../../../packages/model-call/src/index";
 import { createRuntimeComposition, type RuntimeComposition } from "./runtime";
-
-const profile = {
-    id: "headless-coding",
-    systemPrompt: "You are LazyGoal, a goal-driven, resumable agent runtime.",
-    instructions: ["Advance the goal through verified actions."],
-    toolIds: ["list_directory", "find_files", "search_code", "read_file", "write_file", "edit_file",
-        "apply_patch", "bash", "git_status", "git_diff", "git_log", "git_show"],
-};
 
 const exitCodes = {
     completed: 0, failed: 1, invalid_input: 2, waiting: 3, step_limit: 4, authentication: 5,
@@ -124,7 +117,7 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
     maxSteps: number, signal: AbortSignal, output: string, observations: readonly ModelContextObservation[]) {
     const goalId = randomUUID();
     const launch = await runtime.launcher.launch({
-        goalId, profileId: profile.id, intent: task, modelSelection: model, maxSteps,
+        goalId, intent: task, modelSelection: model, maxSteps,
     }, { signal }).catch(error => {
         if (!signal.aborted) throw error;
         return undefined;
@@ -164,6 +157,8 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
     }
     return {
         ...result, ...ref, runStatus: run.status, steps: run.stepCount,
+        headlessAgent: headlessAgentEvidence(goal.definition.profile,
+            resolveAuthorizedToolDefinitions(goal, runtime.toolRegistry).map(({ id }) => id)),
         toolCalls: trace.filter(event => event.type === "tool_started").length,
         usage: metrics ? {
             coverage: metrics.coverage, reportedCalls: metrics.reportedCalls, missingCalls: metrics.missingCalls,
@@ -196,6 +191,7 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
     let output: string | undefined;
     let root: string | undefined;
     let runtime: RuntimeComposition | undefined;
+    let modelAdapter: ReturnType<typeof observeHeadlessAdapter> | undefined;
     const observations: ModelContextObservation[] = [];
     let result: { status: Status; reason: string } = { status: "environment_error", reason: "setup_failed" };
     const originalEnv = process.env;
@@ -223,16 +219,17 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
             HOME: home, LAZYGOAL_HOME: home, TMPDIR: tmp, PATH: env.PATH ?? "/usr/bin:/bin",
             LANG: env.LANG ?? "C.UTF-8", ...(env.LAZYGOAL_RG_PATH ? { LAZYGOAL_RG_PATH: env.LAZYGOAL_RG_PATH } : {}),
         };
+        modelAdapter = observeHeadlessAdapter(model.adapter);
         runtime = await createRuntimeComposition({
             cwd: workspace, dataDirectory: join(root, "data"), env: process.env,
-            adapter: model.adapter, profile, ...(model.context ? { contextConfig: model.context } : {}),
+            adapter: modelAdapter.adapter, agentScope: "headless", ...(model.context ? { contextConfig: model.context } : {}),
             onModelContextObservation: (observation) => { observations.push(observation); },
         });
         const run = await execute(runtime, task, model.modelSelection, options.maxSteps, controller.signal, output, observations);
         result = Object.assign(run, {
             model: options.model, provider: model.modelSelection.provider,
             reasoningEffort: model.modelSelection.reasoningEffort ?? "provider-default",
-            profile: profile.id, maxSteps: options.maxSteps, timeoutMs: options.timeoutMs,
+            profile: runtime.agentDefinition.id, maxSteps: options.maxSteps, timeoutMs: options.timeoutMs,
         });
     } catch (error) {
         if (controller.signal.aborted && !runtime) result = { status: controller.signal.reason, reason: "before_start" };
@@ -250,16 +247,17 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
         process.off("SIGTERM", stop);
         process.off("SIGINT", stop);
     }
+    const modelDiagnostics = modelAdapter === undefined ? {} : { modelAdapter: modelAdapter.snapshot() };
     const elapsedMs = Math.round(performance.now() - started);
     if (output) {
         try {
-            await writeFile(join(output, "result.json"), JSON.stringify({ ...result, elapsedMs }) + "\n",
+            await writeFile(join(output, "result.json"), JSON.stringify({ ...result, ...modelDiagnostics, elapsedMs }) + "\n",
                 { flag: "wx", mode: 0o600 });
         } catch {
             result = { ...result, status: "environment_error", reason: "output_failed" };
         }
     }
     if (result.status !== "completed") writeError("Headless run: " + result.reason);
-    writeOutput(JSON.stringify({ ...result, elapsedMs }));
+    writeOutput(JSON.stringify({ ...result, ...modelDiagnostics, elapsedMs }));
     return exitCodes[result.status];
 }

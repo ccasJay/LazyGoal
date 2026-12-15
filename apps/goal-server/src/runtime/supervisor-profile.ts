@@ -18,9 +18,8 @@ import {
  * supervisor Profile 允许声明的 Tool 集合。
  *
  * @remarks
- * 集合只包含 shell 与只读能力：`bash` 用于探查，Git 只读工具与只读文件工具用于阅读
- * 仓库。写入类、补丁类、长进程类与 Git 写操作都不在集合内，因此 supervisor 的常规
- * 动作不会产生需要人工裁决的未知副作用。
+ * 集合允许 `bash` 与只读文件、Git 工具。Bash 仍受 Goal 授权、项目权限和沙箱约束；
+ * 白名单不将 Bash 视为只读，也不自动批准动作。
  *
  * @example
  * ```ts

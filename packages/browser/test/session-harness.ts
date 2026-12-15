@@ -125,7 +125,7 @@ export function createSessionHarness(options: SessionHarnessOptions = {}) {
         store,
         committer,
         coordinator,
-        profiles: { get: (profileId) => (profileId === sessionProfile.id ? sessionProfile : undefined) },
+        agentDefinition: sessionProfile,
         runIdGenerator: nextRunId,
         executionStream,
     });

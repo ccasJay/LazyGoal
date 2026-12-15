@@ -650,7 +650,6 @@ function projectMessageSourceId(source: GoalMessageSource): string {
 export type SessionManagerErrorCode =
     | "INVALID_INPUT"
     | "INPUT_CONFLICT"
-    | "PROFILE_NOT_FOUND"
     | "GOAL_NOT_FOUND"
     | "GOAL_UNREADABLE"
     | "SESSION_NOT_READY"

@@ -1,3 +1,4 @@
+import { createCompositionRootWithAgentFixture as createCompositionRoot, createRuntimeCompositionWithAgentFixture as createRuntimeComposition } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
@@ -21,11 +22,9 @@ import {
     type ProcessReadOutput,
     type ProcessStartOutput,
 } from "../../../packages/tools/src/index";
+
 import {
-    createRuntimeComposition,
-} from "../src/runtime/index";
-import {
-    createCompositionRoot,
+
     type CompositionRoot,
 } from "../src/composition-root";
 import { SHUTDOWN_EXIT_CODE, type ExitPort } from "../src/process-exit";

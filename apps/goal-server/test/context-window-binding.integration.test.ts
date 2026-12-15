@@ -1,3 +1,4 @@
+import { createRuntimeCompositionWithAgentFixture as createRuntimeComposition } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,7 +8,7 @@ import { getEncoding } from "js-tiktoken";
 import { InMemoryToolRegistry } from "../../../packages/tool-core/src/index";
 import { type LLMRequest } from "../../../packages/llm-core/src/index";
 import { textResponse } from "../../../packages/llm-core/test/response-fixtures";
-import { createRuntimeComposition } from "../src/runtime/index";
+
 
 for (const encoding of ["o200k_base", undefined] as const) {
     test(`真实 Runtime 的 ${encoding ?? "character-v1"} 绑定在发送前检查最终请求`, async (t) => {
@@ -34,11 +35,11 @@ for (const encoding of ["o200k_base", undefined] as const) {
         assert.equal(policy.estimator.unit, encoding === undefined ? "character" : "token");
         assert.equal(policy.modelInputBudget - policy.responseReserve, encoding === undefined ? 62_400 : 20_800);
         assert.equal(binding.modelCapabilities?.tokenEstimator.encoding, encoding);
-        await runtime.commands.launch({ goalId: "large", intent: (encoding === undefined ? "ordinary words " : "🧩 ").repeat(9_000), profileId: "offline" });
+        await runtime.commands.launch({ goalId: "large", intent: (encoding === undefined ? "ordinary words " : "🧩 ").repeat(9_000) });
         const refused = await runtime.workspaceGoalStore.restore("large");
         assert.equal(refused?.state.run.status, "failed");
         assert.equal(calls.length, 0, "不可裁的固定输入超限时，连第一次供应商调用也不发生");
-        await runtime.commands.launch({ goalId: "small", intent: "Return a short offline answer.", profileId: "offline" });
+        await runtime.commands.launch({ goalId: "small", intent: "Return a short offline answer." });
         const accepted = await runtime.workspaceGoalStore.restore("small");
         assert.equal(accepted?.state.run.status, "completed", JSON.stringify({ calls: calls.length, stop: accepted?.state.run.stopReason }));
         assert.deepEqual(accepted.state.modelSelection?.inputEstimator, selection.inputEstimator);
@@ -77,11 +78,11 @@ test("16K 模型带原生工具的短请求可发送，真正超限的请求不�
             LLM_CONTEXT_WINDOW_TOKENS: "16000", LLM_MAX_OUTPUT_TOKENS: "4096", LLM_TOKENIZER_ENCODING: "cl100k_base" },
     });
     t.after(() => runtime.resources.closeAll());
-    await runtime.commands.launch({ goalId: "short", intent: "Answer this short question.", profileId: "default" });
+    await runtime.commands.launch({ goalId: "short", intent: "Answer this short question." });
     const short = await runtime.workspaceGoalStore.restore("short");
     assert.equal(short?.state.run.status, "completed", JSON.stringify(short?.state.run.stopReason));
     assert.equal(requests, 1);
-    await runtime.commands.launch({ goalId: "long", intent: "🧩 ".repeat(6_000), profileId: "default" });
+    await runtime.commands.launch({ goalId: "long", intent: "🧩 ".repeat(6_000) });
     const long = await runtime.workspaceGoalStore.restore("long");
     assert.equal(long?.state.run.status, "failed");
     assert.match(JSON.stringify(long.state.run.stopReason), /MODEL_CONTEXT_HARD_OVERFLOW/);

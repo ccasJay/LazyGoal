@@ -1,3 +1,4 @@
+import { createRuntimeCompositionWithAgentFixture as createRuntimeComposition } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
@@ -26,7 +27,7 @@ import {
 } from "../../../packages/tool-core/src/index";
 import type { JsonValue } from "../../../packages/contracts/src/index";
 import { createTestBinding, objectInputSchema } from "../../../packages/tool-core/test/binding-fixtures";
-import { createRuntimeComposition } from "../src/runtime/index";
+
 import { createTestToolRegistration } from "../../../packages/tool-core/test/helpers";
 
 const profile: AgentProfile = {
@@ -231,7 +232,6 @@ test("经目录入口构造无界面运行时：无 HTTP、无进程信号、只
         const launched = await runtime.commands.launch({
             goalId,
             intent: "走到等待点",
-            profileId: profile.id,
         });
         if (!launched.ok) assert.fail(`${launched.error.code}: ${launched.error.message}`);
         assert.equal(launched.kind, "waiting");
@@ -341,7 +341,6 @@ test("在途权限、模型与归档删除操作参与关闭结算，关闭后�
         const launched = await runtime.commands.launch({
             goalId: ref.goalId,
             intent: "走到等待点",
-            profileId: profile.id,
         });
         if (!launched.ok) assert.fail(`${launched.error.code}: ${launched.error.message}`);
         assert.equal(runtime.lifecycle.activeOperationCount, 0);
@@ -371,7 +370,7 @@ test("在途权限、模型与归档删除操作参与关闭结算，关闭后�
 
         // 关闭中拒绝新的执行与写控制，读取仍可用。
         await assert.rejects(
-            runtime.commands.launch({ goalId: "goal-blocked", intent: "不应受理", profileId: profile.id }),
+            runtime.commands.launch({ goalId: "goal-blocked", intent: "不应受理" }),
             RuntimeLifecycleUnavailableError,
         );
         await assert.rejects(
@@ -420,7 +419,6 @@ test("目录入口的交互端口完成程序化决定、真人接手与重建�
             goalId,
             inputId: "port-input-1",
             content: "通过交互端口处理问答",
-            profileId: profile.id,
         });
         assert.equal(created.ok, true);
         // 等待第一个问卷成为已提交的历史等待。
@@ -594,7 +592,6 @@ test("目录入口暴露的 sessions 完成创建、流式交互、问答、关�
         goalId: "goal-session-entry",
         inputId: "input-first",
         content: "通过目录入口创建会话",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -771,7 +768,6 @@ test("createRuntimeComposition notifies model call phases and keeps threshold oc
             goalId: "goal-metrics-strict",
             inputId: "input-1",
             content: "First turn",
-            profileId: profile.id,
         });
         assert.equal(opened.ok, true);
         if (!opened.ok) return;

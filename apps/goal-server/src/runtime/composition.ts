@@ -25,7 +25,6 @@ import {
     type SessionInteractionHandlers,
     SUPERVISOR_PROFILE_ID,
     type AgentProfile,
-    type AgentProfileRegistry,
     type Goal,
     type GoalCatalog,
     type GoalStore,
@@ -131,7 +130,6 @@ import {
 } from "../../../../packages/llm-adapters/src/index";
 import { requestChatGPTPlanToken } from "../chatgpt-plan";
 import {
-    DEFAULT_TOOL_IDS,
     createDefaultToolRegistrations,
     BashTool,
     createExecuteProgramRegistration,
@@ -150,6 +148,7 @@ import { createRunChangeRecorder } from "../run-change-recorder";
 import { ProjectRegistry } from "../project-registry";
 import { isFolderMounted } from "../project-folders";
 import { NotifyingGoalStore } from "../notifying-goal-store";
+import { DEFAULT_AGENT_ID, freezeAgentDefinition, resolveAgentDefinition, type AgentToolScope } from "./agent-definition";
 import { assertSupervisorProfile } from "./supervisor-profile";
 import { resolveWorkspaceIdentityRoot } from "./workspace-identity";
 import {
@@ -163,7 +162,6 @@ import {
     type SettingsReloader,
 } from "./settings-reload";
 
-const DEFAULT_PROFILE_ID = "default";
 
 /**
  * 默认 Tool 执行策略。
@@ -417,7 +415,8 @@ export interface RuntimeCompositionOptions {
     /** 由 Supervisor 持有的 Goal 快照 Port；注入后本实例不直接写 Goal 文件。 */
     readonly goalStore?: GoalStore;
     readonly thinkAdapter?: LLMAdapter;
-    readonly profile?: AgentProfile;
+    /** 新 Goal 的宿主工具范围；工作区宿主还兼容固定的本地定义文件。 */
+    readonly agentScope?: AgentToolScope;
     readonly toolRegistry?: InMemoryToolRegistry;
     readonly toolPolicy?: ToolPolicy;
     readonly abortController?: AbortController;
@@ -584,8 +583,8 @@ export interface RuntimeComposition {
      * ```
      */
     readonly createSummaryAdapterForSelection: (selection: GoalModelSelection) => LLMAdapter;
-    readonly profile: AgentProfile;
-    readonly profiles: AgentProfileRegistry;
+    /** 新建 Goal 冻结的定义；恢复中的 Goal 不使用此值。 */
+    readonly agentDefinition: AgentProfile;
     readonly readFileTool?: ReadFileTool;
     readonly toolRegistry: InMemoryToolRegistry;
     readonly toolPolicy: ToolPolicy;
@@ -674,7 +673,7 @@ export interface RuntimeComposition {
      * @example
      * ```ts
      * const created = await root.sessions.create({
-     *     goalId: "goal-1", inputId: "input-1", content: "实现恢复能力", profileId: "default",
+     *     goalId: "goal-1", inputId: "input-1", content: "实现恢复能力",
      * });
      * if (created.ok) await created.session.send({ kind: "message", inputId: "input-2", content: "继续" });
      * ```
@@ -744,6 +743,9 @@ async function assembleRuntimeComposition(
     options: RuntimeCompositionOptions,
     resources: ManagedResourceRegistry,
 ): Promise<RuntimeComposition> {
+    if ("profile" in options) {
+        throw new AgentProfileConfigurationError("<unsupported>", "<runtime>", "Agent definitions cannot be overridden at startup");
+    }
     const env = options.env ?? process.env;
     const homePaths = resolveLazyGoalHomePaths(env);
     const providerRegistry = createDefaultProviderRegistry();
@@ -915,53 +917,14 @@ async function assembleRuntimeComposition(
         ? resolve(options.dataDirectory)
         : workspaceHomePaths.workspaceDirectory;
     const goalsDirectory = join(dataDirectory, "goals");
+    const scope = options.agentScope ?? "workspace";
     const profilesDirectory = homePaths.agentProfilesDir;
-    const profilePath = join(profilesDirectory, `${DEFAULT_PROFILE_ID}.json`);
-
-    let profile: AgentProfile;
-    let profiles: AgentProfileRegistry;
-    if (options.profile !== undefined) {
-        profile = options.profile;
-        profiles = {
-            get(profileId: string): AgentProfile | undefined {
-                return profileId === profile.id ? profile : undefined;
-            },
-        };
-    } else {
-        const profileStore = new JsonFileAgentProfileStore(profilesDirectory);
-        const loadedProfiles = await profileStore.list();
-        const loadedDefault = loadedProfiles.find((candidate) => candidate.id === DEFAULT_PROFILE_ID);
-
-        if (loadedDefault !== undefined) {
-            profile = loadedDefault;
-        } else {
-            const hasHomeConfig = existsSync(homePaths.settingsFile);
-            if (!hasHomeConfig) {
-                throw new AgentProfileConfigurationError(
-                    DEFAULT_PROFILE_ID,
-                    profilePath,
-                    "Profile 文件不存在",
-                );
-            }
-
-            profile = {
-                id: DEFAULT_PROFILE_ID,
-                name: "Default Agent",
-                description: "LazyGoal 默认用户 Profile",
-                systemPrompt: "You are LazyGoal, a goal-driven, resumable agent runtime.",
-                instructions: ["Advance the goal through safe, verified actions."],
-                toolIds: [...DEFAULT_TOOL_IDS],
-            };
-        }
-
-        const registry = new Map(loadedProfiles.map((candidate) => [candidate.id, candidate] as const));
-        registry.set(profile.id, profile);
-        profiles = {
-            get(profileId: string): AgentProfile | undefined {
-                return registry.get(profileId);
-            },
-        };
-    }
+    const profilePath = join(profilesDirectory, `${DEFAULT_AGENT_ID}.json`);
+    // 固定文件仅供工作区读取兼容；其他历史 Profile 不再参与新 Goal 装配。
+    const legacyProfiles = scope === "workspace" ? new JsonFileAgentProfileStore(profilesDirectory) : undefined;
+    const legacyDefault = await legacyProfiles?.load(DEFAULT_AGENT_ID);
+    const agentDefinition = legacyDefault === undefined ? resolveAgentDefinition(scope) : freezeAgentDefinition(legacyDefault);
+    const supervisorDefinition = await legacyProfiles?.load(SUPERVISOR_PROFILE_ID);
 
     const abortController = options.abortController ?? new AbortController();
     const hostInstanceId = randomUUID();
@@ -1005,22 +968,21 @@ async function assembleRuntimeComposition(
         }));
     }
 
-    const missingToolId = profile.toolIds.find(
+    const missingToolId = agentDefinition.toolIds.find(
         (toolId) => toolRegistry.get(toolId) === undefined,
     );
 
     if (missingToolId !== undefined) {
         throw new AgentProfileConfigurationError(
-            profile.id,
-            options.profile !== undefined ? `<explicit-profile:${profile.id}>` : profilePath,
+            agentDefinition.id,
+            legacyDefault === undefined ? `<agent:${scope}>` : profilePath,
             `toolIds 引用了未注册的 Tool "${missingToolId}"`,
         );
     }
 
-    const supervisorProfile = profiles.get(SUPERVISOR_PROFILE_ID);
-    if (supervisorProfile !== undefined) {
+    if (supervisorDefinition !== undefined) {
         assertSupervisorProfile(
-            supervisorProfile,
+            supervisorDefinition,
             toolRegistry,
             join(profilesDirectory, `${SUPERVISOR_PROFILE_ID}.json`),
         );
@@ -1031,7 +993,7 @@ async function assembleRuntimeComposition(
         if (existsSync(homePaths.settingsFile)) {
             await ensureSecureConfigFile(homePaths.settingsFile);
         }
-        if (existsSync(profilePath)) {
+        if (legacyDefault !== undefined) {
             await ensureSecureConfigFile(profilePath);
         }
         await ensureWorkspaceManifest(workspaceHomePaths, workspaceIdentityRoot);
@@ -1498,7 +1460,8 @@ async function assembleRuntimeComposition(
                 resolveGoalEpochCapacity(goal);
             },
         }),
-        profiles,
+        agentDefinition,
+        ...(supervisorDefinition === undefined ? {} : { supervisorDefinition }),
         toolRegistry,
         toolPolicy,
         sandboxGrantStore,
@@ -1525,7 +1488,7 @@ async function assembleRuntimeComposition(
         committer: checkpointCommitter,
         coordinator: executionComponents.commands,
         compactContext: executionComponents.compactContext,
-        profiles,
+        agentDefinition,
         runIdGenerator,
         protocolValidator,
         trajectoryStore,
@@ -1688,8 +1651,7 @@ async function assembleRuntimeComposition(
         modelContextPolicy: modelBinding.isBound() ? modelBinding.current().modelContextPolicy : modelContextPolicy,
         trajectoryContextAssembler: modelBinding.isBound() ? modelBinding.current().trajectoryContextAssembler : trajectoryContextAssembler,
         adapter,
-        profile,
-        profiles,
+        agentDefinition,
         ...(readFileTool === undefined ? {} : { readFileTool }),
         toolRegistry,
         toolPolicy,

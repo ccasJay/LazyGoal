@@ -5,7 +5,9 @@ import base64
 import json
 import os
 from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from socket import gaierror
+from ssl import SSLCertVerificationError
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -21,6 +23,8 @@ GO = "https://opencode.ai/inference/go/openai/v1/chat/completions"
 MAX_OUTPUT = 4096
 MAX_REQUEST = 512 * 1024
 MAX_TOTAL = 4 * 1024 * 1024
+TERMINALS = frozenset({"stop", "tool_calls", "length", "content_filter", "function_call"})
+MAX_STREAM_BYTES = 2 * 1024 * 1024
 FIELDS = {"model", "messages", "stream", "stream_options", "max_tokens",
           "tools", "tool_choice", "parallel_tool_calls"}
 
@@ -91,8 +95,59 @@ def resolve_upstream(spec: Experiment) -> Upstream:
         raise LazyGoalEnvironmentError("Invalid model connection in settings.json") from None
 
 
+class ModelRouteError(LazyGoalEnvironmentError):
+    """Only fixed route codes cross from the host to trial diagnostics."""
+
+
+@dataclass
+class _Attempt:
+    requestIndex: int
+    httpStatus: int | None = None
+    upstreamFrames: int = 0
+    upstreamComplete: bool = False
+    modelConfirmed: bool = False
+    usageReported: bool = False
+    terminals: list[str] = field(default_factory=list)
+    omittedTerminals: int = 0
+    gate: str = "not_checked"
+    pipeFrames: int = 0
+    delivery: str = "not_written"
+    error: str | None = None
+
+    def observe(self, event, model):
+        self.upstreamFrames += 1
+        self.modelConfirmed |= event.get("model") == model
+        usage = event.get("usage")
+        self.usageReported |= isinstance(usage, dict) and all(
+            type(usage.get(key)) is int and usage[key] >= 0 for key in ("prompt_tokens", "completion_tokens"))
+        choices = event.get("choices")
+        if isinstance(choices, list):
+            for choice in choices:
+                stop = choice.get("finish_reason") if isinstance(choice, dict) else None
+                if stop is None:
+                    continue
+                if len(self.terminals) == 24:
+                    self.omittedTerminals += 1
+                else:
+                    self.terminals.append(stop if isinstance(stop, str) and stop in TERMINALS else "unsupported")
+
+
+def connection_failure(error):
+    cause = error
+    for _ in range(8):
+        if cause is None:
+            break
+        if isinstance(cause, SSLCertVerificationError):
+            return "UPSTREAM_TLS_VERIFICATION_FAILED"
+        if isinstance(cause, gaierror):
+            return "UPSTREAM_DNS_FAILED"
+        cause = cause.__cause__
+    return "UPSTREAM_CONNECTION_FAILED"
+
+
 class Gateway:
-    def __init__(self, model: str, budget: int, upstream: Upstream | None = None, max_output: int = MAX_OUTPUT):
+    def __init__(self, model: str, budget: int, upstream: Upstream | None = None, max_output: int = MAX_OUTPUT,
+                 *, guard=None):
         if model in (OFFLINE, CANCEL):
             require(upstream is None, "Offline probes cannot use a model credential")
         else:
@@ -104,6 +159,11 @@ class Gateway:
         self.limit = min(budget, 24)
         self.requests = 0
         self.bytes = 0
+        self.guard = guard
+        self.attempts = []
+
+    def evidence(self):
+        return [asdict(row) for row in self.attempts]
 
     def validate(self, line: bytes) -> dict:
         self.requests += 1
@@ -121,77 +181,193 @@ class Gateway:
         return body
 
     async def respond(self, line, send):
-        body = self.validate(line)
-        if self.upstream is None:
-            payload = offline_response(self.model, self.requests, body)
-            await send(status=200, data=base64.b64encode(payload).decode(), end=True)
-            return
-        # 请求体只提供模型输入，不提供上游地址、授权和传输选项。
+        row = _Attempt(self.requests + 1)
+        self.attempts.append(row)
+        try:
+            try:
+                body = self.validate(line)
+            except (LazyGoalEnvironmentError, ValueError):
+                code = "REQUEST_BUDGET_EXHAUSTED" if (
+                    self.requests > self.limit or len(line) > MAX_REQUEST or self.bytes > MAX_TOTAL
+                ) else "REQUEST_REJECTED"
+                raise ModelRouteError(code) from None
+            if self.guard is not None:
+                row.gate = self.guard.check_request(body)
+                if row.gate != "allowed":
+                    self.limit = self.requests
+                    await send(status=422, end=True)
+                    return
+            if self.upstream is None:
+                payload = offline_response(self.model, self.requests, body)
+                row.httpStatus = 200
+                row.upstreamComplete = True
+                await send(status=200, data=base64.b64encode(payload).decode(), end=True)
+                return
+            await self._request(body, send, row)
+        except ModelRouteError as error:
+            self.limit = self.requests
+            row.error = str(error)
+            raise
+        except httpx.TimeoutException:
+            self.limit = self.requests
+            row.error = "UPSTREAM_TIMEOUT"
+            raise ModelRouteError(row.error) from None
+        except httpx.RequestError as error:
+            self.limit = self.requests
+            row.error = connection_failure(error)
+            raise ModelRouteError(row.error) from None
+        except asyncio.CancelledError:
+            self.limit = self.requests
+            raise
+        except Exception:
+            self.limit = self.requests
+            row.error = "MODEL_ROUTE_FAILED"
+            raise ModelRouteError(row.error) from None
+
+    async def _request(self, body, send, row):
+        # 题目只能提供模型输入；上游地址、认证与传输设置由宿主独立控制。
         if self.upstream.effort:
             body["reasoning_effort"] = self.upstream.effort
         headers = {"Authorization": f"Bearer {self.upstream.key}", "User-Agent": "LazyGoal"}
         if self.upstream.provider == "opencode-go":
             headers["x-opencode-session"] = self.session
-        try:
-            async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=60) as client:
-                async with client.stream("POST", self.upstream.url, json=body, headers=headers) as response:
-                    if response.status_code != 200:
-                        self.limit = self.requests
-                        await send(status=response.status_code, end=True)
-                        return
-                    require("text/event-stream" in response.headers.get("content-type", ""), "Expected SSE")
+        async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=60) as client:
+            async with client.stream("POST", self.upstream.url, json=body, headers=headers) as response:
+                row.httpStatus = response.status_code
+                if response.status_code != 200:
+                    self.limit = self.requests
+                    row.error = "UPSTREAM_HTTP_REJECTED"
+                    await send(status=response.status_code, end=True)
+                    return
+                if "text/event-stream" not in response.headers.get("content-type", ""):
+                    raise ModelRouteError("UPSTREAM_NOT_SSE")
+                # 只有读探针需要先完整核验工具请求；正式题仍逐帧转发。
+                guarded = self.guard is not None
+                packets = []
+                if not guarded:
                     await send(status=200)
-                    size = 0
-                    model_confirmed = False
-                    async for chunk in response.aiter_lines():
-                        size += len(chunk)
-                        require(size <= 2 * 1024 * 1024, "Model response too large")
-                        if not chunk.startswith("data:"):
-                            continue
-                        data = chunk[5:].strip()
-                        if data == "[DONE]":
-                            require(model_confirmed, "Missing upstream model identity")
-                            await send(data=base64.b64encode(b"data: [DONE]\n\n").decode(), end=True)
-                            return
+                size = 0
+                async for chunk in response.aiter_lines():
+                    size += len(chunk.encode())
+                    if size > MAX_STREAM_BYTES:
+                        raise ModelRouteError("UPSTREAM_STREAM_TOO_LARGE")
+                    if not chunk.startswith("data:"):
+                        continue
+                    data = chunk[5:].strip()
+                    if data == "[DONE]":
+                        if not row.modelConfirmed:
+                            raise ModelRouteError("UPSTREAM_MODEL_UNCONFIRMED")
+                        row.upstreamComplete = True
+                        if guarded:
+                            row.gate = self.guard.check_response(event for _, event in packets)
+                            if row.gate != "allowed":
+                                self.limit = self.requests
+                                # 确定性探针拒绝，不把工具请求送给 CLI，也不伪装成可重试的断连。
+                                await send(status=422, end=True)
+                                return
+                            await send(status=200)
+                            for packet, _ in packets:
+                                await send(data=packet)
+                        await send(data=base64.b64encode(b"data: [DONE]\n\n").decode(), end=True)
+                        return
+                    try:
                         event = json.loads(data)
-                        require(event.get("model", self.model) == self.model and "error" not in event, "Unexpected upstream response")
-                        model_confirmed |= event.get("model") == self.model
-                        await send(data=base64.b64encode((chunk + "\n\n").encode()).decode())
-                    raise LazyGoalEnvironmentError("Incomplete model stream")
-        except BaseException:
-            self.limit = self.requests
-            raise
+                    except ValueError:
+                        raise ModelRouteError("UPSTREAM_EVENT_INVALID") from None
+                    if not isinstance(event, dict) or "error" in event:
+                        raise ModelRouteError("UPSTREAM_EVENT_INVALID")
+                    if event.get("model", self.model) != self.model:
+                        raise ModelRouteError("UPSTREAM_MODEL_MISMATCH")
+                    row.observe(event, self.model)
+                    packet = base64.b64encode((chunk + "\n\n").encode()).decode()
+                    if guarded:
+                        packets.append((packet, event))
+                    else:
+                        await send(data=packet)
+                raise ModelRouteError("UPSTREAM_STREAM_INCOMPLETE")
+
+
+async def _read_relay(proc):
+    try:
+        value = json.loads(await proc.stdout.readline())
+    except (ValueError, OSError):
+        raise ModelRouteError("RELAY_PROTOCOL_FAILED") from None
+    if not isinstance(value, dict):
+        raise ModelRouteError("RELAY_PROTOCOL_FAILED")
+    return value
 
 
 @asynccontextmanager
 async def relay(command: list[str], gateway: Gateway, timeout_ms: int):
     proc = await asyncio.create_subprocess_exec(
         *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL, limit=MAX_REQUEST)
+        stderr=asyncio.subprocess.DEVNULL, limit=MAX_REQUEST + 128)
+
+    receipt_pending = asyncio.Event()
+    receipt_pending.set()
 
     async def send(**reply):
-        proc.stdin.write(json.dumps(reply).encode() + b"\n")
-        await proc.stdin.drain()
+        if reply.get("end"):
+            receipt_pending.clear()
+        row = gateway.attempts[-1]
+        try:
+            proc.stdin.write(json.dumps(reply).encode() + b"\n")
+            await proc.stdin.drain()
+            row.pipeFrames += 1
+        except (OSError, RuntimeError):
+            receipt_pending.set()
+            row.delivery = "RELAY_PIPE_WRITE_FAILED"
+            raise ModelRouteError(row.delivery) from None
 
     async def forward():
         try:
             async with asyncio.timeout(timeout_ms / 1000 + 15):
-                while line := await proc.stdout.readline():
-                    await gateway.respond(line, send)
+                while True:
+                    packet = await _read_relay(proc)
+                    request_index = gateway.requests + 1
+                    if (set(packet) != {"requestIndex", "body"} or type(packet["requestIndex"]) is not int
+                            or packet["requestIndex"] != request_index):
+                        raise ModelRouteError("RELAY_PROTOCOL_FAILED")
+                    body = json.dumps(packet["body"], ensure_ascii=False, separators=(",", ":"))
+                    await gateway.respond(body.encode("utf-8", "backslashreplace"), send)
+                    row = gateway.attempts[-1]
+                    try:
+                        receipt = await _read_relay(proc)
+                        if (set(receipt) != {"requestIndex", "delivery"} or type(receipt["requestIndex"]) is not int
+                                or receipt["requestIndex"] != request_index
+                                or receipt["delivery"] not in ("written", "client_closed", "RELAY_HTTP_WRITE_FAILED")):
+                            raise ModelRouteError("RELAY_RECEIPT_INVALID")
+                        row.delivery = receipt["delivery"]
+                    except ModelRouteError:
+                        row.delivery = "RELAY_RECEIPT_INVALID"
+                        raise ModelRouteError(row.delivery) from None
+                    finally:
+                        receipt_pending.set()
         except asyncio.CancelledError:
+            raise
+        except TimeoutError:
+            proc.stdin.close()
+            raise ModelRouteError("RELAY_TIMEOUT") from None
+        except ModelRouteError:
+            proc.stdin.close()
             raise
         except Exception:
             proc.stdin.close()
-            raise LazyGoalEnvironmentError("Restricted model connection failed") from None
+            raise ModelRouteError("RELAY_FAILED") from None
 
     worker = None
     try:
-        port = json.loads(await asyncio.wait_for(proc.stdout.readline(), 8))["port"]
+        port = (await asyncio.wait_for(_read_relay(proc), 8)).get("port")
         require(type(port) is int and 0 < port < 65536, "Invalid local relay")
         worker = asyncio.create_task(forward())
         yield port
     finally:
         if worker:
+            if not receipt_pending.is_set():
+                try:
+                    await asyncio.wait_for(receipt_pending.wait(), 1)
+                except TimeoutError:
+                    gateway.attempts[-1].delivery = "RELAY_RECEIPT_MISSING"
             worker.cancel()
         proc.stdin.close()
         try:
@@ -199,7 +375,7 @@ async def relay(command: list[str], gateway: Gateway, timeout_ms: int):
         except TimeoutError:
             proc.kill()
             await proc.wait()
-            raise LazyGoalEnvironmentError("Model relay did not close") from None
+            raise ModelRouteError("RELAY_SHUTDOWN_TIMEOUT") from None
         if worker:
             with suppress(asyncio.CancelledError):
                 await worker

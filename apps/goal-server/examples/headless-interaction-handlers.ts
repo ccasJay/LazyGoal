@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 import type { LLMAdapter, LLMRequest, LLMResponse } from "../../../packages/llm-core/src/index";
 import { toolResponseFixture } from "../../../packages/agent/test/tool-response-fixture";
-import { InMemoryToolRegistry } from "../../../packages/tool-core/src/index";
 import type { AgentProfile } from "../../../packages/runtime/src/index";
 import { createRuntimeComposition } from "../src/runtime/index";
 
@@ -17,13 +16,6 @@ import { createRuntimeComposition } from "../src/runtime/index";
  * Provider、不写入用户 Home。两次问答分别由宿主处理函数和「真人」显式提交回答，
  * 说明两条路径都经过同一 Runtime 受理与提交边界。
  */
-
-const profile: AgentProfile = {
-    id: "headless-interaction-example",
-    systemPrompt: "Use the deterministic interaction example flow.",
-    instructions: [],
-    toolIds: [],
-};
 
 /** 每次决定都提出一张小问卷；示例只演示宿主与真人的两条决定路径。 */
 class DeterministicAdapter implements LLMAdapter {
@@ -58,8 +50,7 @@ const root = await createRuntimeComposition({
     dataDirectory,
     env: { LAZYGOAL_HOME: home } as NodeJS.ProcessEnv,
     adapter,
-    profile,
-    toolRegistry: new InMemoryToolRegistry([]),
+    agentScope: "headless",
 });
 
 try {
@@ -68,7 +59,6 @@ try {
         goalId,
         inputId: "example-input-1",
         content: "示例：先程序化回答，再交给我自己回答",
-        profileId: profile.id,
     });
     if (!created.ok) throw new Error(`create failed: ${created.error.message}`);
     // 等待第一个问卷提交完成；此时等待属于本实例的历史请求。

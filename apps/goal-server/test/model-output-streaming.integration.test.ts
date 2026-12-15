@@ -1,3 +1,4 @@
+import { createRuntimeCompositionWithAgentFixture as createRuntimeComposition } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -12,7 +13,7 @@ import { createToolRegistration, InMemoryToolRegistry, type Tool } from "../../.
 import type { JsonValue } from "../../../packages/contracts/src/index";
 import { createTestBinding, objectInputSchema } from "../../../packages/tool-core/test/binding-fixtures";
 import type { AgentProfile } from "../../../packages/runtime/src/index";
-import { createRuntimeComposition } from "../src/runtime/index";
+
 import { createTestToolRegistration } from "../../../packages/tool-core/test/helpers";
 
 const profile: AgentProfile = {
@@ -160,7 +161,7 @@ test("经正式无界面装配的真实 Chat Completions 流：屏障前无工�
 
     const goalId = "goal-streaming-composition";
     try {
-        const launching = runtime.commands.launch({ goalId, intent: "用真实流完成一次取证任务", profileId: profile.id });
+        const launching = runtime.commands.launch({ goalId, intent: "用真实流完成一次取证任务" });
         await Promise.race([
             firstToolBlockSeen,
             new Promise((_resolve, reject) => setTimeout(() => reject(new Error("Fixture never received the tool block")), 20_000)),
@@ -323,7 +324,7 @@ test("OpenAI-compatible Goal 重启后按共享块续接已结算工具交换", 
     const goalId = "goal-openai-shared-block-restart";
     try {
         first = await createRuntimeComposition(runtimeOptions());
-        const launched = await first.commands.launch({ goalId, intent: "Use the tool once, then wait for recovery", profileId: profile.id });
+        const launched = await first.commands.launch({ goalId, intent: "Use the tool once, then wait for recovery" });
         if (!launched.ok) assert.fail(`${launched.error.code}: ${launched.error.message}`);
         assert.equal(launched.kind, "waiting");
         assert.equal(launched.goal.state.run.status, "waiting");
@@ -408,7 +409,7 @@ test("宿主生成的确定性流式 Adapter 可注入同一装配并保持单�
         toolRegistry: new InMemoryToolRegistry([createTestToolRegistration(bashTool(command => { executed.push(command); }))]),
     });
     try {
-        const launched = await runtime.commands.launch({ goalId: "goal-host-stream", intent: "等待确认", profileId: profile.id });
+        const launched = await runtime.commands.launch({ goalId: "goal-host-stream", intent: "等待确认" });
         if (!launched.ok) assert.fail(`${launched.error.code}: ${launched.error.message}`);
         assert.equal(launched.kind, "waiting");
         assert.ok(calls >= 1);

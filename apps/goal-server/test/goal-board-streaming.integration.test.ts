@@ -1,3 +1,4 @@
+import { createRuntimeCompositionWithAgentFixture as createRuntimeComposition } from "./profile-fixture";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +14,7 @@ import {
     readBrowserGoalActivity,
     readBrowserGoalSessionState,
 } from "../../../packages/browser/src/index";
-import { createRuntimeComposition, type RuntimeComposition } from "../src/runtime/index";
+import { type RuntimeComposition } from "../src/runtime/index";
 import { createTestToolRegistration } from "../../../packages/tool-core/test/helpers";
 
 const fixtureInput = objectInputSchema({ value: { type: "string" } });
@@ -115,7 +116,6 @@ test("正式装配贯通工具活动与正式答复，并给出稳定位置与�
             goalId,
             inputId: "input-board-streaming-1",
             content: "Streaming flow: run one controlled tool and answer",
-            profileId: profile.id,
         });
         assert.equal(created.ok, true, JSON.stringify(created));
 

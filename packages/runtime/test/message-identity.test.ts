@@ -18,7 +18,6 @@ import {
     goalMessageSourceKey,
     type AgentDecision,
     type AgentProfile,
-    type AgentProfileRegistry,
     type Goal,
     type StepExecutor,
 } from "../src/index";
@@ -30,12 +29,6 @@ const profile: AgentProfile = {
     systemPrompt: "Test",
     instructions: ["Test"],
     toolIds: [],
-};
-
-const profiles: AgentProfileRegistry = {
-    get(profileId: string): AgentProfile | undefined {
-        return profileId === profile.id ? profile : undefined;
-    },
 };
 
 function createBaseGoal(id: string, runId: string): Goal {
@@ -87,7 +80,7 @@ function createRuntimeHarness(
         store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: () => "run-identity",
         onBackgroundFailure: (_goalId, error) => { failures.push(error); },
     });
@@ -210,7 +203,7 @@ test("保存成功后抛错时，文件重建不重复消息也不改写正文",
             store: failingStore,
             committer,
             coordinator,
-            profiles,
+            agentDefinition: profile,
             runIdGenerator: () => "run-save-then-throw",
             onBackgroundFailure: () => undefined,
         });
@@ -219,7 +212,6 @@ test("保存成功后抛错时，文件重建不重复消息也不改写正文",
             goalId: "goal-save-then-throw",
             inputId: "input-first",
             content: "首条输入",
-            profileId: profile.id,
         });
         assert.equal(created.ok, true);
         await sessions.waitForIdle();
@@ -250,7 +242,6 @@ test("未应用的队列项不产生伪消息，受理输入只留在账本与�
         goalId: "goal-queue",
         inputId: "input-first",
         content: "首条输入",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
 
@@ -280,7 +271,6 @@ test("等待通知标记为 notice 且保留 Runtime 来源", async () => {
         goalId: "goal-wait",
         inputId: "input-first",
         content: "首条输入",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     await harness.sessions.waitForIdle();
@@ -309,7 +299,6 @@ test("完成答复标记为 answer 且来源指向被接受的完成候选", asy
         goalId: "goal-answer",
         inputId: "input-first",
         content: "首条输入",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     await harness.sessions.waitForIdle();
@@ -377,7 +366,7 @@ test("保存前失败不会留下半条消息", async () => {
         store: failingStore,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: () => "run-pre-save",
         onBackgroundFailure: () => undefined,
     });
@@ -386,7 +375,6 @@ test("保存前失败不会留下半条消息", async () => {
         goalId: "goal-pre-save",
         inputId: "input-first",
         content: "首条输入",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true, created.ok ? "" : JSON.stringify(created));
     await sessions.waitForIdle();

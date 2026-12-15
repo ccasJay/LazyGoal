@@ -182,7 +182,6 @@ test("端到端非法 wire 响应拒绝调用 Tool 且不产生执行副作用",
             goalId: "goal-invalid-wire",
             inputId: "input-invalid-wire-1",
             content: "Test invalid wire response handling",
-            profileId: "default",
             modelSelection: root.defaultModelSelection,
         });
 

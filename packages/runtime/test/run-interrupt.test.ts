@@ -10,7 +10,6 @@ import {
     TrajectoryCheckpointCommitter,
     transition,
     type AgentProfile,
-    type AgentProfileRegistry,
     type StepExecutor,
 } from "../src/index";
 import { ExecutionAbortedError } from "../../execution-control/src/index";
@@ -400,14 +399,11 @@ function createInterruptSessions(input: {
         checkpointCommitter: committer,
         runIdGenerator: () => `run-interrupt-session-${calls + 1}`,
     });
-    const profiles: AgentProfileRegistry = {
-        get: (profileId) => profileId === profile.id ? profile : undefined,
-    };
     const sessions = new SessionManager({
         store: input.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: () => `run-interrupt-session-${calls + 1}`,
     });
     return { sessions, calls: () => calls };
@@ -497,7 +493,6 @@ test("session Interrupt persists the receipt and queue pause in one commit and s
         goalId: "goal-session-interrupt",
         inputId: "input-first",
         content: "需要取消的任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;

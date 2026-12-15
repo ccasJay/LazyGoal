@@ -79,7 +79,7 @@ test("组合根的 HTTP 指标只计入重试中的成功调用，重建后不�
             dataDirectory,
             env: { LAZYGOAL_HOME: join(workspace, "lazygoal-home") },
             adapter,
-            profile,
+            agentScope: "headless",
             goalIdGenerator: () => "goal-metrics-integration",
             runIdGenerator: () => "run-metrics-integration",
         });
@@ -88,7 +88,6 @@ test("组合根的 HTTP 指标只计入重试中的成功调用，重建后不�
         execution = firstRoot.launcher.launch({
             goalId: "goal-metrics-integration",
             intent: "Complete one model step",
-            profileId: profile.id,
         }).then(() => undefined);
         await adapter.entered.promise;
 
@@ -155,7 +154,7 @@ test("组合根的 HTTP 指标只计入重试中的成功调用，重建后不�
             dataDirectory,
             env: { LAZYGOAL_HOME: join(workspace, "lazygoal-home") },
             adapter,
-            profile,
+            agentScope: "headless",
         });
         const restoredAddress = await secondRoot.httpService.start(0);
         const restoredResponse = await fetch(

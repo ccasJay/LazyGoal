@@ -9,7 +9,6 @@ import {
     SessionManagerCloseError,
     TrajectoryCheckpointCommitter,
     type AgentProfile,
-    type AgentProfileRegistry,
     type GoalStore,
     type SessionInput,
     type StepExecutionInput,
@@ -23,10 +22,6 @@ const profile: AgentProfile = {
     systemPrompt: "Test",
     instructions: ["Test"],
     toolIds: [],
-};
-
-const profiles: AgentProfileRegistry = {
-    get: (profileId) => profileId === profile.id ? profile : undefined,
 };
 
 function deferred() {
@@ -78,7 +73,7 @@ function createHarness(options: {
         store: options.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: nextRunId,
     });
     return { sessions, calls: () => calls };
@@ -159,7 +154,6 @@ test("consume waits only for durable admission and keeps reading while the Run i
         goalId: "goal-consume",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -208,7 +202,6 @@ test("business rejections keep consuming while infrastructure failures stop the 
         goalId: "goal-reject",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -264,7 +257,6 @@ test("EOF, source exceptions and stopped consumption only end that source", asyn
         goalId: "goal-eof",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -307,7 +299,6 @@ test("two sources and two subscriptions stay independent and a detached handle s
         goalId: "goal-multi",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -373,7 +364,6 @@ test("query returns the real outcome for each Run state and releases its own res
         goalId: "goal-query-completed",
         inputId: "input-1",
         content: "完成任务",
-        profileId: profile.id,
     });
     assert.equal(completed.ok, true);
     if (!completed.ok) return;
@@ -386,7 +376,6 @@ test("query returns the real outcome for each Run state and releases its own res
         goalId: "goal-query-failed",
         inputId: "input-1",
         content: "失败任务",
-        profileId: profile.id,
     });
     assert.equal(failed.ok, true);
     assert.equal(failed.ok && failed.outcome, "failed");
@@ -395,7 +384,6 @@ test("query returns the real outcome for each Run state and releases its own res
         goalId: "goal-query-waiting",
         inputId: "input-1",
         content: "等待任务",
-        profileId: profile.id,
     });
     assert.equal(waiting.ok, true);
     if (!waiting.ok) return;
@@ -412,7 +400,6 @@ test("query returns the real outcome for each Run state and releases its own res
         goalId: "goal-query-waiting",
         inputId: "input-1",
         content: "不同载荷",
-        profileId: profile.id,
     });
     assert.equal(conflict.ok, false);
     assert.equal(conflict.ok === false && conflict.error.code, "INPUT_CONFLICT");
@@ -435,7 +422,6 @@ test("bounded close reports unsettled work instead of claiming a safe shutdown",
         goalId: "goal-close",
         inputId: "input-first",
         content: "长时间任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;

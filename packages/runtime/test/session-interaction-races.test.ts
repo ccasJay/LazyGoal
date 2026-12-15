@@ -16,7 +16,6 @@ import {
     TrajectoryCheckpointCommitter,
     type AgentDecision,
     type AgentProfile,
-    type AgentProfileRegistry,
     type Goal,
     type StepExecutionInput,
     type StepExecutor,
@@ -48,14 +47,6 @@ const repairProfile: AgentProfile = {
     systemPrompt: "Test",
     instructions: ["Test"],
     toolIds: ["write_probe", "inspect_probe"],
-};
-
-const profiles: AgentProfileRegistry = {
-    get(profileId: string): AgentProfile | undefined {
-        return profileId === profile.id ? profile
-            : profileId === toolProfile.id ? toolProfile
-                : profileId === repairProfile.id ? repairProfile : undefined;
-    },
 };
 
 function deferred() {
@@ -132,7 +123,7 @@ function createHarness(options: {
         store: options.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: nextRunId,
         onBackgroundFailure: () => undefined,
     });
@@ -179,7 +170,6 @@ test("问答等待：Interrupt 先受理后迟到回答与整体回复均失效"
         goalId,
         inputId: "input-first",
         content: "需要问答的任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     await harness.sessions.waitForIdle();
@@ -313,7 +303,7 @@ test("工具审批等待：Interrupt 先受理后迟到批准不执行工具", a
         store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: () => "run-races-action-next",
     });
     for (const response of [
@@ -350,7 +340,6 @@ test("回答先受理：Interrupt 仍按最新 Run 状态生效且不回滚已�
         goalId,
         inputId: "input-first",
         content: "先回答再停止",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     await harness.sessions.waitForIdle();
@@ -500,7 +489,6 @@ test("读取、解除句柄与普通消息不会产生用户 Interrupt 事实", 
         goalId,
         inputId: "input-first",
         content: "只读操作不应停止任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     await harness.sessions.waitForIdle();

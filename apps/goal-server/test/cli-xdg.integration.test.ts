@@ -37,8 +37,8 @@ test("全新空白工作区凭借 LazyGoal Home 配置成功完成 CompositionRo
         });
 
         try {
-            assert.equal(root.profile.id, "default");
-            assert.ok(root.profile.toolIds.includes("read_file"));
+            assert.equal(root.agentDefinition.id, "default");
+            assert.ok(root.agentDefinition.toolIds.includes("read_file"));
             assert.equal(root.defaultModelSelection, undefined, "legacy GEPA selection is not a boot model");
             const config = root.resolveConnectionSelection({ family: "openai", name: "main", modelId: "gpt-4o" });
             assert.equal(config.provider, "main");

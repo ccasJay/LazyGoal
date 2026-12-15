@@ -218,18 +218,16 @@ export function createBrowserGoalSessionPort(
                 goalId: command.goalId,
                 inputId: command.inputId,
                 content: command.intent,
-                profileId: dependencies.profileId,
                 modelSelection: resolved.selection,
             });
             if (!created.ok) {
                 const code = created.error.code;
                 return {
                     ok: false,
-                    error: code === "PROFILE_NOT_FOUND" ? "profile_not_found"
-                        : code === "INVALID_INPUT" ? "invalid_goal_input"
-                            : code === "GOAL_UNREADABLE" ? "goal_unreadable"
-                                : code === "INPUT_CONFLICT" ? "goal_id_conflict"
-                                    : code === "BUSY" ? "goal_busy" : "create_failed",
+                    error: code === "INVALID_INPUT" ? "invalid_goal_input"
+                        : code === "GOAL_UNREADABLE" ? "goal_unreadable"
+                            : code === "INPUT_CONFLICT" ? "goal_id_conflict"
+                                : code === "BUSY" ? "goal_busy" : "create_failed",
                 };
             }
             const runId = created.receipt.appliedRunId
@@ -345,7 +343,6 @@ export function createBrowserGoalSessionPort(
  * ```ts
  * const dependencies: BrowserGoalSessionPortDependencies = {
  *     sessions: root.sessions,
- *     profileId: "default",
  *     resolveModelSelection: async () => ({ ok: true, selection: root.defaultModelSelection }),
  * };
  * ```
@@ -362,8 +359,6 @@ export interface BrowserGoalSessionPortDependencies {
         | "readSessionMessages"
         | "readSessionMessageBody"
     >;
-    /** 创建新 Goal 时使用的 Profile 身份。 */
-    readonly profileId: string;
     /**
      * 读取同一提交边界的同一提交的控制快照。
      *

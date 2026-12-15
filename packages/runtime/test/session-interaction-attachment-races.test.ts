@@ -9,7 +9,6 @@ import {
     TrajectoryCheckpointCommitter,
     type AgentDecision,
     type AgentProfile,
-    type AgentProfileRegistry,
     type Goal,
     type GoalStore,
     type StepExecutionInput,
@@ -23,10 +22,6 @@ const profile: AgentProfile = {
     systemPrompt: "Test",
     instructions: ["Test"],
     toolIds: [],
-};
-
-const profiles: AgentProfileRegistry = {
-    get: (profileId) => profileId === profile.id ? profile : undefined,
 };
 
 function deferred() {
@@ -161,7 +156,7 @@ function createHarness(options: {
         store: options.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: nextRunId,
         setInterval: options.clock.setIntervalFn,
         clearInterval: options.clock.clearIntervalFn,
@@ -196,7 +191,6 @@ test("基线建立前不投递历史等待，初始化期间的显式解锁只�
         goalId: "goal-baseline-race",
         inputId: "input-first",
         content: "基线竞态",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -263,7 +257,6 @@ test("基线读取失败不被当成空历史，显式解锁仍只投递一次",
         goalId: "goal-baseline-failure",
         inputId: "input-first",
         content: "读取失败基线",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -327,7 +320,6 @@ test("派发读取在途时解除连接，读取完成后不再启动宿主函�
         goalId: "goal-dispatch-detach",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -377,7 +369,6 @@ test("已启动的宿主函数在解除连接时收到中止信号，迟到结�
         goalId: "goal-handler-abort",
         inputId: "input-first",
         content: "首个任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;

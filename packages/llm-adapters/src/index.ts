@@ -79,3 +79,4 @@ export {
 } from "./protocols";
 
 export { readStaticCatalogModels } from "./static-catalog";
+export { classifyModelAdapterFailure } from "./diagnostic-code";

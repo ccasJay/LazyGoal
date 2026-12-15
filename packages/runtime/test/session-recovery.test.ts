@@ -11,7 +11,6 @@ import {
     TrajectoryCheckpointCommitter,
     type AgentDecision,
     type AgentProfile,
-    type AgentProfileRegistry,
     type Goal,
     type GoalModelSelection,
     type StepExecutionInput,
@@ -28,12 +27,6 @@ const profile: AgentProfile = {
     systemPrompt: "Test",
     instructions: ["Test"],
     toolIds: [],
-};
-
-const profiles: AgentProfileRegistry = {
-    get(profileId: string): AgentProfile | undefined {
-        return profileId === profile.id ? profile : undefined;
-    },
 };
 
 function deferred() {
@@ -101,7 +94,7 @@ function createHarness(options: {
         store: options.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: nextRunId,
         onBackgroundFailure: (_goalId, error) => { failures.push(error); },
         alignModelBinding: (selection) => {
@@ -202,7 +195,6 @@ test("a persisted ask_user wait survives a rebuild and only a matching response 
         goalId: "goal-ask-user",
         inputId: "input-first",
         content: "需要问答的任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -342,7 +334,6 @@ test("explicit resume matches the latest Run and commit revision and never lifts
         goalId: "goal-resume",
         inputId: "input-first",
         content: "恢复任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -421,7 +412,6 @@ test("a rebuilt instance requires an explicit matching resume before running aga
         goalId: "goal-explicit-resume",
         inputId: "input-first",
         content: "重启前未完成",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -498,7 +488,6 @@ test("each Goal aligns the model binding to its own latest selection before runn
         goalId: "goal-binding-first",
         inputId: "input-first",
         content: "第一个 Goal",
-        profileId: profile.id,
         modelSelection: firstSelection,
     });
     assert.equal(createdFirst.ok, true);
@@ -507,7 +496,6 @@ test("each Goal aligns the model binding to its own latest selection before runn
         goalId: "goal-binding-second",
         inputId: "input-second",
         content: "第二个 Goal",
-        profileId: profile.id,
         modelSelection: secondSelection,
     });
     assert.equal(createdSecond.ok, true);

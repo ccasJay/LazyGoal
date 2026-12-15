@@ -12,9 +12,9 @@ Runtime 是控制平面：拥有 Goal/Run/Step 状态、GoalPlan、统一推进�
 | 组件 | 负责 | 不负责 |
 | --- | --- | --- |
 | [Domain](../src/domain.ts) | Goal definition/state、GoalPlan、Action/Observation 和交互等待契约 | I/O 和模型调用 |
-| [Launcher](../src/launcher.ts) | 校验输入与协议、冻结 Profile、创建并保存 Goal、启动 Coordinator | 恢复已有 Goal |
+| [Launcher](../src/launcher.ts) | 校验输入与协议、冻结已装配的 Agent 定义、创建并保存 Goal、启动 Coordinator | 恢复已有 Goal |
 
-`GoalCoordinator.promoteSupervisor` 与 `releaseSupervisor` 只在已提交的 Run 边界改写 `definition`：提升把 `profile` 与 `triggerContext.authorization.toolIds` 一起替换并写入 `definition.supervisor`，卸任恢复提升前的 Profile 并删除绑定。`definition` 因此不再是全域不可变的输入，而是「可在 Run 边界整体替换」的定义。Launcher 拒绝以 `supervisor` Profile 新建 Goal，该 Profile 只能由提升写入。两条命令各写一条 `supervisor_promoted` / `supervisor_released` 轨迹事实，Run 终态不清除绑定。
+`GoalCoordinator.promoteSupervisor` 与 `releaseSupervisor` 只在已提交的 Run 边界改写 `definition`：提升切换 `profile` 并写入 `definition.supervisor`，卸任恢复提升前的 Profile 并删除绑定。提升不会加入原 Profile 不具有的候选工具；两种角色仍受快照已有的 `triggerContext.authorization` 限制。角色切换不替换该授权。Launcher 只接受宿主已装配的一份新 Goal 定义，不解析 Profile ID，也不接受旧选择。Supervisor 角色由宿主预先绑定，只能通过显式提升写入。两条命令各写一条 `supervisor_promoted` / `supervisor_released` 轨迹事实，Run 终态不清除绑定。
 | [GoalCoordinator](../src/goal-coordinator.ts) | 统一推进、以最新 Snapshot 提交 waiting resume、越界审批与边界豁免撤销、权限档位读写、completed continue、委派 Scheduler | 直接执行 Tool，或在 Goal mutation Gate 内等待 Run 完成 |
 | [Runner](../src/runner.ts) | 保持 RunScheduler 调度入口并委派执行器 | Goal 状态推进和恢复读取实现 |
 | [RunExecutor](../src/runner.ts) | 持有单次活动执行的最新已提交 Goal，负责模型决策、工作区权限边界判定、Action/Observation、PTC、Evidence 和 Run 转换；失败终态与队列暂停在同一 Snapshot 提交 | 供应商协议和 UI |
@@ -98,7 +98,7 @@ Runner 将调度契约委派给 RunExecutor；RunExecutor 按当前 Run 的已�
 - Action 审批可由 Tool Policy 的 `require_approval` 或工作区权限档位的越界判定产生；Tool Policy 先于沙箱边界放行与既有豁免生效，档位 `deny` 优先。Tool Policy 审批记为 `tool`，越界审批记为 `sandbox`。审批可获准一次、当前 Goal 或当前 workspace；持续授权只有 Sandbox Grant：`{ toolId, inputDigest, scope, version: 1 }` 绑定规范化输入摘要与沙箱能力范围，不再硬编码仅限 bash。持续授权始终在 Profile、输入、Tool Policy 与档位判定之后查询；Tool Grant 账本保留读写入口但不再参与授权判定。
 - Runner 将当前尝试的[文件写入引用](../../tool-core/src/types.ts)与注册项的只读分类附在 `tool_finished` 事件上。引用和分类不进入 Observation、事件 payload、模型历史或检索正文。审阅时必须在同一 Goal、Run 的 Snapshot 提交边界内关联同一次调用的 `observation_recorded`；未返回引用不表示没有副作用。
 - `apply_patch` 在写入前明确返回不可重试的 `PATCH_PARSE_FAILED` 时，Runner 可将已核验的目标版本与执行范围摘要记在 `tool_finished.prewriteFailureKey`，不写入模型输入。新 Action 必须先通过原权限与审批。若同一 Run 最近一次实际补丁调用的 `tool_started`、`tool_finished` 和 `observation_recorded` 已配对提交，且最终输入与重新核验的摘要相同，Runner 只提交 `REPEATED_PATCH_BLOCKED` 失败收据和改正提示，不生成尝试、启动或完成事件。新 Run、输入或目标变化、无法核验、部分写入与未知结果均不据此拦截；同一 Action 的重试与人工恢复规则不变。
-- Runner 调度 Tool 时通过 `ToolExecutionContext` 注入可信的 Goal、Run 身份；Tool 可选实现 `resolveSandboxAccess`，在准备完成、授权之前派生真实资源范围。显式 Profile 与冻结 Profile 保持工具集合不变，默认 Profile 使用统一的默认工具集同源入口。
+- Runner 调度 Tool 时通过 `ToolExecutionContext` 注入可信的 Goal、Run 身份；Tool 可选实现 `resolveSandboxAccess`，在准备完成、授权之前派生真实资源范围。候选从 Goal 的冻结定义读取，再与授权和当前工具注册取交集，不重新应用启动配置。
 - `ask_user` 进入只带 request ID 与问题列表的等待点，任何支持 Decide 的 Run 都可使用；逐题答案（可只含部分题目或为空）、非空整体回复与显式跳过是互斥响应，都在同一提交内写入真实用户消息、响应事实与输入收据后恢复 Runner。三种回应共用一次校验与 Snapshot 提交，每次尝试由请求身份与输入摘要或规范化决定派生稳定身份，两条事实携带同一身份；重试按身份与事实种类认领未提交 tail 中的既有事实，因此写入失败后只补齐缺项。被更晚决定放弃的尝试在水位越过时整体记入排除集合，包括只写入了 `run_resumed` 的情况。三种回应都不授予 Tool 权限，也不推进 Run 阶段；未作答的题目在下一轮模型输入中逐题标明。等待点同时暴露只读的类型化交互视图：种类为 `question`、`action_approval` 或 `action_recovery`，由种类与既有请求身份派生稳定 `interactionId`，公开可用决定与字段级截断标记；完整问题与 Action 输入经按引用核验的详情读取返回，读取不推进等待。
 - 会话边界提供 `attachInteractionHandlers`：同一 Goal 只允许一个自动所有者，按请求引用去重并在提交 Gate 外调用宿主函数。连接先做一致同步，读取未完成或失败时不启动宿主函数，因此连接之前的历史等待不会被当作新请求，只有宿主显式 `resume` 解锁才投递；初始化期间到达的通知与解锁在基线建立后重新核对一次，不会丢失也不会重复调用。派发读取在途时解除连接或被替换，读取完成后不再启动宿主函数；已启动的调用收到中止信号。处理函数故障、业务拒绝、提交不明（先按冻结 `inputId` 核验收据）、迟到结果、解除连接与有界关闭都不会默认批准或拒绝，也不撤销已经受理的决定。
 - 阶段化 Executor 在单个 Step 内由 Runner 管理 Decide/Think 循环。每次 `request_think` 先和 Decide frame 提交；Think 输出和 Think frame 另存为已提交事实后，Runner 才再次 Decide。Think 不增加 `stepCount`，不执行 Tool；只有最终有效 `AgentDecision` 进入既有转换、授权和证据校验。

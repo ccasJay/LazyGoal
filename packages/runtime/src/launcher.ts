@@ -1,5 +1,5 @@
 import { SUPERVISOR_PROFILE_ID } from "./agent-profile";
-import type { AgentProfileRegistry } from "./agent-profile";
+import type { AgentProfile } from "./agent-profile";
 import {
     createGoal,
     type Goal,
@@ -15,7 +15,6 @@ import {
 import type { GoalStore } from "./goal-store";
 import type {
     GoalCoordinator,
-    GoalProgressErrorCode,
     GoalProgressResult,
 } from "./goal-coordinator";
 import type { TrajectoryStore } from "./trajectory";
@@ -39,7 +38,6 @@ import {
  * const request: LaunchRequest = {
  *   goalId: "goal-1",
  *   intent: "Build a resumable session",
- *   profileId: "default",
  *   maxSteps: 10,
  * };
  * ```
@@ -49,8 +47,6 @@ export interface LaunchRequest {
     readonly goalId: string;
     /** 按原文保存到 definition 和首条 user 消息的初始意图。 */
     readonly intent: string;
-    /** 从 Registry 解析并冻结到 Goal 的 Profile ID。 */
-    readonly profileId: string;
     /** 非负 executing Step 上限；`0` 或省略表示无限。 */
     readonly maxSteps?: number;
     /** 可选的初始模型选择状态；省略时新建 Goal 不带选型，需在首次执行前由选模命令补上。 */
@@ -73,7 +69,6 @@ export type RunIdGenerator = () => string;
  * const request: CreateGoalRequest = {
  *   goalId: "goal-1",
  *   intent: "Build a session",
- *   profileId: "default",
  *   firstInput: { inputId: "input-1", digest: "sha256:..." },
  * };
  * ```
@@ -102,24 +97,16 @@ export type CreateGoalResult =
     | {
         readonly ok: false;
         readonly error: {
-            readonly code: "INVALID_GOAL_INPUT" | "PROFILE_NOT_FOUND";
+            readonly code: "INVALID_GOAL_INPUT";
             readonly message: string;
         };
     };
 
-/** Launcher 的 Goal 推进结果，额外包含 Profile 查找失败。 */
-export type LaunchResult =
-    | GoalProgressResult
-    | {
-        readonly ok: false;
-        readonly error: {
-            readonly code: GoalProgressErrorCode | "PROFILE_NOT_FOUND";
-            readonly message: string;
-        };
-    };
+/** Launcher 的 Goal 推进结果。 */
+export type LaunchResult = GoalProgressResult;
 
 /**
- * Launcher 的 Profile、身份生成、持久化与协调依赖。
+ * Launcher 的 Agent 定义、身份、持久化与协调依赖。
  *
  * @remarks
  * `store` 必须与 Coordinator 使用同一持久化边界，否则 Coordinator 无法恢复
@@ -128,7 +115,7 @@ export type LaunchResult =
  * @example
  * ```ts
  * const dependencies: LauncherDependencies = {
- *   profiles,
+ *   agentDefinition,
  *   runIdGenerator: () => crypto.randomUUID(),
  *   store,
  *   coordinator,
@@ -136,8 +123,8 @@ export type LaunchResult =
  * ```
  */
 export interface LauncherDependencies {
-    /** 用于按 ID 解析待冻结 Profile。 */
-    readonly profiles: AgentProfileRegistry;
+    /** 宿主装配唯一的新 Goal 定义；调用方不能按 ID 替换。 */
+    readonly agentDefinition: AgentProfile;
     /** 每次合法 launch 调用一次，用于生成当前 runId。 */
     readonly runIdGenerator: RunIdGenerator;
     /** 在首次统一执行推进前保存初始完整 Goal。 */
@@ -145,7 +132,7 @@ export interface LauncherDependencies {
     /** 从已保存的 executing Goal 推进到下一等待点或终态。 */
     readonly coordinator: Pick<GoalCoordinator, "advance">;
     /**
-     * 在首次 Profile lookup、保存或模型调用前执行额外 Prompt/Memory 组合校验
+     * 在首次保存或模型调用前执行额外 Prompt/Memory 组合校验
      * 的边界；Goal 创建本身始终由 Runtime 固定当前组合。
      */
     readonly protocolValidator?: GoalProtocolValidator;
@@ -159,23 +146,23 @@ export interface LauncherDependencies {
  * 创建、保存并自动推进一个统一执行 Goal。
  *
  * @remarks
- * 固定顺序为：输入校验 → Profile lookup → 生成 runId → 保存
+ * 固定顺序为：输入校验 → 冻结已装配的定义 → 生成 runId → 保存
  * `executing/created` Goal → Coordinator.advance。intent 为空白或
- * maxSteps 非非负整数时返回 `INVALID_GOAL_INPUT`，且不会查找 Profile、生成
+ * maxSteps 非非负整数时返回 `INVALID_GOAL_INPUT`，且不会生成
  * runId、保存或调用 Coordinator。初始快照未保存成功时同样不会推进。
  *
- * @param request - Goal ID、原始意图、Profile ID 与可选 Step 上限。
- * @param dependencies - Profile Registry、Run ID 生成器、Store 与 Coordinator。
+ * @param request - Goal ID、原始意图与可选 Step 上限。
+ * @param dependencies - Agent 定义、Run ID 生成器、Store 与 Coordinator。
  * @param control - 当前 Goal 启动调用共享的中止控制。
- * @returns Coordinator 的最新 Goal 结果或稳定输入/Profile 业务失败。
+ * @returns Coordinator 的最新 Goal 结果或稳定输入失败。
  * @throws Run ID 生成、GoalStore 或 Coordinator 依赖失败时传播原始异常；中止时
  *   抛出 `ExecutionAbortedError`。
  *
  * @example
  * ```ts
  * const result = await launch(
- *   { goalId: "goal-1", intent: "Build a session", profileId: "default" },
- *   { profiles, runIdGenerator, store, coordinator },
+ *   { goalId: "goal-1", intent: "Build a session" },
+ *   { agentDefinition, runIdGenerator, store, coordinator },
  * );
  * ```
  */
@@ -192,27 +179,27 @@ export async function launch(
 }
 
 /**
- * 校验创建输入、冻结 Profile 并保存 Goal 首次检查点。
+ * 校验创建输入、冻结 Agent 定义并保存 Goal 首次检查点。
  *
  * @remarks
- * 固定顺序为：输入校验 → Profile lookup → 生成 runId → 保存
+ * 固定顺序为：输入校验 → 冻结已装配的定义 → 生成 runId → 保存
  * `executing/created` Goal。intent 为空白或 maxSteps 非非负整数时返回
- * `INVALID_GOAL_INPUT`，且不会查找 Profile、生成 runId 或保存。初始快照未
+ * `INVALID_GOAL_INPUT`，且不会生成 runId 或保存。初始快照未
  * 保存成功时不会推进 Run，也不会调用模型或工具。提供 `firstInput` 时，首次
  * 保存同时写入该输入的受理记录，使首条消息、Run 与收据在同一提交边界生效。
  *
- * @param request - Goal ID、原始意图、Profile ID、可选 Step 上限与首条输入身份。
- * @param dependencies - Profile Registry、Run ID 生成器、Store 与可选 Trajectory。
+ * @param request - Goal ID、原始意图、可选 Step 上限与首条输入身份。
+ * @param dependencies - Agent 定义、Run ID 生成器、Store 与可选 Trajectory。
  * @param control - 当前 Goal 创建调用共享的中止控制。
- * @returns 已保存的 Goal 与首次 Run 引用，或稳定输入/Profile 业务失败。
+ * @returns 已保存的 Goal 与首次 Run 引用，或稳定输入失败。
  * @throws Run ID 生成、GoalStore 或 Trajectory 依赖失败时传播原始异常；中止时
  *   抛出 `ExecutionAbortedError`。
  *
  * @example
  * ```ts
  * const created = await createGoalCheckpoint(
- *   { goalId: "goal-1", intent: "Build a session", profileId: "default" },
- *   { profiles, runIdGenerator, store, coordinator },
+ *   { goalId: "goal-1", intent: "Build a session" },
+ *   { agentDefinition, runIdGenerator, store, coordinator },
  * );
  * ```
  */
@@ -222,6 +209,10 @@ export async function createGoalCheckpoint(
     control?: ExecutionControl,
 ): Promise<CreateGoalResult> {
     throwIfAborted(control);
+
+    if ("profileId" in request) {
+        return invalidGoalInput("Agent profile selection is no longer supported");
+    }
 
     if (request.intent.trim().length === 0) {
         return invalidGoalInput("Intent must not be empty");
@@ -240,27 +231,8 @@ export async function createGoalCheckpoint(
         contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
     });
 
-    if (request.profileId === SUPERVISOR_PROFILE_ID) {
-        return {
-            ok: false,
-            error: {
-                code: "PROFILE_NOT_FOUND",
-                message: `Profile "${request.profileId}" is reserved for supervisor promotion and cannot create a Goal`,
-            },
-        };
-    }
-
-    const profile = dependencies.profiles.get(request.profileId);
-    throwIfAborted(control);
-
-    if (profile === undefined) {
-        return {
-            ok: false,
-            error: {
-                code: "PROFILE_NOT_FOUND",
-                message: `Profile "${request.profileId}" was not found`,
-            },
-        };
+    if (dependencies.agentDefinition.id === SUPERVISOR_PROFILE_ID) {
+        return invalidGoalInput("The supervisor role cannot create a Goal");
     }
 
     const runId = dependencies.runIdGenerator();
@@ -272,7 +244,7 @@ export async function createGoalCheckpoint(
         memoryProtocol: { kind: "structured", version: 1 },
         modelContextProtocol: { kind: "trajectory-layered", version: 1 },
         contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
-        profile,
+        profile: dependencies.agentDefinition,
         runId,
         maxSteps,
         ...(request.modelSelection !== undefined ? { modelSelection: request.modelSelection } : {}),

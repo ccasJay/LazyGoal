@@ -6,7 +6,7 @@ import {
     Runner,
     TrajectoryCheckpointCommitter,
     launch,
-    type AgentProfileRegistry,
+    type AgentProfile,
     type ContextCompactionCommandOutcome,
     type ContextLookupPort,
     type DiagnosticTraceSink,
@@ -36,7 +36,7 @@ type ExecutionControl = NonNullable<Parameters<typeof launch>[2]>;
  * 执行装配组件接受的现有 Port。
  *
  * @remarks
- * 调用方负责准备 Executor、Profile Registry、Store、工具与授权依赖；组件只
+ * 调用方负责准备 Executor、Agent 定义、Store、工具与授权依赖；组件只
  * 组合 Launcher、Runner、InlineScheduler、共享提交器与 Coordinator，不解析
  * 环境、不创建模型供应商、默认文件存储或默认工具，也不接管这些依赖的所有权。
  * 相同依赖只注入一次：`store`、`trajectoryStore`、`checkpointCommitter` 与
@@ -47,7 +47,7 @@ type ExecutionControl = NonNullable<Parameters<typeof launch>[2]>;
  * const dependencies: ExecutionComponentDependencies = {
  *     store,
  *     executor: deterministicExecutor,
- *     profiles,
+ *     agentDefinition,
  *     toolRegistry,
  * };
  * ```
@@ -57,8 +57,10 @@ export interface ExecutionComponentDependencies {
     readonly store: RunnerDependencies["store"];
     /** 返回 AgentDecision 的确定性或生产 StepExecutor。 */
     readonly executor: StepExecutor;
-    /** 冻结 Profile 解析。 */
-    readonly profiles: AgentProfileRegistry;
+    /** 宿主一次装配的 Agent 定义，用于冻结新 Goal。 */
+    readonly agentDefinition: AgentProfile;
+    /** 已校验的独立 Supervisor 角色；不暴露为新 Goal 的定义。 */
+    readonly supervisorDefinition?: AgentProfile;
     /** 按 Tool ID 查找实现的注册表；省略时由 Runtime 视为空 Registry。 */
     readonly toolRegistry?: ToolRegistry;
     /** Tool 执行前的策略边界；省略时由 Runtime 使用允许策略。 */
@@ -111,8 +113,8 @@ export interface ExecutionComponentDependencies {
  *
  * @example
  * ```ts
- * const { commands } = createExecutionComponents({ store, executor, profiles, toolRegistry });
- * const result = await commands.launch({ goalId: "goal-1", intent: "Build", profileId: "default" });
+ * const { commands } = createExecutionComponents({ store, executor, agentDefinition, toolRegistry });
+ * const result = await commands.launch({ goalId: "goal-1", intent: "Build" });
  * ```
  */
 export type ExecutionCommands = Pick<
@@ -137,7 +139,7 @@ export type ExecutionCommands = Pick<
     /**
      * 创建并保存新 Goal，然后推进到下一等待点或终态。
      *
-     * @param request - Goal ID、原始意图、Profile ID 与可选 Step 上限。
+     * @param request - Goal ID、原始意图与可选 Step 上限。
      * @param control - 当前调用共享的中止控制。
      * @returns 与既有 Launcher 相同的业务结果；初始快照未保存成功时不会调用
      * 模型或工具。
@@ -188,7 +190,7 @@ export interface ExecutionComponents {
  * 包含关闭逻辑：内部资源的所有权仍属于调用方。当前生产消费者为
  * `goal-server` 组合根，不承诺对外发布 API。
  *
- * @param dependencies - 执行链需要的 Executor、Store、Profile、工具与可选 Port。
+ * @param dependencies - 执行链需要的 Executor、Store、Agent 定义、工具与可选 Port。
  * @returns 只包含 `commands` 的组件结果。
  *
  * @example
@@ -196,7 +198,7 @@ export interface ExecutionComponents {
  * const { commands } = createExecutionComponents({
  *     store,
  *     executor,
- *     profiles,
+ *     agentDefinition,
  *     toolRegistry,
  * });
  * const result = await commands.launch(request);
@@ -232,7 +234,7 @@ export function createExecutionComponents(
             launch: (request, control) => launch(
                 request,
                 {
-                    profiles: dependencies.profiles,
+                    agentDefinition: dependencies.agentDefinition,
                     runIdGenerator,
                     store: dependencies.store,
                     coordinator,
@@ -327,6 +329,7 @@ function collectCoordinatorDependencies(options: {
     return {
         store: dependencies.store,
         scheduler: new InlineScheduler(options.runner),
+        ...(dependencies.supervisorDefinition === undefined ? {} : { supervisorDefinition: dependencies.supervisorDefinition }),
         runIdGenerator: options.runIdGenerator,
         ...(dependencies.toolRegistry === undefined ? {} : { toolRegistry: dependencies.toolRegistry }),
         ...(dependencies.sandboxGrantStore === undefined ? {} : { sandboxGrantStore: dependencies.sandboxGrantStore }),

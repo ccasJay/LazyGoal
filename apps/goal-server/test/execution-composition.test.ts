@@ -9,7 +9,6 @@ import {
     createStepExecutor,
     type AgentDecision,
     type AgentProfile,
-    type AgentProfileRegistry,
     type Goal,
     type GoalStore,
     type TrajectoryEvent,
@@ -41,12 +40,6 @@ const profile: AgentProfile = {
     instructions: ["Reach a waiting point, then finish the goal."],
     toolIds: ["read_file"],
 };
-
-class SingleProfileRegistry implements AgentProfileRegistry {
-    get(profileId: string): AgentProfile | undefined {
-        return profileId === profile.id ? profile : undefined;
-    }
-}
 
 /** 记录写入次数的借用 Store；组件不得在关闭意义上拥有它。 */
 class RecordingGoalStore implements GoalStore {
@@ -150,7 +143,7 @@ function createDependencies(options: {
     return {
         store: options.store,
         executor: options.executor,
-        profiles: new SingleProfileRegistry(),
+        agentDefinition: profile,
         toolRegistry: options.toolRegistry ?? new InMemoryToolRegistry([createTestToolRegistration(readFileTool())]),
         toolPolicy: { evaluate: () => "allow" },
         ...(options.trajectoryStore === undefined ? {} : { trajectoryStore: options.trajectoryStore }),
@@ -192,7 +185,6 @@ test("仅注入现有 Port 即可推进到等待点、只读恢复与终态后�
     const launched = await components.commands.launch({
         goalId: "goal-composition",
         intent: "走到等待点",
-        profileId: profile.id,
     });
 
     if (!launched.ok) assert.fail(`${launched.error.code}: ${launched.error.message}`);
@@ -336,7 +328,6 @@ test("初始保存失败不会调用执行器或工具，也不破坏借用的 S
         components.commands.launch({
             goalId: "goal-save-failure",
             intent: "初始保存失败",
-            profileId: profile.id,
         }),
         /initial save failed/,
     );
@@ -377,7 +368,6 @@ test("替换为文件 Store 与另一执行器可继续同一等待点，无需�
         const launched = await first.commands.launch({
             goalId: "goal-file-store",
             intent: "使用文件 Store",
-            profileId: profile.id,
         });
         if (!launched.ok) assert.fail(`${launched.error.code}: ${launched.error.message}`);
         assert.equal(launched.kind, "waiting");

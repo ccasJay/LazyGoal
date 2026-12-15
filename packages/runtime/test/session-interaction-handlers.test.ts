@@ -9,7 +9,6 @@ import {
     TrajectoryCheckpointCommitter,
     type AgentDecision,
     type AgentProfile,
-    type AgentProfileRegistry,
     type GoalInteractionView,
     type InteractionHandlerCall,
     type SessionInteractionHandlers,
@@ -24,10 +23,6 @@ import { createTestToolRegistration } from "../../tool-core/test/helpers";
 
 const profile: AgentProfile = { id: "handler-profile", systemPrompt: "Test", instructions: [], toolIds: [] };
 const toolProfile: AgentProfile = { id: "handler-tool-profile", systemPrompt: "Test", instructions: [], toolIds: ["write_probe"] };
-const profiles: AgentProfileRegistry = {
-    get: (id) => id === profile.id ? profile : id === toolProfile.id ? toolProfile : undefined,
-};
-
 /** 处理器投递取决于提交核对周期：确定性等待条件成立而不是固定睡眠。 */
 async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 5_000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
@@ -110,7 +105,7 @@ function createHarness(options: {
         store: options.store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: nextRunId,
         // 测试使用短核对周期，确定性等待处理器投递而不是固定睡眠。
         resyncIntervalMs: 20,
@@ -147,7 +142,6 @@ test("按交互种类分派：匹配函数处理，缺少函数或 unhandled 保
         goalId: "goal-handler-question",
         inputId: "input-first",
         content: "需要问答的任务",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -197,7 +191,6 @@ test("程序化回答通过统一 send 受理并结算原 Run", async () => {
         goalId: "goal-handler-answer",
         inputId: "input-first",
         content: "程序化回答",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -255,7 +248,6 @@ test("同一 Goal 只允许一个自动所有者，第二连接明确冲突且�
         goalId: "goal-handler-owner",
         inputId: "input-first",
         content: "所有者冲突",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -346,7 +338,7 @@ test("自动放行的工具不触发审批处理器，恢复请求不落入普�
         store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: () => "run-handler-auto-allow-next",
         resyncIntervalMs: 20,
     });
@@ -387,7 +379,6 @@ test("处理函数在 Gate 外运行：等待期间仍可读取状态、真人�
         goalId: "goal-handler-human-race",
         inputId: "input-first",
         content: "处理器等待真人",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -436,7 +427,6 @@ test("未实现 View 取消信号的处理函数返回时，请求已变化的�
         goalId: "goal-handler-late",
         inputId: "input-first",
         content: "迟到结果",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -485,7 +475,6 @@ test("只读订阅与处理函数并存时，公开投影不泄露完整参数",
         goalId: "goal-handler-observer",
         inputId: "input-first",
         content: "只读观察",
-        profileId: profile.id,
     });
     assert.equal(created.ok, true);
     if (!created.ok) return;
@@ -562,7 +551,7 @@ test("未知结果恢复请求只由 onActionRecovery 处理，不落入普通�
         store,
         committer,
         coordinator,
-        profiles,
+        agentDefinition: profile,
         runIdGenerator: () => "run-handler-recovery-next",
         resyncIntervalMs: 20,
     });

@@ -1270,6 +1270,10 @@ function sessionInputFieldPolicy(value: unknown): "strip" | "reject" {
     return isRecord(value) && Object.hasOwn(value, "skillSelection") ? "reject" : "strip";
 }
 
+function hasRetiredAgentSelection(value: unknown): boolean {
+    return isRecord(value) && (Object.hasOwn(value, "profileId") || Object.hasOwn(value, "profile"));
+}
+
 async function parseCreateSessionCommand(
     request: Request,
 ): Promise<
@@ -1278,6 +1282,9 @@ async function parseCreateSessionCommand(
 > {
     const parsedBody = await readJsonBody(request);
     if (!parsedBody.ok) return parsedBody;
+    if (hasRetiredAgentSelection(parsedBody.value)) {
+        return { ok: false, error: "invalid_goal_input", status: 400 };
+    }
     const parsed = browserCreateSessionCommandBinding.read(parsedBody.value, sessionInputFieldPolicy(parsedBody.value));
     if (!parsed.ok) {
         return { ok: false, error: "invalid_goal_input", status: 400 };
@@ -1432,6 +1439,9 @@ async function parseSupervisorCommand(
 > {
     const parsedBody = await readJsonBody(request);
     if (!parsedBody.ok) return parsedBody;
+    if (hasRetiredAgentSelection(parsedBody.value)) {
+        return { ok: false, error: "invalid_supervisor_command", status: 400 };
+    }
     const parsed = browserGoalSupervisorCommandBinding.read(parsedBody.value, "strip");
     if (!parsed.ok || !isWireId(parsed.data.runId, 256)) {
         return { ok: false, error: "invalid_supervisor_command", status: 400 };
