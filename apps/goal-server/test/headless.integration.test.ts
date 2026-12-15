@@ -209,8 +209,7 @@ test("headless exports bounded diagnostics before cleanup and matches the summar
     assert.ok(!run.dirs.some(dir => dir.startsWith(".lazygoal-trial-")), "临时目录已清理");
     for (const row of context) {
         const parts = row.parts as Record<string, number>;
-        assert.equal(parts.systemPrompt + parts.toolDefinitions + parts.currentTask
-            + parts.historyMessages + parts.toolObservations + parts.other, row.total);
+        assert.equal(Object.values(parts).reduce((total, value) => total + value, 0), row.total);
         assert.equal(row.method, "character-v1");
         assert.equal(row.unit, "character");
     }

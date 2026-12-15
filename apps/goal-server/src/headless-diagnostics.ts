@@ -563,8 +563,7 @@ function eventCallId(event: TrajectoryEvent): string | undefined {
 }
 
 function startedInput(event: TrajectoryEvent): unknown {
-    const payload = event.payload as { input?: unknown };
-    return payload.type === "tool_started" ? payload.input : undefined;
+    return event.eventType === "tool_started" ? (event.payload as { input?: unknown }).input : undefined;
 }
 
 interface FinalObservationView {
