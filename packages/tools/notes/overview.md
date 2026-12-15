@@ -10,6 +10,8 @@
 
 文件工具的路径须通过 [Workspace Sandbox](../../sandbox/README.md) 限定，Shell 执行受超时与输出上限控制；Bash 只移除 macOS 系统 Git 启动器在 Seatbelt 下固定出现的 xcrun 缓存写入噪声，其余 stderr 原样保留。Tool 的 Observation 是执行结果，只有 Runtime 成功提交后才能成为当前 Run 的证据。权限授予和恢复重放由 [Runtime](../../runtime/README.md) 管理，不由工具实现决定。
 
+`write_file`、`edit_file` 和 `apply_patch` 分别声明创建或保存文件、修改文件、应用补丁的中英文发现别名。[Runtime 工具发现](../../runtime/src/tool-discovery.ts)只搜索当前授权目录，命中不会执行写入或绕过审批。
+
 宿主可通过 [beginFileChange](../src/internal/file-change.ts) 在 `write_file`、`edit_file` 和 `apply_patch` 真实写入前采集旧版本，落盘后核验新版本。精确与容错编辑都使用本次读取的原文摘要和实际替换结果；已应用的重放不写入。补丁逐文件报告，后续操作失败不抹去已经写入的文件。采集缺失或失败不改变工具结果，也不触发重试。
 
 [apply_patch](../src/apply-patch.ts) 只接受统一 diff 或 Git diff。写入前的解析错误返回 `PATCH_PARSE_FAILED` 与最小格式示例，不自动改写补丁。授权后可从文件头或补丁块中的路径核验主执行根内的目标，版本摘要区分文件缺失和普通文件的节点、大小及时间戳。核验不读取正文，不缓存结果；不能确认目标时不提供版本。部分写入和结果未知不属于解析失败。

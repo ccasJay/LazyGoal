@@ -28,7 +28,7 @@ function webSearch(text: string): boolean {
         || /网页|网上|互联网|联网|网络搜索/u.test(text);
 }
 
-function allowsCommandAlias(text: string): boolean {
+function allowsActionAlias(text: string): boolean {
     if (text === "" || contentsSearch(text) || filenamesSearch(text)) return false;
     const lookup = /(?:^| )(?:web_search|web_fetch|search|find|look up|lookup)(?: |$)|搜索|查找|查询|搜(?:网页|文档)/u.test(text);
     if (!lookup) return true;
@@ -36,12 +36,25 @@ function allowsCommandAlias(text: string): boolean {
     return !webSearch(text) && /(?:^| )(?:tools?|capability|capabilities)(?: |$)|工具|能力/u.test(text);
 }
 
+const fileActions = new Set(["write_file", "edit_file", "apply_patch"]);
+
+/** 只折叠操作与文件之间的量词、冠词和格式名；保留完整动宾短语作为别名匹配条件。 */
+function fileActionQuery(text: string): string {
+    return text
+        .replace(/文件(?:名|夹|系统)/gu, " ")
+        .replace(/\bfile (?:names?|folders?|systems?)\b/gu, " ")
+        .replace(/(写入?|保存[为到]?|创建|新建|生成|编辑|修改|更新)\s*(?:一?[个份]\s*)?(?:新的?\s*)?(?:(?:[a-z][a-z0-9]{0,15}|文本)\s*)?文件/gu, "$1文件")
+        .replace(/(应用|打)\s*(?:一个\s*)?补丁/gu, "$1补丁")
+        .replace(/\b(write|save|create|generate|edit|modify|update) (?:(?:a|an|the) )?(?:new )?(?:[a-z][a-z0-9]{0,15} )?files?\b/gu, "$1 file")
+        .replace(/\bapply (?:a|the) (patch|diff)\b/gu, "apply $1");
+}
+
 /**
  * 在当前 Run 获准的工具集合中执行稳定的名称、能力别名与描述搜索。
  *
  * @remarks
  * 先匹配完整 ID，再匹配能力别名；余下未解释的词在 ID 和描述中按词匹配。明确的
- * 本地源码或文件名搜索不回退网页搜索，搜索目标中的命令短语不作为执行别名。
+ * 本地源码或文件名搜索不回退网页搜索，搜索目标中的命令和文件操作短语不作为执行别名。
  * 并列保留授权 Profile 顺序，最多五项；发现别名不进入结果，不授予执行权限。
  *
  * @example
@@ -69,27 +82,37 @@ export function findTools(
     const sourceLookup = contentsSearch(normalizedQuery);
     const localLookup = sourceLookup || filenamesSearch(normalizedQuery);
 
-    // 搜索命令原文或测试文件名不等于执行命令。按分句判断，保留并列的独立执行请求。
-    const commandQueries = query.normalize("NFKC").split(/[,;、\n]/u)
-        .map(part => discoveryWords(part).join(" "))
-        .filter(allowsCommandAlias);
+    // 搜索目标中的动作不是执行请求。分句判断，保留并列的独立操作。
+    const actionQueries: string[] = [];
+    const lookupQueries: string[] = [];
+    for (const part of query.normalize("NFKC").split(/[,;、。\n]/u)) {
+        const text = discoveryWords(part).join(" ");
+        if (allowsActionAlias(text)) actionQueries.push(text);
+        else lookupQueries.push(text);
+    }
+    const fileQueries = actionQueries.map(fileActionQuery);
     const matches = tools.map((tool, index) => {
         const idMatched = mentions(tool.id, normalizedQuery);
-        const queries = tool.id === "bash" ? commandQueries : [normalizedQuery];
+        const queries = fileActions.has(tool.id) ? fileQueries
+            : tool.id === "bash" ? actionQueries : [normalizedQuery];
         const aliases = (tool.discoveryAliases ?? []).filter(name => queries.some(text => mentions(name, text)));
         return { tool, index, idMatched, aliases };
     });
     const explained = new Set(matches.flatMap(({ tool, idMatched, aliases }) =>
         [...(idMatched ? [tool.id] : []), ...aliases].flatMap(discoveryWords)));
-    const remaining = [...new Set(words)].filter((word) => !explained.has(word) && !stopWords.has(word));
+    // 表达式归一后再评分，不能把量词、格式名或另一分句的搜索目标当作操作证据。
+    const actionWords = new Set(fileQueries.flatMap(discoveryWords));
+    const remaining = [...new Set([...actionWords, ...lookupQueries.flatMap(discoveryWords)])]
+        .filter(word => !explained.has(word) && !stopWords.has(word));
+    const actionRemaining = remaining.filter(word => actionWords.has(word));
 
     return {
         tools: matches.flatMap(({ tool, index, idMatched, aliases }) => {
             if (tool.id === "web_search" && localLookup && !webSearch(normalizedQuery) && !idMatched && aliases.length === 0) return [];
             if (tool.id === "search_code" && !sourceLookup && !idMatched && aliases.length === 0) return [];
-            if (tool.id === "bash" && commandQueries.length === 0 && !idMatched) return [];
             const searchable = new Set(discoveryWords(tool.id.replaceAll("_", " ") + " " + tool.description));
-            const score = remaining.reduce((sum, word) => sum + Number(searchable.has(word)), 0);
+            const terms = tool.id === "bash" || fileActions.has(tool.id) ? actionRemaining : remaining;
+            const score = terms.reduce((sum, word) => sum + Number(searchable.has(word)), 0);
             const exact = idMatched ? 2 : aliases.length > 0 ? 1 : 0;
             return exact > 0 || score > 0 ? [{ tool, index, score, exact }] : [];
         })

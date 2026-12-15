@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | ModelInferenceView | 一次模型推理的完整只读输入投影。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
 | PromptContext | 固定 system Prompt 渲染所需的冻结上下文。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
-| ModelDynamicContext | 只由动态 section 消费的当前运行状态。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
+| ModelDynamicContext | 动态 section 的当前运行状态；可见工具定义与未暴露授权数量分开表示。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
 | ModelConversationMessage | 保留 Goal 原始索引的真实会话消息投影，并携带该消息的真实来源。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
 | ModelMessageSource | 模型可见消息的来源投影：基础输入、交互回复、模型正文块、被接受的完成候选、宿主执行或 Runtime 通知。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
 | ModelTrajectoryContext | 一轮 Hot/Warm 与预算报告的模型视图。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |

@@ -53,13 +53,14 @@ export class ModelInferenceProjector {
      * 将 Goal 完整投影为单轮推理所需的不可变输入视图。
      *
      * @param goal - 当前处于 running executing 的完整 Goal。
-     * @param tools - Profile 授权且由 Runtime 解析出的 Tool 描述列表。
+     * @param tools - 本次请求已暴露的授权 Tool 描述列表。
      * @param workingMemory - 当前 Goal 的即时 Working Memory。
      * @param trajectoryContext - 可选的分层历史轨迹上下文。
      * @param contextLookupResult - 上一轮已提交的历史 Lookup 结果。
      * @param stage - 当前推理职责；省略时投影 Decide 阶段。
      * @param omitToolInputSchema - 原生路径下是否省略授权 Section 中的 Tool inputSchema 以消除重复 Schema。
      * @param specWritingSection - 仅 Spec Run 提供的固定上游写作片段；普通 Run 省略。
+     * @param unexposedToolCount - 当前有效授权目录中未暴露的工具数；不从 Profile 或历史 Run 推断。
      * @returns 与当前状态对应的全新 ModelInferenceView。
      * @throws Goal 当前状态不允许调用模型时抛出 Error。
      */
@@ -72,6 +73,7 @@ export class ModelInferenceProjector {
         stage: PromptStage = "decide",
         omitToolInputSchema = false,
         specWritingSection?: ModelSpecWritingSection,
+        unexposedToolCount = 0,
     ): ModelInferenceView {
         const memoryProtocol = goal.definition.memoryProtocol;
         const modelContextProtocol = goal.definition.modelContextProtocol;
@@ -128,6 +130,7 @@ export class ModelInferenceProjector {
 
         const dynamicContext: ModelDynamicContext = deepFreeze({
             authorizedTools: projectTools(tools, omitToolInputSchema),
+            ...(unexposedToolCount > 0 ? { unexposedToolCount } : {}),
             ...(projectedGoalPlan === undefined ? {} : { goalPlan: projectedGoalPlan }),
             ...(projectedNavigation !== undefined ? { goalContextNavigation: projectedNavigation } : {}),
         });

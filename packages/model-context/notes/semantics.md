@@ -4,7 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
-| ModelInferenceProjector | 把 Runtime 状态单向投影为模型视图。 | [模型上下文组装](../README.md) | [投影器](../src/model-inference-projector.ts) |
+| ModelInferenceProjector | 将 Runtime 状态、可见工具和未暴露授权数量单向投影为模型视图。 | [模型上下文组装](../README.md) | [投影器](../src/model-inference-projector.ts) |
 | TrajectoryExecutionUnitAdapter | 从 committed Trajectory 构建完整执行单元并校验来源身份。 | [模型上下文组装](../README.md) | [执行单元适配器](../src/trajectory-execution-unit-adapter.ts) |
 | HotWindowSelector | 从最新执行单元选择连续 Hot 后缀。 | [模型上下文组装](../README.md) | [执行单元适配器](../src/trajectory-execution-unit-adapter.ts) |
 | TrajectoryEventProjector | 把事件与大型输出投影为有界模型 DTO。 | [模型上下文组装](../README.md) | [事件投影器](../src/trajectory-event-projector.ts) |

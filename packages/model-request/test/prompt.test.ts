@@ -331,7 +331,7 @@ test("Prompt 使用 Contract 生成字符稳定且不含 AST 的 Tool Schema", a
         firstSystemContent.includes("https://json-schema.org/draft/2020-12/schema"),
         false,
     );
-    const toolsMarker = "Authorized business Tool definitions (only these business Tool IDs may be requested; system tools are declared separately for this request):\n";
+    const toolsMarker = "Exposed business Tool definitions (only these business Tool IDs may be requested; system tools are declared separately for this request):\n";
     const toolsContent = readModelMessageText(first.messages.find(message => readModelMessageText(message).includes("section: authorized_tools"))!);
     const toolsOffset = toolsContent.indexOf(toolsMarker);
 
@@ -402,6 +402,15 @@ test("按需请求只携带暴露工具 Schema，并将发现结果反馈给 Dec
     assert.equal(JSON.stringify(discovered.bundle.jsonSchema).includes("read_file"), true);
     assert.equal(JSON.stringify(discovered.bundle.jsonSchema).includes("write_file"), false);
     assert.deepEqual(think.toolDeclarations, []);
+    const sectionText = (plan: typeof initial) =>
+        plan.modelContextFrame.sections.find(section => section.sectionId === "authorized_tools")!.content;
+    const count = CURRENT_TOOL_DEFINITIONS.length;
+    assert.ok(sectionText(initial).includes("0 exposed of " + count + " authorized"));
+    assert.match(sectionText(initial), /system_find_tools/);
+    assert.doesNotMatch(sectionText(initial), /write_file|read_file|inputSchema/);
+    assert.ok(sectionText(discovered).includes("1 exposed of " + count + " authorized"));
+    assert.match(sectionText(discovered), /system_find_tools/);
+    assert.doesNotMatch(sectionText(think), /system_find_tools/);
     assert.equal(think.bundle.shapeGuide.includes("tool_discovery"), false);
     assert.ok(discovered.request.messages.some((message) => readModelMessageText(message).includes("runtime_tool_discovery_result")));
     assert.equal(think.request.messages.some((message) => readModelMessageText(message).includes("runtime_tool_discovery_result")), false);
@@ -418,6 +427,8 @@ test("按需请求只携带暴露工具 Schema，并将发现结果反馈给 Dec
         "decide", undefined, undefined, CURRENT_TOOL_DEFINITIONS.map(({ id }) => id),
     );
     assert.ok(inputTokens(discovered) < inputTokens(allTools));
+    assert.ok(sectionText(allTools).includes(count + " exposed of " + count + " authorized"));
+    assert.doesNotMatch(sectionText(allTools), /system_find_tools/);
 });
 
 test("repository and PTC guidance follows only the tools exposed in the current request", async () => {
@@ -742,7 +753,7 @@ test("会话历史被预算裁剪时，请求计划单向切换为 checkpoint Bu
 
     const prunedPlan = await buildStepRequest(
         executingGoal,
-        [],
+        CURRENT_TOOL_DEFINITIONS,
         renderer,
         contextCompactor,
         undefined,
@@ -754,6 +765,7 @@ test("会话历史被预算裁剪时，请求计划单向切换为 checkpoint Bu
 
     // 验证 bundle 单向切换为 checkpoint
     assert.equal(prunedPlan.bundle.name, "context_checkpoint_result");
+    assert.ok(!prunedPlan.modelContextFrame.sections.some(section => section.sectionId === "authorized_tools"));
     assert.deepEqual(
         prunedPlan.request.tools?.map((tool) => tool.id),
         ["system_context_checkpoint"],
@@ -937,7 +949,7 @@ test("原生路径的授权 Section 移除重复参数 Schema，保留授权身�
         nativeIdentity,
     );
 
-    const toolsMarker = "Authorized business Tool definitions (only these business Tool IDs may be requested; system tools are declared separately for this request):\n";
+    const toolsMarker = "Exposed business Tool definitions (only these business Tool IDs may be requested; system tools are declared separately for this request):\n";
     const nativeToolsMsg = readModelMessageText(nativePlan.request.messages.find(m => readModelMessageText(m).includes("section: authorized_tools"))!);
     const nativeOffset = nativeToolsMsg.indexOf(toolsMarker);
     assert.notEqual(nativeOffset, -1);

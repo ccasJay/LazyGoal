@@ -534,12 +534,15 @@ export interface ModelSpecWritingSection {
  * ```ts
  * const context: ModelDynamicContext = {
  *     authorizedTools: [],
+ *     unexposedToolCount: 2,
  * };
  * ```
  */
 export interface ModelDynamicContext {
-    /** 按 Tool ID 稳定升序排列、由 Runtime 授权的业务工具。 */
+    /** 本次已暴露的授权业务工具，按 Tool ID 稳定升序排列。 */
     readonly authorizedTools: readonly ModelToolDefinition[];
+    /** Runtime 已授权但尚未暴露的业务工具数量；全部暴露时省略，不包含工具身份或 Schema。 */
+    readonly unexposedToolCount?: number;
     /** 已提交 GoalPlan；不存在时省略。 */
     readonly goalPlan?: ModelGoalPlan;
     /** 目标工作导航视图；不存在时省略。 */

@@ -175,6 +175,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
     readonly definition: BoundToolDefinition<ApplyPatchInput> = {
         id: APPLY_PATCH_TOOL_ID,
         description: "Apply unified or Git text patches across files in workspace with strict unique matching.",
+        discoveryAliases: ["apply patch", "apply diff", "应用补丁", "打补丁", "应用差异"],
         inputBinding: applyPatchInputBinding,
         isReadOnly: false,
     };

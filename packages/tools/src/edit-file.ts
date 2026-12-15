@@ -94,6 +94,7 @@ export class EditFileTool implements BoundTool<EditFileInput> {
     readonly definition: BoundToolDefinition<EditFileInput> = {
         id: EDIT_FILE_TOOL_ID,
         description: "对 workspaceRoot 内的 UTF-8 文本文件执行唯一匹配的字符串替换",
+        discoveryAliases: ["edit file", "modify file", "update file", "编辑文件", "修改文件", "更新文件"],
         inputBinding: editFileInputBinding,
         isReadOnly: false,
     };

@@ -4,7 +4,7 @@
 
 ## 投影与来源筛选
 
-[`ModelInferenceProjector`](../src/model-inference-projector.ts) 从 Goal 生成深冻结的 `ModelInferenceView`：固定 `PromptContext`、动态运行状态（含当前活动阶段与权限）、真实 Conversation、Working Memory、Context Epoch 与可选 Lookup 结果。它把 Goal 领域的 Step、Pending Action、GoalPlan 与 Run 阶段投影为模型可见 DTO；不修改输入 Goal，也不分配 Runtime ID。
+[`ModelInferenceProjector`](../src/model-inference-projector.ts) 从 Goal 生成深冻结的 `ModelInferenceView`：固定 `PromptContext`、动态运行状态（含当前活动阶段与权限）、真实 Conversation、Working Memory、Context Epoch 与可选 Lookup 结果。工具投影只复制[请求构造器](../../model-request/src/prompt.ts)提供的可见定义和未暴露授权数量，不从 Profile 推算总数。它把 Goal 领域的 Step、Pending Action、GoalPlan 与 Run 阶段投影为模型可见 DTO；不修改输入 Goal，也不分配 Runtime ID。
 
 [`TrajectoryExecutionUnitAdapter`](../src/trajectory-execution-unit-adapter.ts) 读取 committed Trajectory 并构建完整执行单元：忽略提交边界外的 tail，严格校验边界内事件的序号、Goal/Run 身份、执行阶段与单元连续性；Tool 单元必须包含 Decision、已批准 Action、Tool 开始/结果与 Observation；批准可以是同一单元的 `approved` staging，也可以是同单元的 `action_approved` 事实。不完整单元被排除而不是拆分，结构矛盾抛出 `MODEL_CONTEXT_SOURCE_ERROR`。`HotWindowSelector` 从最新单元向旧选择连续后缀，遇到首个无法整体容纳的单元即停止。
 

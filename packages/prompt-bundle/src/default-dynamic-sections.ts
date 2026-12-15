@@ -46,9 +46,13 @@ export function createDefaultDynamicSectionRegistry(): DynamicSectionRegistry {
             source: "Runtime.authorizedTools",
             role: "user",
             templateId: "authorized-tools@1",
-            project: (view) => view.contextEpoch.control.status === "checkpoint_required"
-                ? []
-                : view.dynamicContext.authorizedTools,
+            project: (view) => {
+                if (view.contextEpoch.control.status === "checkpoint_required") return undefined;
+                const { authorizedTools: exposedTools, unexposedToolCount = 0 } = view.dynamicContext;
+                return view.prompt.stage === "decide"
+                    ? { exposedTools, authorizedCount: exposedTools.length + unexposedToolCount }
+                    : { exposedTools };
+            },
         },
         {
             id: "working_memory",

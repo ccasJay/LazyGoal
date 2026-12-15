@@ -11,6 +11,7 @@
 | 仓库正文搜索 | `search_code` 在绑定执行根中定位字面量，返回命中路径、行号和片段；部分结果说明原因，不列出跳过的路径，不执行 Shell。 | [内置工具](../README.md) | [模块说明](./overview.md)、[搜索契约](../src/search-code.ts) |
 | 文件名发现 | `find_files` 用 Glob 匹配文件路径，不读取正文。 | [内置工具](../README.md) | [查找契约](../src/find-files.ts) |
 | 补丁解析失败 | `apply_patch` 在写前格式错误中给出统一 diff 示例；仅在能只读核验目标时才提供版本摘要。 | [内置工具](../README.md) | [补丁工具](../src/apply-patch.ts) |
+| 文件写入别名 | 分别对应文件创建或保存、编辑、补丁应用；仅供授权范围内发现。 | [内置工具](../README.md) | [写入](../src/write-file.ts)、[编辑](../src/edit-file.ts)、[补丁](../src/apply-patch.ts) |
 | 文件写入核验 | 宿主在每次实际写入前后核验版本；无法核验则省略引用，不改变工具结果。 | [内置工具](../README.md) | [采集入口](../src/internal/file-change.ts)、[模块说明](./overview.md) |
 | ReadFileTool | 文件读取工具。 | [内置工具](../README.md) | [模块说明](./overview.md) |
 | 进程工具 | `process_start`/`process_read`/`process_stop` 的输入契约、可信身份与结果映射。 | [内置工具](../README.md) | [进程工具实现](../src/process-tools.ts) |

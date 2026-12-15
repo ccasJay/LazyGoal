@@ -190,26 +190,6 @@ export interface ModelOutputRequestPlan<Result = AgentDecision> {
     readonly contextState?: ModelRequestContextState;
 }
 
-function project(
-    goal: Goal,
-    tools: readonly AnyBoundToolDefinition[] = [],
-    workingMemory?: WorkingMemory,
-    contextLookupResult?: ContextLookupResult,
-    stage: PromptStage = "decide",
-    omitToolInputSchema = false,
-): ModelInferenceView {
-    return new ModelInferenceProjector().project(
-        goal,
-        tools,
-        workingMemory,
-        undefined,
-        contextLookupResult,
-        stage,
-        omitToolInputSchema,
-        goal.state.run.purpose === "spec" ? buildSpecWritingSection() : undefined,
-    );
-}
-
 /** 从本次 Run 冻结的输入读取附件，不解析历史正文，也不因为上下文压缩而重读文件。 */
 function renderRunAttachments(goal: Goal) {
     const files = goal.state.messages.flatMap(message =>
@@ -347,7 +327,7 @@ async function compactConversation(
  * 该函数只读取状态并生成新字符串，不保存状态、不追加历史。
  *
  * @param goal - 当前 running executing Goal。
- * @param tools - 当前 Profile 已授权且由 Runtime 解析出的 Tool 描述。
+ * @param tools - Runtime 按冻结定义、Goal 授权、注册表和 Run 模式筛出的有效目录；未暴露的工具只计数。
  * @param renderer - 与 Executor 共享的 Prompt Bundle Renderer。
  * @param contextCompactor - 与其它阶段共享的异步 Conversation 裁剪策略。
  * @param signal - 可选的调用级中止信号，原样传给 Compactor。
@@ -387,13 +367,16 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     const fixedMessages = attachments ? [attachments.message, ...stageMessages] : stageMessages;
     const latestSteer = stage === "decide" ? readLatestAppliedSteer(goal) : undefined;
     const isNativePath = stage === "decide" && nativeConversationIdentity !== undefined;
-    const projected = project(
+    const projected = new ModelInferenceProjector().project(
         goal,
         visibleTools,
         workingMemory,
+        undefined,
         contextLookupResult,
         stage,
         isNativePath,
+        goal.state.run.purpose === "spec" ? buildSpecWritingSection() : undefined,
+        tools.length - visibleTools.length,
     );
 
     if (projected.workingContext.phase !== "executing") {
