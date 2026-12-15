@@ -684,7 +684,10 @@ test("FIFO 派发让不同 Goal 并行，等待绑定保留，终态后复用匹
         assert.ok(exitEvidence !== undefined && triggers.routeStatus(exitEvidence.id) === "routed");
         assert.equal(exitEvidence.type, "lifecycle");
         assert.equal(exitEvidence.target, "supervisor");
-        assert.deepEqual(exitEvidence.payload, { action: "exited", outcome: "unexpected" });
+        assert.deepEqual(exitEvidence.payload, {
+            action: "exited", outcome: "unexpected",
+            processExit: { workerId: lostAssignment.workerId, generation: lostAssignment.generation },
+        });
         assert.deepEqual(exitEvidence.source, { role: "supervisor" });
         const exitTriggerId = exitEvidence.id;
         const waitingCheckpoint = (await goals.restore(fourthGoalId))!;
@@ -1331,7 +1334,10 @@ test("terminateAll 终止持有 waiting Goal 的 Worker 并持久化可恢复退
         assert.equal(evidence.type, "lifecycle");
         assert.equal(evidence.target, "supervisor");
         assert.deepEqual(evidence.source, { role: "supervisor" });
-        assert.deepEqual(evidence.payload, { action: "exited", outcome: "unexpected" });
+        assert.deepEqual(evidence.payload, {
+            action: "exited", outcome: "unexpected",
+            processExit: { workerId: binding.workerId, generation: binding.generation },
+        });
         assert.deepEqual(await listWorkerProcessRegistrations(dataDirectory), []);
         assert.deepEqual(scheduler.assignments(), []);
         await waitFor(() => processIsGone(pid), 5000);
@@ -1442,7 +1448,17 @@ test("被新 Supervisor 接管的 Worker 在终止时同样留下恢复证据", 
             const evidence = triggers.read(recovery.lifecycleTriggerId);
             assert.ok(evidence !== undefined);
             assert.equal(triggers.routeStatus(evidence.id), "routed");
-            assert.deepEqual(evidence.payload, { action: "exited", outcome: "unexpected" });
+            assert.equal(evidence.type, "lifecycle");
+            assert.equal(evidence.payload.action, "exited");
+            const processExit = evidence.payload.processExit;
+            // 已接管 Worker 的控制连接可能先关闭；只有 OS 确认退出时才记录身份。
+            assert.deepEqual(evidence.payload, {
+                action: "exited", outcome: "unexpected",
+                ...(processExit === undefined ? {} : {
+                    processExit: { workerId: waitingRecord.workerId, generation: waitingRecord.generation },
+                }),
+            });
+            if (processExit === undefined) assert.equal(evidence.name, "Worker unreachable");
             await waitFor(() => processIsGone(pid!), 5000);
             assert.deepEqual(await listWorkerProcessRegistrations(dataDirectory), []);
         } finally {

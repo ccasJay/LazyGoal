@@ -300,6 +300,7 @@ test("构造组件不注册进程信号，也不接管调用方依赖", async ()
         "scheduleAuthorizedAction",
         "setPermissionProfile",
         "settleExitedBlockedRun",
+        "settleExitedInterruptedRun",
         "steer",
     ]);
 });
