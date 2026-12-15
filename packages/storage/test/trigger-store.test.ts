@@ -448,19 +448,21 @@ test("recordWorkerRecovery 校验活动绑定与异常退出证据，支持幂�
             assert.fail("A stale recovery identity cannot settle");
         }), false);
 
-        const finalizeEntered = Promise.withResolvers<void>();
-        const releaseFinalize = Promise.withResolvers<void>();
+        let confirmFinalizeEntered!: () => void;
+        let releaseFinalize!: () => void;
+        const finalizeEntered = new Promise<void>(resolve => { confirmFinalizeEntered = resolve; });
+        const finalizeReleased = new Promise<void>(resolve => { releaseFinalize = resolve; });
         const settling = store.settleCancelledRecovery(owner, confirmed, async () => {
-            finalizeEntered.resolve();
-            await releaseFinalize.promise;
+            confirmFinalizeEntered();
+            await finalizeReleased;
             return true;
         });
-        await finalizeEntered.promise;
+        await finalizeEntered;
         const resume = assert.rejects(
             store.requeueRecoveredGoal(owner, input.goalId, input.workerId, input.generation),
             /no matching confirmed Worker recovery/,
         );
-        releaseFinalize.resolve();
+        releaseFinalize();
         assert.equal(await settling, true);
         await resume;
         assert.equal(store.queueRecord(input.goalId)?.status, "terminal");
