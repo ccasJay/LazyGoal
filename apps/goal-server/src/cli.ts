@@ -24,6 +24,9 @@ const USAGE = [
     "",
     "Usage:",
     "  lazygoal                            Show this help.",
+    "  lazygoal run --headless --workspace <path> --model <id>",
+    "             --max-steps <n> --timeout-ms <ms> --output-dir <path>",
+    "                                      Run one task read from standard input.",
     "  lazygoal metrics refresh --scope <scope>",
     "                                      Collect test coverage and update the CRAP",
     "                                      snapshot for a workspace scope. Supported",
@@ -64,6 +67,10 @@ export async function runCli(
     const writeOutput = options.writeOutput ?? ((message: string) => {
         console.log(message);
     });
+    if (argv[0] === "run") {
+        const { runHeadless } = await import("./headless");
+        return runHeadless(argv.slice(1), options.env ?? process.env, writeOutput, writeError);
+    }
     let command: CliCommand;
 
     try {

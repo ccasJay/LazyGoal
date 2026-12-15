@@ -1,0 +1,29 @@
+schema_version: 2
+n_samples: 1
+n_concurrent_trials: 1
+retry:
+  max_retries: 0
+override_error_policy:
+  LazyGoalEnvironmentError: {should_retry: false, should_grade: false, has_valid_reward: false}
+  LazyGoalCancelled: {should_retry: false, should_grade: false, has_valid_reward: false}
+environment:
+  type: docker
+  delete: true
+  mounts: []
+  extra_docker_compose: [configs/isolated.yaml]
+  kwargs: {auto_mounting: false}
+datasets:
+  - name: swe-bench/swe-bench-verified
+    ref: '2'
+    task_names: [swe-bench/psf__requests-1142]
+    n_tasks: 1
+agents:
+  - import_path: lazygoal_agent:LazyGoalAgent
+    model_name: offline
+    skip_model_parsing: true
+    override_timeout_sec: 330
+    kwargs:
+      workspace: /testbed
+      checkout: 22623bd8c265b78b161542663ee980738441c307
+      max_steps: 24
+      timeout_ms: 300000

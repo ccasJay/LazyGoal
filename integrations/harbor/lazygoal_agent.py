@@ -1,0 +1,256 @@
+"""只桥接 Harbor 安装、进程、终态与用量。Agent Loop 在 Linux CLI 内。"""
+
+import json
+import os
+import re
+import shlex
+import tempfile
+from pathlib import Path
+from uuid import uuid4
+
+from harbor.agents.installed.base import (
+    AgentAuthenticationError, BaseInstalledAgent, NonZeroAgentExitCodeError, UnknownApiError,
+)
+from harbor.environments.base import BaseEnvironment
+from harbor.models.agent.context import AgentContext
+from harbor.trial.errors import AgentTimeoutError
+
+from isolated import BASE, DOCKER_HOST, PACKAGE, Artifact, LazyGoalEnvironmentError, inspect_trial, require
+from model_proxy import CANCEL, LIVE, OFFLINE, MAX_OUTPUT, Gateway, relay
+
+INSTALL = "/installed-agent/lazygoal"
+USER = "61000:61000"
+PROXY = "61001:61001"
+CODES = {0: "completed", 1: "failed", 2: "invalid_input", 3: "waiting", 4: "step_limit",
+         5: "authentication", 6: "model_error", 70: "environment_error", 124: "timeout", 130: "cancelled"}
+
+
+class LazyGoalCancelled(RuntimeError):
+    """主动取消不计作无效答案。"""
+
+
+def classify(code: int):
+    if code == 0:
+        return
+    error = {
+        1: NonZeroAgentExitCodeError, 3: NonZeroAgentExitCodeError, 4: NonZeroAgentExitCodeError,
+        5: AgentAuthenticationError, 6: UnknownApiError, 124: AgentTimeoutError, 130: LazyGoalCancelled,
+    }.get(code, LazyGoalEnvironmentError)
+    raise error("LazyGoal: " + CODES.get(code, "unexpected_process_exit"))
+
+
+def natural(n):
+    return type(n) is int and 0 <= n < 2 ** 53
+
+
+def read_summary(text: str, model: str, max_steps: int, timeout_ms: int) -> dict:
+    try:
+        raw = json.loads(text)
+        fields = ("model", "provider", "reasoningEffort", "profile", "maxSteps", "timeoutMs", "runId", "runStatus",
+                  "status", "reason", "elapsedMs", "steps", "toolCalls")
+        result = {name: raw[name] for name in fields}
+        require(result["model"] == model and result["provider"] == "openai-compatible"
+                and result["reasoningEffort"] == "provider-default" and result["profile"] == "headless-coding"
+                and result["maxSteps"] == max_steps and result["timeoutMs"] == timeout_ms
+                and re.fullmatch(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", result["runId"])
+                and result["status"] in CODES.values() and re.fullmatch("[A-Za-z_]{1,64}", result["reason"])
+                and all(natural(result[k]) for k in ("steps", "toolCalls", "elapsedMs")), "Invalid CLI summary")
+        expected = {"completed": "completed", "waiting": "waiting", "cancelled": "cancelled", "timeout": "cancelled"}
+        require(result["runStatus"] == expected.get(result["status"], "failed"), "Inconsistent Run state")
+        usage = raw.get("usage")
+        if usage is not None:
+            counters = ("reportedCalls", "missingCalls", "cacheMeasuredCalls")
+            values = ("inputTokens", "cachedInputTokens", "outputTokens")
+            require(usage["coverage"] in ("complete", "partial", "unavailable")
+                    and all(natural(usage[k]) for k in counters)
+                    and all(usage[k] is None or natural(usage[k]) for k in values), "Invalid CLI usage")
+            result["usage"] = {k: usage[k] for k in ("coverage", *counters, *values)}
+        return result
+    except (KeyError, TypeError, ValueError):
+        raise LazyGoalEnvironmentError("Missing or malformed CLI summary") from None
+
+
+async def run_checked(env, command, *, user="root", cwd="/", limit=30):
+    result = await env.exec(command="set -eu; " + command, user=user, cwd=cwd, timeout_sec=limit)
+    require(result.return_code == 0, "Trial setup or cleanup failed")
+    return (result.stdout or "").strip()
+
+
+async def upload_text(env, path, text):
+    with tempfile.TemporaryDirectory() as local:
+        file = Path(local) / "input"
+        file.write_text(text, encoding="utf-8")
+        await env.upload_file(file, path)
+
+
+class LazyGoalAgent(BaseInstalledAgent):
+    # 正式模式的授权只绑定一个容器，由同一宿主进程消费一次；不写入 Job 配置。
+    live_grant: tuple[str, str] | None = None
+
+    @staticmethod
+    def name():
+        return "lazygoal"
+
+    def __init__(self, logs_dir: Path, model_name: str, *, workspace: str, checkout: str,
+                 max_steps: int, timeout_ms: int, **kwargs):
+        require(model_name in (OFFLINE, CANCEL, LIVE) and not kwargs.get("extra_env")
+                and not kwargs.get("prompt_template_path") and not kwargs.get("mcp_servers"),
+                "Unsupported model, agent environment or prompt override")
+        require(re.fullmatch(r"/[a-zA-Z0-9_-][a-zA-Z0-9_./-]*", workspace) and ".." not in workspace
+                and re.fullmatch(r"[a-f0-9]{40}", checkout), "Invalid checkout")
+        require(natural(max_steps) and 0 < max_steps <= 24 and natural(timeout_ms) and 0 < timeout_ms <= 300000,
+                "Invalid execution budget")
+        super().__init__(logs_dir=logs_dir, model_name=model_name, **kwargs)
+        self.workspace, self.checkout = workspace, checkout
+        self.steps, self.timeout = max_steps, timeout_ms
+        self.home = "/run/lg-" + uuid4().hex
+        self.summary = None
+
+    async def setup(self, environment: BaseEnvironment):
+        require(not environment.auto_mounting and str(self.environment_logs_dir) == "/logs/agent",
+                "Expected an isolated single-agent environment")
+        try:
+            self.container, self.image = await inspect_trial(environment.session_id)
+            self.artifact = Artifact.load(PACKAGE, os.getenv("LAZYGOAL_HEADLESS_SHA256", ""))
+            await super().setup(environment)
+        except LazyGoalEnvironmentError:
+            raise
+        except Exception:
+            raise LazyGoalEnvironmentError("Artifact or container setup failed") from None
+
+    async def install(self, environment: BaseEnvironment):
+        archive = INSTALL + ".tar.gz"
+        await run_checked(environment, f"test ! -L /installed-agent; mkdir -m 755 {INSTALL}; test ! -e {archive}")
+        await environment.upload_file(self.artifact.path, archive)
+        await run_checked(environment, f"echo '{self.artifact.digest}  {archive}' | sha256sum -c -; "
+                          f"tar -xzf {archive} --no-same-owner -C {INSTALL}; rm -- {archive}", limit=90)
+
+    def get_version_command(self):
+        return f"cat {self.home}/version"
+
+    async def configure(self, environment: BaseEnvironment):
+        await run_checked(environment, f"""
+            cd {INSTALL}
+            test "$(pwd -P)" = "{INSTALL}"
+            echo '{self.artifact.list_digest}  SHA256SUMS' | sha256sum -c -
+            sha256sum -c SHA256SUMS
+            test "$(./node --version)" = "{self.artifact.manifest['node']}"
+            test -x ./lazygoal && test -x ./bin/rg
+            test ! -S /var/run/docker.sock
+            for dir in /logs /logs/agent /logs/verifier; do
+                test ! -L "$dir"; mkdir -p "$dir"; chown root:root "$dir"; chmod 755 "$dir"
+            done
+            test ! -e /solution && test ! -e /tests
+            test ! -e /logs/verifier/reward.txt && test ! -e /logs/verifier/reward.json
+            test "$(readlink -f {self.workspace})" = "{self.workspace}"
+            cd {self.workspace}
+            test -d .git && test ! -L .git
+            test "$(git -c safe.directory="$PWD" rev-parse --show-toplevel)" = "$PWD"
+            test "$(git -c safe.directory="$PWD" rev-parse HEAD)" = "{self.checkout}"
+            test ! -e .lg-cancel-start && test ! -e .lg-cancel-late
+            command -v pgrep; command -v pkill
+            if pgrep -u 61000,61001; then exit 1; else test "$?" = 1; fi
+            mkdir -m 755 {self.home}
+            mkdir -m 700 {self.home}/trial
+            echo '{self.artifact.manifest['commit']}' > {self.home}/version
+            chown {USER} {self.home}/trial
+            chown -hR {USER} -- .
+        """, limit=90)
+        await environment.upload_file(BASE / "relay.mjs", self.home + "/relay.mjs")
+        await run_checked(environment, f"chown root:root {self.home}/relay.mjs; chmod 644 {self.home}/relay.mjs")
+        await run_checked(environment, """
+            test "$(id -u)" = 61000; test -w .; test ! -w /
+            test ! -w /logs; test ! -w /logs/verifier; test ! -w /logs/agent
+            test ! -r /solution; test ! -r /tests
+            test ! -w /installed-agent; test ! -w /installed-agent/lazygoal
+            test "$(git rev-parse --show-toplevel)" = "$PWD"
+        """, user=USER, cwd=self.workspace)
+
+    async def _run(self, instruction: str, env: BaseEnvironment):
+        key = None
+        if self.model_name == LIVE:
+            grant, type(self).live_grant = self.live_grant, None
+            require(grant and grant[0] == self.container, "Controls were not verified for this container")
+            key = grant[1]
+        gateway = Gateway(self.model_name, self.steps, key)
+        bridge = ["docker", "--host=" + DOCKER_HOST, "exec", "-i", "--user", PROXY,
+                  self.container, f"{INSTALL}/node", f"{self.home}/relay.mjs"]
+        trial = self.home + "/trial"
+        async with relay(bridge, gateway, self.timeout) as port:
+            settings = {"providers": {"openai-compatible": {"trial": {
+                "baseUrl": f"http://127.0.0.1:{port}/v1", "apiKey": "loopback-only",
+                "models": [{"id": self.model_name, "contextWindow": 128000, "maxOutputTokens": MAX_OUTPUT,
+                            "tools": True, "nativeStructuredOutput": False}],
+            }}}, "selection": {"family": "openai-compatible", "name": "trial", "model": self.model_name}}
+            await upload_text(env, trial + "/settings.json", json.dumps(settings))
+            await upload_text(env, trial + "/task", instruction)
+            await run_checked(env, f"cd {trial}; chown {USER} settings.json task; chmod 600 settings.json task")
+            command = shlex.join([f"{INSTALL}/lazygoal", "run", "--headless", "--model", self.model_name,
+                                  "--workspace", self.workspace, "--max-steps", str(self.steps),
+                                  "--timeout-ms", str(self.timeout), "--output-dir", trial + "/out"])
+            result = await env.exec(command=f'exec env -i PATH="$PATH" HOME={trial} LAZYGOAL_HOME={trial} '
+                                    f'LANG=C.UTF-8 {command} < {trial}/task 2> {trial}/stderr',
+                                    user=USER, cwd=self.workspace, timeout_sec=self.timeout // 1000 + 12)
+        self.requests = gateway.requests
+        return result
+
+    async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext):
+        try:
+            try:
+                result = await self._run(instruction, environment)
+            finally:
+                # 停止残存写入者再进入评分。如果必须强行清理，不宣称结果有效。
+                await run_checked(environment, f"""
+                    if pgrep -u 61000,61001 >/dev/null; then
+                        pkill -KILL -u 61000,61001 || true
+                        exit 1
+                    else
+                        test "$?" = 1
+                    fi
+                    cd {self.workspace}
+                    chown -hR 0:0 -- .
+                """, limit=10)
+            if result.return_code in (2, 70) or result.return_code not in CODES:
+                classify(result.return_code)
+            lines = [line for line in (result.stdout or "").splitlines() if line.startswith("{")]
+            require(len(lines) == 1, "Expected exactly one CLI summary")
+            summary = read_summary(lines[0], self.model_name, self.steps, self.timeout)
+            require(summary["status"] == CODES[result.return_code], "Inconsistent CLI exit")
+            if self.model_name == CANCEL:
+                await run_checked(environment, "test -f .lg-cancel-start; test ! -e .lg-cancel-late; rm -- .lg-cancel-start",
+                                  cwd=self.workspace)
+            await run_checked(environment, f"""
+                cd {self.home}/trial/out
+                test "$(pwd -P)" = "{self.home}/trial/out"
+                for file in result.json trajectory.jsonl; do
+                    test -f "$file"; test ! -L "$file"; test "$(stat -c%s "$file")" -le 2097152
+                    install -m 644 -- "$file" /logs/agent/
+                done
+            """)
+            self.summary = summary
+        except LazyGoalEnvironmentError:
+            raise
+        except Exception:
+            raise LazyGoalEnvironmentError("Agent process did not settle safely") from None
+        classify(result.return_code)
+
+    def populate_context_post_run(self, context: AgentContext):
+        if self.summary is None:
+            return
+        file = self.logs_dir / "result.json"
+        require(file.is_file() and not file.is_symlink(), "Missing synchronized CLI result")
+        result = read_summary(file.read_text(), self.model_name, self.steps, self.timeout)
+        require(result == self.summary, "Synchronized CLI result mismatch")
+        trace = self.logs_dir / "trajectory.jsonl"
+        require(trace.is_file() and not trace.is_symlink() and trace.stat().st_size > 0, "Missing synchronized trajectory")
+        context.metadata = {"lazygoal": {**result, **self.artifact.manifest, "image": self.image,
+                                         "upstream": "opencode-go" if self.model_name == LIVE else "offline",
+                                         "archiveSha256": self.artifact.digest, "checkout": self.checkout,
+                                         "modelRequests": self.requests}}
+        usage = result.get("usage")
+        if usage and usage["coverage"] == "complete" and usage["reportedCalls"] == self.requests > 0 \
+                and usage["missingCalls"] == 0:
+            context.n_input_tokens = usage["inputTokens"]
+            context.n_output_tokens = usage["outputTokens"]
+            if usage["cacheMeasuredCalls"] == self.requests:
+                context.n_cache_tokens = usage["cachedInputTokens"]

@@ -66,3 +66,4 @@
 | Files 执行根 | 由当前项目登记及指定 Goal 的工作区授权共同确认；不回退当前主目录。 | [Goal 服务](../README.md) | [项目文件根](../src/project-file-root.ts) |
 
 | Chat 文本附件 | 用户提交的有界文本快照或需要复核版本的当前 Goal 文件引用；解析后写入普通用户消息，不改变工作区授权。 | [Goal Server](../README.md) | [附件受理](../src/text-attachments.ts)、[浏览器会话端口](../src/browser-session-port.ts) |
+| 单任务 Headless CLI | 单进程一条 stdin 任务，只导出脱敏的运行事实；退出码不表示题目分数。 | [Goal Server](../README.md) | [单任务执行](./overview.md#单任务执行)、[CLI](../src/headless.ts) |

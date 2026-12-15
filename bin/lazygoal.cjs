@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { resolve } = require("node:path");
 
 const argv = process.argv.slice(2);
@@ -57,6 +57,13 @@ const source = isPromptEval || isGepaReflect || isGepaResolveModels
 const tsxLoader = require.resolve("tsx/esm", { paths: [__dirname] });
 
 const nodeArgs = ["--disable-warning=ExperimentalWarning", "--import", tsxLoader];
+if (argv[0] === "run") {
+    const child = spawn(process.execPath, [...nodeArgs, source, ...argv], { stdio: "inherit" });
+    for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
+    child.on("error", () => { process.exitCode = 70; });
+    child.on("close", (code, signal) => { process.exitCode = code ?? (signal ? 130 : 70); });
+    return;
+}
 const result = spawnSync(
     process.execPath,
     [...nodeArgs, source, ...argv],

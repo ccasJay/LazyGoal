@@ -11,6 +11,7 @@ import {
     SIDECAR_ASSETS,
     SIDECAR_ENTRIES,
     SIDECAR_OUTPUT_DIR,
+    type SidecarEntry,
 } from "./sidecar-manifest";
 
 /**
@@ -33,10 +34,26 @@ export async function buildSidecar(options: {
     readonly outputDir?: string;
 } = {}): Promise<string> {
     const outputDir = resolve(options.outputDir ?? SIDECAR_OUTPUT_DIR);
+    await buildRuntimeBundles(outputDir, SIDECAR_ENTRIES);
+    await verifySidecarBuild(outputDir);
+    return outputDir;
+}
+
+/**
+ * 构建指定入口及其共同运行时资源。调用方独占产物目录，旧产物会被清除。
+ *
+ * @param outputDir - 构建专用的绝对目录。
+ * @param entries - 入口与其目标文件。
+ * @example
+ * ```ts
+ * await buildRuntimeBundles("/tmp/example", [{ entryPoint: "/repo/cli.ts", outfile: "cli.mjs" }]);
+ * ```
+ */
+export async function buildRuntimeBundles(outputDir: string, entries: readonly SidecarEntry[]): Promise<void> {
     await rm(outputDir, { recursive: true, force: true });
     await mkdir(outputDir, { recursive: true });
 
-    for (const entry of SIDECAR_ENTRIES) {
+    for (const entry of entries) {
         await build({
             entryPoints: [entry.entryPoint],
             outfile: join(outputDir, entry.outfile),
@@ -70,9 +87,6 @@ export async function buildSidecar(options: {
     await mkdir(dirname(ripgrepDestination), { recursive: true });
     await copyFile(resolveRipgrepBinary(), ripgrepDestination);
     await chmod(ripgrepDestination, 0o755);
-
-    await verifySidecarBuild(outputDir);
-    return outputDir;
 }
 
 /**
