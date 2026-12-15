@@ -92,7 +92,7 @@ flowchart TD
 
 ## 执行记录
 
-- 状态：未执行
-- 验证：-
-- 结果：-
-- 未决：无
+- 状态：blocked
+- 验证：51c0bd53 · 2026-12-15T13:03:03+08:00
+- 结果：R1.1/R1.2/R2.1/R2.2/R3.1/R3.2/R4.1/R4.2/R4.3/R4.4/R4.5：headless-diagnostics 11 项、Headless 集成 19 项（17 通过、2 项 Linux-only 跳过）、Harbor 合约与报告 20 项（18 通过、2 项打包态跳过）、session-metrics/model-call/model-request/model-execution 226 项（224 通过、2 项跳过）、tsc、check:dependencies、check:docs 全部通过
+- 未决：Linux amd64 独立包与真实 Harbor Docker 的 fix-git/regex-log 离线与取消组合未在当前 macOS arm64 环境执行；打包态 2 项与 Linux Bash 2 项测试跳过
