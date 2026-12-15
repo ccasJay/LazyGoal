@@ -144,6 +144,24 @@ export function createStageMessages(
 }
 
 /**
+ * 本次请求组装观察到的压缩与截断事实。
+ *
+ * @remarks
+ * `compaction` 表示请求上下文是否由压缩接续会话开启；`truncation` 表示工作窗口是否因
+ * 预算或 Epoch 边界移除了历史内容。两者为 null 表示组装来源没有提供可判定事实，
+ * 不能当作未发生。
+ *
+ * @example
+ * ```ts
+ * const state: ModelRequestContextState = { compaction: false, truncation: true };
+ * ```
+ */
+export interface ModelRequestContextState {
+    readonly compaction: boolean | null;
+    readonly truncation: boolean | null;
+}
+
+/**
  * 绑定单轮 LLM 请求与对应响应解析契约包的请求计划。
  *
  * @remarks
@@ -168,6 +186,8 @@ export interface ModelOutputRequestPlan<Result = AgentDecision> {
     readonly toolDeclarations: readonly SystemToolDeclaration<unknown>[];
     /** 本次实际请求的阶段与新 Section 更新；仅在模型响应成功后随 Snapshot 一起提交。 */
     readonly modelContextFrame: Omit<ModelContextFramePayload, "type">;
+    /** 本次请求组装的压缩与截断事实；省略表示调用方没有提供可判定状态。 */
+    readonly contextState?: ModelRequestContextState;
 }
 
 function project(
@@ -309,13 +329,16 @@ async function compactConversation(
     view: ModelInferenceView,
     contextCompactor: ContextCompactor<ModelConversationMessage>,
     signal?: AbortSignal,
-): Promise<ModelInferenceView> {
+): Promise<Readonly<{ view: ModelInferenceView; dropped: number }>> {
     const units = currentEpochConversationUnits(view);
     const compacted = await contextCompactor.compact(units, signal);
 
     return {
-        ...view,
-        conversation: flattenContextUnits(compacted),
+        view: {
+            ...view,
+            conversation: flattenContextUnits(compacted),
+        },
+        dropped: units.length - compacted.length,
     };
 }
 
@@ -377,9 +400,11 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         throw new Error("Step request requires a running executing Goal");
     }
 
-    const view = modelCapabilities === undefined
+    const compacted = modelCapabilities === undefined
         ? await compactConversation(projected, contextCompactor, signal)
-        : projected;
+        : undefined;
+    const view = compacted?.view ?? projected;
+    const compactedDropped = compacted !== undefined && compacted.dropped > 0;
 
     const assembled = await assembleTrajectoryContext(
         goal,
@@ -437,6 +462,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     const correction = goal.state.run.pendingModelRepair?.latestFeedbackEventId !== undefined;
     const skills = !isInitialCheckpoint && goal.state.run.purpose !== "spec" && !correction
         ? await readSkills?.() : undefined;
+    const contextState = requestContextState(assembled.view, compactedDropped);
     return renderFinalRequest(
         assembled.view,
         renderer,
@@ -452,7 +478,22 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         skills,
         modelContextPolicy,
         attachments,
+        contextState,
     );
+}
+
+function requestContextState(
+    view: ModelInferenceView,
+    compactedDropped: boolean,
+): ModelRequestContextState {
+    const hasSource = view.trajectoryContext !== undefined || view.contextEpoch !== undefined;
+    const compaction = !hasSource
+        ? null
+        : view.trajectoryContext?.compaction !== undefined || view.contextEpoch?.compactionSourceRunId !== undefined;
+    const truncation = view.contextEpoch === undefined
+        ? null
+        : view.contextEpoch.conversationStartIndex > 0 || compactedDropped;
+    return { compaction, truncation };
 }
 
 /** 对最终 Renderer 输出执行完整单元回退和硬预算 fail-closed。 */
@@ -471,6 +512,7 @@ function renderFinalRequest<Result = AgentDecision>(
     skills?: RequestSkills,
     modelContextPolicy?: ModelContextBudgetPolicy,
     attachments?: ReturnType<typeof renderRunAttachments>,
+    contextState: ModelRequestContextState = { compaction: null, truncation: null },
 ): ModelOutputRequestPlan<Result> {
     const skillInput = skills ? renderSkillInput(skills) : undefined;
     const hasProtectedInput = (request: LLMRequest) =>
@@ -563,7 +605,14 @@ function renderFinalRequest<Result = AgentDecision>(
             nativeIdentity: nativeIdentity ?? null,
             sections: sectionPlan.frameSections,
         },
+        contextState: {
+            compaction: contextState.compaction,
+            truncation: contextState.truncation === null
+                ? (truncated ? true : null)
+                : contextState.truncation || truncated,
+        },
     });
+    let truncated = false;
 
     const planner = modelCapabilities === undefined ? undefined : new TokenBudgetPlanner(modelCapabilities);
     if (planner === undefined && modelContextPolicy === undefined) {
@@ -638,18 +687,21 @@ function renderFinalRequest<Result = AgentDecision>(
 
     while (overflow && warm.length > 0) {
         warm.shift();
+        truncated = true;
         request = render(buildCandidateView(), currentBundle);
         overflow = overBudget(request);
     }
 
     while (overflow && priorRunExchanges.length > 0) {
         priorRunExchanges.shift();
+        truncated = true;
         request = render(buildCandidateView(), currentBundle);
         overflow = overBudget(request);
     }
 
     while (overflow && olderConversation.length > 0) {
         conversationPruned = true;
+        truncated = true;
         olderConversation.shift();
         currentBundle = createBoundModelOutputContractBundle({ kind: "checkpoint" }, modelOutputBindings) as ModelOutputBundle<Result>;
         currentToolDeclarations = createBoundCheckpointToolDeclarations(modelOutputBindings);
@@ -659,6 +711,7 @@ function renderFinalRequest<Result = AgentDecision>(
 
     while (overflow && hot.length > 0) {
         hot.shift();
+        truncated = true;
         request = render(buildCandidateView(), currentBundle);
         overflow = overBudget(request);
     }

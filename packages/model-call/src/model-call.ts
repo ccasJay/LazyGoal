@@ -34,7 +34,7 @@ import {
     throwIfAborted,
     type ExecutionControl,
 } from "../../execution-control/src/index";
-import type { ModelInputStore, ModelInputRecord } from "../../runtime/src/model-input";
+import type { ModelInputStore, ModelInputMessage, ModelInputRecord } from "../../runtime/src/model-input";
 import type {
     DiagnosticTraceSink,
     ModelCallMetricsRecorder,
@@ -42,6 +42,99 @@ import type {
 import type { ExecutionStreamEventDraft, ExecutionStreamPublisher } from "../../execution-stream/src/index";
 import { LLMResponseProtocolError } from "../../model-response/src/index";
 import { recordLlmError, recordLlmRequest, recordLlmResponse } from "./llm-diagnostic-trace";
+
+/** 会话消息在任务归因中的来源类别。 */
+export type ModelCallConversationOrigin = "task" | "history";
+
+/**
+ * 上下文估算使用的运行时输入计量器。
+ *
+ * @remarks
+ * `method` 与模型选择记录的输入估算种类一致；`unit` 来自当前上下文预算策略。
+ * 估算失败时观测通道被隔离，不影响模型调用。
+ */
+export interface ModelCallContextEstimator {
+    /** 持久化估算方法标识，与模型选择的 inputEstimator 种类一致。 */
+    readonly method: "character-v1" | "token-encoding";
+    /** 计量单位，来自模型上下文预算策略。 */
+    readonly unit: "character" | "token";
+    /** Token 计量器使用的离线编码；字符计量时省略。 */
+    readonly encoding?: "cl100k_base" | "o200k_base";
+    /**
+     * @param input - 单个请求消息、工具定义集合或其它待计量结构。
+     * @returns 非负安全整数计量值。
+     * @throws 无法计量或结果不是安全整数时抛出。
+     */
+    estimate(input: unknown): number;
+}
+
+/** 一次模型请求消息的互斥上下文分项计量。 */
+export interface ModelContextObservationParts {
+    /** 固定系统提示消息。 */
+    readonly systemPrompt: number;
+    /** 可用工具定义集合。 */
+    readonly toolDefinitions: number;
+    /** 当前用户任务消息。 */
+    readonly currentTask: number;
+    /** 其他历史对话与原生助手消息。 */
+    readonly historyMessages: number;
+    /** 工具观察结果消息。 */
+    readonly toolObservations: number;
+    /** 动态 Section、Working Context、阶段消息及无法归类的内容。 */
+    readonly other: number;
+}
+
+/**
+ * 请求交给适配器前观察到的上下文估算事实。
+ *
+ * @remarks
+ * 只包含计量数值、方法、消息/工具数量与压缩截断状态，不包含消息正文、工具参数
+ * 或凭据。分项之和等于 `total`。压缩与截断状态为 null 表示组装来源无法判定。
+ *
+ * @example
+ * ```ts
+ * const observation: ModelContextObservation = {
+ *     goalId: "goal-1", runId: "run-1", callId: "call-1", stepIndex: 1, stage: "decide",
+ *     occurredAt: "2026-01-01T00:00:00.000Z", method: "character-v1", unit: "character",
+ *     total: 120, messageCount: 2, toolCount: 0,
+ *     parts: { systemPrompt: 20, toolDefinitions: 0, currentTask: 40,
+ *         historyMessages: 30, toolObservations: 0, other: 30 },
+ *     compaction: false, truncation: false,
+ * };
+ * ```
+ */
+export interface ModelContextObservation {
+    readonly goalId: string;
+    readonly runId: string;
+    readonly callId: string;
+    readonly executionUnitId?: string;
+    readonly stepIndex: number;
+    readonly stage: ModelInputRecord["stage"];
+    readonly occurredAt: string;
+    readonly method: ModelCallContextEstimator["method"];
+    readonly unit: ModelCallContextEstimator["unit"];
+    readonly encoding?: "cl100k_base" | "o200k_base";
+    readonly total: number;
+    readonly messageCount: number;
+    readonly toolCount: number;
+    readonly parts: ModelContextObservationParts;
+    readonly compaction: boolean | null;
+    readonly truncation: boolean | null;
+}
+
+/**
+ * 每次实际请求交给适配器前的上下文观察回调。
+ *
+ * @remarks
+ * 同步调用；回调或计量抛出的错误由 `callModel` 隔离，不改变模型调用结果。
+ */
+export type ModelCallContextObserver = (observation: ModelContextObservation) => void;
+
+/** 请求组装提供的压缩与截断事实；null 表示不可判定。 */
+export interface ModelCallContextState {
+    readonly compaction: boolean | null;
+    readonly truncation: boolean | null;
+}
 
 /**
  * 一次调用的收窄上下文。
@@ -75,6 +168,14 @@ export interface ModelCallContext {
     readonly sections: readonly string[];
     /** 本 Step 已提交的阶段输出正文（如 Think 文本），用于来源归类。 */
     readonly stageOutputs?: readonly string[];
+    /**
+     * 与 `conversationMessages` 一一对应的来源类别。
+     *
+     * @remarks
+     * `task` 是当前 Goal 意图消息，`history` 是其他会话消息。省略或同一身份匹配到
+     * 多个类别时，对应请求消息计入“其他”，不从文本推测身份。
+     */
+    readonly conversationOrigins?: readonly ModelCallConversationOrigin[];
 }
 
 /**
@@ -104,6 +205,10 @@ export interface ModelCallDependencies {
      * 该调用记录为 `unavailable`，不会伪造精度。
      */
     readonly estimateInputTokens?: (request: LLMRequest) => number;
+    /** 可选的上下文估算观察通道；提供时在每次实际请求交给适配器前同步回调。 */
+    readonly contextObserver?: ModelCallContextObserver;
+    /** 可选的上下文估算计量器；缺少时跳过上下文观察。 */
+    readonly contextEstimator?: ModelCallContextEstimator;
 }
 
 /**
@@ -117,6 +222,8 @@ export interface ModelCallDependencies {
 export interface ModelCallInput {
     /** 按请求计划标记的消息位置对附件与 Skill 脱敏；不影响真正的模型请求。 */
     readonly diagnosticReplacements?: readonly { readonly index: number; readonly recorded: string }[];
+    /** 可选的请求组装压缩与截断事实；省略时观察记录写入 null。 */
+    readonly contextState?: ModelCallContextState;
     /** 收窄后的调用上下文。 */
     readonly context: ModelCallContext;
     /** 已准备完成的最终请求。 */
@@ -197,24 +304,24 @@ export async function callModel(
     const workingContextIndex = providerRequest.messages.length - 1 - (trailingFeedback ? 1 : 0);
     const sourceKey = (message: (typeof providerRequest.messages)[number]) =>
         `${message.role}\u0000${readModelMessageText(message)}`;
+    const messageSources = providerRequest.messages.map((message, index): ModelInputMessage["source"] => {
+        const content = readModelMessageText(message);
+        return message.role === "tool" || message.role === "assistant" && message.continuation !== undefined ? "native_history"
+            : message.role === "system" ? "system"
+            : content.startsWith('{"source":"runtime_feedback",') ? "request"
+            : index === workingContextIndex ? "working_context"
+            : conversationSources.has(sourceKey(message)) ? "conversation"
+            : sectionSources.has(content) ? "section"
+            : stageOutputSources.has(content) ? "stage"
+            : "request";
+    });
     await dependencies.modelInputStore?.append({
         ...metricIdentity, stepIndex: context.stepIndex, stage: input.stage,
         occurredAt: new Date().toISOString(),
-        messages: diagnosticMessages.map((diagnosticMessage, index) => {
-            const message = providerRequest.messages[index]!;
-            const content = readModelMessageText(message);
-            return {
-                ...diagnosticMessage,
-                source: message.role === "tool" || message.role === "assistant" && message.continuation !== undefined ? "native_history" as const
-                    : message.role === "system" ? "system" as const
-                    : content.startsWith('{"source":"runtime_feedback",') ? "request" as const
-                    : index === workingContextIndex ? "working_context" as const
-                    : conversationSources.has(sourceKey(message)) ? "conversation" as const
-                    : sectionSources.has(content) ? "section" as const
-                    : stageOutputSources.has(content) ? "stage" as const
-                    : "request" as const,
-            };
-        }),
+        messages: diagnosticMessages.map((diagnosticMessage, index) => ({
+            ...diagnosticMessage,
+            source: messageSources[index]!,
+        })),
     });
     throwIfAborted(control);
     await recordLlmRequest(
@@ -231,6 +338,7 @@ export async function callModel(
         stage,
         occurredAt: new Date().toISOString(),
     });
+    observeModelContext(dependencies, input, context, callId, providerRequest, messageSources);
     let response: LLMResponse;
     let decodeDurationMs: number | undefined;
     let requestStartedAt: number | undefined;
@@ -661,4 +769,97 @@ function publishExecutionEvent(
     } catch {
         // 流是观察通道；发布故障不得改变 Agent 决策语义。
     }
+}
+
+type ModelContextCategory = keyof ModelContextObservationParts;
+
+/**
+ * 在请求交给适配器前对最终可见请求做互斥分类计量并调用观察回调。
+ * @remarks 观察是独立诊断通道：任何计量、分类或回调失败都被隔离。
+ */
+function observeModelContext(
+    dependencies: ModelCallDependencies,
+    input: ModelCallInput,
+    context: ModelCallContext,
+    callId: string,
+    request: LLMRequest,
+    sources: readonly ModelInputMessage["source"][],
+): void {
+    const observer = dependencies.contextObserver;
+    const estimator = dependencies.contextEstimator;
+    if (observer === undefined || estimator === undefined) return;
+    try {
+        const origins = conversationOrigins(context);
+        const parts: Record<ModelContextCategory, number> = {
+            systemPrompt: 0, toolDefinitions: 0, currentTask: 0,
+            historyMessages: 0, toolObservations: 0, other: 0,
+        };
+        request.messages.forEach((message, index) => {
+            const value = measuredContext(estimator, message);
+            const category = classifyContextMessage(message, sources[index], origins);
+            parts[category] += value;
+        });
+        if (request.tools !== undefined) parts.toolDefinitions = measuredContext(estimator, request.tools);
+        const total = parts.systemPrompt + parts.toolDefinitions + parts.currentTask
+            + parts.historyMessages + parts.toolObservations + parts.other;
+        observer({
+            goalId: context.goalId,
+            runId: context.runId,
+            callId,
+            ...(context.executionUnitId === undefined ? {} : { executionUnitId: context.executionUnitId }),
+            stepIndex: context.stepIndex,
+            stage: input.stage,
+            occurredAt: new Date().toISOString(),
+            method: estimator.method,
+            unit: estimator.unit,
+            ...(estimator.encoding === undefined ? {} : { encoding: estimator.encoding }),
+            total,
+            messageCount: request.messages.length,
+            toolCount: request.tools?.length ?? 0,
+            parts,
+            compaction: input.contextState?.compaction ?? null,
+            truncation: input.contextState?.truncation ?? null,
+        });
+    } catch {
+        // 计量、分类或回调失败不改变模型调用与恢复结果。
+    }
+}
+
+function measuredContext(estimator: ModelCallContextEstimator, input: unknown): number {
+    const count = estimator.estimate(input);
+    if (!Number.isSafeInteger(count) || count < 0) throw new RangeError("Invalid context estimate");
+    return count;
+}
+
+function classifyContextMessage(
+    message: LLMRequest["messages"][number],
+    source: ModelInputMessage["source"] | undefined,
+    origins: ReadonlyMap<string, ModelCallConversationOrigin | "ambiguous">,
+): ModelContextCategory {
+    if (source === "system") return "systemPrompt";
+    if (source === "conversation") {
+        const origin = origins.get(`${message.role}\u0000${readModelMessageText(message)}`);
+        return origin === "task" ? "currentTask" : origin === "history" ? "historyMessages" : "other";
+    }
+    if (source === "native_history") {
+        return message.role === "tool" ? "toolObservations" : message.role === "assistant" ? "historyMessages" : "other";
+    }
+    return "other";
+}
+
+function conversationOrigins(
+    context: ModelCallContext,
+): ReadonlyMap<string, ModelCallConversationOrigin | "ambiguous"> {
+    const origins = new Map<string, ModelCallConversationOrigin | "ambiguous">();
+    const list = context.conversationOrigins;
+    if (list === undefined) return origins;
+    context.conversationMessages.forEach((message, index) => {
+        const origin = list[index];
+        if (origin === undefined) return;
+        const key = `${message.role}\u0000${message.content}`;
+        const existing = origins.get(key);
+        if (existing === undefined) origins.set(key, origin);
+        else if (existing !== origin) origins.set(key, "ambiguous");
+    });
+    return origins;
 }

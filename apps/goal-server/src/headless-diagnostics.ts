@@ -1,3 +1,4 @@
+import type { ModelContextObservation } from "../../../packages/model-call/src/index";
 import type {
     ModelCallMetricsGap,
     ModelCallMetricRecord,
@@ -137,4 +138,115 @@ function measuredCachedInputTokens(usage: ProviderReportedModelCallUsage): numbe
     if (cached === undefined || !Number.isSafeInteger(cached) || cached < 0) return null;
     if (usage.inputTokens <= 0 || cached > usage.inputTokens) return null;
     return cached;
+}
+
+/** 一次请求上下文的互斥分项估算；各分项之和等于总数。 */
+export interface ModelContextDiagnosticParts {
+    readonly systemPrompt: number;
+    readonly toolDefinitions: number;
+    readonly currentTask: number;
+    readonly historyMessages: number;
+    readonly toolObservations: number;
+    readonly other: number;
+}
+
+/**
+ * `context.jsonl` 的单次实际请求上下文估算行。
+ *
+ * @remarks
+ * 与 `model-calls.jsonl` 共用 `callId`。只保存估算方法、单位、数量与压缩截断状态，
+ * 不保存消息正文或工具参数；未知压缩/截断事实写 null，不能当作未发生。
+ *
+ * @example
+ * ```ts
+ * const row: ModelContextDiagnosticRow = {
+ *     goalId: "goal-1", runId: "run-1", callId: "call-1", stepIndex: 1,
+ *     executionUnitId: null, stage: "decide", method: "character-v1", unit: "character",
+ *     total: 120, messageCount: 2, toolCount: 0,
+ *     parts: { systemPrompt: 20, toolDefinitions: 0, currentTask: 40,
+ *         historyMessages: 30, toolObservations: 0, other: 30 },
+ *     compaction: false, truncation: false,
+ * };
+ * ```
+ */
+export interface ModelContextDiagnosticRow {
+    readonly goalId: string;
+    readonly runId: string;
+    readonly callId: string;
+    readonly stepIndex: number | null;
+    readonly executionUnitId: string | null;
+    readonly stage: "think" | "decide" | null;
+    /** 估算方法标识，与模型选择的输入估算器种类一致。 */
+    readonly method: "character-v1" | "token-encoding";
+    /** 计量单位。 */
+    readonly unit: "character" | "token";
+    /** Token 计量器使用的离线编码；字符计量时省略。 */
+    readonly encoding?: "cl100k_base" | "o200k_base";
+    /** 估算总数，等于 `parts` 各分项之和。 */
+    readonly total: number;
+    readonly messageCount: number;
+    readonly toolCount: number;
+    readonly parts: ModelContextDiagnosticParts;
+    /** 本请求是否由压缩接续会话；null 表示组装来源不可判定。 */
+    readonly compaction: boolean | null;
+    /** 本请求是否因预算或 Epoch 边界移除了历史；null 表示不可判定。 */
+    readonly truncation: boolean | null;
+}
+
+/**
+ * 把实际请求的上下文观察投影为 `context.jsonl` 行。
+ *
+ * @param observations - 同一 Goal/Run 的观察事实，按实际调用顺序传入。
+ * @returns 每个 `callId` 一行；完全相同的事实只保留一次。
+ * @throws Error 身份不一致或同一 `callId` 存在互相冲突的事实时抛出。
+ * @example
+ * ```ts
+ * const rows = buildContextRows(observations);
+ * ```
+ */
+export function buildContextRows(
+    observations: readonly ModelContextObservation[],
+): readonly ModelContextDiagnosticRow[] {
+    const seen = new Map<string, { readonly serialized: string; readonly row: ModelContextDiagnosticRow }>();
+    for (const observation of observations) {
+        const first = seen.values().next().value;
+        if (first !== undefined
+            && (first.row.goalId !== observation.goalId || first.row.runId !== observation.runId)) {
+            throw new Error("Conflicting context observation identity");
+        }
+        const parts: ModelContextDiagnosticParts = {
+            systemPrompt: observation.parts.systemPrompt,
+            toolDefinitions: observation.parts.toolDefinitions,
+            currentTask: observation.parts.currentTask,
+            historyMessages: observation.parts.historyMessages,
+            toolObservations: observation.parts.toolObservations,
+            other: observation.parts.other,
+        };
+        const row: ModelContextDiagnosticRow = {
+            goalId: observation.goalId,
+            runId: observation.runId,
+            callId: observation.callId,
+            stepIndex: observation.stepIndex,
+            executionUnitId: observation.executionUnitId ?? null,
+            stage: observation.stage,
+            method: observation.method,
+            unit: observation.unit,
+            ...(observation.encoding === undefined ? {} : { encoding: observation.encoding }),
+            total: parts.systemPrompt + parts.toolDefinitions + parts.currentTask
+                + parts.historyMessages + parts.toolObservations + parts.other,
+            messageCount: observation.messageCount,
+            toolCount: observation.toolCount,
+            parts,
+            compaction: observation.compaction,
+            truncation: observation.truncation,
+        };
+        const serialized = JSON.stringify(row);
+        const existing = seen.get(observation.callId);
+        if (existing !== undefined) {
+            if (existing.serialized !== serialized) throw new Error("Conflicting context observations");
+            continue;
+        }
+        seen.set(observation.callId, { serialized, row });
+    }
+    return [...seen.values()].map(entry => entry.row);
 }

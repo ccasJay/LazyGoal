@@ -13,6 +13,7 @@ export {
 } from "./prompt";
 export type {
     ModelOutputRequestPlan,
+    ModelRequestContextState,
     StepPromptStageContext,
 } from "./prompt";
 

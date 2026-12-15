@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
+import type { LLMAdapter, LLMRequest, LLMResponse } from "../../../packages/llm-core/src/index";
+import { textResponse, toolCallResponse } from "../../../packages/llm-core/test/response-fixtures";
+import { callModel } from "../../../packages/model-call/src/index";
+import type { ModelContextObservation } from "../../../packages/model-call/src/index";
+import type { Tool } from "../../../packages/tool-core/src/index";
+import { InMemoryToolRegistry } from "../../../packages/tool-core/src/index";
+import { createTestBinding, objectInputSchema } from "../../../packages/tool-core/test/binding-fixtures";
+import { createTestToolRegistration } from "../../../packages/tool-core/test/helpers";
+import { createRuntimeComposition } from "../src/runtime/index";
+import { TransientModelRequestFailure } from "../../../packages/execution-control/src/index";
 import {
     createGoal,
     DEFAULT_GOAL_MODEL_SELECTION,
@@ -13,7 +27,7 @@ import type {
     ModelInputRecord,
 } from "../../../packages/runtime/src/index";
 import { SessionMetricsService } from "../../../packages/session-metrics/src/index";
-import { buildModelCallRows } from "../src/headless-diagnostics";
+import { buildContextRows, buildModelCallRows } from "../src/headless-diagnostics";
 
 const protocol = {
     memoryProtocol: { kind: "structured" as const, version: 1 as const },
@@ -168,5 +182,276 @@ test("model-calls 拒绝冲突事实与其他 Goal/Run 记录", () => {
     assert.throws(
         () => buildModelCallRows({ goalId: "goal-1", runId: "run-1", records: [started("call-a", { runId: "run-2" })], gaps: [] }),
         /identity mismatch/,
+    );
+});
+
+function probeTool(id: string, description = `Probe tool ${id}`, output = "Probed"): Tool<{ value: string }> {
+    return {
+        definition: {
+            id,
+            description,
+            inputBinding: createTestBinding("test." + id, objectInputSchema({ value: { type: "string" } })),
+            isReadOnly: true,
+        },
+        replayPolicy: "safe",
+        validate: () => ({ ok: true }),
+        async execute() {
+            return { kind: "success", output: { text: output }, summary: "Probed" };
+        },
+    };
+}
+
+async function observeNativeGoal(options: {
+    readonly intent: string;
+    readonly toolIds: readonly string[];
+    readonly tools: readonly Tool<any>[];
+    readonly toolValues?: readonly string[];
+}) {
+    const root = await mkdtemp(join(tmpdir(), "lazygoal-context-observation-"));
+    const home = join(root, "home"), cwd = join(root, "workspace");
+    await Promise.all([mkdir(home), mkdir(cwd)]);
+    const observations: ModelContextObservation[] = [];
+    const requests: unknown[] = [];
+    let count = 0;
+    const server = createServer(async (req, res) => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk);
+        requests.push(JSON.parse(Buffer.concat(chunks).toString()));
+        const index = count++;
+        const toolValue = options.toolValues === undefined ? undefined : options.toolValues[index - 1];
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        const emit = (value: unknown) => res.write("data: " + JSON.stringify(value) + "\n\n");
+        const toolCall = (toolId: string, args: Record<string, unknown>) => emit({
+            id: "msg-" + index, model: "fixture-model",
+            choices: [{ index: 0, delta: {
+                role: "assistant",
+                tool_calls: [{ type: "function", index: 0, id: "probe-" + index,
+                    function: { name: toolId, arguments: JSON.stringify(args) } }],
+            }, finish_reason: "tool_calls" }],
+        });
+        if (options.toolValues !== undefined && index === 0) {
+            toolCall("system_find_tools", { query: "probe" });
+        } else if (toolValue !== undefined) {
+            toolCall("probe", { value: toolValue });
+        } else {
+            emit({
+                id: "msg-" + index, model: "fixture-model",
+                choices: [{ index: 0, delta: { role: "assistant", content: "Finished fixture." }, finish_reason: "stop" }],
+            });
+        }
+        emit({
+            id: "msg-" + index, model: "fixture-model", choices: [],
+            usage: { prompt_tokens: 100, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 20 } },
+        });
+        res.end("data: [DONE]\n\n");
+    });
+    await new Promise<void>((ok, err) => { server.once("error", err); server.listen(0, "127.0.0.1", ok); });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const runtime = await createRuntimeComposition({
+        cwd, dataDirectory: join(root, "data"),
+        env: {
+            HOME: home, LAZYGOAL_HOME: home,
+            LLM_PROVIDER: "openai-compatible", LLM_MODEL: "fixture-model",
+            LLM_BASE_URL: "http://127.0.0.1:" + address.port + "/v1", LLM_API_KEY: "loopback-only",
+            LLM_CONTEXT_WINDOW_TOKENS: "128000", LLM_MAX_OUTPUT_TOKENS: "4096",
+        },
+        profile: { id: "context-test", systemPrompt: "Follow the fixture task.", instructions: [], toolIds: [...options.toolIds] },
+        toolRegistry: new InMemoryToolRegistry(options.tools.map(createTestToolRegistration)),
+        onModelContextObservation: (observation) => { observations.push(observation); },
+    });
+    try {
+        await runtime.commands.launch({ goalId: "goal-context", intent: options.intent, profileId: "context-test" });
+        const goal = await runtime.workspaceGoalStore.restore("goal-context");
+        return { observations, requests, goal };
+    } finally {
+        await runtime.resources.closeAll();
+        await new Promise<void>(ok => server.close(() => ok()));
+        await rm(root, { recursive: true, force: true });
+    }
+}
+
+test("context 行按实际请求互斥分段，仅工具结果长度不同时只改变工具观察分项", async () => {
+    const short = await observeNativeGoal({
+        intent: "Use the probe tool.", toolIds: ["probe"], tools: [probeTool("probe", undefined, "short")],
+        toolValues: ["same"],
+    });
+    const long = await observeNativeGoal({
+        intent: "Use the probe tool.", toolIds: ["probe"],
+        tools: [probeTool("probe", undefined, "a much longer observed value")],
+        toolValues: ["same"],
+    });
+    for (const run of [short, long]) {
+        assert.equal(run.goal?.state.run.status, "completed", JSON.stringify(run.goal?.state.run.stopReason));
+        assert.equal(run.observations.length, 3);
+    }
+    const shortRow = buildContextRows(short.observations)[2]!;
+    const longRow = buildContextRows(long.observations)[2]!;
+    assert.deepEqual({
+        systemPrompt: shortRow.parts.systemPrompt, toolDefinitions: shortRow.parts.toolDefinitions,
+        currentTask: shortRow.parts.currentTask, historyMessages: shortRow.parts.historyMessages,
+    }, {
+        systemPrompt: longRow.parts.systemPrompt, toolDefinitions: longRow.parts.toolDefinitions,
+        currentTask: longRow.parts.currentTask, historyMessages: longRow.parts.historyMessages,
+    });
+    assert.ok(shortRow.parts.toolObservations > 0, "工具结果计入工具观察分项");
+    assert.ok(longRow.parts.toolObservations > shortRow.parts.toolObservations);
+    assert.equal(
+        longRow.total - shortRow.total,
+        (longRow.parts.toolObservations - shortRow.parts.toolObservations) + (longRow.parts.other - shortRow.parts.other),
+    );
+    assert.equal(shortRow.messageCount, longRow.messageCount);
+    assert.equal(shortRow.toolCount, longRow.toolCount);
+    assert.ok(shortRow.toolCount > 0);
+    assert.equal(shortRow.method, "character-v1");
+    assert.equal(shortRow.unit, "character");
+});
+
+test("context 行在仅工具定义变化时改变工具定义分项，发送前失败不产生虚构行", async () => {
+    const observe = async (toolCount: number) => {
+        const observations: ModelContextObservation[] = [];
+        const tools = [
+            { id: "probe", description: "Probe tool", parametersSchema: { type: "object" } },
+            ...(toolCount === 2 ? [{ id: "other", description: "Another probe tool with a longer description.", parametersSchema: { type: "object" } }] : []),
+        ];
+        await callModel({
+            adapter: { async generate() { return textResponse("ok"); } },
+            contextObserver: (observation) => { observations.push(observation); },
+            contextEstimator: {
+                method: "character-v1", unit: "character",
+                estimate: (input) => typeof input === "string" ? input.length : JSON.stringify(input).length,
+            },
+        }, {
+            context: {
+                goalId: "goal-1", runId: "run-1", stepIndex: 1, modelId: "fixture-model",
+                conversationMessages: [{ role: "user", content: "Task" }],
+                conversationOrigins: ["task"], sections: [],
+            },
+            request: {
+                messages: [{ role: "system", content: "sys" }, { role: "user", content: "Task" }],
+                tools,
+            },
+            stage: "decide",
+        });
+        return observations[0]!;
+    };
+    const one = await observe(1);
+    const two = await observe(2);
+    assert.equal(one.toolCount, 1);
+    assert.equal(two.toolCount, 2);
+    assert.ok(two.parts.toolDefinitions > one.parts.toolDefinitions);
+    assert.equal(two.total - one.total, two.parts.toolDefinitions - one.parts.toolDefinitions);
+    assert.deepEqual(
+        [one.parts.systemPrompt, one.parts.currentTask, one.parts.historyMessages, one.parts.toolObservations, one.parts.other],
+        [two.parts.systemPrompt, two.parts.currentTask, two.parts.historyMessages, two.parts.toolObservations, two.parts.other],
+    );
+
+    const failed = await observeNativeGoal({
+        intent: "超长输入无法装入固定预算".repeat(80_000), toolIds: ["probe"], tools: [probeTool("probe")],
+    });
+    assert.equal(failed.goal?.state.run.status, "failed");
+    assert.equal(failed.requests.length, 0);
+    assert.equal(failed.observations.length, 0, "无实际请求不生成零用量上下文");
+});
+
+test("观察通道隔离回调与计量错误，未知压缩截断状态写 null", async () => {
+    const make = async (observer: (observation: ModelContextObservation) => void, estimateFails = false) => {
+        const response = await callModel({
+            adapter: { async generate() { return textResponse("ok"); } },
+            contextObserver: observer,
+            contextEstimator: {
+                method: "character-v1", unit: "character",
+                estimate(input) {
+                    if (estimateFails) throw new Error("estimate failed");
+                    return typeof input === "string" ? input.length : JSON.stringify(input).length;
+                },
+            },
+        }, {
+            context: {
+                goalId: "goal-1", runId: "run-1", stepIndex: 1, modelId: "fixture-model",
+                conversationMessages: [{ role: "user", content: "same" }, { role: "user", content: "same" }],
+                conversationOrigins: ["task", "history"], sections: [],
+            },
+            contextState: { compaction: null, truncation: null },
+            request: {
+                messages: [
+                    { role: "system", content: "sys" },
+                    { role: "user", content: "same" },
+                    { role: "user", content: "other input" },
+                ],
+                tools: [{ id: "probe", description: "d", parametersSchema: { type: "object" } }],
+            },
+            stage: "decide",
+        });
+        return response;
+    };
+    const observations: ModelContextObservation[] = [];
+    const response = await make(observation => { observations.push(observation); });
+    assert.equal(response.response.blocks[0]?.type, "text");
+    assert.equal(observations.length, 1);
+    const observation = observations[0]!;
+    assert.equal(observation.compaction, null);
+    assert.equal(observation.truncation, null);
+    assert.equal(observation.parts.systemPrompt > 0, true);
+    assert.ok(observation.parts.other > 0, "重复身份无法归类时计入其他");
+    assert.equal(observation.parts.currentTask, 0, "混合历史不将歧义内容计作当前任务");
+    assert.equal(observation.total, Object.values(observation.parts).reduce((sum, value) => sum + value, 0));
+    assert.equal(observation.toolCount, 1);
+
+    const ignored: ModelContextObservation[] = [];
+    await make(() => { throw new Error("observer failed"); });
+    assert.equal((await make(observation => { ignored.push(observation); }, true)).response.blocks[0]?.type, "text");
+    assert.equal(ignored.length, 0, "计量失败不生成行也不影响调用");
+});
+
+test("重试沿用内容仍产生独立上下文行", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lazygoal-context-retry-"));
+    const home = join(root, "home"), cwd = join(root, "workspace");
+    await Promise.all([mkdir(home), mkdir(cwd)]);
+    const observations: ModelContextObservation[] = [];
+    let calls = 0;
+    const adapter: LLMAdapter = {
+        async generate(): Promise<LLMResponse> {
+            calls += 1;
+            if (calls === 1) throw new TransientModelRequestFailure("timeout", { retryAfterMs: 0 });
+            return textResponse("Finished.");
+        },
+    };
+    const runtime = await createRuntimeComposition({
+        cwd, dataDirectory: join(root, "data"),
+        env: { HOME: home, LAZYGOAL_HOME: home },
+        adapter,
+        profile: { id: "retry-test", systemPrompt: "Follow.", instructions: [], toolIds: [] },
+        onModelContextObservation: (observation) => { observations.push(observation); },
+    });
+    try {
+        await runtime.commands.launch({ goalId: "retry-goal", intent: "Retry once.", profileId: "retry-test" });
+        const rows = buildContextRows(observations);
+        assert.equal(rows.length, 2, "重试沿用内容仍分行");
+        assert.notEqual(rows[0]!.callId, rows[1]!.callId);
+        assert.deepEqual(rows[0]!.parts, rows[1]!.parts);
+        assert.equal(rows[0]!.total, rows[1]!.total);
+    } finally {
+        await runtime.resources.closeAll();
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+test("context 行拒绝重复冲突与跨 Run 观察", () => {
+    const base: ModelContextObservation = {
+        goalId: "goal-1", runId: "run-1", callId: "call-1", stepIndex: 1, stage: "decide",
+        occurredAt: "2026-01-01T00:00:00.000Z", method: "character-v1", unit: "character",
+        total: 10, messageCount: 1, toolCount: 0,
+        parts: { systemPrompt: 0, toolDefinitions: 0, currentTask: 10, historyMessages: 0, toolObservations: 0, other: 0 },
+        compaction: false, truncation: false,
+    };
+    assert.equal(buildContextRows([base, base]).length, 1);
+    assert.throws(
+        () => buildContextRows([base, { ...base, parts: { ...base.parts, currentTask: 11 } }]),
+        /Conflicting context observations/,
+    );
+    assert.throws(
+        () => buildContextRows([base, { ...base, callId: "call-2", runId: "run-2" }]),
+        /identity/,
     );
 });
