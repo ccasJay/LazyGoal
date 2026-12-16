@@ -27,7 +27,7 @@
     "test:memory": "node --test scripts/project-memory.test.mjs",
     "test:harness2": "PYTHONPATH=prompt-evaluation/harness2/src python3 -B -m unittest discover -s prompt-evaluation/harness2/tests -v",
     "test:gepa-adapter": "uv run --project prompt-evaluation/gepa --frozen python -W error::ResourceWarning -m unittest discover -s prompt-evaluation/gepa/tests -v",
-    "desktop": "npm run build:web && npm --prefix apps/goal-server run build:sidecar && npm --prefix apps/desktop run tauri -- dev",
+    "desktop": "npm run build:web && npm --prefix apps/goal-server run build:sidecar && npm --prefix apps/desktop run prepare-package && npm --prefix apps/desktop run tauri -- build --bundles app && open \"apps/desktop/src-tauri/target/release/bundle/macos/LazyGoal Desktop.app\"",
     "build:web": "npm run check:install && npm run --prefix apps/goal-board build",
     "test": "node scripts/run-regression.mjs"
   },
