@@ -168,6 +168,14 @@ export function selectGoalArchitectureFailureView(
       ...(path === undefined ? {} : { path }),
     };
   }
-  const detail = error instanceof BrowserApiError ? error.detail : undefined;
+  if (error instanceof BrowserApiError && error.code === "goal_root_unmounted") {
+    return { kind: "unavailable", explanation: "Reattach the execution folder to read its architecture.", path: location.root };
+  }
+  const detail = error instanceof BrowserApiError
+    ? error.code === "architecture_scan_limit" || error.code === "file_too_large"
+      ? "The execution folder exceeds the architecture scan limit."
+      : error.code === "architecture_scan_changed" ? "Sources changed during the scan. Refresh Architecture."
+      : error.detail
+    : undefined;
   return { kind: "error", ...(detail === undefined ? {} : { detail }) };
 }

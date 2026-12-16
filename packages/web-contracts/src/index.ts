@@ -283,3 +283,6 @@ export type { BrowserRunChanges, BrowserRunChangeFile } from "./wire";
 export { browserRunChangesBinding, browserRunChangeFileBinding } from "./bindings";
 export { browserGoalVerificationBinding } from "./generated/goal-verification-binding";
 export type { BrowserGoalVerification } from "./wire";
+
+export { decodeArchitectureCitation, encodeArchitectureCitation, MAX_ARCHITECTURE_CITATION_LENGTH,
+    type ArchitectureCitation, type ArchitectureTarget } from "./architecture-citation";

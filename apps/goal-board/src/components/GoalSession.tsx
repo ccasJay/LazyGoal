@@ -72,6 +72,7 @@ export function GoalSession({
   onDraftSkillChange,
   onSelectGoal,
   onViewArchitecture,
+  onOpenArchitectureReference,
   onChangeArchive,
   renderPermissionControl,
   onRevokeExemption,
@@ -102,6 +103,7 @@ export function GoalSession({
   onDraftSkillChange: React.Dispatch<React.SetStateAction<BrowserSkillSelection | null | undefined>>;
   onSelectGoal: (goalId: string) => void;
   onViewArchitecture: () => void;
+  onOpenArchitectureReference?: (reference: string) => void;
   onChangeArchive?: (goal: BrowserGoalListItem, archived: boolean) => Promise<void>;
   renderPermissionControl: (hasGoal: boolean) => ReactNode;
   onRevokeExemption: (exemption: BrowserPermissionExemptionSummary) => Promise<void>;
@@ -784,6 +786,7 @@ export function GoalSession({
                         retryingRunId={retryingRunId}
                         onRetryRun={(runId) => void onRetryFailedRun(runId)}
                         onOpenTrajectory={onOpenTrajectory}
+                        onOpenArchitectureReference={onOpenArchitectureReference}
                         onLoadEarlier={() => void loadEarlierActivity()}
                         onLoadNewer={() => void loadNewerActivity()}
                         olderItemCount={activityWindow.page?.gaps

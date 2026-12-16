@@ -618,6 +618,10 @@ test("Desktop Files reads only a recorded mounted execution root and only authen
         assert.equal((await request(files + "/text?path=other.txt")).body.error, "file_not_found");
         const graph = await request(goals + "/original/architecture");
         assert.equal(graph.status, 200, JSON.stringify(graph.body));
+        assert.match(String(graph.body.contextRevision), /^[a-f0-9]{64}$/u);
+        const sourceRevision = await request(goals + "/original/architecture/source-revision");
+        assert.equal(sourceRevision.status, 200, JSON.stringify(sourceRevision.body));
+        assert.equal(sourceRevision.body.sourceRevision, graph.body.sourceRevision);
         type Decl = { name: string; members: { name: string; sourceAnchor?: string }[] };
         const file = (graph.body.files as { path: string; members: { declarations: Decl[] } }[]).find(f => f.path === path);
         assert.ok(file);
@@ -639,6 +643,11 @@ test("Desktop Files reads only a recorded mounted execution root and only authen
             const response = await request(target);
             assert.equal(response.status, 403);
             assert.deepEqual(response.body, { error: "goal_root_unmounted" });
+        }
+        for (const suffix of ["", "/source-revision", "/reference?from=src/policies.ts&to=src/policies.ts"]) {
+            const detached = await request(goals + "/original/architecture" + suffix);
+            assert.equal(detached.status, 403, JSON.stringify(detached.body));
+            assert.deepEqual(detached.body, { error: "goal_root_unmounted" });
         }
         assert.equal((await request(goals + "/original/trajectory/runs")).status, 200);
         assert.equal(await readFile(join(first, path), "utf8"), "// moved\n" + text);

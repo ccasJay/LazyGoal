@@ -26,6 +26,10 @@ export interface GoalTextAttachment {
     /** @minLength 1
      * @maxLength 32768 */
     readonly text: string;
+    /** 宿主校验且固化的图引用，不发送给模型；打开时仍要重新核实版本。
+     * @minLength 1
+     * @maxLength 2048 */
+    readonly architectureReference?: string;
 }
 
 /** 校验 IPC 与持久化边界的文本快照，内容总量按 UTF-8 原始字节计。 */
@@ -33,7 +37,11 @@ export function isGoalTextAttachments(value: unknown): value is readonly GoalTex
     if (!Array.isArray(value) || value.length < 1 || value.length > 4) return false;
     let bytes = 0;
     for (const item of value) {
-        if (!item || typeof item !== "object" || Object.keys(item).length !== 2
+        if (!item || typeof item !== "object"
+            || Object.keys(item).some(key => key !== "name" && key !== "text" && key !== "architectureReference")
+            || (item.architectureReference !== undefined && (typeof item.architectureReference !== "string"
+                || !item.architectureReference.length || item.architectureReference.length > 2048
+                || /[\p{Cc}]/u.test(item.architectureReference)))
             || typeof item.name !== "string" || !item.name.trim() || item.name.length > 4096
             || /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(item.name)
             || typeof item.text !== "string" || !item.text.length

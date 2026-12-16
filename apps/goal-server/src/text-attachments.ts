@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../packages/contracts/src/index";
 import {
+    architectureContextBinding,
+    describeArchitectureTarget,
+    scanArchitectureEvidence,
     checkRelativePath,
     decodeGoalText,
     GoalFileError,
@@ -9,9 +12,10 @@ import {
     type GoalFileRoot,
 } from "../../../packages/browser/src/index";
 import { isGoalTextAttachments, type GoalTextAttachment } from "../../../packages/runtime/src/index";
-import type {
-    BrowserTextAttachment,
-    BrowserTextAttachmentError,
+import {
+    decodeArchitectureCitation,
+    type BrowserTextAttachment,
+    type BrowserTextAttachmentError,
 } from "../../../packages/web-contracts/src/index";
 
 const MAX_COUNT = 4;
@@ -29,7 +33,8 @@ export function textAttachmentsDigest(attachments: readonly BrowserTextAttachmen
  */
 export async function resolveTextAttachments(
     attachments: readonly BrowserTextAttachment[] | undefined,
-    workspace?: { readonly goalId: string; readonly resolveRoot: (goalId: string) => Promise<GoalFileRoot> },
+    workspace?: { readonly goalId: string; readonly resolveRoot: (goalId: string) => Promise<GoalFileRoot>;
+        readonly projectDataDirectory?: string },
 ): Promise<{ readonly ok: true; readonly attachments?: readonly GoalTextAttachment[] }
     | { readonly ok: false; readonly error: BrowserTextAttachmentError }> {
     if (!attachments?.length) return { ok: true };
@@ -40,10 +45,25 @@ export async function resolveTextAttachments(
         const scope = workspace && attachments.some(attachment => attachment.kind !== "upload")
             ? await resolveGoalFileScope(workspace.resolveRoot, workspace.goalId)
             : undefined;
+        let graph: Awaited<ReturnType<typeof scanArchitectureEvidence>> | undefined;
         for (const item of attachments) {
             let name: string;
             let text: string;
-            if (item.kind === "workspace-file") {
+            let architectureReference: string | undefined;
+            if (item.kind === "architecture") {
+                if (scope === undefined || workspace?.projectDataDirectory === undefined) {
+                    return { ok: false, error: "ATTACHMENT_UNAVAILABLE" };
+                }
+                const citation = decodeArchitectureCitation(item.reference);
+                if (!citation) return { ok: false, error: "ATTACHMENT_INVALID" };
+                graph ??= await scanArchitectureEvidence({ root: scope.root,
+                    binding: architectureContextBinding(workspace.projectDataDirectory, scope.scope) });
+                if (graph.contextRevision !== citation.revision) return { ok: false, error: "ATTACHMENT_STALE" };
+                const summary = describeArchitectureTarget(graph, citation.target);
+                if (!summary) return { ok: false, error: "ATTACHMENT_UNAVAILABLE" };
+                ({ label: name, text } = summary);
+                architectureReference = item.reference;
+            } else if (item.kind === "workspace-file") {
                 if (scope === undefined) return { ok: false, error: "ATTACHMENT_UNAVAILABLE" };
                 name = item.path;
                 if (remaining === 0) return { ok: false, error: "ATTACHMENT_TOO_LARGE" };
@@ -72,7 +92,7 @@ export async function resolveTextAttachments(
             if (text.length === 0) return { ok: false, error: "ATTACHMENT_INVALID" };
             remaining -= Buffer.byteLength(text, "utf8");
             if (remaining < 0) return { ok: false, error: "ATTACHMENT_TOO_LARGE" };
-            snapshots.push({ name, text });
+            snapshots.push({ name, text, ...(architectureReference === undefined ? {} : { architectureReference }) });
         }
         if (scope !== undefined && workspace !== undefined
             && (await resolveGoalFileScope(workspace.resolveRoot, workspace.goalId)).scope !== scope.scope) {
@@ -83,6 +103,7 @@ export async function resolveTextAttachments(
             : { ok: false, error: "ATTACHMENT_INVALID" };
     } catch (error) {
         if (error instanceof GoalFileError) {
+            if (error.code === "architecture_scan_changed") return { ok: false, error: "ATTACHMENT_STALE" };
             if (error.status === 413) return { ok: false, error: "ATTACHMENT_TOO_LARGE" };
             if (error.status === 400 || error.status === 415 || error.code === "file_access_denied") {
                 return { ok: false, error: "ATTACHMENT_INVALID" };

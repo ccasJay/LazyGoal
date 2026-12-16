@@ -125,7 +125,14 @@ export type GoalSnapshotMessageV1 =
         /** 当前 Run 使用的不可变输入资料；不包含读取文件所需的授权。
          * @minItems 1
          * @maxItems 4 */
-        readonly textAttachments?: readonly { readonly name: string; readonly text: string }[];
+        readonly textAttachments?: readonly {
+            readonly name: string;
+            readonly text: string;
+            /** 同一 Scope 中可恢复的图定位，不参与模型请求。
+             * @minLength 1
+             * @maxLength 2048 */
+            readonly architectureReference?: string;
+        }[];
         readonly content: string;
         readonly messageId: string;
         readonly runId: string;

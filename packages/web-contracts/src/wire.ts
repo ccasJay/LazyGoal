@@ -858,6 +858,16 @@ export interface BrowserActivityMessageItem {
     readonly runId: string;
     readonly position: BrowserActivityPosition;
     readonly content: string;
+    /** 当前 Run 已提交的架构引用，供正式回答点击回图；不含证据正文或模型生成的目标。
+     * @maxItems 4 */
+    readonly architectureReferences?: readonly {
+        /** @minLength 1
+         * @maxLength 4096 */
+        readonly label: string;
+        /** @minLength 1
+         * @maxLength 2048 */
+        readonly reference: string;
+    }[];
     /** @asType integer
      * @maximum 9007199254740991
      * @minimum 0 */
@@ -1114,6 +1124,13 @@ export type BrowserTextAttachmentError =
  * const attachment: BrowserTextAttachment = { kind: "upload", name: "build.log", text: "Finished" };
  */
 export type BrowserTextAttachment =
+    | {
+        readonly kind: "architecture";
+        /** 不透明的图引用；由当前 Goal 重新扫描并解析。
+         * @minLength 1
+         * @maxLength 2048 */
+        readonly reference: string;
+    }
     | {
         readonly kind: "upload";
         /** @maxLength 255
@@ -2509,6 +2526,9 @@ export interface BrowserArchitectureGraph {
     readonly components: readonly BrowserArchitectureComponent[];
     /** 本次扫描开始时源码索引的版本；用于比较显示期间源码是否发生变化。 */
     readonly sourceRevision: string;
+    /** 桌面 Goal 带有上下文授权时的证据版本；绑定范围、内容、拓扑与生效规则，不是文件访问凭据。
+     * @pattern ^[a-f0-9]{64}$ */
+    readonly contextRevision?: string;
     /** 已扫描的 JavaScript / TypeScript 源文件（以及显式配置的 Rust 源文件）及其组件归属；无配置时仅 `.ts` / `.tsx`。TypeScript 文件可带本地声明与转导出摘要。 */
     readonly files: readonly BrowserArchitectureFile[];
     /** 已解析的相对导入、Tauri 调用、Rust 模块声明、`use` 路径与 trait 实现；同一文件对同一关系只出现一次。 */
@@ -2525,8 +2545,8 @@ export interface BrowserArchitectureGraph {
  * 当前扫描范围的源码版本。
  *
  * @remarks
- * 摘要只覆盖扫描范围内的文件路径与元数据，不读取源码正文；修改扫描范围外的文件
- * 不会改变版本。页面用它与当前显示的架构图版本比较，判断是否需要重新扫描。
+ * 不解析源码正文。Goal 路由同时考虑有效扫描配置、依赖规则和 Rust 清单；项目路由
+ * 只使用源码元数据。页面用它与当前显示图的版本比较，判断是否需要重新扫描。
  *
  * @example
  * ```ts
@@ -2534,7 +2554,7 @@ export interface BrowserArchitectureGraph {
  * ```
  */
 export interface BrowserArchitectureSourceRevision {
-    /** 由排序后的工作区相对路径与文件大小、修改时间和状态变更时间派生的稳定摘要。 */
+    /** 当前扫描输入的稳定摘要，用于提示刷新，不用于附件授权。 */
     readonly sourceRevision: string;
 }
 

@@ -555,8 +555,9 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             const replyTo = latestTerminalResponse(goalId, input.runId);
             if (replyTo === undefined) return { ok: false, error: "CONTINUATION_UNAVAILABLE" };
             const attachmentDigest = textAttachmentsDigest(input.textAttachments);
-            const attachments = await resolveTextAttachments(input.textAttachments, attachmentDigest === undefined ? undefined : {
-                goalId, resolveRoot: project.createReadApiDependencies().goalFileRoot,
+            const attachmentScope = attachmentDigest === undefined ? undefined : project.createReadApiDependencies();
+            const attachments = await resolveTextAttachments(input.textAttachments, attachmentScope === undefined ? undefined : {
+                goalId, resolveRoot: attachmentScope.goalFileRoot, projectDataDirectory: attachmentScope.workspaceDataDirectory,
             });
             if (!attachments.ok) return attachments;
             const trigger: Trigger = {

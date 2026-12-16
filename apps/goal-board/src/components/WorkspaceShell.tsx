@@ -41,6 +41,7 @@ import { EMPTY_MAIN, activateMainTab, activeMainTab, closeMainTab, openMainDocum
 import { GoalSession } from "./GoalSession";
 import { DEFAULT_GOAL_INFORMATION } from "../goal-information-layout";
 import { ArchitecturePage } from "../archviewer";
+import { decodeArchitectureCitation, type ArchitectureCitation } from "../../../../packages/web-contracts/src/index";
 import { ProjectOverview } from "./ProjectOverview";
 import { GoalSearch } from "./GoalSearch";
 import { SessionStatus } from "./SessionToolbar";
@@ -759,6 +760,14 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
   }
 
   const followUp = useFollowUpDraft(followUpDrafts, selectedProjectId ?? "", session?.goalId ?? null);
+  const [architectureJump, setArchitectureJump] = useState<{ key: string; citation: ArchitectureCitation }>();
+  function openArchitectureReference(reference: string) {
+    if (filesScopeKey === null) return;
+    const citation = decodeArchitectureCitation(reference);
+    if (!citation) return;
+    setArchitectureJump({ key: filesScopeKey, citation });
+    openTool("architecture");
+  }
   const recovery = app.runControlContextValue.draftStartRecovery;
   const attachmentDraft = useTextAttachments(
     app.draftSessionOpen ? "draft" : filesScopeKey, filesScope,
@@ -911,7 +920,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                       <GoalSession activeGoal={app.activeGoal} goals={app.goals} workspaceRoot={workspaceRoot}
                         draftText={app.draftText} onDraftTextChange={app.setDraftText}
                         draftSkill={app.draftSkill} onDraftSkillChange={app.setDraftSkill}
-                        onSelectGoal={selectGoal} onViewArchitecture={() => openTool("architecture")} onChangeArchive={app.onChangeArchive}
+                        onSelectGoal={selectGoal} onViewArchitecture={() => openTool("architecture")} onOpenArchitectureReference={openArchitectureReference} onChangeArchive={app.onChangeArchive}
                         renderPermissionControl={app.renderPermissionControl} onRevokeExemption={app.revokeExemption}
                         onDeleteGoal={goal => app.onDeleteGoal(goal, () => {
                           followUpDrafts.discard(selectedProjectId ?? "", goal.goalId);
@@ -996,6 +1005,9 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                                 transientViewport={focused !== null || pose !== undefined
                                   || pendingViewports.some(item => item.scope === focusScope && graphPane.current?.contains(item.element))}
                                 onViewConversation={() => activateDock("chat")}
+                                citation={architectureJump?.key === filesScopeKey ? architectureJump?.citation : undefined}
+                                onOpenArchitectureReference={attachmentDraft.editable && !attachmentDraft.loading
+                                  && attachmentDraft.items.length < 4 ? attachmentDraft.attachArchitecture : undefined}
                                 onOpenSource={(path, anchor, title, trigger) => openFiles({ kind: "function", path, anchor, title }, trigger)} />
                             </SessionBoundary>}
                         </section>

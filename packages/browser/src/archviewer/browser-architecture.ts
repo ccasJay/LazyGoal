@@ -1,6 +1,10 @@
-import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { lstat, opendir, readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { Hono } from "hono";
+import { withVerifiedWorkspaceEntry, WorkspaceEntryError } from "../../../sandbox/src/index";
+import { GoalFileError, protectedFilePath, readGoalText, type BoundGoalFileRoot } from "../goal-file-reader";
+import { resolveGoalFileScope, type GoalFileRoot } from "../browser-goal-files";
 
 import type {
     BrowserArchitectureComponent,
@@ -42,11 +46,33 @@ import { attachFunctionAnchors } from "./function-anchors";
 import {
     ArchviewerConfigError,
     resolveWorkspaceComponents,
+    type ArchitectureDirectories,
     type ArchviewerLanguage,
     type DiscoveredComponent,
 } from "./workspace-sources";
 
 const REFERENCE_CONTEXT_LINES = 3;
+const EVIDENCE_FILE_LIMIT = 5_000;
+const EVIDENCE_ENTRY_LIMIT = 30_000;
+const EVIDENCE_BYTES_LIMIT = 24 * 1024 * 1024;
+
+class ArchitectureScanLimit extends GoalFileError {
+    constructor() { super("architecture_scan_limit", 413); }
+}
+
+/**
+ * 已由宿主确认的物理工作区与当前消费者的证据隔离身份。
+ * @example
+ * const scope: ArchitectureEvidenceScope = { root: boundRoot, binding: projectGoalIdentity, signal };
+ */
+export interface ArchitectureEvidenceScope {
+    /** 已获授权的执行根；读取每个文件仍复核节点和路径。 */
+    readonly root: BoundGoalFileRoot;
+    /** 由宿主提供的项目、Goal 与执行根绑定；不暴露给模型或界面。 */
+    readonly binding: string;
+    /** 上层取消时停止后续枚举或读取。 */
+    readonly signal?: AbortSignal;
+}
 
 interface WorkspaceSourceIndex {
     readonly root: string;
@@ -54,10 +80,16 @@ interface WorkspaceSourceIndex {
     readonly files: readonly BrowserArchitectureFile[];
     readonly absolutePathByFile: ReadonlyMap<string, string>;
     readonly languageByFile: ReadonlyMap<string, ArchviewerLanguage>;
+    readonly readSource: (file: string) => Promise<string>;
+    readonly stamp: (file: string) => Promise<string>;
 }
 
 /** 架构扫描读取指标快照所需的工作区数据目录。 */
 export interface ArchitectureScanOptions {
+    /** 非空时以已授权的根读取和限制扫描，并签发证据版本。 */
+    readonly evidenceScope?: ArchitectureEvidenceScope;
+    /** 查询模式只计算结构，不读取无关质量报告。 */
+    readonly omitQuality?: boolean;
     /** 仅已鉴权的 Goal 级查询提供；签发绑定同一源文件指纹、成员与行号的预览凭据。 */
     readonly signFunction?: (path: string, hash: string, identity: string, line: number) => string | undefined;
     /** 当前工作区的数据目录；省略时仅可读取项目自己的 .metrics 报告。 */
@@ -125,9 +157,12 @@ export async function scanWorkspaceArchitecture(
     workspaceRoot: string,
     options: ArchitectureScanOptions = {},
 ): Promise<BrowserArchitectureGraph> {
-    const index = await buildWorkspaceSourceIndex(workspaceRoot);
-    const sourceRevision = await sourceRevisionOfIndex(index);
-    const rules = await readArchitectureRules(index.root);
+    const evidence = options.evidenceScope;
+    if (evidence && workspaceRoot !== evidence.root.path) throw new Error("Architecture root mismatch");
+    const readConfig = evidence === undefined ? undefined : (file: string) => readEvidenceConfig(evidence, file);
+    const index = await buildWorkspaceSourceIndex(workspaceRoot, evidence, readConfig);
+    const rules = await readArchitectureRules(index.root, readConfig);
+    const sourceRevision = await sourceRevisionOfIndex(index, readConfig, rules);
     const componentById = new Map(
         index.components.map(({ component }) => [component.id, component]),
     );
@@ -145,9 +180,7 @@ export async function scanWorkspaceArchitecture(
     const rustCommandFiles = new Map<string, string[]>();
     const tauriCalls: { readonly from: string; readonly command: string }[] = [];
     for (const file of index.files) {
-        const absolutePath = index.absolutePathByFile.get(file.path);
-        if (absolutePath === undefined) continue;
-        const sourceText = await readFile(absolutePath, "utf8");
+        const sourceText = await index.readSource(file.path);
         sourceHashes.set(file.path, hashSource(sourceText));
         sourceByFile.set(file.path, sourceText);
         if (index.languageByFile.get(file.path) === "rust") {
@@ -208,7 +241,7 @@ export async function scanWorkspaceArchitecture(
         dependencyKeys.set(key, { from: call.from, to: target, kind: "tauri-command" });
     }
 
-    const rustModel = await buildRustWorkspaceModel(index, sourceByFile);
+    const rustModel = await buildRustWorkspaceModel(index, sourceByFile, readConfig);
     const moduleTree = rustModel.tree;
     for (const edge of moduleTree.edges) {
         const key = `${edge.from}\u0000${edge.to}\u0000rust-module`;
@@ -315,13 +348,22 @@ export async function scanWorkspaceArchitecture(
         return sign === undefined || hash === undefined ? entry : attachFunctionAnchors(entry,
             (identity, line) => sign(file.path, hash, identity, line));
     });
-    const { files, issues } = await attachArchitectureQuality(index.root, indexedFiles, sourceByFile, sourceHashes, options.workspaceDataDirectory);
+    const { files, issues } = options.omitQuality ? { files: indexedFiles, issues: undefined }
+        : await attachArchitectureQuality(index.root, indexedFiles, sourceByFile, sourceHashes, options.workspaceDataDirectory);
+    const components = index.components.map(({ component }) => component);
+    if (evidence && await readWorkspaceSourceRevision(workspaceRoot, evidence) !== sourceRevision) {
+        throw new GoalFileError("architecture_scan_changed", 409);
+    }
+    const contextRevision = evidence === undefined ? undefined : hashSource(JSON.stringify([
+        evidence.binding, components, [...sourceHashes], rules, dependencies, externalCrates,
+    ]));
 
     return {
         ...(issues === undefined ? {} : { qualityIssues: issues }),
         ...(rules.state === "loaded" ? {} : { ruleStatus: rules.state }),
         sourceRevision,
-        components: index.components.map(({ component }) => component),
+        ...(contextRevision === undefined ? {} : { contextRevision }),
+        components,
         files,
         dependencies,
         ...(externalCrates.length === 0 ? {} : { externalCrates }),
@@ -413,10 +455,12 @@ export async function readArchitectureReference(
     fromFile: string,
     toFile: string,
     kind?: ArchitectureReferenceKind,
+    evidence?: ArchitectureEvidenceScope,
 ): Promise<ArchitectureReferencePreviewResult> {
+    const readConfig = evidence === undefined ? undefined : (file: string) => readEvidenceConfig(evidence, file);
     let index: WorkspaceSourceIndex;
     try {
-        index = await buildWorkspaceSourceIndex(workspaceRoot);
+        index = await buildWorkspaceSourceIndex(workspaceRoot, evidence, readConfig);
     } catch (error) {
         if (isMissingDirectory(error)) return { ok: false, error: "reference_not_found" };
         throw error;
@@ -429,9 +473,9 @@ export async function readArchitectureReference(
 
     let sourceText: string;
     try {
-        sourceText = await readFile(from.path, "utf8");
+        sourceText = await index.readSource(fromFile);
     } catch (error) {
-        if (isMissingDirectory(error)) return { ok: false, error: "reference_not_found" };
+        if (isMissingDirectory(error) || (error instanceof GoalFileError && error.status === 404)) return { ok: false, error: "reference_not_found" };
         throw error;
     }
 
@@ -443,7 +487,7 @@ export async function readArchitectureReference(
     if (relation === "tauri-command") {
         referenceStart = await findTauriReferenceStart(index, fromFile, sourceText, toFile);
     } else if (relation === "rust-module" || relation === "rust-use" || relation === "rust-implements") {
-        const model = await buildRustWorkspaceModel(index);
+        const model = await buildRustWorkspaceModel(index, undefined, readConfig);
         if (relation === "rust-module") {
             referenceStart = findModuleReferenceStart(index, moduleEntryFiles(model), fromFile, sourceText, toFile);
         } else if (relation === "rust-use") {
@@ -616,6 +660,8 @@ export function createBrowserArchitectureRoutes(
  * ```
  */
 export interface GoalArchitectureRouteOptions {
+    /** Desktop 已登记的 Goal 执行目录；使用它绑定可分享的架构证据。 */
+    readonly goalFileRoot?: (goalId: string) => Promise<GoalFileRoot>;
     /** 仅在目标 Goal 的当前执行根仍获授权时提供签发器；没有授权则不附加函数入口。 */
     readonly functionAnchors?: (goalId: string, root: string) => Promise<ArchitectureScanOptions["signFunction"]>;
 
@@ -632,10 +678,10 @@ export interface GoalArchitectureRouteOptions {
 
 /** 一条 Goal 架构请求解析出的执行目录。 */
 type GoalExecutionSource =
-    | { readonly ok: true; readonly root: string }
+    | { readonly ok: true; readonly root: string; readonly evidence?: ArchitectureEvidenceScope }
     | {
         readonly ok: false;
-        readonly status: 404 | 503;
+        readonly status: 400 | 403 | 404 | 409 | 413 | 415 | 503;
         readonly body: { readonly error: string; readonly directory?: string };
     };
 
@@ -697,9 +743,17 @@ export function createBrowserGoalArchitectureRoutes(
             return { ok: false, status: 503, body: { error: "architecture_source_missing" } };
         }
         try {
+            if (options.goalFileRoot) {
+                const scope = await resolveGoalFileScope(options.goalFileRoot, goalId);
+                if (scope.root.path !== executionRoot) return { ok: false, status: 403, body: { error: "file_access_denied" } };
+                return { ok: true, root: executionRoot, evidence: { root: scope.root,
+                    binding: architectureContextBinding(options.workspaceDataDirectory, scope.scope) } };
+            }
             if ((await stat(executionRoot)).isDirectory()) return { ok: true, root: executionRoot };
-        } catch {
-            // 无法读取执行目录时同样报告原位置，由页面提示该 Goal 的位置已不可用。
+        } catch (error) {
+            if (error instanceof GoalFileError && error.code !== "goal_root_missing") {
+                return { ok: false, status: error.status, body: { error: error.code } };
+            }
         }
         return {
             ok: false,
@@ -773,12 +827,17 @@ export function createBrowserGoalArchitectureRoutes(
         const source = await readExecutionSource(context.req.param("goalId"));
         if (!source.ok) return context.json(source.body, source.status);
         try {
-            const signFunction = await options.functionAnchors?.(context.req.param("goalId"), source.root);
-            const graph = await scanWorkspaceArchitecture(source.root, {
-                ...scanOptions, ...(signFunction === undefined ? {} : { signFunction }),
-            });
+            const goalId = context.req.param("goalId");
+            const signFunction = await options.functionAnchors?.(goalId, source.root);
+            const graph = await scanWorkspaceArchitecture(source.root, { ...scanOptions,
+                ...(signFunction === undefined ? {} : { signFunction }),
+                ...(source.evidence === undefined ? {} : { evidenceScope: { ...source.evidence, signal: context.req.raw.signal } }) });
+            if (source.evidence && !await recheckEvidence(options, goalId, source.evidence)) {
+                return context.json({ error: "architecture_unavailable" }, 503);
+            }
             return context.json(graph satisfies BrowserArchitectureGraph);
         } catch (error) {
+            if (error instanceof GoalFileError) return context.json({ error: error.code }, error.status);
             return error instanceof ArchviewerConfigError
                 ? context.json({ error: "architecture_unavailable", message: error.message }, 503)
                 : context.json({ error: "architecture_unavailable" }, 503);
@@ -789,9 +848,14 @@ export function createBrowserGoalArchitectureRoutes(
         const source = await readExecutionSource(context.req.param("goalId"));
         if (!source.ok) return context.json(source.body, source.status);
         try {
-            const sourceRevision = await readWorkspaceSourceRevision(source.root);
+            const evidence = source.evidence && { ...source.evidence, signal: context.req.raw.signal };
+            const sourceRevision = await readWorkspaceSourceRevision(source.root, evidence);
+            if (evidence && !await recheckEvidence(options, context.req.param("goalId"), evidence)) {
+                return context.json({ error: "architecture_unavailable" }, 503);
+            }
             return context.json({ sourceRevision } satisfies BrowserArchitectureSourceRevision);
-        } catch {
+        } catch (error) {
+            if (error instanceof GoalFileError) return context.json({ error: error.code }, error.status);
             return context.json({ error: "architecture_unavailable" }, 503);
         }
     });
@@ -809,7 +873,11 @@ export function createBrowserGoalArchitectureRoutes(
         const source = await readExecutionSource(context.req.param("goalId"));
         if (!source.ok) return context.json(source.body, source.status);
         try {
-            const result = await readArchitectureReference(source.root, fromFile, toFile, kind);
+            const evidence = source.evidence && { ...source.evidence, signal: context.req.raw.signal };
+            const result = await readArchitectureReference(source.root, fromFile, toFile, kind, evidence);
+            if (evidence && !await recheckEvidence(options, context.req.param("goalId"), evidence)) {
+                return context.json({ error: "reference_unavailable" }, 503);
+            }
             if (!result.ok) {
                 return context.json(
                     { error: result.error },
@@ -826,6 +894,12 @@ export function createBrowserGoalArchitectureRoutes(
 }
 
 /** 采集状态的键：同一组件的状态按 Goal 分开保存。 */
+async function recheckEvidence(options: GoalArchitectureRouteOptions, goalId: string, evidence: ArchitectureEvidenceScope) {
+    if (!options.goalFileRoot) return false;
+    const scope = await resolveGoalFileScope(options.goalFileRoot, goalId);
+    return architectureContextBinding(options.workspaceDataDirectory, scope.scope) === evidence.binding;
+}
+
 function metricsKey(goalId: string, scope: string): string {
     return `${goalId}\u0000${scope}`;
 }
@@ -949,13 +1023,14 @@ interface RustWorkspaceModel {
 async function buildRustWorkspaceModel(
     index: WorkspaceSourceIndex,
     cache?: Map<string, string>,
+    readConfig?: (path: string) => Promise<string | undefined>,
 ): Promise<RustWorkspaceModel> {
     const indexedFiles = new Set(index.files.map((file) => file.path));
     const packages = new Map<string, RustPackageInfo>();
     const roots: RustModuleRoot[] = [];
     for (const { component, language } of index.components) {
         if (language !== "rust") continue;
-        const info = await readRustPackageInfo(index.root, component.sourceRoot, indexedFiles);
+        const info = await readRustPackageInfo(index.root, component.sourceRoot, indexedFiles, readConfig);
         packages.set(component.sourceRoot, info);
         roots.push({ root: component.sourceRoot, entryFiles: [...info.entryFiles] });
     }
@@ -965,9 +1040,7 @@ async function buildRustWorkspaceModel(
         readSource: async (filePath) => {
             const cached = cache?.get(filePath);
             if (cached !== undefined) return cached;
-            const absolutePath = index.absolutePathByFile.get(filePath);
-            if (absolutePath === undefined) throw new Error(`Unknown Rust module source: ${filePath}`);
-            const sourceText = await readFile(absolutePath, "utf8");
+            const sourceText = await index.readSource(filePath);
             cache?.set(filePath, sourceText);
             return sourceText;
         },
@@ -1132,9 +1205,7 @@ async function collectRustTraitNames(
     const traitNamesByFile = new Map<string, ReadonlySet<string>>();
     for (const file of index.files) {
         if (index.languageByFile.get(file.path) !== "rust") continue;
-        const absolutePath = index.absolutePathByFile.get(file.path);
-        if (absolutePath === undefined) continue;
-        const traitNames = extractRustTraitNames(await readFile(absolutePath, "utf8"));
+        const traitNames = extractRustTraitNames(await index.readSource(file.path));
         if (traitNames.length > 0) traitNamesByFile.set(file.path, new Set(traitNames));
     }
     return traitNamesByFile;
@@ -1169,9 +1240,7 @@ async function collectRustCommandDeclarations(
     const declarations = new Map<string, string[]>();
     for (const file of index.files) {
         if (index.languageByFile.get(file.path) !== "rust") continue;
-        const absolutePath = index.absolutePathByFile.get(file.path);
-        if (absolutePath === undefined) continue;
-        const sourceText = await readFile(absolutePath, "utf8");
+        const sourceText = await index.readSource(file.path);
         for (const command of extractTauriCommandNames(sourceText)) {
             const declaringFiles = declarations.get(command);
             if (declaringFiles === undefined) declarations.set(command, [file.path]);
@@ -1240,12 +1309,12 @@ function isWithinSourceRoots(
  * 计算当前扫描范围的源码版本。
  *
  * @remarks
- * 只枚举已配置或约定发现的源码根并读取文件元数据，不解析源码、不读取规则文件
- * 或指标快照，供页面轮询使用。摘要由排序后的工作区相对路径、文件大小、修改时间
- * 与状态变更时间派生；同长度编辑和编辑器的原子替换都会改变摘要。扫描范围外的
- * 文件不进入摘要。
+ * 枚举源码范围和元数据，不解析源码文件或读取质量快照。受授权的 Goal 视图还加入
+ * 生效的架构规则、源码根清单和 Rust 清单相关字段，使规则变更也提示刷新。普通
+ * 工作区入口仅使用源码元数据。
  *
  * @param workspaceRoot - 服务端解析后的工作区根目录。
+ * @param evidence - 本次 Goal 检查的授权和取消信号。
  * @returns 小写十六进制 SHA-256 摘要。
  * @throws 组件配置无效或文件元数据读取失败时抛出异常。
  *
@@ -1254,35 +1323,88 @@ function isWithinSourceRoots(
  * const sourceRevision = await readWorkspaceSourceRevision(root);
  * ```
  */
-export async function readWorkspaceSourceRevision(workspaceRoot: string): Promise<string> {
-    return sourceRevisionOfIndex(await buildWorkspaceSourceIndex(workspaceRoot));
+export async function readWorkspaceSourceRevision(workspaceRoot: string, evidence?: ArchitectureEvidenceScope): Promise<string> {
+    const readConfig = evidence === undefined ? undefined : (file: string) => readEvidenceConfig(evidence, file);
+    return sourceRevisionOfIndex(await buildWorkspaceSourceIndex(workspaceRoot, evidence, readConfig), readConfig);
 }
 
-async function sourceRevisionOfIndex(index: WorkspaceSourceIndex): Promise<string> {
+async function sourceRevisionOfIndex(index: WorkspaceSourceIndex,
+    readConfig?: (file: string) => Promise<string | undefined>, knownRules?: ArchitectureRulesReadResult): Promise<string> {
     const entries: string[] = [];
     for (const file of index.files) {
-        const absolutePath = index.absolutePathByFile.get(file.path);
-        if (absolutePath === undefined) continue;
-        let stats;
         try {
-            stats = await stat(absolutePath);
+            entries.push(`${file.path}\u0000${await index.stamp(file.path)}`);
         } catch (error) {
             if (isMissingDirectory(error)) continue;
             throw error;
         }
-        entries.push(`${file.path}\u0000${stats.size}\u0000${stats.mtimeMs}\u0000${stats.ctimeMs}`);
     }
-    return hashSource(entries.join("\n"));
+    if (readConfig === undefined) return hashSource(entries.join("\n"));
+    const indexedFiles = new Set(index.absolutePathByFile.keys());
+    const manifests = [];
+    for (const { component, language } of index.components) {
+        if (language !== "rust") continue;
+        const info = await readRustPackageInfo(index.root, component.sourceRoot, indexedFiles, readConfig);
+        manifests.push([info.manifestPath, info.libraryName, info.libraryEntry, [...info.entryFiles], [...info.dependencies]]);
+    }
+    return hashSource(JSON.stringify([entries, knownRules ?? await readArchitectureRules(index.root, readConfig),
+        index.components.map(({ component, language }) => [component.id, component.sourceRoot, language]), manifests]));
 }
 
-async function buildWorkspaceSourceIndex(workspaceRoot: string): Promise<WorkspaceSourceIndex> {
-    const root = await realpath(workspaceRoot);
-    const components = await resolveWorkspaceComponents(root);
+/** 绑定当前项目与已解析的 Goal 物理目录，重启不改变同一份有效证据的身份。 */
+export function architectureContextBinding(projectDataDirectory: string, scope: string): string {
+    return JSON.stringify([projectDataDirectory, scope]);
+}
+
+async function readEvidenceConfig(evidence: ArchitectureEvidenceScope, file: string): Promise<string | undefined> {
+    evidence.signal?.throwIfAborted();
+    try { return await readGoalText(evidence.root, file); }
+    catch (error) {
+        if (error instanceof GoalFileError && error.code === "file_not_found") return undefined;
+        throw error;
+    }
+}
+
+function evidenceDirectories(evidence: ArchitectureEvidenceScope): ArchitectureDirectories {
+    let entries = 0;
+    const readDirectory = async <T>(file: string, read: (directory: string) => Promise<T>): Promise<T | undefined> => {
+        evidence.signal?.throwIfAborted();
+        if (protectedFilePath(file)) return undefined;
+        try {
+            return await withVerifiedWorkspaceEntry(evidence.root, file, true, ({ handle, path: full }) =>
+                read(process.platform === "linux" ? `/proc/self/fd/${handle.fd}` : full));
+        } catch (error) {
+            if (isMissingDirectory(error) || (error instanceof WorkspaceEntryError && error.code === "entry_not_regular")) return undefined;
+            throw error;
+        }
+    };
+    return {
+        exists: async file => await readDirectory(file, async () => true) === true,
+        list: file => readDirectory(file, async directory => {
+            const result: Dirent[] = [];
+            const handle = await opendir(directory);
+            for await (const entry of handle) {
+                evidence.signal?.throwIfAborted();
+                if (++entries > EVIDENCE_ENTRY_LIMIT) throw new ArchitectureScanLimit();
+                result.push(entry);
+            }
+            return result;
+        }),
+    };
+}
+
+async function buildWorkspaceSourceIndex(workspaceRoot: string, evidence?: ArchitectureEvidenceScope,
+    readConfig?: (path: string) => Promise<string | undefined>): Promise<WorkspaceSourceIndex> {
+    const root = evidence?.root.path ?? await realpath(workspaceRoot);
+    const directories = evidence && evidenceDirectories(evidence);
+    const components = (await resolveWorkspaceComponents(root, readConfig, directories))
+        .filter(({ component }) => !protectedFilePath(component.sourceRoot));
     const files: BrowserArchitectureFile[] = [];
     const absolutePathByFile = new Map<string, string>();
     const languageByFile = new Map<string, ArchviewerLanguage>();
     for (const { component, absoluteSourceRoot, language, sourceExtensions, skipNodeModules } of components) {
-        for (const absolutePath of await collectSourceFiles(absoluteSourceRoot, sourceExtensions, skipNodeModules)) {
+        for (const absolutePath of await collectSourceFiles(root, absoluteSourceRoot, sourceExtensions, skipNodeModules, directories)) {
+            if (evidence && files.length === EVIDENCE_FILE_LIMIT) throw new ArchitectureScanLimit();
             const relativePath = toPosixPath(path.relative(root, absolutePath));
             files.push({ path: relativePath, componentId: component.id });
             absolutePathByFile.set(relativePath, absolutePath);
@@ -1290,17 +1412,38 @@ async function buildWorkspaceSourceIndex(workspaceRoot: string): Promise<Workspa
         }
     }
     files.sort((left, right) => compareText(left.path, right.path));
-    return { root, components, files, absolutePathByFile, languageByFile };
+    let bytes = 0;
+    const readSource = async (file: string) => {
+        const absolutePath = absolutePathByFile.get(file);
+        if (absolutePath === undefined) throw new Error("Source is outside the architecture index");
+        if (evidence === undefined) return readFile(absolutePath, "utf8");
+        evidence.signal?.throwIfAborted();
+        const text = await readGoalText(evidence.root, file);
+        if ((bytes += Buffer.byteLength(text)) > EVIDENCE_BYTES_LIMIT) throw new ArchitectureScanLimit();
+        return text;
+    };
+    const stamp = async (file: string) => {
+        const format = (info: { size: bigint | number; mtimeMs: bigint | number; ctimeMs: bigint | number }) =>
+            `${info.size}\u0000${info.mtimeMs}\u0000${info.ctimeMs}`;
+        return evidence === undefined
+            ? format(await stat(absolutePathByFile.get(file)!))
+            : withVerifiedWorkspaceEntry(evidence.root, file, false, async ({ stats }) =>
+                format({ size: stats.size, mtimeMs: stats.mtimeNs, ctimeMs: stats.ctimeNs }));
+    };
+    return { root, components, files, absolutePathByFile, languageByFile, readSource, stamp };
 }
 
 async function collectSourceFiles(
+    root: string,
     directory: string,
     sourceExtensions: ReadonlySet<string>,
     skipNodeModules: boolean,
+    directories?: ArchitectureDirectories,
 ): Promise<string[]> {
     let entries;
     try {
-        entries = await readdir(directory, { withFileTypes: true });
+        entries = directories === undefined ? await readdir(directory, { withFileTypes: true })
+            : await directories.list(toPosixPath(path.relative(root, directory))) ?? [];
     } catch (error) {
         if (isMissingDirectory(error)) return [];
         throw error;
@@ -1308,9 +1451,10 @@ async function collectSourceFiles(
     const files: string[] = [];
     for (const entry of entries) {
         const absolutePath = path.join(directory, entry.name);
+        if (protectedFilePath(toPosixPath(path.relative(root, absolutePath)))) continue;
         if (entry.isDirectory()) {
-            if (skipNodeModules && entry.name === "node_modules") continue;
-            files.push(...await collectSourceFiles(absolutePath, sourceExtensions, skipNodeModules));
+            if ((skipNodeModules || directories !== undefined) && entry.name === "node_modules") continue;
+            files.push(...await collectSourceFiles(root, absolutePath, sourceExtensions, skipNodeModules, directories));
         } else if (entry.isFile() && sourceExtensions.has(path.extname(entry.name).toLowerCase())) {
             files.push(absolutePath);
         }

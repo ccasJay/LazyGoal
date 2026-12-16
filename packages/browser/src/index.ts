@@ -38,6 +38,7 @@ export {
 } from "./browser-project-registry-routes";
 export { createBrowserWorkspaceRoutes, type BrowserWorkspaceContext } from "./browser-workspace";
 export {
+    architectureContextBinding,
     createBrowserArchitectureRoutes,
     createBrowserGoalArchitectureRoutes,
     readArchitectureReference,
@@ -137,3 +138,5 @@ export {
 export { createBrowserSkillRoutes } from "./browser-skills";
 
 export { createBrowserGoalVerificationRoutes } from "./browser-goal-verification";
+
+export { describeArchitectureTarget, scanArchitectureEvidence } from "./archviewer/architecture-collaboration";

@@ -1,5 +1,5 @@
 import { createContext, useLayoutEffect, useRef, useState } from "react";
-import type { BrowserTextAttachment } from "../../../packages/web-contracts/src/index";
+import { decodeArchitectureCitation, type BrowserTextAttachment } from "../../../packages/web-contracts/src/index";
 import { draftTextDigest } from "./control/draft-start";
 import type { FilesScope } from "./files/files-context";
 
@@ -7,6 +7,8 @@ export type DraftAttachment = {
   readonly input: BrowserTextAttachment;
   /** 项目文件预览只保存在内存，不随控制命令重复传输。 */
   readonly preview: string;
+  /** 图引用的显示标签；真正的名称和事实在发送时由服务端重建。 */
+  readonly label?: string;
 };
 
 export type SelectedCode = Pick<Extract<BrowserTextAttachment, { kind: "selection" }>, "text" | "startLine" | "endLine">;
@@ -47,6 +49,10 @@ export async function importTextFiles(files: File[]): Promise<DraftAttachment[]>
 export function addAttachments(current: readonly DraftAttachment[], added: readonly DraftAttachment[]) {
   if (current.length + added.length > 4) throw new Error(countError);
   for (const { input, preview } of added) {
+    if (input.kind === "architecture") {
+      if (!decodeArchitectureCitation(input.reference)) throw new Error("This architecture reference is unavailable.");
+      continue;
+    }
     if (input.kind !== "upload" && input.path.length > 1024) throw new Error("The file path is too long.");
     validateText(input.kind === "workspace-file" ? input.path.split("/").pop()! : input.name, preview);
   }
@@ -113,6 +119,11 @@ export function useTextAttachments(
         const digest = await draftTextDigest(result.text);
         return [{ input: { kind: "workspace-file", path, digest }, preview: result.text }];
       });
+    },
+    attachArchitecture(reference: string, label: string, preview: string) {
+      if (!scope) return;
+      revealChat();
+      void add(async () => [{ input: { kind: "architecture", reference }, label, preview }]);
     },
     attachSelection(path: string, selection?: SelectedCode) {
       if (!scope) return;

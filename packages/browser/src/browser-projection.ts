@@ -653,6 +653,11 @@ function projectActivityMessage(
         : undefined;
     const content = questionnaireId === undefined ? message.content : message.content.replace(/^- \[[^\]\r\n]+\] /gm, "- ");
     const summary = boundedActivityMessage(content, MAX_MESSAGE_LENGTH);
+    const architectureReferences = (message.role === "user" ? [message]
+        : message.purpose === "answer" ? run.messages : []).flatMap(item =>
+        item.role === "user" ? (item.textAttachments ?? []).flatMap(attachment =>
+            attachment.architectureReference === undefined ? []
+                : [{ label: attachment.name, reference: attachment.architectureReference }]) : []).slice(0, 4);
     return {
         type: "message",
         itemId: `message:${message.messageId}`,
@@ -673,6 +678,7 @@ function projectActivityMessage(
             order: message.position.order,
         },
         content: summary.content,
+        ...(architectureReferences.length === 0 ? {} : { architectureReferences }),
         contentLength: content.length,
         truncated: summary.truncated,
     };

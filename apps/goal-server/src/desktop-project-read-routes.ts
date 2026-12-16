@@ -134,6 +134,7 @@ export function createDesktopProjectReadRoutes(
         {
             prefix: "/api",
             routes: createBrowserGoalArchitectureRoutes(dependencies.workspaceGoalStore, {
+                goalFileRoot: dependencies.goalFileRoot,
                 workspaceDataDirectory: dependencies.workspaceDataDirectory,
                 refreshMetrics: refreshGoalMetrics,
                 functionAnchors: files.functionAnchors,

@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/web-contracts/src/wire.ts#BrowserActivityPage,BrowserActivityItem,BrowserActivityMessageItem,BrowserActivityPosition,BrowserActivityFactItem,BrowserActivityEventType,BrowserActivityToolState,BrowserActivityToolLifecycleEntry,BrowserActivityThinkItem,BrowserSessionStepThink,BrowserActivityRunContext,BrowserRunStatus,BrowserActivityRunTerminalDetail,BrowserActivityRunWindow,BrowserActivityGap,BrowserActivityRange,BrowserActivityStageContext,BrowserActivityActionContext",
-    "sha256": "aeaf0ff2053bf779e42abf548820b143d44ec42328bc6787238e79fd6eaa606a"
+    "sha256": "1b975c6ee625f28ed486aa24c92c157122252f7a130c71a97bfb82220314946f"
   },
   "generator": {
     "name": "ts-json-schema-generator",

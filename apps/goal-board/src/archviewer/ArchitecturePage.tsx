@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 
 import type {
+  ArchitectureCitation,
   BrowserArchitectureGraph,
   BrowserGoalWorkspace,
 } from "../../../../packages/web-contracts/src/index";
@@ -33,6 +34,7 @@ type LoadState =
       readonly graph: BrowserArchitectureGraph;
       /** 产生当前图的成功加载标识；同一 `goalId` 只对应一次成功结果。 */
       readonly loadId: number;
+      readonly checkedCitation?: ArchitectureCitation;
       readonly refreshing: boolean;
       readonly refreshFailed: boolean;
       readonly refreshDetail?: string;
@@ -56,6 +58,10 @@ export interface ArchitecturePageProps {
   readonly transientViewport?: boolean;
   /** 由工作台停靠签名函数预览；不在图内创建浮窗。 */
   readonly onOpenSource: ArchitectureWorkspaceProps["onOpenSource"];
+  /** 聊天发起的图定位请求，重新扫描后才应用。 */
+  readonly citation?: ArchitectureCitation;
+  /** 显式将当前选中的架构事实添加到普通消息草稿；不发送模型请求。 */
+  readonly onOpenArchitectureReference?: ArchitectureWorkspaceProps["onAddToChat"];
 }
 
 /**
@@ -75,7 +81,7 @@ export interface ArchitecturePageProps {
  *   onViewConversation={openChat} onOpenSource={openSource} />
  * ```
  */
-export function ArchitecturePage({ projectId, goalId, workspace, onViewConversation, onOpenSource, visible = true, focusControl, transientViewport = false }: ArchitecturePageProps) {
+export function ArchitecturePage({ projectId, goalId, workspace, onViewConversation, onOpenSource, visible = true, focusControl, transientViewport = false, citation, onOpenArchitectureReference }: ArchitecturePageProps) {
   const api = useMemo(() => goalArchitectureApi(projectId, goalId), [projectId, goalId]);
   const [loadState, setLoadState] = useState<LoadState>({ kind: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
@@ -101,7 +107,7 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
     api.readGraph(controller.signal).then(
       (graph) => {
         if (controller.signal.aborted || !current()) return;
-        setLoadState({ kind: "ready", goalId, graph, loadId: id, refreshing: false, refreshFailed: false });
+        setLoadState({ kind: "ready", goalId, graph, loadId: id, refreshing: false, refreshFailed: false, checkedCitation: citation });
       },
       (error: unknown) => {
         if (controller.signal.aborted || !current()) return;
@@ -109,7 +115,7 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
       },
     );
     return () => controller.abort();
-  }, [api, goalId, reloadToken, workspaceMode, workspaceProjectRoot, workspaceRoot]);
+  }, [api, goalId, reloadToken, workspaceMode, workspaceProjectRoot, workspaceRoot, citation]);
 
   const view: LoadState = loadState.kind === "ready" && loadState.goalId !== goalId
     ? { kind: "loading" }
@@ -153,6 +159,12 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
       )}
       {view.kind === "ready" && (
         <>
+          {!view.refreshing && !view.refreshFailed && citation !== undefined && view.checkedCitation === citation
+            && view.graph.contextRevision !== citation.revision && (
+              <div className="architecture-refresh-status architecture-refresh-error" role="alert">
+                <span>This architecture reference is out of date.</span>
+              </div>
+            )}
           {sourceUpdateAvailable && (
             <div className="architecture-refresh-status architecture-update-available" role="status">
               <span>Architecture update available.</span>
@@ -181,6 +193,9 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
             api={api}
             onRefresh={reload}
             onOpenSource={onOpenSource}
+            onAddToChat={sourceUpdateAvailable || view.refreshing || view.refreshFailed ? undefined : onOpenArchitectureReference}
+            citation={!view.refreshing && !view.refreshFailed && view.checkedCitation === citation
+              && view.graph.contextRevision === citation?.revision ? citation : undefined}
             transientViewport={transientViewport}
           />
         </>

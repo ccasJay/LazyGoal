@@ -126,8 +126,9 @@ export async function readRustPackageInfo(
     workspaceRoot: string,
     sourceRoot: string,
     indexedFiles: ReadonlySet<string>,
+    readConfig?: (path: string) => Promise<string | undefined>,
 ): Promise<RustPackageInfo> {
-    const manifest = await findCargoManifest(workspaceRoot, sourceRoot);
+    const manifest = await findCargoManifest(workspaceRoot, sourceRoot, readConfig);
     const manifestData = manifest === undefined ? undefined : parseCargoManifest(manifest.text);
     const packageDirectory = manifest === undefined ? "" : directoryOf(manifest.path);
 
@@ -165,13 +166,15 @@ export async function readRustPackageInfo(
 async function findCargoManifest(
     workspaceRoot: string,
     sourceRoot: string,
+    readConfig?: (path: string) => Promise<string | undefined>,
 ): Promise<{ readonly path: string; readonly text: string } | undefined> {
     let directory = sourceRoot;
     while (true) {
         const candidate = directory === "" ? "Cargo.toml" : `${directory}/Cargo.toml`;
         try {
-            const text = await readFile(path.join(workspaceRoot, ...candidate.split("/")), "utf8");
-            return { path: candidate, text };
+            const text = readConfig === undefined ? await readFile(path.join(workspaceRoot, ...candidate.split("/")), "utf8")
+                : await readConfig(candidate);
+            if (text !== undefined) return { path: candidate, text };
         } catch (error) {
             if (!isMissingPath(error)) throw error;
         }
