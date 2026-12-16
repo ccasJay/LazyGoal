@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../packages/contracts/src/index";
 import {
     architectureContextBinding,
+    approvedArchitectureGroupingText,
     describeArchitectureTarget,
     scanArchitectureEvidence,
     checkRelativePath,
@@ -10,6 +11,7 @@ import {
     readGoalText,
     resolveGoalFileScope,
     type GoalFileRoot,
+    type ReviewedProposal,
 } from "../../../packages/browser/src/index";
 import { isGoalTextAttachments, type GoalTextAttachment } from "../../../packages/runtime/src/index";
 import {
@@ -34,11 +36,15 @@ export function textAttachmentsDigest(attachments: readonly BrowserTextAttachmen
 export async function resolveTextAttachments(
     attachments: readonly BrowserTextAttachment[] | undefined,
     workspace?: { readonly goalId: string; readonly resolveRoot: (goalId: string) => Promise<GoalFileRoot>;
-        readonly projectDataDirectory?: string },
+        readonly projectDataDirectory?: string;
+        readonly readProposal?: (runId: string, sequence: number) => Promise<ReviewedProposal | undefined> },
 ): Promise<{ readonly ok: true; readonly attachments?: readonly GoalTextAttachment[] }
     | { readonly ok: false; readonly error: BrowserTextAttachmentError }> {
     if (!attachments?.length) return { ok: true };
     if (attachments.length > MAX_COUNT) return { ok: false, error: "ATTACHMENT_TOO_LARGE" };
+    if (attachments.length !== 1 && attachments.some(item => item.kind === "architecture-implementation")) {
+        return { ok: false, error: "ATTACHMENT_INVALID" };
+    }
     const snapshots: GoalTextAttachment[] = [];
     let remaining = MAX_BYTES;
     try {
@@ -50,7 +56,20 @@ export async function resolveTextAttachments(
             let name: string;
             let text: string;
             let architectureReference: string | undefined;
-            if (item.kind === "architecture") {
+            let architectureImplementation: GoalTextAttachment["architectureImplementation"];
+            if (item.kind === "architecture-implementation") {
+                if (scope === undefined || workspace?.projectDataDirectory === undefined || workspace.readProposal === undefined) {
+                    return { ok: false, error: "ATTACHMENT_UNAVAILABLE" };
+                }
+                const proposal = await workspace.readProposal(item.runId, item.sequence);
+                if (!proposal?.implementationAllowed) return { ok: false, error: "ATTACHMENT_UNAVAILABLE" };
+                graph ??= await scanArchitectureEvidence({ root: scope.root,
+                    binding: architectureContextBinding(workspace.projectDataDirectory, scope.scope) });
+                if (graph.contextRevision !== proposal.revision) return { ok: false, error: "ATTACHMENT_STALE" };
+                architectureImplementation = { runId: item.runId, sequence: item.sequence, revision: proposal.revision };
+                name = proposal.title;
+                text = approvedArchitectureGroupingText(proposal);
+            } else if (item.kind === "architecture") {
                 if (scope === undefined || workspace?.projectDataDirectory === undefined) {
                     return { ok: false, error: "ATTACHMENT_UNAVAILABLE" };
                 }
@@ -93,7 +112,8 @@ export async function resolveTextAttachments(
             if (text.length === 0) return { ok: false, error: "ATTACHMENT_INVALID" };
             remaining -= Buffer.byteLength(text, "utf8");
             if (remaining < 0) return { ok: false, error: "ATTACHMENT_TOO_LARGE" };
-            snapshots.push({ name, text, ...(architectureReference === undefined ? {} : { architectureReference }) });
+            snapshots.push({ name, text, ...(architectureReference === undefined ? {} : { architectureReference }),
+                ...(architectureImplementation === undefined ? {} : { architectureImplementation }) });
         }
         if (scope !== undefined && workspace !== undefined
             && (await resolveGoalFileScope(workspace.resolveRoot, workspace.goalId)).scope !== scope.scope) {

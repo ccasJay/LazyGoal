@@ -220,6 +220,8 @@ export interface BrowserGoalApiPort {
      * @param archived - true 标记为已归档，false 取消归档。
      * @returns 成功，或缺失、非终态、服务关闭期间的稳定拒绝码。
      */
+    dismissArchitectureProposal?(goalId: string, runId: string): Promise<{ readonly ok: true }
+        | { readonly ok: false; readonly error: "stale_run" | "goal_not_terminal" | "service_shutting_down" }>;
     setArchived?(goalId: string, archived: boolean): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: "goal_not_found" | "goal_not_terminal" | "goal_has_pending_inputs" | "service_shutting_down" }>;
     /**
      * 删除终态 Goal 的本地记录；清理失败时保留快照供重试。
@@ -1183,6 +1185,12 @@ async function dispatchControlIntent(
             });
             if (result.ok) return acceptedControl(command.intentId, { kind: "exemption_revoke", result });
             return rejectedControl(command.intentId, result.error);
+        }
+        case "architecture_proposal_dismiss": {
+            if (!source.dismissArchitectureProposal) return rejectedControl(command.intentId, "session_unavailable", 503);
+            const result = await source.dismissArchitectureProposal(command.goalId, command.runId);
+            if (result.ok) return acceptedControl(command.intentId, { kind: command.kind, result });
+            return rejectedControl(command.intentId, result.error, 409);
         }
         case "goal_archive": {
             if (source.setArchived === undefined) return rejectedControl(command.intentId, "goal_management_unavailable");

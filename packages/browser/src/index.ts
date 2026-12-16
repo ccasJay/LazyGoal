@@ -140,3 +140,5 @@ export { createBrowserSkillRoutes } from "./browser-skills";
 export { createBrowserGoalVerificationRoutes } from "./browser-goal-verification";
 
 export { describeArchitectureTarget, scanArchitectureEvidence } from "./archviewer/architecture-collaboration";
+
+export { approvedArchitectureGroupingText, buildArchitectureProposal, readPublishedArchitectureProposal, reviewArchitectureProposal, type ReviewedProposal } from "./archviewer/architecture-proposal";

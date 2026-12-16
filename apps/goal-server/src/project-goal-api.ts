@@ -391,6 +391,9 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
 
     return {
         list: () => listProjectGoals(goals, triggers, scheduler, readRecentArtifacts),
+        dismissArchitectureProposal: (goalId, runId) => project.isClosing
+            ? Promise.resolve({ ok: false, error: "service_shutting_down" })
+            : runtime.commands.dismissArchitectureProposal({ goalId, runId }),
         setArchived: (goalId, archived) =>
             manageTerminalGoal(goalId, () => runtime.manageGoal.setArchived(goalId, archived)),
         deleteGoal: async (goalId) => {

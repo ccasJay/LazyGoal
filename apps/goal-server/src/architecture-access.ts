@@ -1,8 +1,8 @@
 import {
-    architectureContextBinding, describeArchitectureTarget, resolveGoalFileScope, scanArchitectureEvidence, type GoalFileRoot,
+    architectureContextBinding, approvedArchitectureGroupingText, buildArchitectureProposal, readPublishedArchitectureProposal, describeArchitectureTarget, resolveGoalFileScope, scanArchitectureEvidence, type GoalFileRoot,
 } from "../../../packages/browser/src/index";
-import type { ReadArchitecture } from "../../../packages/tools/src/index";
-import type { GoalStore } from "../../../packages/runtime/src/index";
+import type { ProposeArchitecture, ReadArchitecture } from "../../../packages/tools/src/index";
+import type { GoalStore, GoalTextAttachment, TrajectoryStore } from "../../../packages/runtime/src/index";
 
 const unavailable = { kind: "failure", code: "ARCHITECTURE_UNAVAILABLE", retryable: false,
     message: "Architecture evidence is unavailable in this Goal's execution directory." } as const;
@@ -20,17 +20,10 @@ export function createArchitectureAccess(
 ): ReadArchitecture {
     return async ({ goalId, runId }, input, control) => {
         control?.signal?.throwIfAborted();
-        const isCurrent = async () => (await goals.restore(goalId))?.state.run.id === runId;
         try {
-            if (!await isCurrent()) return unavailable;
-            const scope = await resolveGoalFileScope(resolveFileRoot, goalId);
-            if (scope.root.path !== workspaceRoot) return unavailable;
-            const graph = await scanArchitectureEvidence({ root: scope.root,
-                binding: architectureContextBinding(dataDirectory, scope.scope),
-                ...(control?.signal === undefined ? {} : { signal: control.signal }) });
-            control?.signal?.throwIfAborted();
-            if ((await resolveGoalFileScope(resolveFileRoot, goalId)).scope !== scope.scope || !await isCurrent()
-                || graph.contextRevision === undefined) return unavailable;
+            const graph = await scopedArchitecture(workspaceRoot, dataDirectory, goals, resolveFileRoot,
+                goalId, runId, control?.signal);
+            if (graph === undefined || graph.contextRevision === undefined) return unavailable;
 
             if (input.view === "overview") {
                 const components = graph.components.filter(component => component.id.length <= 512).slice(0, 12)
@@ -58,4 +51,78 @@ export function createArchitectureAccess(
 
 function isScanBound(error: unknown) {
     return typeof error === "object" && error !== null && "status" in error && error.status === 413;
+}
+
+/** 仅在当次提案 Run 内验证并发布虚拟分组。工具结果以原生 Observation 提交。 */
+export function createArchitectureProposalAccess(
+    workspaceRoot: string, dataDirectory: string, goals: Pick<GoalStore, "restore">,
+    resolveFileRoot: (goalId: string) => Promise<GoalFileRoot>,
+): ProposeArchitecture {
+    return async ({ goalId, runId }, input, control) => {
+        try {
+            const graph = await scopedArchitecture(workspaceRoot, dataDirectory, goals, resolveFileRoot,
+                goalId, runId, control?.signal, true);
+            if (graph === undefined) return unavailable;
+            const result = buildArchitectureProposal(graph, input);
+            if (!result.ok) return { kind: "failure", code: result.error.toUpperCase(), retryable: false,
+                message: result.error === "architecture_proposal_stale" ? "Read the current revision and retry."
+                    : "Use distinct layer names and only current scanned component IDs, without duplicate members." };
+            const { layers, baseline, ...identity } = result.proposal;
+            return { kind: "success", summary: "Architecture comparison is ready for user review. No source files were changed.",
+                output: { ...identity, baseline: { ...baseline }, layers: layers.map(({ name, components }) => ({ name, components: [...components] })) } };
+        } catch (error) {
+            if (isScanBound(error)) return { kind: "failure", code: "ARCHITECTURE_SCAN_LIMIT", retryable: false,
+                message: "The execution directory exceeds the architecture scan budget." };
+            return unavailable;
+        }
+    };
+}
+
+async function scopedArchitecture(
+    workspaceRoot: string, dataDirectory: string, goals: Pick<GoalStore, "restore">,
+    resolveFileRoot: (goalId: string) => Promise<GoalFileRoot>, goalId: string, runId: string,
+    signal?: AbortSignal, requireProposal = false,
+) {
+    async function isCurrent() {
+        const run = (await goals.restore(goalId))?.state.run;
+        return run?.id === runId && (!requireProposal || run.purpose === "architecture-proposal");
+    }
+    signal?.throwIfAborted();
+    if (!await isCurrent()) return undefined;
+    const scope = await resolveGoalFileScope(resolveFileRoot, goalId);
+    if (scope.root.path !== workspaceRoot) return undefined;
+    const graph = await scanArchitectureEvidence({ root: scope.root, binding: architectureContextBinding(dataDirectory, scope.scope),
+        ...(signal === undefined ? {} : { signal }) });
+    signal?.throwIfAborted();
+    if ((await resolveGoalFileScope(resolveFileRoot, goalId)).scope !== scope.scope || !await isCurrent()) return undefined;
+    return graph;
+}
+
+/**
+ * 批准的实施附件在路由和实际 Runner 首次派发时重验。拒绝在此期间目录、规则或文件内容漂移。
+ * @example
+ * const verify = createArchitectureApprovalVerifier(dataDirectory, goalStore, trajectoryStore, resolveFileRoot);
+ */
+export function createArchitectureApprovalVerifier(
+    dataDirectory: string, goals: Pick<GoalStore, "restore">, trajectories: Pick<TrajectoryStore, "readWithBoundary">,
+    resolveRoot: (goalId: string) => Promise<GoalFileRoot>,
+): (goalId: string, attachment: GoalTextAttachment, signal?: AbortSignal) => Promise<boolean> {
+    return async (goalId, attachment, signal) => {
+        const approval = attachment.architectureImplementation;
+        if (!approval) return false;
+        try {
+            signal?.throwIfAborted();
+            const scope = await resolveGoalFileScope(resolveRoot, goalId);
+            const proof = await readPublishedArchitectureProposal(goals, trajectories, goalId, approval.runId, approval.sequence);
+            if (!proof?.implementationAllowed || proof.revision !== approval.revision
+                || approvedArchitectureGroupingText(proof) !== attachment.text) return false;
+            const graph = await scanArchitectureEvidence({ root: scope.root, binding: architectureContextBinding(dataDirectory, scope.scope),
+                ...(signal === undefined ? {} : { signal }) });
+            signal?.throwIfAborted();
+            return graph.contextRevision === approval.revision && (await resolveGoalFileScope(resolveRoot, goalId)).scope === scope.scope;
+        } catch {
+            signal?.throwIfAborted();
+            return false;
+        }
+    };
 }

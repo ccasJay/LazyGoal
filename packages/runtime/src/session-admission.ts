@@ -241,6 +241,9 @@ export class SessionInputAdmission {
                 return { planned: true, goal: nextGoal, record: baseRecord };
             }
             case "message": {
+                if (goal.state.run.purpose === "architecture-proposal") {
+                    return { planned: false, result: rejection("RUN_CONTROL_UNAVAILABLE", "Architecture proposal Runs do not admit queued messages") };
+                }
                 if (input.enqueueForRunId !== undefined) {
                     const run = goal.state.run;
                     if (run.id !== input.enqueueForRunId) {

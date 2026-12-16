@@ -48,7 +48,11 @@ export async function importTextFiles(files: File[]): Promise<DraftAttachment[]>
 
 export function addAttachments(current: readonly DraftAttachment[], added: readonly DraftAttachment[]) {
   if (current.length + added.length > 4) throw new Error(countError);
+  if (current.length + added.length !== 1 && [...current, ...added].some(item => item.input.kind === "architecture-implementation")) {
+    throw new Error("Send the implementation confirmation by itself.");
+  }
   for (const { input, preview } of added) {
+    if (input.kind === "architecture-implementation") continue;
     if (input.kind === "architecture") {
       if (!decodeArchitectureCitation(input.reference)) throw new Error("This architecture reference is unavailable.");
       continue;
@@ -120,10 +124,19 @@ export function useTextAttachments(
         return [{ input: { kind: "workspace-file", path, digest }, preview: result.text }];
       });
     },
-    attachArchitecture(reference: string, label: string, preview: string) {
+    attachArchitecture(reference: string, label: string, preview: string, propose?: true) {
+      if (!scope) return;
+      if (propose && items.some(item => item.input.kind !== "architecture")) {
+        setError("Remove non-architecture attachments before drafting a proposal.");
+        return;
+      }
+      revealChat();
+      void add(async () => [{ input: { kind: "architecture", reference, ...(propose === true ? { propose } : {}) }, label, preview }]);
+    },
+    attachArchitectureImplementation(runId: string, sequence: number, title: string, preview: string) {
       if (!scope) return;
       revealChat();
-      void add(async () => [{ input: { kind: "architecture", reference }, label, preview }]);
+      void add(async () => [{ input: { kind: "architecture-implementation", runId, sequence }, label: title, preview }]);
     },
     attachSelection(path: string, selection?: SelectedCode) {
       if (!scope) return;

@@ -53,6 +53,7 @@ import type {
 import type { BrowserUnreadableGoal } from "../../../packages/browser/src/index";
 import { createProjectGoalApiPort } from "./project-goal-api";
 import { readProjectGoalFileRoot } from "./project-file-root";
+import { createArchitectureApprovalVerifier } from "./architecture-access";
 import type { GoalFileRoot } from "../../../packages/browser/src/index";
 import {
     additionalFolderRoots,
@@ -1939,6 +1940,11 @@ export async function startProject(options: {
                     ? { ok: true, existing: admitted.existing }
                     : { ok: false, code: admitted.code, message: admitted.message };
             },
+            ...(desktop ? { verifyArchitectureApproval: createArchitectureApprovalVerifier(
+                dataDirectory, projectRuntime.workspaceGoalStore, projectRuntime.workspaceTrajectoryStore,
+                id => readProjectGoalFileRoot(id, goals, dataDirectory, async root => registry === undefined
+                    ? root === projectRuntime.workspaceRoot : isFolderMounted(await registry.findById(projectId), root)),
+            ) } : {}),
             commitContinuation: ({ goalId, runId, inputId, content, reasoningEffort, purpose, queueBinding, skillSelection, textAttachments }) =>
                 projectRuntime.commands.commitContinuation({ goalId, runId }, content, inputId, undefined, reasoningEffort, purpose,
                     queueBinding === undefined ? { requireEmpty: desktop } : { binding: queueBinding }, skillSelection, textAttachments),

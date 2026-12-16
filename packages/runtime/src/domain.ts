@@ -873,8 +873,10 @@ export type RunStopReason =
 export interface RunState {
     readonly id: string;
     readonly status: RunStatus;
-    /** 仅 Spec Run 存在的写作目的；省略表示普通对话 Run。 */
-    readonly purpose?: "spec";
+    /** 显式无源码写入的专用 Run；省略表示普通对话。 */
+    readonly purpose?: "spec" | "architecture-proposal";
+    /** 仅终态提案 Run 可由用户显式放弃；不改该 Run 的历史用途或执行权限。 */
+    readonly architectureProposalDismissed?: true;
     /** 仅 Spec Run 的已记录待发布草案；终态提交前清理。 */
     readonly pendingSpecSubmission?: PendingSpecSubmission;
     /** 已提交的草案产物引用；仅完成的 Spec Run 存在。 */
@@ -1290,6 +1292,8 @@ export interface CompletedRunRecord {
     readonly continuation?: { readonly messageId: string; readonly content: string; readonly nextRunId: string };
     /** 该 Run 已提交的 Spec Mode 草案引用；普通 Run 省略。 */
     readonly specArtifact?: RunSpecArtifact;
+    /** 终态时用户放弃的提案不可作为实施授权。 */
+    readonly architectureProposalDismissed?: true;
 }
 
 /**
@@ -1808,7 +1812,7 @@ export function createGoal(input: GoalCreationInput): Goal {
  */
 export function createRun(
     runId: string,
-    options?: { readonly purpose?: "spec" },
+    options?: { readonly purpose?: "spec" | "architecture-proposal" },
 ): RunState {
     return {
         id: runId,

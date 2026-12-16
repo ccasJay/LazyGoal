@@ -659,3 +659,5 @@ export type {
 
 export type { ModelInputMessage, ModelInputRecord, ModelInputStore } from "./model-input";
 export type { ModelPreference, ModelPreferenceStore } from "./model-preference";
+
+export { hasArchitectureProposalAuthorization, isArchitectureProposalActive } from "./tool";

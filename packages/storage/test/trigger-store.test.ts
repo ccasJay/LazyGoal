@@ -478,3 +478,31 @@ test("recordWorkerRecovery 校验活动绑定与异常退出证据，支持幂�
         await rm(dir, { recursive: true, force: true });
     }
 });
+
+test("a rejected stale continuation releases only its own unapplied reservation", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lazygoal-release-stale-proposal-"));
+    const path = join(directory, "triggers.db");
+    const goalId = "goal", runId = "terminal-run";
+    const input = (id: string) => ({
+        id, name: "Explicit follow-up", type: "instruction" as const, goalId, replyTo: "terminal", sentAt: "2026-01-01T00:00:00.000Z",
+        target: "supervisor" as const, source: { role: "external" as const, externalId: "actor" },
+        payload: { action: "continue" as const, runId, content: id },
+    });
+    try {
+        const first = new TriggerStore(path);
+        first.receive(input("stale"));
+        assert.equal(first.reserveContinuation(goalId, runId, "stale"), "reserved");
+        first.close(); // simulated restart after reservation, before applying a Run
+        const recovered = new TriggerStore(path);
+        recovered.markRouted("stale", { goalId, runId });
+        assert.equal(recovered.routeStatus("stale"), "routed");
+        assert.equal(recovered.continuationRecord(goalId, runId), undefined);
+        recovered.receive(input("fresh"));
+        assert.equal(recovered.reserveContinuation(goalId, runId, "fresh"), "reserved");
+        recovered.bindContinuationRun(goalId, runId, "fresh", "next-run");
+        recovered.markRouted("fresh", { goalId, runId });
+        recovered.markRouted("stale", { goalId, runId });
+        assert.equal(recovered.continuationRecord(goalId, runId)?.appliedRunId, "next-run");
+        recovered.close();
+    } finally { await rm(directory, { recursive: true, force: true }); }
+});

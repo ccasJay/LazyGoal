@@ -132,6 +132,16 @@ export type GoalSnapshotMessageV1 =
              * @minLength 1
              * @maxLength 2048 */
             readonly architectureReference?: string;
+            readonly architectureImplementation?: {
+                /** @pattern ^[A-Za-z0-9_-]{1,256}$ */
+                readonly runId: string;
+                /** @asType integer
+                 * @minimum 1
+                 * @maximum 9007199254740991 */
+                readonly sequence: number;
+                /** @pattern ^[0-9a-f]{64}$ */
+                readonly revision: string;
+            };
         }[];
         readonly content: string;
         readonly messageId: string;
@@ -575,7 +585,8 @@ export interface GoalSnapshotRunStateV1 {
         | "failed"
         | "cancelled";
     /** 仅 Spec Run 存在的写作目的。 */
-    readonly purpose?: "spec" | undefined;
+    readonly purpose?: "spec" | "architecture-proposal" | undefined;
+    readonly architectureProposalDismissed?: true;
     /** 已记录但尚未确认落盘的草案提交。 */
     readonly pendingSpecSubmission?: GoalSnapshotPendingSpecSubmissionV1 | undefined;
     /** 已提交的草案产物引用；仅在完成的 Spec Run 上存在。 */
@@ -722,6 +733,7 @@ export interface GoalSnapshotCompletedRunV1 {
     /** 浏览器续写的持久化幂等收据。 */
     readonly continuation?: { readonly messageId: string; readonly content: string; readonly nextRunId: string };
     /** 该 Run 已提交的 Spec Mode 草案引用。 */
+    readonly architectureProposalDismissed?: true;
     readonly specArtifact?: GoalSnapshotSpecArtifactV1 | undefined;
 }
 
@@ -1409,6 +1421,13 @@ function validateSnapshotInvariants(
         ["state", "run", "excludedFactSequences"],
         context,
     );
+    if (run.architectureProposalDismissed && (run.purpose !== "architecture-proposal"
+        || run.status !== "completed" && run.status !== "failed" && run.status !== "cancelled")) {
+        addInvariantIssue(context, "only an ended architecture proposal can be dismissed", ["state", "run", "architectureProposalDismissed"]);
+    }
+    if (run.purpose === "architecture-proposal" && run.pendingProgram !== undefined) {
+        addInvariantIssue(context, "an architecture proposal cannot restore a program", ["state", "run", "pendingProgram"]);
+    }
     if (run.pendingSpecSubmission !== undefined) {
         if (run.purpose !== "spec") {
             addInvariantIssue(context, "a pending spec submission requires a Spec Run", ["state", "run", "pendingSpecSubmission"]);

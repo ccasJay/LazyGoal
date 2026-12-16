@@ -1,6 +1,7 @@
 import {
   acceptedCommandBinding,
   browserArchitectureGraphBinding,
+  browserArchitectureProposalReviewBinding,
   browserGoalDirectoryPageBinding, browserGoalFileInvalidationBinding, browserGoalFileEditorBinding, browserGoalFileTextBinding, browserGoalFunctionSourceBinding,
   browserArchitectureMetricsRefreshStatusBinding,
   browserArchitectureReferencePreviewBinding,
@@ -664,6 +665,13 @@ export const browserApi = {
     signal?: AbortSignal,
   ): Promise<BrowserArchitectureGraph> {
     return requestContract(goalArchitecturePath(projectId, goalId, ""), browserArchitectureGraphBinding, signal);
+  },
+
+  /** 读取已提交提案与同一 Goal 当前扫描的只读对照。 */
+  readGoalArchitectureProposal(projectId: string, goalId: string, runId: string, sequence: number, signal?: AbortSignal) {
+    const query = new URLSearchParams({ runId, sequence: String(sequence) });
+    return requestContract(goalArchitecturePath(projectId, goalId, "/proposal?" + query),
+      browserArchitectureProposalReviewBinding, signal);
   },
 
   /**

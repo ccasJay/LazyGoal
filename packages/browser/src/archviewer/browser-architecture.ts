@@ -29,6 +29,7 @@ import {
 import { extractModuleAnalysis, extractModuleReferences, extractTauriInvocations } from "./module-specifiers.mjs";
 import { isCollectableScope, type CrapRefreshResult } from "./crap-refresh";
 import { attachArchitectureQuality } from "./architecture-quality";
+import { reviewArchitectureProposal, type ReviewedProposal } from "./architecture-proposal";
 import { buildRustModuleTree, indexRustModules, resolveRustModuleFile, resolveRustUsePath } from "./rust-modules";
 import type { RustLibraryCrate, RustModuleRecord, RustModuleRoot, RustModuleTree } from "./rust-modules";
 import { readRustPackageInfo, type RustPackageInfo } from "./cargo-manifest";
@@ -662,6 +663,8 @@ export function createBrowserArchitectureRoutes(
 export interface GoalArchitectureRouteOptions {
     /** Desktop 已登记的 Goal 执行目录；使用它绑定可分享的架构证据。 */
     readonly goalFileRoot?: (goalId: string) => Promise<GoalFileRoot>;
+    /** 读取项目内该 Goal 已提交并结算的提案；不读取用户传入的分组或边。 */
+    readonly readProposal?: (goalId: string, runId: string, sequence: number) => Promise<ReviewedProposal | undefined>;
     /** 仅在目标 Goal 的当前执行根仍获授权时提供签发器；没有授权则不附加函数入口。 */
     readonly functionAnchors?: (goalId: string, root: string) => Promise<ArchitectureScanOptions["signFunction"]>;
 
@@ -841,6 +844,31 @@ export function createBrowserGoalArchitectureRoutes(
             return error instanceof ArchviewerConfigError
                 ? context.json({ error: "architecture_unavailable", message: error.message }, 503)
                 : context.json({ error: "architecture_unavailable" }, 503);
+        }
+    });
+
+    routes.get("/goals/:goalId/architecture/proposal", async (context) => {
+        const goalId = context.req.param("goalId");
+        const runId = context.req.query("runId");
+        const sequenceText = context.req.query("sequence");
+        const sequence = Number(sequenceText);
+        if (!runId || !/^[A-Za-z0-9_-]{1,256}$/u.test(runId) || !sequenceText || !/^[1-9][0-9]{0,15}$/u.test(sequenceText)
+            || !Number.isSafeInteger(sequence)) return context.json({ error: "architecture_proposal_invalid" }, 400);
+        const source = await readExecutionSource(goalId);
+        if (!source.ok) return context.json(source.body, source.status);
+        if (!source.evidence || !options.readProposal) return context.json({ error: "architecture_unavailable" }, 503);
+        try {
+            const proposal = await options.readProposal(goalId, runId, sequence);
+            if (!proposal) return context.json({ error: "architecture_proposal_not_found" }, 404);
+            const graph = await scanWorkspaceArchitecture(source.root, {
+                omitQuality: true, evidenceScope: { ...source.evidence, signal: context.req.raw.signal },
+            });
+            const review = reviewArchitectureProposal(proposal, graph, proposal.implementationAllowed);
+            if (!await recheckEvidence(options, goalId, source.evidence)) return context.json({ error: "architecture_unavailable" }, 503);
+            return context.json(review);
+        } catch (error) {
+            if (error instanceof GoalFileError) return context.json({ error: error.code }, error.status);
+            return context.json({ error: "architecture_unavailable" }, 503);
         }
     });
 

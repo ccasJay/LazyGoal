@@ -620,6 +620,10 @@ export interface BrowserGoalSessionState {
     /** @pattern \S */
     readonly currentRunId: string;
     readonly runStatus: BrowserRunStatus;
+    /** 当前 Run 只允许读取和提出架构方案。 */
+    readonly proposalOnly?: true;
+    /** 冻结的 Goal 授权包含查询和提交提案两项能力。 */
+    readonly architectureProposalAvailable?: true;
     /**
      * 当前 Goal 已提交的模型标识，随 Run 状态读取；用于在模型目录尚未就绪时显示绑定。
      * @pattern \S
@@ -858,7 +862,18 @@ export interface BrowserActivityMessageItem {
     readonly runId: string;
     readonly position: BrowserActivityPosition;
     readonly content: string;
-    /** 当前 Run 已提交的架构引用，供正式回答点击回图；不含证据正文或模型生成的目标。
+    /** 本次回答之前已提交的提案事实位置。
+     * @maxItems 4 */
+    readonly architectureProposals?: readonly {
+        /** @minLength 1
+         * @maxLength 80 */
+        readonly title: string;
+        /** @asType integer
+         * @minimum 1
+         * @maximum 9007199254740991 */
+        readonly sequence: number;
+    }[];
+    /** 当前 Run 已提交的架构引用，供正式回答点击回图；不含证据正文。
      * @maxItems 4 */
     readonly architectureReferences?: readonly {
         /** @minLength 1
@@ -1125,11 +1140,24 @@ export type BrowserTextAttachmentError =
  */
 export type BrowserTextAttachment =
     | {
+        readonly kind: "architecture-implementation";
+        /** 提案所属历史 Run。
+         * @pattern ^[A-Za-z0-9_-]{1,256}$ */
+        readonly runId: string;
+        /** 已提交的提案 Observation 的序号。
+         * @asType integer
+         * @minimum 1
+         * @maximum 9007199254740991 */
+        readonly sequence: number;
+    }
+    | {
         readonly kind: "architecture";
         /** 不透明的图引用；由当前 Goal 重新扫描并解析。
          * @minLength 1
          * @maxLength 2048 */
         readonly reference: string;
+        /** 将本次明确发送的消息置为仅可提出架构方案，不授权修改源码。 */
+        readonly propose?: true;
     }
     | {
         readonly kind: "upload";
@@ -2541,6 +2569,45 @@ export interface BrowserArchitectureGraph {
     readonly qualityIssues?: BrowserArchitectureQualityIssues;
 }
 
+/** 一个虚拟层，不改变磁盘组件或其依赖。 */
+export interface BrowserArchitectureProposalLayer {
+    /** @minLength 1
+     * @maxLength 50 */
+    readonly name: string;
+    /** 图中实际组件的稳定身份。
+     * @minItems 1
+     * @maxItems 24 */
+    readonly components: readonly string[];
+}
+
+/** 扫描与虚拟投影的静态关系计数，未分层边不参与方向规则判定。 */
+export interface BrowserArchitectureProposalCounts {
+    readonly relationships: number;
+    readonly actualViolations: number;
+    readonly crossLayer: number;
+    readonly outward: number;
+    readonly unranked: number;
+    readonly ruleStatus: "loaded" | "missing" | "invalid";
+}
+
+/**
+ * 只读复核提案，其中 baseline 是提交时已保存的基准，current 是最新扫描。
+ * 不预测构建或运行时效果，也不确认源码已被移动。
+ */
+export interface BrowserArchitectureProposalReview {
+    readonly title: string;
+    readonly baselineRevision: string;
+    readonly currentRevision: string;
+    /** @minItems 1
+     * @maxItems 10 */
+    readonly layers: readonly BrowserArchitectureProposalLayer[];
+    readonly baseline: BrowserArchitectureProposalCounts;
+    readonly current: BrowserArchitectureProposalCounts;
+    readonly missing: readonly string[];
+    /** 仅完成且基准仍匹配的提案可以被明确确认实施。 */
+    readonly implementationAllowed: boolean;
+}
+
 /**
  * 当前扫描范围的源码版本。
  *
@@ -3905,6 +3972,15 @@ export type BrowserControlIntentCommand =
         readonly exemptionId: string;
     }
     | {
+        readonly kind: "architecture_proposal_dismiss";
+        /** @pattern \S */
+        readonly intentId: string;
+        /** @pattern \S */
+        readonly goalId: string;
+        /** @pattern \S */
+        readonly runId: string;
+    }
+    | {
         readonly kind: "goal_archive";
         /** @pattern \S */
         readonly intentId: string;
@@ -3947,6 +4023,7 @@ export type BrowserControlIntentResult =
     | { readonly kind: "model_selection"; readonly result: BrowserModelSelectionResult }
     | { readonly kind: "permission_profile"; readonly result: BrowserPermissionProfileResult }
     | { readonly kind: "exemption_revoke"; readonly result: BrowserPermissionExemptionResult }
+    | { readonly kind: "architecture_proposal_dismiss"; readonly result: { readonly ok: true } }
     | { readonly kind: "goal_archive"; readonly result: BrowserGoalArchiveResult }
     | { readonly kind: "goal_delete"; readonly result: BrowserGoalDeleteResult }
     | { readonly kind: "action_review"; readonly result: BrowserActionReviewResult };

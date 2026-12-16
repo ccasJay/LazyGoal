@@ -47,7 +47,8 @@ export function AttachmentButton({ controls }: { controls: Controls }) {
 }
 
 function displayName({ input, label }: DraftAttachment) {
-  if (input.kind === "architecture") return label ?? "Architecture";
+  if (input.kind === "architecture") return input.propose ? "Proposal only: " + (label ?? "Architecture") : label ?? "Architecture";
+  if (input.kind === "architecture-implementation") return "Confirm implementation: " + (label ?? "Architecture");
   if (input.kind === "workspace-file") return input.path.split("/").pop();
   if (input.kind === "selection") return input.name + ":" + (input.startLine === input.endLine
     ? input.startLine : input.startLine + "–" + input.endLine);
@@ -62,8 +63,9 @@ export function AttachmentChips({ controls, blocked, locked }: { controls: Contr
         {items.map((item, index) => {
           const { input, preview } = item;
           const name = displayName(item);
-          const path = input.kind === "architecture" ? name : input.kind === "upload" ? input.name : input.path;
-          const Icon = input.kind === "architecture" ? Network : input.kind === "selection" ? TextSelect
+          const architecture = input.kind === "architecture" || input.kind === "architecture-implementation";
+          const path = architecture ? name : input.kind === "upload" ? input.name : input.path;
+          const Icon = architecture ? Network : input.kind === "selection" ? TextSelect
             : input.kind === "workspace-file" ? FileCode : FileText;
           return <div key={index} className="attachment-chip">
             <Dialog>

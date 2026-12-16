@@ -143,7 +143,7 @@ import {
     type ExecutionStreamPublisher,
 } from "../../../../packages/execution-stream/src/index";
 import { createRuntimeSkillAccess } from "./skill-access";
-import { createArchitectureAccess } from "../architecture-access";
+import { createArchitectureAccess, createArchitectureApprovalVerifier, createArchitectureProposalAccess } from "../architecture-access";
 import { readProjectGoalFileRoot } from "../project-file-root";
 import { createRunChangeRecorder } from "../run-change-recorder";
 import { ProjectRegistry } from "../project-registry";
@@ -961,8 +961,12 @@ async function assembleRuntimeComposition(
             ...(desktopProject ? { beginFileChange: createRunChangeRecorder(goalsDirectory, workspaceRoot, resolveFileRoot) } : {}),
             processManager,
             processSessionStore,
-            ...(scope === "workspace" ? { readArchitecture: createArchitectureAccess(workspaceRoot, dataDirectory,
-                { restore: id => checkpointStore.restore(id) }, resolveFileRoot) } : {}),
+            ...(scope === "workspace" ? {
+                readArchitecture: createArchitectureAccess(workspaceRoot, dataDirectory,
+                    { restore: id => checkpointStore.restore(id) }, resolveFileRoot),
+                proposeArchitecture: createArchitectureProposalAccess(workspaceRoot, dataDirectory,
+                    { restore: id => checkpointStore.restore(id) }, resolveFileRoot),
+            } : {}),
             skillAvailable: async (id, selection) => {
                 const goal = await checkpointStore.restore(id);
                 return !!goal && await skillAccess.available(goal, selection);
@@ -1469,6 +1473,9 @@ async function assembleRuntimeComposition(
         toolPolicy,
         sandboxGrantStore,
         permissionProfileStore,
+        ...(scope === "workspace" ? { verifyArchitectureApproval: createArchitectureApprovalVerifier(
+            dataDirectory, checkpointStore, trajectoryStore, resolveFileRoot,
+        ) } : {}),
         workspaceId: workspaceHomePaths.workspaceId,
         workspaceRoot,
         sandboxPlanResolver: ({ workspaceRoot, action, effectiveScope }) => effectiveScope === undefined
@@ -1569,6 +1576,8 @@ async function assembleRuntimeComposition(
             runTrackedOperation("continue", () => rawCommands.continue(ref, content, control, continuation, queueBinding)),
         commitContinuation: (ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection, textAttachments) =>
             runTrackedOperation("commit_continuation", () => rawCommands.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection, textAttachments)),
+        dismissArchitectureProposal: ref =>
+            runTrackedOperation("dismiss_architecture_proposal", () => rawCommands.dismissArchitectureProposal(ref)),
         steer: (ref, messageId, content, ledger) =>
             runTrackedOperation("steer", () => rawCommands.steer(ref, messageId, content, ledger)),
         interrupt: (ref, requestId, ledger) =>

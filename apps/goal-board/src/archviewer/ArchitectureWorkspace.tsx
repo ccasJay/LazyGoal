@@ -50,7 +50,8 @@ export interface ArchitectureWorkspaceProps {
   /** 本次已通过图版本匹配的回跳请求；只改变架构画布选择。 */
   readonly citation?: ArchitectureCitation;
   /** 将此范围的引用加入聊天草稿，省略时不显示入口。 */
-  readonly onAddToChat?: (reference: string, label: string, preview: string) => void;
+  readonly onAddToChat?: (reference: string, label: string, preview: string, propose?: true) => void;
+  readonly canPropose?: boolean;
   /** 在专注布局以及宽度还原时，忽略被动滚动，不写回常规位置。 */
   readonly transientViewport?: boolean;
   /** 服务端返回的当前 Goal 执行目录源码架构图。 */
@@ -111,7 +112,7 @@ const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
  * <ArchitectureWorkspace graph={graph} workspaceRoot={workspaceRoot} api={api} onRefresh={reload} onOpenSource={openSource} />
  * ```
  */
-export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, onOpenSource, transientViewport = false, citation, onAddToChat }: ArchitectureWorkspaceProps) {
+export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, onOpenSource, transientViewport = false, citation, onAddToChat, canPropose }: ArchitectureWorkspaceProps) {
   const [scopeId, setScopeId] = useState<string | null>(null);
   const [selection, setSelection] = useState<ArchitectureSelection>(null);
   const [zoom, setZoom] = useState(1);
@@ -575,19 +576,24 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
   const referenceTarget: ArchitectureTarget | undefined = selectedConnection
     ? { kind: "edge", from: selectedConnection.from.id, to: selectedConnection.to.id }
     : selectedNode ? { kind: "node", id: selectedNode.id } : undefined;
+  const draftArchitecture = (propose?: true) => {
+    if (!onAddToChat || !referenceTarget || graph.contextRevision === undefined) return;
+    const label = referenceTarget.kind === "node" ? referenceTarget.id
+      : referenceTarget.from + " → " + referenceTarget.to;
+    const reference = encodeArchitectureCitation({ revision: graph.contextRevision, scope: level.scopeId, target: referenceTarget });
+    const preview = selectedConnection
+      ? [label, `${selectedConnection.files.length} file relationships`, ...selectedConnection.files.slice(0, 6)
+        .map(({ from, to }) => `${from} → ${to}`)].join("\n")
+      : `${label}\n${selectedSummary}`;
+    onAddToChat(reference, label, preview, propose);
+  };
   const structureDetails = (
     <>
       {onAddToChat && graph.contextRevision && referenceTarget && (
-        <Button type="button" variant="outline" size="sm" onClick={() => {
-          const label = referenceTarget.kind === "node" ? referenceTarget.id
-            : referenceTarget.from + " → " + referenceTarget.to;
-          const reference = encodeArchitectureCitation({ revision: graph.contextRevision!, scope: level.scopeId, target: referenceTarget });
-          const preview = selectedConnection
-            ? [label, `${selectedConnection.files.length} file relationships`, ...selectedConnection.files.slice(0, 6)
-              .map(({ from, to }) => `${from} → ${to}`)].join("\n")
-            : `${label}\n${selectedSummary}`;
-          onAddToChat(reference, label, preview);
-        }}>Add to Chat</Button>
+        <div className="architecture-proposal-actions">
+          <Button type="button" variant="outline" size="sm" onClick={() => draftArchitecture()}>Add to Chat</Button>
+          {canPropose && <Button type="button" variant="outline" size="sm" onClick={() => draftArchitecture(true)}>Draft proposal</Button>}
+        </div>
       )}
       {selectedConnection !== undefined ? (
         <ConnectionDetails connection={selectedConnection} readReference={api.readReference} />

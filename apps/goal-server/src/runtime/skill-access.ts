@@ -13,7 +13,7 @@ class SkillUnavailableError extends Error {
 /** 创建宿主范围内的 Skill 入口。每次访问重新核验根/版本；不依赖 UI 目录、历史或跨 Goal 缓存。 */
 export function createRuntimeSkillAccess(home: string, resolveRoot: (goal: Goal) => Promise<string | null>) {
     const same = (a: SkillSelection, b: SkillSelection) => a.id === b.id && a.version === b.version;
-    const canAutoLoad = (goal: Goal) => goal.state.run.purpose !== "spec"
+    const canAutoLoad = (goal: Goal) => goal.state.run.purpose === undefined
         && goal.definition.profile.toolIds.includes("load_skill")
         && (goal.definition.triggerContext?.authorization.toolIds.includes("load_skill") ?? true);
     return {
@@ -24,7 +24,7 @@ export function createRuntimeSkillAccess(home: string, resolveRoot: (goal: Goal)
             return (await listRuntimeSkills(home, await resolveRoot(goal))).some(item => same(item, selection));
         },
         async read(goal: Goal, allowDiscovery: boolean): Promise<RequestSkills | undefined> {
-            if (goal.state.run.purpose === "spec") return undefined;
+            if (goal.state.run.purpose !== undefined) return undefined;
             allowDiscovery = allowDiscovery && canAutoLoad(goal);
             const active = goal.state.activeSkill;
             if (!active && !allowDiscovery) return undefined;

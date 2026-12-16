@@ -3,8 +3,8 @@
   "version": 1,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
-    "path": "packages/runtime/src/trigger.ts#Trigger,GoalTextAttachment,TriggerActor,TriggerTarget,GoalUserAction,GoalActionJsonValue,SkillSelection",
-    "sha256": "b31bec11fb61947051a204974df5113603cca8d59d1408b8229eaf02e325d5cc"
+    "path": "packages/runtime/src/trigger.ts#Trigger,GoalTextAttachment,ArchitectureImplementationRef,TriggerActor,TriggerTarget,GoalUserAction,GoalActionJsonValue,SkillSelection",
+    "sha256": "58ee7721ed3fa25ad2fb563b29081acc14a9d4a9f2b3041b635320e493383b93"
   },
   "generator": {
     "name": "ts-json-schema-generator",

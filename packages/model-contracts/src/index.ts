@@ -64,6 +64,7 @@ export {
     createBoundModelOutputContractBundle,
     createBoundRunStageToolDeclarations,
     createBoundSpecWritingToolDeclarations,
+    createBoundArchitectureProposalToolDeclarations,
     createBoundSystemToolDeclaration,
     createBoundUnifiedToolDeclarations,
     validateAndSortAuthorizedToolBindings,

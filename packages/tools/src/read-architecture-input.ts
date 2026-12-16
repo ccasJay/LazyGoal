@@ -16,4 +16,3 @@ export interface ReadArchitectureInput {
      * @maxLength 512 */
     readonly destination?: string;
 }
-
