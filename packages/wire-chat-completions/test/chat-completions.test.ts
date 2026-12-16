@@ -285,7 +285,6 @@ test("只在完整 stop/tool_calls 终态交付响应并保留 reasoning 来源"
         { reason: "content_filter", finish: "content_filter", deltas: [{ content: "partial" }] },
         { reason: "missing_finish_reason", finish: null, deltas: [{ content: "partial" }] },
         { reason: "tool_calls_without_call", finish: "tool_calls", deltas: [] },
-        { reason: "duplicate_finish_reason", finish: "stop", deltas: [{ content: "partial" }, { _duplicateTerminal: true }] },
         { reason: "unsupported_finish_reason", finish: "unknown", deltas: [{ content: "partial" }] },
         { reason: "missing_tool_call_id", finish: "tool_calls", deltas: [{ tool_calls: [{ index: 0, type: "function", function: { name: "read_file", arguments: "{}" } }] }] },
     ] as const) {
@@ -293,9 +292,7 @@ test("只在完整 stop/tool_calls 终态交付响应并保留 reasoning 来源"
             await readBody(incoming);
             outgoing.writeHead(200, { "Content-Type": "text/event-stream" });
             outgoing.end(sse([
-                ...scenario.deltas.flatMap(delta => "_duplicateTerminal" in delta
-                    ? [chunk({}, "stop")]
-                    : [chunk(delta)]),
+                ...scenario.deltas.map(delta => chunk(delta)),
                 ...(scenario.finish === null ? [] : [chunk({}, scenario.finish)]),
             ]));
         }, async baseURL => {
@@ -323,6 +320,56 @@ test("只在完整 stop/tool_calls 终态交付响应并保留 reasoning 来源"
             })) { /* 消费到失败为止 */ }
         }, (error: unknown) => error instanceof ChatCompletionsRefusalError);
     });
+});
+
+test("终态后的重复终态元数据分片被合并，新内容或冲突终态仍被拒绝", async () => {
+    await withServer(async (incoming, outgoing) => {
+        await readBody(incoming);
+        outgoing.writeHead(200, { "Content-Type": "text/event-stream" });
+        outgoing.end(sse([
+            chunk({ content: "partial" }),
+            chunk({}, "stop"),
+            {
+                id: "chatcmpl-1", object: "chat.completion.chunk", created: 1, model: "stream-model",
+                choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: "stop" }],
+                usage: { prompt_tokens: 11, completion_tokens: 7 },
+            },
+        ]));
+    }, async baseURL => {
+        const events: LLMStreamEvent[] = [];
+        for await (const event of streamChatCompletions(connection(baseURL), {
+            messages: [{ role: "user", content: "Read." }],
+            acceptedFinishReasons: ["stop", "tool_calls"],
+        })) events.push(event);
+        const completed = events.at(-1);
+        assert.equal(completed?.kind, "completed");
+        if (completed?.kind !== "completed") return;
+        assert.equal(readAssistantText(completed.response), "partial");
+        assert.deepEqual(readNormalizedUsage(completed.response.providerMetadata), {
+            inputTokens: 11, outputTokens: 7,
+        });
+        assert.equal((completed.response.providerMetadata as Record<string, unknown>).finishReason, "stop");
+    });
+
+    for (const chunks of [
+        [chunk({ content: "partial" }), chunk({}, "stop"), chunk({ content: "late" })],
+        [chunk({ content: "partial" }), chunk({}, "stop"), chunk({}, "length")],
+    ]) {
+        await withServer(async (incoming, outgoing) => {
+            await readBody(incoming);
+            outgoing.writeHead(200, { "Content-Type": "text/event-stream" });
+            outgoing.end(sse(chunks));
+        }, async baseURL => {
+            const events: LLMStreamEvent[] = [];
+            await assert.rejects(async () => {
+                for await (const event of streamChatCompletions(connection(baseURL), {
+                    messages: [{ role: "user", content: "Read." }],
+                    acceptedFinishReasons: ["stop", "tool_calls"],
+                })) events.push(event);
+            }, (error: unknown) => error instanceof ChatCompletionsIncompleteError && error.reason === "duplicate_finish_reason");
+            assert.equal(events.some(event => event.kind === "completed"), false);
+        });
+    }
 });
 
 test("截断、内容过滤、无有效结束与不支持内容都不产生成功响应", async () => {

@@ -167,29 +167,34 @@ export class ChatCompletionsStreamAssembler {
     /**
      * @param chunk - 一条已反序列化的流分片。
      * @returns 块开始与增量事件，按分片内字段顺序排列。
-     * @throws ChatCompletionsIncompleteError 分片在终态后继续携带内容或结构非法时抛出。
+     * @throws ChatCompletionsIncompleteError 分片在终态后继续携带新内容、出现冲突终态或结构非法时抛出；
+     * 重复同一终态且没有新内容的分片只合并用量与响应元数据。
      * @throws ChatCompletionsRefusalError 模型明确拒绝时抛出。
      */
     push(chunk: unknown): readonly LLMStreamEvent[] {
         const root = requireRecord(chunk, "stream chunk");
         this.sawChunk = true;
         const choices = readArray(root.choices) ?? [];
-        if (this.options.request.acceptedFinishReasons !== undefined && this.finishReason !== null && choices.length > 0) {
-            throw new ChatCompletionsIncompleteError("Chat Completions stream emitted content after its finish reason", "duplicate_finish_reason");
-        }
         this.requestId ??= readOptionalString(root.id);
         this.model ??= readOptionalString(root.model);
         this.created ??= readOptionalNumber(root.created);
         this.usage = extractUsage(root.usage) ?? this.usage;
 
-        const events: LLMStreamEvent[] = [];
         const choice = asRecord(choices[0]);
         const delta = asRecord(choice?.delta);
         const chunkFinishReason = readOptionalString(choice?.finish_reason);
-        if (chunkFinishReason !== undefined) {
-            if (this.finishReason !== null && this.options.request.acceptedFinishReasons !== undefined) {
+        if (this.options.request.acceptedFinishReasons !== undefined && this.finishReason !== null && choices.length > 0) {
+            if (chunkFinishReason !== undefined && chunkFinishReason !== this.finishReason) {
                 throw new ChatCompletionsIncompleteError("Chat Completions stream contained multiple finish reasons", "duplicate_finish_reason");
             }
+            if (hasDeltaContent(delta)) {
+                throw new ChatCompletionsIncompleteError("Chat Completions stream emitted content after its finish reason", "duplicate_finish_reason");
+            }
+            return [];
+        }
+
+        const events: LLMStreamEvent[] = [];
+        if (chunkFinishReason !== undefined) {
             this.finishReason = chunkFinishReason;
         }
 
@@ -398,6 +403,17 @@ function readContent(value: unknown, label: string, thinkingChunks = false): rea
         }
         throw new ChatCompletionsIncompleteError(`Chat Completions ${label} contained an unsupported part`, "unsupported_content");
     });
+}
+
+/** 判断终态后的分片是否仍携带需要并入响应的内容或工具增量。 */
+function hasDeltaContent(delta: Record<string, unknown> | undefined): boolean {
+    if (delta === undefined) return false;
+    if (typeof delta.content === "string" && delta.content.length > 0) return true;
+    if (Array.isArray(delta.content) && delta.content.length > 0) return true;
+    if (typeof delta.refusal === "string" && delta.refusal.length > 0) return true;
+    if (typeof delta.reasoning_content === "string" && delta.reasoning_content.length > 0) return true;
+    if (typeof delta.thought === "string" && delta.thought.length > 0) return true;
+    return Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0;
 }
 
 /** 从响应用量提取归一化计数；核心字段缺失或非法时整体缺省。 */
