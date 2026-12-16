@@ -1,5 +1,6 @@
 import {
-    architectureContextBinding, approvedArchitectureGroupingText, buildArchitectureProposal, readPublishedArchitectureProposal, describeArchitectureTarget, resolveGoalFileScope, scanArchitectureEvidence, type GoalFileRoot,
+    ArchitectureSourceTooLarge, architectureContextBinding, approvedArchitectureGroupingText, buildArchitectureProposal,
+    readPublishedArchitectureProposal, describeArchitectureTarget, resolveGoalFileScope, scanArchitectureEvidence, type GoalFileRoot,
 } from "../../../packages/browser/src/index";
 import type { ProposeArchitecture, ReadArchitecture } from "../../../packages/tools/src/index";
 import type { GoalStore, GoalTextAttachment, TrajectoryStore } from "../../../packages/runtime/src/index";
@@ -42,15 +43,21 @@ export function createArchitectureAccess(
             return { kind: "success", summary: "Read a selected part of the architecture.",
                 output: { revision: graph.contextRevision, ...evidence.facts, limits } };
         } catch (error) {
-            if (isScanBound(error)) return { kind: "failure", code: "ARCHITECTURE_SCAN_LIMIT", retryable: false,
-                message: "The execution directory exceeds the architecture scan budget." };
-            return unavailable;
+            return architectureFailure(error);
         }
     };
 }
 
-function isScanBound(error: unknown) {
-    return typeof error === "object" && error !== null && "status" in error && error.status === 413;
+function architectureFailure(error: unknown) {
+    if (error instanceof ArchitectureSourceTooLarge) return {
+        kind: "failure", code: "ARCHITECTURE_SOURCE_TOO_LARGE", retryable: false,
+        message: `Source file ${error.relativePath} exceeds the 1 MiB architecture limit.`,
+    } as const;
+    if (typeof error === "object" && error !== null && "status" in error && error.status === 413) return {
+        kind: "failure", code: "ARCHITECTURE_SCAN_LIMIT", retryable: false,
+        message: "The execution directory exceeds the total architecture scan budget.",
+    } as const;
+    return unavailable;
 }
 
 /** 仅在当次提案 Run 内验证并发布虚拟分组。工具结果以原生 Observation 提交。 */
@@ -71,9 +78,7 @@ export function createArchitectureProposalAccess(
             return { kind: "success", summary: "Architecture comparison is ready for user review. No source files were changed.",
                 output: { ...identity, baseline: { ...baseline }, layers: layers.map(({ name, components }) => ({ name, components: [...components] })) } };
         } catch (error) {
-            if (isScanBound(error)) return { kind: "failure", code: "ARCHITECTURE_SCAN_LIMIT", retryable: false,
-                message: "The execution directory exceeds the architecture scan budget." };
-            return unavailable;
+            return architectureFailure(error);
         }
     };
 }
@@ -91,11 +96,18 @@ async function scopedArchitecture(
     if (!await isCurrent()) return undefined;
     const scope = await resolveGoalFileScope(resolveFileRoot, goalId);
     if (scope.root.path !== workspaceRoot) return undefined;
-    const graph = await scanArchitectureEvidence({ root: scope.root, binding: architectureContextBinding(dataDirectory, scope.scope),
-        ...(signal === undefined ? {} : { signal }) });
-    signal?.throwIfAborted();
-    if ((await resolveGoalFileScope(resolveFileRoot, goalId)).scope !== scope.scope || !await isCurrent()) return undefined;
-    return graph;
+    const stillAuthorized = async () => (await resolveGoalFileScope(resolveFileRoot, goalId)).scope === scope.scope
+        && await isCurrent();
+    try {
+        const graph = await scanArchitectureEvidence({ root: scope.root, binding: architectureContextBinding(dataDirectory, scope.scope),
+            ...(signal === undefined ? {} : { signal }) });
+        signal?.throwIfAborted();
+        return await stillAuthorized() ? graph : undefined;
+    } catch (error) {
+        signal?.throwIfAborted();
+        if (error instanceof ArchitectureSourceTooLarge && !await stillAuthorized()) return undefined;
+        throw error;
+    }
 }
 
 /**

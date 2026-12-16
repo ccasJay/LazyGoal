@@ -16,7 +16,8 @@ test("a default workspace Agent discovers and queries real static architecture w
     await mkdir(join(project, "packages", "a", "src"), { recursive: true });
     await mkdir(join(project, "packages", "b", "src"), { recursive: true });
     await writeFile(join(project, "packages/a/src/consumer.ts"),
-        'import { ONLY_IN_SOURCE } from "../../b/src/index"; export const exported = ONLY_IN_SOURCE;');
+        'import { ONLY_IN_SOURCE } from "../../b/src/index"; export const exported = ONLY_IN_SOURCE;\n'
+        + "/*" + " ".repeat(300 * 1024) + "*/");
     await writeFile(join(project, "packages/b/src/index.ts"), "export const ONLY_IN_SOURCE = 1;");
     await writeFile(join(project, "architecture-rules.json"),
         JSON.stringify({ schemaVersion: 1, packageDependencies: { a: [], b: [] } }));

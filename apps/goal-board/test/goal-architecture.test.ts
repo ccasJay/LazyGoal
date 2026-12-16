@@ -170,3 +170,24 @@ test("不可用状态优先显示服务端报告的原位置", () => {
     { kind: "error", detail: "scan failed" },
   );
 });
+
+test("区分单个源码超限与扫描总量超限，且仅显示执行目录下的位置", async t => {
+  useConnection();
+  t.after(clearConnection);
+  let body = { error: "architecture_source_too_large", path: "packages/runtime/src/runner.ts" };
+  record(t, () => Response.json(body, { status: 413 }));
+  const api = goalArchitectureApi("project-1", "goal-1");
+  const failure = () => api.readGraph().then(() => assert.fail("expected an architecture failure"), selectGoalArchitectureFailureView);
+  assert.deepEqual(await failure(), {
+    kind: "error", rescan: true,
+    detail: "Source file exceeds the 1 MiB limit: packages/runtime/src/runner.ts",
+  });
+  body = { error: "architecture_source_too_large", path: "/Users/me/private/repo.ts" };
+  assert.deepEqual(await failure(), {
+    kind: "error", rescan: true, detail: "A source file exceeds the 1 MiB limit.",
+  });
+  body = { error: "architecture_scan_limit", path: "not-relevant.ts" };
+  assert.deepEqual(await failure(), {
+    kind: "error", rescan: true, detail: "The total architecture scan budget was exceeded.",
+  });
+});

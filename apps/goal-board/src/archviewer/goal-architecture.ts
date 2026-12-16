@@ -142,7 +142,7 @@ export function classifyGoalArchitectureFailure(error: unknown): GoalArchitectur
  */
 export type GoalArchitectureFailureView =
   | { readonly kind: "unavailable"; readonly explanation: string; readonly path?: string }
-  | { readonly kind: "error"; readonly detail?: string };
+  | { readonly kind: "error"; readonly detail?: string; readonly rescan?: true };
 
 /**
  * 把一次架构读取失败转换成界面展示结论。
@@ -177,11 +177,16 @@ export function selectGoalArchitectureFailureView(
   if (error instanceof BrowserApiError && error.code === "goal_root_unmounted") {
     return { kind: "unavailable", explanation: "Reattach the execution folder to read its architecture.", path: location.root };
   }
+  if (error instanceof BrowserApiError && error.code === "architecture_source_too_large") {
+    const path = error.architectureSourcePath;
+    return { kind: "error", rescan: true, detail: path === undefined
+      ? "A source file exceeds the 1 MiB limit." : `Source file exceeds the 1 MiB limit: ${path}` };
+  }
+  if (error instanceof BrowserApiError && error.code === "architecture_scan_limit") {
+    return { kind: "error", rescan: true, detail: "The total architecture scan budget was exceeded." };
+  }
   const detail = error instanceof BrowserApiError
-    ? error.code === "architecture_scan_limit" || error.code === "file_too_large"
-      ? "The execution folder exceeds the architecture scan limit."
-      : error.code === "architecture_scan_changed" ? "Sources changed during the scan. Refresh Architecture."
-      : error.detail
+    ? error.code === "architecture_scan_changed" ? "Sources changed during the scan. Refresh Architecture." : error.detail
     : undefined;
   return { kind: "error", ...(detail === undefined ? {} : { detail }) };
 }

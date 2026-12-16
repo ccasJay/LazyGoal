@@ -70,9 +70,7 @@ async function withEntry<T>(
     }
 }
 
-/** 读取和保存共用同一文本边界；磁盘字节不能经替换字符或控制码伪装为文本。 */
-export function decodeGoalText(path: string, bytes: Uint8Array): string {
-    if (bytes.byteLength > GOAL_TEXT_MAX_BYTES) throw new GoalFileError("file_too_large", 413);
+function decodeVerifiedGoalText(path: string, bytes: Uint8Array): string {
     if (/\.(?:png|jpe?g|gif|webp|ico|pdf|zip|gz|bz2|xz|7z|tar|wasm|exe|so|dylib|dll|class|sqlite3?|mp[34]|woff2?|ttf|otf)$/i.test(path)) {
         throw new GoalFileError("file_not_text", 415);
     }
@@ -82,18 +80,39 @@ export function decodeGoalText(path: string, bytes: Uint8Array): string {
     return text;
 }
 
+/** 文件预览和保存共用 256 KiB 的文本边界。 */
+export function decodeGoalText(path: string, bytes: Uint8Array): string {
+    if (bytes.byteLength > GOAL_TEXT_MAX_BYTES) throw new GoalFileError("file_too_large", 413);
+    return decodeVerifiedGoalText(path, bytes);
+}
+
 /** 草稿采用一种行结束符；混用时只读，避免保存未编辑的行时改变字节。 */
 export function checkEditableLineEndings(text: string): void {
     if (new Set(text.match(/\r\n|\r|\n/gu) ?? []).size > 1) throw new GoalFileError("file_mixed_line_endings", 415);
 }
 
-async function verifiedText(path: string, entry: VerifiedWorkspaceEntry, limit = GOAL_TEXT_MAX_BYTES) {
-    return decodeGoalText(path, await readVerifiedWorkspaceBytes(entry, limit));
+async function verifiedText(path: string, entry: VerifiedWorkspaceEntry) {
+    return decodeGoalText(path, await readVerifiedWorkspaceBytes(entry, GOAL_TEXT_MAX_BYTES));
+}
+
+/** 共享执行根与内容校验；调用方在验证文件节点后、读取前决定自己的字节预算。 */
+export async function readBoundedGoalText(
+    root: BoundGoalFileRoot, path: string, byteLimit: (size: bigint) => number, signal?: AbortSignal,
+): Promise<{ readonly text: string; readonly byteLength: number }> {
+    checkRelativePath(path, false);
+    const check = () => signal?.throwIfAborted();
+    check();
+    return withEntry(root, path, false, async entry => {
+        check();
+        const bytes = await readVerifiedWorkspaceBytes(entry, byteLimit(entry.stats.size), check);
+        check();
+        return { text: decodeVerifiedGoalText(path, bytes), byteLength: bytes.byteLength };
+    });
 }
 
 export async function readGoalText(root: BoundGoalFileRoot, path: string, limit = GOAL_TEXT_MAX_BYTES): Promise<string> {
-    checkRelativePath(path, false);
-    return withEntry(root, path, false, entry => verifiedText(path, entry, Math.min(limit, GOAL_TEXT_MAX_BYTES)));
+    const result = await readBoundedGoalText(root, path, () => Math.min(limit, GOAL_TEXT_MAX_BYTES));
+    return result.text;
 }
 
 /** 在受限根中枚举有限个直接子目录；超限整体拒绝，避免截断后的结果随目录顺序变化。 */

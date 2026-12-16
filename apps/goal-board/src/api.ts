@@ -148,6 +148,8 @@ export class BrowserApiError extends Error {
     readonly detail?: string,
     /** 服务端报告的原位置绝对路径；只在响应包含 `directory` 时提供。 */
     readonly directory?: string,
+    /** 单个超限源码在已授权执行目录下的相对位置。 */
+    readonly architectureSourcePath?: string,
   ) {
     super(code);
     this.name = "BrowserApiError";
@@ -1056,5 +1058,8 @@ async function responseError(response: Response): Promise<BrowserApiError> {
     body.refresh === true,
     typeof body.message === "string" ? body.message : undefined,
     typeof body.directory === "string" ? body.directory : undefined,
+    body.error === "architecture_source_too_large" && typeof body.path === "string"
+      && !/[\\:\p{Cc}]/u.test(body.path)
+      && body.path.split("/").every(segment => segment !== "" && segment !== "." && segment !== "..") ? body.path : undefined,
   );
 }
