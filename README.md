@@ -31,6 +31,12 @@ git switch dev
 
 LazyGoal 是 Goal 驱动、可恢复的 Agent Runtime。交互 Goal 在 LazyGoal Desktop 中使用；`node bin/lazygoal.cjs` 列出当前 CLI 命令，`metrics refresh --scope packages/runtime`（或 `apps/goal-server`、`apps/goal-board`）采集 ArchViewer CRAP 快照，产品实测仅通过独立的 opt-in npm 入口启动。依赖与常用脚本见 [package.json](./package.json)。
 
+**提交前**：按上文安装依赖，在仓库根目录运行 `npm run check:quick`。先用根目录的 TypeScript 检查 Goal Server，再用 Goal Board 自己的版本检查前端。遇错即停，不安装 Git hook，也不替代相关测试。
+
+**PR 检查**：在功能分支开发，PR 保持 Draft 时跳过两项[全量检查](.github/workflows/ci.yml)。标记 Ready、直接创建或重开非草稿 PR，以及就绪后每次推送，都会检查当前 PR 的合并结果。新运行会请求取消同一 PR 的旧运行，转回 Draft 时也一样。推送到 `dev` 或 `main`、合并队列请求检查和手动运行不受草稿状态影响。
+
+**合并前**，核对最新提交的 `Checks`（macOS）和 `Linux 桌面启动预览 (amd64)` 均已通过。如需 GitHub 强制拦截，在目标分支规则中要求这两项正式检查，不要选草稿的跳过项。
+
 确定性回归由 `npm test` 按 `packages/<pkg>/test/`、`apps/*/test/`、`prompt-evaluation/engine/test/`、`scripts/*.test.mjs` 和 Desktop 会话逻辑测试目录 发现测试；各单元以源码相对路径互相消费，不依赖项目构建产物，产物目录（`dist`/`lib`/`build`）不参与模块解析与依赖检查。
 
 当前实现的领域状态与恢复见 [Runtime](./packages/runtime/notes/overview.md)，服务装配见 [Goal Server](./apps/goal-server/notes/overview.md)。各单元的说明和语义表由自身维护：
