@@ -432,7 +432,7 @@ test("continuation inherits contextEpoch origin and authorized exposedToolIds ac
             ...initial.definition,
             profile: {
                 ...initial.definition.profile,
-                toolIds: ["read_file", "edit_file"],
+                toolIds: ["read_file", "edit_file", "read_architecture", "propose_architecture"],
             },
         },
         state: {
@@ -440,7 +440,8 @@ test("continuation inherits contextEpoch origin and authorized exposedToolIds ac
             run: {
                 ...initial.state.run,
                 committedThroughSequence: 10,
-                exposedToolIds: ["read_file", "edit_file", "unauthorized_tool"],
+                // 上一轮曾发现提案工具；普通续聊只保留普通工具（包括只读图查询）。
+                exposedToolIds: ["read_file", "edit_file", "read_architecture", "propose_architecture", "unauthorized_tool"],
                 contextEpoch: {
                     version: 1,
                     number: 1,
@@ -478,5 +479,5 @@ test("continuation inherits contextEpoch origin and authorized exposedToolIds ac
         originOpenedAtSequence: 6,
         compactionSourceRunId: initial.state.run.id,
     });
-    assert.deepEqual(persisted.state.run.exposedToolIds, ["read_file", "edit_file"]);
+    assert.deepEqual(persisted.state.run.exposedToolIds, ["read_file", "edit_file", "read_architecture"]);
 });

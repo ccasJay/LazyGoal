@@ -2665,6 +2665,9 @@ export class GoalCoordinator {
             : new Set(goal.definition.triggerContext.authorization.toolIds);
         return goal.definition.profile.toolIds.filter((toolId) => {
             if (triggerAllowed !== undefined && !triggerAllowed.has(toolId)) return false;
+            // 普通 Run 只传递历史发现；Coordinator 可以不持有独立 Runner 的工具目录。
+            // Runner 仍在授权、注册与执行时判断是否可用；提案提交工具不继承到普通 Run。
+            if (runPurpose === undefined) return toolId !== "propose_architecture";
             const definition = this.toolRegistry.get(toolId)?.definition;
             return definition !== undefined && isRunToolAllowed(runPurpose, definition);
         });
