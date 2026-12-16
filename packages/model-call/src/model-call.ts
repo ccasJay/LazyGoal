@@ -24,6 +24,8 @@ import {
     createContentBlockStreamTracker,
     readModelMessageText,
     readModelToolCalls,
+    ModelOutputTruncatedError,
+    readModelOutputTruncation,
     readNormalizedUsage,
     readToolCalls,
     type ContentBlockStreamTracker,
@@ -396,6 +398,10 @@ export async function callModel(
         await recordLlmError(dependencies.traceSink, context, error, Date.now() - startedAt, "adapter", callId);
         if (isExecutionAbortedError(error)) throw error;
         if (control?.signal?.aborted) throw new ExecutionAbortedError();
+        const truncation = readModelOutputTruncation(error);
+        if (truncation !== undefined) {
+            throw new ModelOutputTruncatedError(truncation.usage, callId, { cause: error });
+        }
         throw error;
     }
     const usage = readNormalizedUsage(response.providerMetadata);

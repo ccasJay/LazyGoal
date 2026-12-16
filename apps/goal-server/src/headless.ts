@@ -137,26 +137,30 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
     const run = goal.state.run;
     const result = signal.aborted && run.status === "cancelled"
         ? { status: signal.reason as Stop, reason: signal.reason as Stop } : outcome(run);
-    const metrics = await runtime.sessionMetricsService.read(goalId);
+    const metrics = await runtime.sessionMetricsService.read(goalId).catch(() => undefined);
     const events = (await runtime.readWorkspaceTrajectory(ref)).committed;
     const trace = projectTrajectoryTrace(events);
     await writeFile(join(output, "trajectory.jsonl"), trace.map(event => JSON.stringify(event) + "\n").join(""),
         { flag: "wx", mode: 0o600 });
-    try {
-        const [records, coverage, modelInputs] = await Promise.all([
-            runtime.metricsStore.read(ref),
-            runtime.metricsStore.readCoverage(goalId),
-            runtime.readWorkspaceModelInputs(ref.goalId, ref.runId),
-        ]);
-        await writeTrialDiagnostics({
-            outputDir: output, goalId: ref.goalId, runId: ref.runId,
-            records, gaps: coverage?.gaps ?? [], modelInputs, observations, events,
-        });
-    } catch {
-        // 诊断读取或导出失败不改变既有结果、轨迹与退出码。
-    }
+    const [records, coverage, modelInputs] = await Promise.allSettled([
+        runtime.metricsStore.read(ref),
+        runtime.metricsStore.readCoverage(goalId),
+        runtime.readWorkspaceModelInputs(ref.goalId, ref.runId),
+    ]);
+    await writeTrialDiagnostics({
+        outputDir: output, ...ref, observations, events,
+        modelCalls: records.status !== "fulfilled" || coverage.status !== "fulfilled"
+            ? null : {
+                records: records.value, gaps: coverage.value?.gaps ?? [],
+                ...(modelInputs.status === "fulfilled" ? { modelInputs: modelInputs.value } : {}),
+            },
+    });
     return {
         ...result, ...ref, runStatus: run.status, steps: run.stepCount,
+        decisionEvidence: {
+            committed: trace.filter(event => event.type === "decision_received").length,
+            repairFeedback: trace.filter(event => event.type === "model_repair_feedback_recorded").length,
+        },
         headlessAgent: headlessAgentEvidence(goal.definition.profile,
             resolveAuthorizedToolDefinitions(goal, runtime.toolRegistry).map(({ id }) => id)),
         toolCalls: trace.filter(event => event.type === "tool_started").length,

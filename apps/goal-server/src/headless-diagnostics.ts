@@ -2,7 +2,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { classifyModelAdapterFailure } from "../../../packages/llm-adapters/src/index";
-import type { LLMAdapter } from "../../../packages/llm-core/src/index";
+import { readModelOutputTruncation, type LLMAdapter, type NormalizedUsage } from "../../../packages/llm-core/src/index";
 import type { ModelContextObservation } from "../../../packages/model-call/src/index";
 import type {
     ModelCallMetricsGap,
@@ -20,7 +20,8 @@ const MAX_ADAPTER_FAILURES = 24;
  *
  * @remarks
  * 调用序号只在本 CLI 内有效，未必发出了 HTTP。失败仅保留最近 24 条本地枚举；
- * 不保存异常消息、模型响应、请求或凭据。完成表示适配器已产生完整响应，不等于工具已执行。
+ * 截断且用量实报时附独立计数，不进入完成调用用量。不保存异常消息、模型响应、请求或凭据。
+ * 完成表示适配器已产生完整响应，不等于决策已提交或工具已执行。
  *
  * @param adapter - 本进程正常执行使用的适配器。
  * @returns 等价适配器和限量统计读取口。
@@ -29,14 +30,20 @@ export function observeHeadlessAdapter(adapter: LLMAdapter) {
     let attempts = 0;
     let completed = 0;
     let omittedFailures = 0;
-    const failures: Array<{ attempt: number; code: string }> = [];
+    const failures: Array<{ attempt: number; code: string; usage?: NormalizedUsage }> = [];
 
     function record(attempt: number, error: unknown): void {
         if (failures.length === MAX_ADAPTER_FAILURES) {
             failures.shift();
             omittedFailures += 1;
         }
-        failures.push({ attempt, code: classifyModelAdapterFailure(error) });
+        const usage = readModelOutputTruncation(error)?.usage;
+        const verifiedUsage = usage !== undefined && Number.isSafeInteger(usage.inputTokens) && usage.inputTokens >= 0
+            && Number.isSafeInteger(usage.outputTokens) && usage.outputTokens >= 0
+            && (usage.cachedInputTokens === undefined || Number.isSafeInteger(usage.cachedInputTokens) && usage.cachedInputTokens >= 0)
+            ? usage : undefined;
+        failures.push({ attempt, code: classifyModelAdapterFailure(error),
+            ...(verifiedUsage === undefined ? {} : { usage: verifiedUsage }) });
     }
 
     const stream = adapter.stream;
@@ -669,14 +676,22 @@ function byteLength(value: unknown): number {
 /** 诊断导出的逐文件结果；`written` 表示文件已落盘，`skipped` 表示该文件被隔离跳过。 */
 export type TrialDiagnosticsExportStatus = Readonly<Record<"modelCalls" | "context" | "toolCalls", "written" | "skipped">>;
 
-/** `writeTrialDiagnostics` 的输入；所有事实均来自同一 Goal/Run 及其临时执行目录。 */
+/**
+ * `writeTrialDiagnostics` 的输入；所有事实均来自同一 Goal/Run 及其临时执行目录。
+ *
+ * @example
+ * ```ts
+ * const result = await writeTrialDiagnostics({
+ *     outputDir, goalId, runId, modelCalls: null, observations, events,
+ * });
+ * ```
+ */
 export interface TrialDiagnosticsExportInput {
     readonly outputDir: string;
     readonly goalId: string;
     readonly runId: string;
-    readonly records: readonly ModelCallMetricRecord[];
-    readonly gaps: readonly ModelCallMetricsGap[];
-    readonly modelInputs: readonly ModelInputRecord[];
+    /** 调用指标不可读时用 null 跳过对应明细；仅缺模型输入时仍从指标投影。 */
+    readonly modelCalls: Omit<ModelCallRowsInput, "goalId" | "runId"> | null;
     readonly observations: readonly ModelContextObservation[];
     readonly events: readonly TrajectoryEvent[];
 }
@@ -705,9 +720,8 @@ export async function writeTrialDiagnostics(
         toolCalls: "written" | "skipped";
     };
     const artifacts = [
-        ["modelCalls", MODEL_CALLS_FILE, () => buildModelCallRows({
-            goalId: input.goalId, runId: input.runId, records: input.records,
-            gaps: input.gaps, modelInputs: input.modelInputs,
+        ["modelCalls", MODEL_CALLS_FILE, () => input.modelCalls === null ? undefined : buildModelCallRows({
+            ...input.modelCalls, goalId: input.goalId, runId: input.runId,
         })],
         ["context", CONTEXT_FILE, () => buildContextRows(input.observations.filter(
             observation => observation.goalId === input.goalId && observation.runId === input.runId,
@@ -719,7 +733,9 @@ export async function writeTrialDiagnostics(
     for (const [key, name, build] of artifacts) {
         let attempted = false;
         try {
-            const content = build().map(row => JSON.stringify(row) + "\n").join("");
+            const rows = build();
+            if (rows === undefined) continue;
+            const content = rows.map(row => JSON.stringify(row) + "\n").join("");
             if (Buffer.byteLength(content, "utf8") > MAX_DIAGNOSTIC_FILE_BYTES) continue;
             attempted = true;
             await writeFile(join(input.outputDir, name), content, { flag: "wx", mode: 0o600 });

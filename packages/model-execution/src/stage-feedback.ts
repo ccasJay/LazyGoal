@@ -1,11 +1,13 @@
 import {
     createRuntimeFeedback,
+    MODEL_OUTPUT_TRUNCATED,
     ModelStageFeedbackError,
     type RuntimeFeedback,
     type RuntimeFeedbackOrigin,
     type RuntimeFeedbackStage,
 } from "../../runtime/src/runtime-feedback";
 import type { Goal } from "../../runtime/src/domain";
+import { ModelOutputTruncatedError } from "../../llm-core/src/index";
 import { LLMResponseProtocolError } from "../../model-response/src/index";
 
 /**
@@ -17,6 +19,28 @@ export function toModelStageFeedback(
     input: { readonly goal: Goal; readonly executionUnitId?: string },
     stage: RuntimeFeedbackStage,
 ): unknown {
+    if (error instanceof ModelOutputTruncatedError && stage === "decide") {
+        const feedback = createRuntimeFeedback({
+            goalId: input.goal.id,
+            runId: input.goal.state.run.id,
+            executionUnitId: input.executionUnitId ?? "unbound",
+            stepOrdinal: input.goal.state.run.stepCount + 1,
+            stage,
+            origin: "response_parse",
+            code: MODEL_OUTPUT_TRUNCATED,
+            attempt: 1,
+            issues: [{
+                code: "output_limit",
+                path: [],
+                message: "The previous response reached the output limit before any decision or tool call from it was applied.",
+            }],
+            constraints: [
+                "Continue from the already committed results. Produce just one small, complete next decision or authorized tool call.",
+                "Do not continue the unfinished response or repeat any earlier completed action. Split large work across later steps.",
+            ],
+        });
+        return new ModelStageFeedbackError(feedback, "Decide response reached the output limit", error, undefined, error.modelCallId);
+    }
     if (!(error instanceof LLMResponseProtocolError)) return error;
 
     const issues = error.issues?.slice(0, 8).map((issue) => ({
