@@ -38,8 +38,8 @@ export function describeArchitectureTarget(graph: BrowserArchitectureGraph, targ
         const crate = graph.externalCrates?.find(entry => entry.id === target.id);
         if (crate) {
             const evidence = boundedEvidence(crate.referencedBy.filter(path => path.length <= PATH_LIMIT));
-            return { label: target.id, text: JSON.stringify({ target, ruleStatus, package: crate.package,
-                fileCount: crate.referencedBy.length, evidence, omitted: crate.referencedBy.length - evidence.length }) };
+            return { label: target.id, facts: { target, ruleStatus, package: crate.package,
+                fileCount: crate.referencedBy.length, evidence, omitted: crate.referencedBy.length - evidence.length } };
         }
         const files = pathsOf(graph, target.id);
         if (!files) return undefined;
@@ -61,11 +61,11 @@ function evidenceSummary(label: string, graph: BrowserArchitectureGraph, target:
     edges: readonly BrowserArchitectureDependency[], counts: { fileCount: number; incoming: number; outgoing: number } | undefined = undefined) {
     const evidence = boundedEvidence(edges.filter(edge => edge.from.length <= PATH_LIMIT && edge.to.length <= PATH_LIMIT)
         .map(edge => ({ ...edge, kind: edge.kind ?? "static-import" })));
-    return { label, text: JSON.stringify({
+    return { label, facts: {
         target, ...counts, ruleStatus: graph.ruleStatus ?? "loaded", count: edges.length,
         violations: edges.filter(edge => edge.violation !== undefined).length, evidence, omitted: edges.length - evidence.length,
         limits: "Indexed static relationships only. Imports may be type-only; edges are not runtime calls.",
-    }, null, 2) };
+    } };
 }
 
 function boundedEvidence<T>(items: readonly T[]): T[] {

@@ -143,6 +143,7 @@ import {
     type ExecutionStreamPublisher,
 } from "../../../../packages/execution-stream/src/index";
 import { createRuntimeSkillAccess } from "./skill-access";
+import { createArchitectureAccess } from "../architecture-access";
 import { readProjectGoalFileRoot } from "../project-file-root";
 import { createRunChangeRecorder } from "../run-change-recorder";
 import { ProjectRegistry } from "../project-registry";
@@ -960,6 +961,8 @@ async function assembleRuntimeComposition(
             ...(desktopProject ? { beginFileChange: createRunChangeRecorder(goalsDirectory, workspaceRoot, resolveFileRoot) } : {}),
             processManager,
             processSessionStore,
+            ...(scope === "workspace" ? { readArchitecture: createArchitectureAccess(workspaceRoot, dataDirectory,
+                { restore: id => checkpointStore.restore(id) }, resolveFileRoot) } : {}),
             skillAvailable: async (id, selection) => {
                 const goal = await checkpointStore.restore(id);
                 return !!goal && await skillAccess.available(goal, selection);

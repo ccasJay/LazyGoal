@@ -61,7 +61,8 @@ export async function resolveTextAttachments(
                 if (graph.contextRevision !== citation.revision) return { ok: false, error: "ATTACHMENT_STALE" };
                 const summary = describeArchitectureTarget(graph, citation.target);
                 if (!summary) return { ok: false, error: "ATTACHMENT_UNAVAILABLE" };
-                ({ label: name, text } = summary);
+                name = summary.label;
+                text = JSON.stringify(summary.facts, null, 2);
                 architectureReference = item.reference;
             } else if (item.kind === "workspace-file") {
                 if (scope === undefined) return { ok: false, error: "ATTACHMENT_UNAVAILABLE" };

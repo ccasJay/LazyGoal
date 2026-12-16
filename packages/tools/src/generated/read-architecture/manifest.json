@@ -1,0 +1,23 @@
+{
+  "contractId": "tool.read_architecture.input",
+  "version": 1,
+  "schemaDialect": "http://json-schema.org/draft-07/schema#",
+  "source": {
+    "path": "packages/tools/src/read-architecture-input.ts#ReadArchitectureInput",
+    "sha256": "7b43cf2535893d66cb8a5aa26bfe18f275e2ddafe04db38f84e737d7f7af59b3"
+  },
+  "generator": {
+    "name": "ts-json-schema-generator",
+    "version": "2.9.0",
+    "typescriptVersion": "5.9.3"
+  },
+  "validator": {
+    "name": "Ajv standalone",
+    "version": "8.20.0"
+  },
+  "bundler": {
+    "name": "esbuild",
+    "version": "0.28.1",
+    "format": "esm"
+  }
+}
