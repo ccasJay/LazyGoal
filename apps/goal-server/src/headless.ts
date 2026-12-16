@@ -157,6 +157,10 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
     });
     return {
         ...result, ...ref, runStatus: run.status, steps: run.stepCount,
+        decisionEvidence: {
+            committed: trace.filter(event => event.type === "decision_received").length,
+            repairFeedback: trace.filter(event => event.type === "model_repair_feedback_recorded").length,
+        },
         headlessAgent: headlessAgentEvidence(goal.definition.profile,
             resolveAuthorizedToolDefinitions(goal, runtime.toolRegistry).map(({ id }) => id)),
         toolCalls: trace.filter(event => event.type === "tool_started").length,

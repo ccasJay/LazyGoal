@@ -16,7 +16,10 @@ type ToolReply = [name: string, args: Record<string, unknown>];
 type Reply = ToolReply | {
     calls: readonly ToolReply[];
     tail?: "duplicate" | "extra_arguments" | "length";
-} | "answer" | "stall" | "invalid_stream" | 401 | 400;
+    completeArguments?: boolean;
+    partialText?: string;
+    missingUsage?: boolean;
+} | "answer" | "stall" | "invalid_stream" | 401 | 400 | 503;
 const begin: Reply = ["system_start_run_stage", { target: "Inspect workspace", acceptanceCriteria: ["Report result"] }];
 const discover: Reply = ["system_find_tools", { query: "bash" }];
 
@@ -60,11 +63,13 @@ async function fixture(replies: Reply[], options: {
             await writeFile(join(root, inputs[0]!), "corrupt-fixture\n");
         }
         const calls = reply === "answer" ? [] : Array.isArray(reply) ? [reply] : reply.calls;
-        const tail = typeof reply !== "string" && !Array.isArray(reply) ? reply.tail : undefined;
+        const extended = typeof reply !== "string" && !Array.isArray(reply) ? reply : undefined;
+        const tail = extended?.tail;
         const delta = reply === "answer" ? { content: options.answerText ?? "Finished fixture" } : {
+            ...(extended?.partialText === undefined ? {} : { content: extended.partialText }),
             tool_calls: calls.map(([name, args], index) => ({
                 type: "function", index, id: "probe-" + n + "-" + index,
-                function: { name, arguments: tail === "length" ? "{" : JSON.stringify(args) },
+                function: { name, arguments: tail === "length" && !extended?.completeArguments ? "{" : JSON.stringify(args) },
             })),
         };
         const id = "msg-" + n;
@@ -75,7 +80,7 @@ async function fixture(replies: Reply[], options: {
             emit({ id, model, choices: [{ index: 0, finish_reason: "tool_calls", delta: tail === "duplicate"
                 ? { role: "assistant", content: "", tool_calls: [] }
                 : { tool_calls: [{ index: 0, function: { arguments: "}" } }] } }], usage });
-        } else if (!options.missingUsage) {
+        } else if (!options.missingUsage && !extended?.missingUsage) {
             emit({ id, model, choices: [], usage });
         }
         res.end("data: [DONE]\n\n");
@@ -294,18 +299,76 @@ test("headless executes an OpenAI-compatible tool batch with an empty repeated t
     assert.doesNotMatch(JSON.stringify(run.diagnostics), /read-fixture-[ab]|"a\.txt"|"b\.txt"/);
 });
 
-test("headless settles truncation or trailing tool arguments without running the incomplete action", async () => {
-    for (const [tail, code] of [["length", "CHAT_STREAM_LENGTH"],
-        ["extra_arguments", "CHAT_STREAM_DUPLICATE_FINISH_REASON"]] as const) {
-        const run = await fixture([begin, ["system_find_tools", { query: "read_file" }], {
-            calls: [["read_file", { path: "a.txt" }]], tail,
-        }], { readFixtures: true });
-        assert.equal(run.code, 1, JSON.stringify(run.result));
-        assert.equal(run.result.reason, "INVALID_AGENT_DECISION");
-        assert.deepEqual(run.result.modelAdapter.failures, [{ attempt: 3, code }]);
+const findRead: ToolReply = ["system_find_tools", { query: "read_file" }];
+const findBash: ToolReply = ["system_find_tools", { query: "bash" }];
+const readA: ToolReply = ["read_file", { path: "a.txt" }];
+const truncatedRead: Reply = { calls: [readA], tail: "length" };
+const expectedFailureUsage = { inputTokens: 300, outputTokens: 15, cachedInputTokens: 150 };
+
+test("headless rejects trailing tool arguments without retrying or executing the action", async () => {
+    const run = await fixture([begin, findRead, { calls: [readA], tail: "extra_arguments" }], { readFixtures: true });
+    assert.equal(run.code, 1, JSON.stringify(run.result));
+    assert.equal(run.result.reason, "INVALID_AGENT_DECISION");
+    assert.deepEqual(run.result.modelAdapter.failures, [{ attempt: 3, code: "CHAT_STREAM_DUPLICATE_FINISH_REASON" }]);
+    assert.equal(run.result.toolCalls, 0);
+    assert.equal(run.requests.length, 3);
+});
+
+test("headless retries a truncated decision once, keeps committed actions and discards partial output",
+    { skip: process.platform !== "linux" }, async () => {
+        const first: ToolReply = ["bash", { command: "printf first >> marker; printf first-result" }];
+        const rejected: ToolReply = ["bash", { command: "printf must-not-run >> marker" }];
+        const next: ToolReply = ["bash", { command: "printf second >> marker" }];
+        const run = await fixture([begin, findBash, first, {
+            calls: [rejected], tail: "length", completeArguments: true, partialText: "truncated-plan-canary",
+        }, next, "answer"]);
+        assert.equal(run.code, 0, JSON.stringify(run.result));
+        assert.equal(run.marker, "firstsecond");
+        assert.equal(run.requests.length, 6);
+        assert.equal(run.result.toolCalls, 2);
+        assert.equal(run.result.decisionEvidence.repairFeedback, 1);
+        assert.equal(run.result.modelAdapter.completed, 5);
+        assert.deepEqual(run.result.modelAdapter.failures, [
+            { attempt: 4, code: "CHAT_STREAM_LENGTH", usage: expectedFailureUsage },
+        ]);
+        assert.equal(run.result.usage.reportedCalls, 5);
+        assert.equal(run.result.usage.outputTokens, 75);
+        assert.equal(run.result.usage.missingCalls, 1);
+        assert.match(run.requests[4]!, /MODEL_OUTPUT_TRUNCATED/);
+        assert.match(run.requests[4]!, /first-result/);
+        assert.doesNotMatch(run.requests.slice(4).join(""), /truncated-plan-canary|must-not-run/);
+        assert.deepEqual(diagnosticLines(run.diagnostics["model-calls.jsonl"]).map(row => row.stepIndex),
+            [1, 2, 3, 4, 4, 5]);
+        assert.doesNotMatch(run.stdout + run.stderr + run.trace + Object.values(run.diagnostics).join(""),
+            /truncated-plan-canary|must-not-run/);
+    });
+
+test("headless does not add a third call after consecutive truncation or a failed correction", async () => {
+    for (const reply of [{ ...truncatedRead, missingUsage: true }, 503] as const) {
+        const run = await fixture([begin, findRead, truncatedRead, reply], { readFixtures: true });
+        assert.equal(run.requests.length, 4);
         assert.equal(run.result.toolCalls, 0);
-        assert.equal(run.requests.length, 3);
+        assert.equal(run.result.runStatus, "failed");
+        assert.deepEqual(run.result.modelAdapter.failures, [
+            { attempt: 3, code: "CHAT_STREAM_LENGTH", usage: expectedFailureUsage },
+            reply === 503 ? { attempt: 4, code: "REQUEST_SERVICE_UNAVAILABLE" } : { attempt: 4, code: "CHAT_STREAM_LENGTH" },
+        ]);
     }
+});
+
+test("headless stops a truncation correction at the existing step or time budget", async () => {
+    const limited = await fixture([begin, findRead, truncatedRead, readA], { budget: "3", readFixtures: true });
+    assert.equal(limited.code, 4, JSON.stringify(limited.result));
+    assert.equal(limited.result.reason, "max_steps_exceeded");
+    assert.equal(limited.result.steps, 3);
+    assert.equal(limited.requests.length, 4);
+    assert.equal(limited.result.toolCalls, 1);
+    const timedOut = await fixture([begin, findRead, truncatedRead, "stall"], { timeoutMs: 6000, readFixtures: true });
+    assert.equal(timedOut.code, 124, JSON.stringify(timedOut.result));
+    assert.equal(timedOut.result.runStatus, "cancelled");
+    assert.equal(timedOut.requests.length, 4);
+    assert.equal(timedOut.result.toolCalls, 0);
+    assert.equal(timedOut.streamClosed, true);
 });
 
 test("headless keeps independent diagnostics when model input readback fails", async () => {

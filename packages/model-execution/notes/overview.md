@@ -14,7 +14,7 @@ Tool 调用解码后按原规则分配业务动作身份：原生会话使用新
 
 [`ModelExecutionBinding`](../src/model-execution-binding.ts) 将同一 provider/model 的 Think/Decide Adapter、模型能力、预算策略与组装器作为一个 generation 原子发布；`MutableModelBinding` 提供当前绑定读取。构造期校验 provider 与输入估算器、能力与预算配置；`character-v1` 模式下若模型已声明 `contextWindowTokens`，则按声明窗口比例推导字符预算并同步调整默认对话裁剪上限，未声明窗口时才回退至固定 `196,608` 字符预算。
 
-[`toModelStageFeedback`](../src/stage-feedback.ts) 把协议错误转换为带稳定来源、路径、有界字段形状与安全提示的 `ModelStageFeedbackError`；Contract 固定类型诊断保留期望的 JSON 类型；字面量提示使用请求 Schema 提供的有界期望值，未知诊断仍使用通用提示。阶段工具中的非法 Memory Patch 字段按实际工具参数路径报告删除，不伪装成合法记忆更新。它不携带参数值或任意错误正文，不改变 strict 或 prompt_only 接受条件，由 Runtime 提交为 `runtime_feedback`。
+[`toModelStageFeedback`](../src/stage-feedback.ts) 把协议错误转换为带稳定来源、路径、有界字段形状与安全提示的 `ModelStageFeedbackError`；Contract 固定类型诊断保留期望的 JSON 类型；字面量提示使用请求 Schema 提供的有界期望值，未知诊断仍使用通用提示。阶段工具中的非法 Memory Patch 字段按实际工具参数路径报告删除，不伪装成合法记忆更新。它不携带参数值或任意错误正文，不改变 strict 或 prompt_only 接受条件，由 Runtime 提交为 `runtime_feedback`。供应商明确报告 Decide 输出达到长度上限时，只把中性截断类型、调用身份和固定提示交给 Runtime，不补齐参数、不切换协议。
 
 `LLMStepExecutor` 将当前 Run 的显式推理档位用于 Decide 与 Think 的模型请求。最终 `complete` 不产生额外模型调用：执行器只返回完整决策与公开正文块，由 Runtime 按确定性门禁提交。完成工具参数只参与决策解码，不另行转换为面向用户的临时正文。
 

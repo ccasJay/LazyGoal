@@ -66,10 +66,17 @@ def model_adapter_evidence(value):
         return None
     previous = 0
     for row in failures:
-        if (not isinstance(row, dict) or set(row) != {"attempt", "code"} or not natural(row["attempt"])
-                or not previous < row["attempt"] <= value["attempts"]
-                or not isinstance(row["code"], str) or row["code"] not in MODEL_ADAPTER_CODES):
+        if (not isinstance(row, dict) or set(row) - {"attempt", "code", "usage"}
+                or not natural(row.get("attempt")) or not previous < row["attempt"] <= value["attempts"]
+                or not isinstance(row.get("code"), str) or row["code"] not in MODEL_ADAPTER_CODES):
             return None
+        if "usage" in row:
+            usage = row["usage"]
+            if (row["code"] != "CHAT_STREAM_LENGTH" or not isinstance(usage, dict)
+                    or set(usage) - {"inputTokens", "outputTokens", "cachedInputTokens"}
+                    or not natural(usage.get("inputTokens")) or not natural(usage.get("outputTokens"))
+                    or "cachedInputTokens" in usage and not natural(usage["cachedInputTokens"])):
+                return None
         previous = row["attempt"]
     if value["omittedFailures"] + len(failures) + value["completed"] > value["attempts"]:
         return None
@@ -108,6 +115,10 @@ def read_summary(text: str, model: str, max_steps: int, timeout_ms: int, *, expe
         adapter = model_adapter_evidence(raw.get("modelAdapter"))
         if adapter is not None:
             result["modelAdapter"] = adapter
+        decision = raw.get("decisionEvidence")
+        if (isinstance(decision, dict) and set(decision) == {"committed", "repairFeedback"}
+                and all(natural(value) for value in decision.values())):
+            result["decisionEvidence"] = decision
         return result
     except (KeyError, TypeError, ValueError):
         raise LazyGoalEnvironmentError("Missing or malformed CLI summary") from None

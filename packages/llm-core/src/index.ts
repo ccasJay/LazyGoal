@@ -72,6 +72,7 @@ export {
     readNormalizedUsage,
 } from "./usage";
 export type { NormalizedUsage } from "./usage";
+export { ModelOutputTruncatedError, readModelOutputTruncation } from "./output-truncation";
 
 export { classifyContextWindowRejection, classifyTransientModelFailure } from "./model-request-failure";
 

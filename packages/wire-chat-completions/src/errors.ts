@@ -20,9 +20,10 @@ export class ChatCompletionsIncompleteError extends Error {
     /**
      * @param message - 不含响应正文的诊断信息。
      * @param reason - 终态或响应协议失败类别。
+     * @param options - 可选的中性截断原因，不承载任何部分响应。
      */
-    constructor(message: string, reason: ChatCompletionsIncompleteReason) {
-        super(message);
+    constructor(message: string, reason: ChatCompletionsIncompleteReason, options?: ErrorOptions) {
+        super(message, options);
         this.name = "ChatCompletionsIncompleteError";
         this.reason = reason;
     }

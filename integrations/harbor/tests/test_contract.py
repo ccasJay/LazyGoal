@@ -30,7 +30,7 @@ from diagnostics import DIAGNOSTIC_FILES, MAX_DIAGNOSTIC_BYTES
 from experiment import TB, Storage, parse_args, terminal_directory
 from isolated import Artifact, inspect_trial
 from isolated import LazyGoalEnvironmentError as Blocked
-from lazygoal_agent import LazyGoalAgent, classify, read_summary
+from lazygoal_agent import LazyGoalAgent, classify, model_adapter_evidence, read_summary
 from model_proxy import (
     CANCEL,
     GO,
@@ -284,6 +284,26 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Blocked):
                 await run.main(self.spec, False)
 
+    def test_live_request_budget_failure_is_not_scored_even_without_cli_summary(self):
+        budget = {"requestIndex": 2, "error": "REQUEST_BUDGET_EXHAUSTED"}
+        for metadata in ({"modelRoute": [budget]}, facts(model=MODEL, modelRequests=2, modelRoute=[budget])):
+            result = trial(LIVE, 1)
+            result.agent_result.metadata = {"lazygoal": metadata}
+            with self.assertRaisesRegex(Blocked, "^REQUEST_BUDGET_EXHAUSTED$"):
+                run.summarize(LIVE, result, MODEL)
+
+    def test_failure_usage_accepts_only_verified_counter_shape(self):
+        usage = {"inputTokens": 12, "outputTokens": 8, "cachedInputTokens": 4}
+        row = {"attempt": 1, "code": "CHAT_STREAM_LENGTH", "usage": usage}
+        snapshot = {"attempts": 1, "completed": 0, "omittedFailures": 0, "failures": [row]}
+        self.assertEqual(model_adapter_evidence(snapshot), snapshot)
+        for bad in (
+            {**row, "code": "REQUEST_TIMEOUT"}, {**row, "usage": {}},
+            {**row, "usage": {**usage, "outputTokens": -1}},
+            {**row, "usage": {**usage, "response": "private-canary"}},
+        ):
+            self.assertIsNone(model_adapter_evidence({**snapshot, "failures": [bad]}))
+
     def test_scores_follow_harbor_policy_not_agent_exit_codes(self):
         classify(0)
         for code, expected, valid in [
@@ -528,9 +548,11 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
                  "cacheMeasuredCalls": 2, "inputTokens": 300, "cachedInputTokens": 50, "outputTokens": 30}
         live_facts = facts(model=MODEL, runId=RUN_ID, usage=usage, toolCalls=2, steps=4, elapsedMs=1500,
                            status="failed", runStatus="failed", reason="INVALID_AGENT_DECISION",
+                           decisionEvidence={"committed": 2, "repairFeedback": 1},
                            modelAdapter={"attempts": 4, "completed": 1, "omittedFailures": 1, "failures": [
                                {"attempt": 3, "code": "CHAT_STREAM_DUPLICATE_FINISH_REASON"},
-                               {"attempt": 4, "code": "CHAT_STREAM_LENGTH"},
+                               {"attempt": 4, "code": "CHAT_STREAM_LENGTH",
+                                "usage": {"inputTokens": 1234, "outputTokens": 4096}},
                            ]},
                            diagnostics={name: {"status": "ok"} for name in DIAGNOSTIC_FILES})
         acceptance.rows.append((LIVE, "有效 0 分，未解决", live_facts))
@@ -554,6 +576,9 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
         self.assertIn("#3 CHAT_STREAM_DUPLICATE_FINISH_REASON", live_section)
         self.assertIn("#4 CHAT_STREAM_LENGTH", live_section)
         self.assertIn("另有 1 条未保留", live_section)
+        self.assertIn("完整模型响应 1 · 已提交决策 2 · 纠错反馈 1", live_section)
+        self.assertIn("失败响应单列用量：实报 1 次 · 输入 1234 · 输出 4096 · 未知 2 次", live_section)
+        self.assertNotIn("输出 4126", live_section)
         self.assertIn("未知（缺少有效适配器记录）", page)
         self.assertIn("验证器得分：0", live_section)
         self.assertIn("有效 0 分，未解决", live_section)

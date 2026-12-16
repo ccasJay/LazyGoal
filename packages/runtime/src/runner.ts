@@ -153,6 +153,7 @@ import {
 import {
     createRuntimeFeedback,
     createMemoryPatchFeedback,
+    MODEL_OUTPUT_TRUNCATED,
     ModelStageFeedbackError,
     type RuntimeFeedback,
     type RuntimeFeedbackOrigin,
@@ -3818,6 +3819,9 @@ class RunExecutor {
         const isContinuation = previous?.latestFailureClass === "non_advancing";
         const attempt = isContinuation ? (previous?.attemptsStarted ?? 0) : (previous?.attemptsStarted ?? 0) + 1;
         const continuationAttempt = isContinuation ? (previous?.continuationsStarted ?? 0) + 1 : (previous?.continuationsStarted ?? 0);
+        if (feedback?.code === MODEL_OUTPUT_TRUNCATED && (attempt !== 2 || continuationAttempt !== 0)) {
+            throw new RunnerExecutionError("INVALID_AGENT_DECISION", "The model output limit correction has already been attempted");
+        }
         if (attempt > 3 || continuationAttempt > 3) {
             throw new RunnerExecutionError("INVALID_AGENT_DECISION",
                 isContinuation
@@ -4182,40 +4186,44 @@ class RunExecutor {
             currentGoal = started.goal;
             pending = started.pending;
             let rejectedValue: { readonly value: T } | undefined;
+            const correctingTruncation = feedback?.code === MODEL_OUTPUT_TRUNCATED;
             try {
-                const value = await this.executeModelStage(
-                    async () => {
-                        try {
-                            return await operation(currentGoal, feedback, persistStreamedText);
-                        } catch (error) {
-                            if (!(error instanceof ContextWindowRejectedError)) throw error;
-                            if (contextRecoveryUsed) throw this.contextWindowExceeded(currentGoal);
-                            contextRecoveryUsed = true;
-                            const recovered = await this.recoverContextWindow(currentGoal, control);
-                            if (recovered === undefined) {
-                                throw new RunnerExecutionError(
-                                    "CONTEXT_WINDOW_RECOVERY_FAILED",
-                                    "Provider rejected the request because it exceeds the context window, and the working window could not be compacted",
-                                    undefined,
-                                    currentGoal,
-                                );
-                            }
-                            currentGoal = recovered;
+                // 这次纠错只发一次请求，不叠加网络退避重试或超窗重发。
+                const value = correctingTruncation
+                    ? await operation(currentGoal, feedback, persistStreamedText)
+                    : await this.executeModelStage(
+                        async () => {
                             try {
                                 return await operation(currentGoal, feedback, persistStreamedText);
-                            } catch (retryError) {
-                                if (retryError instanceof ContextWindowRejectedError) {
-                                    throw this.contextWindowExceeded(currentGoal);
+                            } catch (error) {
+                                if (!(error instanceof ContextWindowRejectedError)) throw error;
+                                if (contextRecoveryUsed) throw this.contextWindowExceeded(currentGoal);
+                                contextRecoveryUsed = true;
+                                const recovered = await this.recoverContextWindow(currentGoal, control);
+                                if (recovered === undefined) {
+                                    throw new RunnerExecutionError(
+                                        "CONTEXT_WINDOW_RECOVERY_FAILED",
+                                        "Provider rejected the request because it exceeds the context window, and the working window could not be compacted",
+                                        undefined,
+                                        currentGoal,
+                                    );
                                 }
-                                throw retryError;
+                                currentGoal = recovered;
+                                try {
+                                    return await operation(currentGoal, feedback, persistStreamedText);
+                                } catch (retryError) {
+                                    if (retryError instanceof ContextWindowRejectedError) {
+                                        throw this.contextWindowExceeded(currentGoal);
+                                    }
+                                    throw retryError;
+                                }
                             }
-                        }
-                    },
-                    control,
-                    async (attempt, error) => {
-                        currentGoal = await this.recordModelRequestFailure(currentGoal, input, stage, attempt, error, control);
-                    },
-                );
+                        },
+                        control,
+                        async (attempt, error) => {
+                            currentGoal = await this.recordModelRequestFailure(currentGoal, input, stage, attempt, error, control);
+                        },
+                    );
                 // 模型调用可能在用户中断已经落下后才返回；提交任何事实前必须再次观察取消。
                 throwIfAborted(control);
                 let result: U;
@@ -4253,6 +4261,13 @@ class RunExecutor {
                     throw new RunnerExecutionError("INVALID_AGENT_DECISION", "Model repair feedback identity does not match the current stage");
                 }
                 const isContinuationFailure = isNonAdvancingFeedback(error.feedback);
+                const truncated = error.feedback.code === MODEL_OUTPUT_TRUNCATED;
+                if (truncated && error.modelCallId !== undefined) {
+                    const messages = currentGoal.state.messages.filter(message => !(message.role === "assistant"
+                        && message.purpose === "process" && message.runId === currentGoal.state.run.id
+                        && message.source.kind === "model_text" && message.source.modelCallId === error.modelCallId));
+                    currentGoal = { ...currentGoal, state: { ...currentGoal.state, messages } };
+                }
                 feedback = createRuntimeFeedback({
                     ...error.feedback,
                     attempt: isContinuationFailure
@@ -4277,6 +4292,11 @@ class RunExecutor {
                 const startedBudget = isContinuationFailure
                     ? (pending.continuationsStarted ?? 0) + 1
                     : pending.attemptsStarted;
+                if (correctingTruncation || truncated && (error.modelCallId === undefined
+                    || pending.attemptsStarted !== 1 || (pending.continuationsStarted ?? 0) !== 0)) {
+                    throw new RunnerExecutionError("INVALID_AGENT_DECISION",
+                        "Model output limit correction did not produce a usable decision", undefined, currentGoal);
+                }
                 if (startedBudget >= 3) {
                     throw new RunnerExecutionError(
                         "INVALID_AGENT_DECISION",

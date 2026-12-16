@@ -37,7 +37,7 @@ from isolated import (
     require,
 )
 from lazygoal_agent import HOST_ADAPTER_CONTRACT, LazyGoalAgent, model_adapter_evidence
-from model_proxy import CANCEL, LIVE, OFFLINE, resolve_upstream
+from model_proxy import CANCEL, LIVE, OFFLINE, REQUEST_BUDGET_EXHAUSTED, ModelRouteError, resolve_upstream
 
 CONTROLS = {"nop": 0, "oracle": 1}
 PINNED_CHECKOUTS = {
@@ -102,6 +102,11 @@ def summarize(stage, result, model):
     if stage in CONTROLS:
         require(error is None and score == CONTROLS[stage], "Unexpected control result")
         return f"有效得分 {score:g}", None
+    routes = facts.get("modelRoute")
+    if stage == LIVE and isinstance(routes, list) and any(
+        isinstance(row, dict) and row.get("error") == REQUEST_BUDGET_EXHAUSTED for row in routes
+    ):
+        raise ModelRouteError(REQUEST_BUDGET_EXHAUSTED)
     require(facts.get("model") == (model if stage == LIVE else stage), "Missing Agent evidence")
     if stage == OFFLINE:
         require(not error and score == 0 and facts["status"] == "completed"
@@ -358,6 +363,24 @@ class Acceptance:
                 failures.append(f"{unresolved} 次尝试终态未知")
             adapter_summary = "；".join(failures) if failures else "未记录失败"
         out.append(f'<div class="field">模型适配器异常（CLI 本地尝试序号）：{esc(adapter_summary)}</div>')
+        response_count = adapter["completed"] if adapter is not None else "未知"
+        decisions = facts.get("decisionEvidence")
+        if (isinstance(decisions, dict) and set(decisions) == {"committed", "repairFeedback"}
+                and all(type(count) is int and 0 <= count < 2 ** 53 for count in decisions.values())):
+            decision_text = f'已提交决策 {decisions["committed"]} · 纠错反馈 {decisions["repairFeedback"]}'
+        else:
+            decision_text = "决策证据未知"
+        out.append(f'<div class="field">完整模型响应 {response_count} · {decision_text}</div>')
+        if adapter is not None:
+            failed_usage = [row["usage"] for row in adapter["failures"] if "usage" in row]
+            unknown = len(adapter["failures"]) + adapter["omittedFailures"] - len(failed_usage)
+            if failed_usage or unknown:
+                usage_text = f"实报 {len(failed_usage)} 次" + (
+                    f' · 输入 {sum(row["inputTokens"] for row in failed_usage)}'
+                    f' · 输出 {sum(row["outputTokens"] for row in failed_usage)}' if failed_usage else ""
+                )
+                out.append(f'<div class="field">失败响应单列用量：{usage_text} · 未知 {unknown} 次'
+                           '（不并入完整响应用量）</div>')
         files = _diagnostic_files(self, stage, facts)
         model_status, model_reason, model_rows = files["model-calls.jsonl"]
         context_status, context_reason, context_rows = files["context.jsonl"]
@@ -468,7 +491,9 @@ async def main(spec: Experiment, live: bool):
                 try:
                     await acceptance.run_stage(stage, upstream if stage == LIVE else None)
                 except Exception as exc:
-                    acceptance.rows.append((stage, f"未通过（{type(exc).__name__}），不计分", None))
+                    detail = REQUEST_BUDGET_EXHAUSTED if isinstance(exc, ModelRouteError) and str(exc) == REQUEST_BUDGET_EXHAUSTED \
+                        else type(exc).__name__
+                    acceptance.rows.append((stage, f"未通过（{detail}），不计分", None))
                     raise
                 finally:
                     acceptance.report(live)

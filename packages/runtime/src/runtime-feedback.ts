@@ -4,6 +4,9 @@ import type { WorkingMemoryPatchError } from "../../working-memory/src/index";
 /** 可纠正模型输出所归属的模型阶段。 */
 export type RuntimeFeedbackStage = "decide" | "think";
 
+/** 达到模型输出上限；未完成响应不得作为决策或工具调用提交。 */
+export const MODEL_OUTPUT_TRUNCATED = "MODEL_OUTPUT_TRUNCATED";
+
 /** 触发纠错的具体校验边界。 */
 export type RuntimeFeedbackOrigin =
     | "response_parse"

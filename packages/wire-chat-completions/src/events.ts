@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
     extractJsonText,
+    ModelOutputTruncatedError,
     parseJsonText,
     repairJsonText,
     toSafeTokenCount,
@@ -98,8 +99,8 @@ export function toChatCompletionsResponse(body: unknown, options: ChatCompletion
     if (options.request.acceptedFinishReasons !== undefined && toolCalls.some(call => call.callId.length === 0)) {
         throw new ChatCompletionsIncompleteError("Chat Completions tool call ended without a provider call ID", "missing_tool_call_id");
     }
-    assertAcceptedFinishReason(finishReason, options.request.acceptedFinishReasons, toolCalls.length);
     const usage = extractUsage(root.usage);
+    assertAcceptedFinishReason(finishReason, options.request.acceptedFinishReasons, toolCalls.length, usage);
     const blocks: LLMContentBlock[] = [];
     const content = new Map<ContentPart["kind"], string>();
     for (const part of readContent(message?.content, "message content", options.thinkingChunks)) {
@@ -293,7 +294,7 @@ export class ChatCompletionsStreamAssembler {
         if (this.finishReason === null) {
             throw new ChatCompletionsIncompleteError("Chat Completions stream ended without a valid finish reason", "missing_finish_reason");
         }
-        assertAcceptedFinishReason(this.finishReason, this.options.request.acceptedFinishReasons, this.toolBlocks.size);
+        assertAcceptedFinishReason(this.finishReason, this.options.request.acceptedFinishReasons, this.toolBlocks.size, this.usage);
         if (this.options.request.acceptedFinishReasons !== undefined
             && [...this.toolBlocks.values()].some(block => block.callId.length === 0)) {
             throw new ChatCompletionsIncompleteError("Chat Completions tool call ended without a provider call ID", "missing_tool_call_id");
@@ -389,11 +390,16 @@ function assertAcceptedFinishReason(
     finishReason: string | null,
     acceptedFinishReasons: LLMRequest["acceptedFinishReasons"],
     toolCallCount: number,
+    usage?: NormalizedUsage,
 ): void {
-    if (finishReason === "length" || finishReason === "content_filter" || finishReason === "error") {
+    if (finishReason === "length") {
+        throw new ChatCompletionsIncompleteError("Chat Completions response reached its output limit", "length",
+            { cause: new ModelOutputTruncatedError(usage) });
+    }
+    if (finishReason === "content_filter" || finishReason === "error") {
         throw new ChatCompletionsIncompleteError(
             `Chat Completions response did not complete normally (${finishReason})`,
-            finishReason === "length" ? "length" : finishReason === "content_filter" ? "content_filter" : "provider_error",
+            finishReason === "content_filter" ? "content_filter" : "provider_error",
         );
     }
     if (acceptedFinishReasons === undefined) return;
