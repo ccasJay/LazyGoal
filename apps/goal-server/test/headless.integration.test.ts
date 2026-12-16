@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { headlessAgentEvidence } from "../src/headless-agent";
@@ -12,13 +12,17 @@ import { resolveAgentDefinition } from "../src/runtime";
 const cli = fileURLToPath(new URL("../../../bin/lazygoal.cjs", import.meta.url));
 const model = "offline-test";
 const instruction = "Check this repository. 中文\nQuoted $() ' content, task-text-canary.\n";
-type Reply = [name: string, args: Record<string, unknown>] | "answer" | "stall" | "invalid_stream" | 401 | 400;
+type ToolReply = [name: string, args: Record<string, unknown>];
+type Reply = ToolReply | {
+    calls: readonly ToolReply[];
+    tail?: "duplicate" | "extra_arguments" | "length";
+} | "answer" | "stall" | "invalid_stream" | 401 | 400;
 const begin: Reply = ["system_start_run_stage", { target: "Inspect workspace", acceptanceCriteria: ["Report result"] }];
 const discover: Reply = ["system_find_tools", { query: "bash" }];
 
 async function fixture(replies: Reply[], options: {
     budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
-    answerText?: string;
+    answerText?: string; readFixtures?: boolean; damageModelInputOnAnswer?: boolean;
 } = {}) {
     const root = await mkdtemp(join(tmpdir(), "lazygoal-headless-test-"));
     const home = join(root, "config");
@@ -49,21 +53,39 @@ async function fixture(replies: Reply[], options: {
             res.end("data: not-a-json-frame-canary\n\ndata: [DONE]\n\n");
             return;
         }
+        if (reply === "answer" && options.damageModelInputOnAnswer) {
+            // 请求已发出，此时破坏本次试验的输入清单以验证导出失败隔离。
+            const inputs = (await readdir(root, { recursive: true })).filter(path => basename(path) === "model-inputs.jsonl");
+            assert.equal(inputs.length, 1);
+            await writeFile(join(root, inputs[0]!), "corrupt-fixture\n");
+        }
+        const calls = reply === "answer" ? [] : Array.isArray(reply) ? [reply] : reply.calls;
+        const tail = typeof reply !== "string" && !Array.isArray(reply) ? reply.tail : undefined;
         const delta = reply === "answer" ? { content: options.answerText ?? "Finished fixture" } : {
-            tool_calls: [{ type: "function", index: 0, id: "probe-" + n,
-                function: { name: reply[0], arguments: JSON.stringify(reply[1]) } }],
+            tool_calls: calls.map(([name, args], index) => ({
+                type: "function", index, id: "probe-" + n + "-" + index,
+                function: { name, arguments: tail === "length" ? "{" : JSON.stringify(args) },
+            })),
         };
-        emit({ id: "msg-" + n, model, choices: [
-            { index: 0, delta: { role: "assistant", ...delta }, finish_reason: reply === "answer" ? "stop" : "tool_calls" },
-        ] });
-        if (!options.missingUsage) emit({
-            id: "msg-" + n, model, choices: [],
-            usage: { prompt_tokens: 300, completion_tokens: 15, prompt_tokens_details: { cached_tokens: 150 } },
-        });
+        const id = "msg-" + n;
+        const usage = { prompt_tokens: 300, completion_tokens: 15, prompt_tokens_details: { cached_tokens: 150 } };
+        emit({ id, model, choices: [{ index: 0, delta: { role: "assistant", ...delta },
+            finish_reason: reply === "answer" ? "stop" : tail === "length" ? "length" : "tool_calls" }] });
+        if (tail === "duplicate" || tail === "extra_arguments") {
+            emit({ id, model, choices: [{ index: 0, finish_reason: "tool_calls", delta: tail === "duplicate"
+                ? { role: "assistant", content: "", tool_calls: [] }
+                : { tool_calls: [{ index: 0, function: { arguments: "}" } }] } }], usage });
+        } else if (!options.missingUsage) {
+            emit({ id, model, choices: [], usage });
+        }
         res.end("data: [DONE]\n\n");
     });
     try {
         await Promise.all([home, work].map(path => mkdir(path)));
+        if (options.readFixtures) {
+            await writeFile(join(work, "a.txt"), "read-fixture-a");
+            await writeFile(join(work, "b.txt"), "read-fixture-b");
+        }
         await new Promise<void>((ok, err) => { server.once("error", err); server.listen(0, "127.0.0.1", ok); });
         const addr = server.address();
         assert.ok(addr && typeof addr !== "string");
@@ -252,6 +274,51 @@ test("headless diagnostics stay projected and do not enter requests or outputs",
         assert.ok(!request.includes("context.jsonl"));
         assert.ok(!request.includes("tool-calls.jsonl"));
     }
+});
+
+test("headless executes an OpenAI-compatible tool batch with an empty repeated terminal exactly once", async () => {
+    const run = await fixture([begin, ["system_find_tools", { query: "read_file" }], {
+        calls: [["read_file", { path: "a.txt" }], ["read_file", { path: "b.txt" }]], tail: "duplicate",
+    }, "answer"], { readFixtures: true });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(run.result.toolCalls, 2);
+    assert.equal(run.requests.length, 4);
+    assert.equal(run.result.usage.reportedCalls, 4);
+    assert.equal(run.result.usage.outputTokens, 60);
+    const tools = diagnosticLines(run.diagnostics["tool-calls.jsonl"]);
+    assert.deepEqual(tools.map(row => [row.toolId, row.outcome]), [["read_file", "success"], ["read_file", "success"]]);
+    const models = diagnosticLines(run.diagnostics["model-calls.jsonl"]);
+    assert.equal(models.length, 4);
+    assert.ok(models.every(row => typeof row.stepIndex === "number"));
+    assert.equal(diagnosticLines(run.diagnostics["context.jsonl"]).length, 4);
+    assert.doesNotMatch(JSON.stringify(run.diagnostics), /read-fixture-[ab]|"a\.txt"|"b\.txt"/);
+});
+
+test("headless settles truncation or trailing tool arguments without running the incomplete action", async () => {
+    for (const [tail, code] of [["length", "CHAT_STREAM_LENGTH"],
+        ["extra_arguments", "CHAT_STREAM_DUPLICATE_FINISH_REASON"]] as const) {
+        const run = await fixture([begin, ["system_find_tools", { query: "read_file" }], {
+            calls: [["read_file", { path: "a.txt" }]], tail,
+        }], { readFixtures: true });
+        assert.equal(run.code, 1, JSON.stringify(run.result));
+        assert.equal(run.result.reason, "INVALID_AGENT_DECISION");
+        assert.deepEqual(run.result.modelAdapter.failures, [{ attempt: 3, code }]);
+        assert.equal(run.result.toolCalls, 0);
+        assert.equal(run.requests.length, 3);
+    }
+});
+
+test("headless keeps independent diagnostics when model input readback fails", async () => {
+    const run = await fixture([begin, ["system_find_tools", { query: "read_file" }],
+        ["read_file", { path: "a.txt" }], "answer"], { readFixtures: true, damageModelInputOnAnswer: true });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(run.result.toolCalls, 1);
+    const models = diagnosticLines(run.diagnostics["model-calls.jsonl"]);
+    assert.equal(models.length, 4);
+    assert.ok(models.every(row => row.stepIndex === null));
+    assert.equal(diagnosticLines(run.diagnostics["context.jsonl"]).length, 4);
+    assert.deepEqual(diagnosticLines(run.diagnostics["tool-calls.jsonl"]).map(row => row.outcome), ["success"]);
+    assert.doesNotMatch(JSON.stringify(run.diagnostics), /corrupt-fixture/);
 });
 
 test("headless keeps stable request and stream failures without recording payloads", async () => {

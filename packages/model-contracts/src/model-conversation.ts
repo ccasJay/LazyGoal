@@ -357,10 +357,14 @@ export function isModelAssistantMessage(value: unknown): value is ModelAssistant
         return continuationCallsMatch(value.continuation, readModelToolCalls(value as unknown as ModelBlockAssistantMessage));
     }
 
+    return (!Array.isArray(value.toolCalls) || value.toolCalls.length <= 1) && isTextAssistantMessage(value);
+}
+
+function isTextAssistantMessage(value: Record<string, unknown>): boolean {
     if (!keys(value, ["role", "content", "reasoning", "toolCalls", "continuation"])
         || typeof value.content !== "string"
         || value.reasoning !== undefined && typeof value.reasoning !== "string") return false;
-    if (value.toolCalls !== undefined && (!Array.isArray(value.toolCalls) || value.toolCalls.length > 1
+    if (value.toolCalls !== undefined && (!Array.isArray(value.toolCalls)
         || !value.toolCalls.every(call => isRecord(call) && keys(call, ["callId", "toolId", "argumentsJson"])
             && nonempty(call.callId) && nonempty(call.toolId) && typeof call.argumentsJson === "string"))) return false;
     if (!isModelContinuation(value.continuation, false)) return false;
@@ -484,7 +488,10 @@ export function isModelConversationMessage(value: unknown): value is ModelConver
 }
 
 /**
- * 校验旧版诊断输入消息，不接受 OpenAI-compatible 原生回放块。
+ * 校验扁平诊断输入消息，不接受原生回放块。
+ *
+ * @remarks
+ * 无续接载荷的快照可保留一个助手回答中的完整工具批次；这不改变原生续接契约。
  * @example
  * ```ts
  * if (!isModelLegacyConversationMessage(value)) throw new Error("Invalid model input projection");
@@ -492,7 +499,10 @@ export function isModelConversationMessage(value: unknown): value is ModelConver
  */
 export function isModelLegacyConversationMessage(value: unknown): value is ModelLegacyConversationMessage {
     if (!isRecord(value)) return false;
-    if (value.role === "assistant") return !Object.hasOwn(value, "blocks") && isModelAssistantMessage(value);
+    if (value.role === "assistant") {
+        if (Object.hasOwn(value, "blocks")) return false;
+        return value.continuation === undefined ? isTextAssistantMessage(value) : isModelAssistantMessage(value);
+    }
     if (value.role === "tool") return keys(value, ["role", "content", "callId", "toolId"])
         && typeof value.content === "string" && nonempty(value.callId) && nonempty(value.toolId);
     return (value.role === "system" || value.role === "user")

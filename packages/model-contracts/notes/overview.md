@@ -22,7 +22,7 @@
 
 ## 对话续接
 
-[模型消息协议](../src/model-conversation.ts) 区分 system、user、assistant 和配对 tool 消息。`ModelContentBlock` 是文本、reasoning 与工具调用的共享有序词表，也用于 `LLMResponse.blocks`。常规 OpenAI-compatible Goal 的 `ModelBlockAssistantMessage` 只保存 `blocks` 与身份续接字段；正文、工具调用和可回放 reasoning 不另存副本。OpenAI Chat Completions 及 Gemini 使用 `ModelLegacyAssistantMessage`，避免改变其原生历史形状；Gemini 原始 Part 顺序和不透明签名仍由 continuation 保存。
+[模型消息协议](../src/model-conversation.ts) 区分 system、user、assistant 和配对 tool 消息。`ModelContentBlock` 是文本、reasoning 与工具调用的共享有序词表，也用于 `LLMResponse.blocks`。常规 OpenAI-compatible Goal 的 `ModelBlockAssistantMessage` 只保存 `blocks` 与身份续接字段；正文、工具调用和可回放 reasoning 不另存副本。OpenAI Chat Completions 及 Gemini 使用 `ModelLegacyAssistantMessage`，避免改变其原生历史形状；Gemini 原始 Part 顺序和不透明签名仍由 continuation 保存。无原生续接载荷的扁平诊断快照保留完整工具调用批次；这不改变原生会话的工具调用校验或续接。
 
 OpenAI Responses 用共享有序块承载执行视图，并在续接字段中保留原始消息、推理项和函数调用项。推理项保留 `summary`、可选的 `content`（仅接受 `reasoning_text` 文本）及不透明的 `encrypted_content`。可回放不代表可展示；公开块由 [Responses 适配器](../../wire-openai-responses/notes/overview.md)按连接生成。校验器核对每个函数调用的 ID、名称及参数。
 

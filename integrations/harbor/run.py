@@ -36,7 +36,7 @@ from isolated import (
     local_docker,
     require,
 )
-from lazygoal_agent import HOST_ADAPTER_CONTRACT, LazyGoalAgent
+from lazygoal_agent import HOST_ADAPTER_CONTRACT, LazyGoalAgent, model_adapter_evidence
 from model_proxy import CANCEL, LIVE, OFFLINE, resolve_upstream
 
 CONTROLS = {"nop": 0, "oracle": 1}
@@ -346,6 +346,18 @@ class Acceptance:
         if facts is None:
             out.append('<div class="field">诊断明细：不适用（对照阶段）</div></li>')
             return "".join(out)
+        adapter = model_adapter_evidence(facts.get("modelAdapter"))
+        if adapter is None:
+            adapter_summary = "未知（缺少有效适配器记录）"
+        else:
+            failures = [f'#{row["attempt"]} {row["code"]}' for row in adapter["failures"]]
+            if adapter["omittedFailures"]:
+                failures.append(f'另有 {adapter["omittedFailures"]} 条未保留')
+            unresolved = adapter["attempts"] - adapter["completed"] - len(adapter["failures"]) - adapter["omittedFailures"]
+            if unresolved:
+                failures.append(f"{unresolved} 次尝试终态未知")
+            adapter_summary = "；".join(failures) if failures else "未记录失败"
+        out.append(f'<div class="field">模型适配器异常（CLI 本地尝试序号）：{esc(adapter_summary)}</div>')
         files = _diagnostic_files(self, stage, facts)
         model_status, model_reason, model_rows = files["model-calls.jsonl"]
         context_status, context_reason, context_rows = files["context.jsonl"]
