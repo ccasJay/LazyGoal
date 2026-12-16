@@ -4,8 +4,8 @@ import type { BrowserGoalEvent } from "../../../packages/web-contracts/src/index
  * 当前连接实际观察到的公开执行阶段，不作为持久化历史或 Runtime 状态。
  *
  * @remarks
- * 最多保留 20 条；只保存事件语义与安全摘要，不复制正文、参数或推理。模型开始时间来自
- * 来源事件，其余时间只表示浏览器观察时间；两者在视图中分别标记。
+ * 最多保留 20 条；只保存事件语义与安全摘要，不复制正文、参数或推理。浏览器接收时间
+ * 用于识别长时间没有新输出，不代表服务端运行时长。
  *
  * @example
  * ```ts
@@ -23,14 +23,10 @@ export interface ExecutionProgressEntry {
   readonly kind: string;
   /** 用户可理解的工作描述。 */
   readonly label: string;
-  /** 说明当前正在等待的公开结果。 */
-  readonly detail: string;
-  /** 模型事件来源时间，或浏览器实际观察时间（毫秒）。 */
-  readonly startedAt: number;
-  /** 最近收到同一操作公开事件的浏览器时间；正文或推理分片更新此值而不重置开始时间。 */
+  /** 如有，保存工具操作或失败的安全摘要。 */
+  readonly detail?: string;
+  /** 最近收到同一操作公开事件的浏览器时间（毫秒）。 */
   readonly lastObservedAt: number;
-  /** 是否具有真实调用开始时间；false 时只能显示观察时长。 */
-  readonly hasSourceTime: boolean;
   /** 已知的执行单元；用于归入对应步骤及定位真实轨迹。 */
   readonly executionUnitId?: string;
   /** 工具事件的真实 Action 身份；用于归入对应步骤，不能按相邻位置猜测。 */
@@ -44,7 +40,7 @@ export function isModelOutput(kind: ExecutionProgressEntry["kind"] | undefined):
 
 /**
  * 将有意义的进度变化追加到当前连接的有界记录中。
- * @remarks 正文与公开推理增量各只记录首次开始到达，不为重复文本片段追加一行或重置观察时钟。
+ * @remarks 同类正文与公开推理增量不追加条目，只更新该条目的最近接收时间。
  * @param entries - 此连接已观察的进度。
  * @param event - 已通过 wire 校验的公开事件。
  * @param observedAt - 浏览器实际接收时间。
@@ -55,37 +51,30 @@ export function recordExecutionProgress(entries: readonly ExecutionProgressEntry
   if (event.type !== "activity") return entries;
   const activity = event.activity;
   let label: string;
-  let detail: string;
+  let detail: string | undefined;
   switch (activity.kind) {
     case "model_started":
-      label = activity.stage === "decide" ? "Choosing next action…" : "Thinking…";
-      detail = activity.stage === "decide" ? "Choosing the next action. No response received yet."
-        : activity.stage === "think" ? "Analyzing the question. No response received yet."
-          : "Waiting for model output. No response received yet.";
+      label = activity.stage === "decide" ? "Choosing next action…"
+        : activity.stage === "think" ? "Thinking…" : "Waiting for model…";
       break;
     case "model_completed":
       label = "Processing response…";
-      detail = "The model call returned. Waiting for the next execution event.";
       break;
     case "step_started":
       label = "Starting next step…";
-      detail = "Waiting for a model or tool event.";
       break;
     case "assistant_reasoning_delta":
       label = "Thinking…";
-      detail = "The model is analyzing the request.";
       break;
     case "assistant_text_delta":
       label = "Writing response…";
-      detail = "Response text is arriving.";
       break;
     case "tool_started":
       label = "Running tool…";
-      detail = activity.inputSummary ?? "Waiting for the tool result.";
+      detail = activity.inputSummary;
       break;
     case "tool_finished":
       label = "Processing tool result…";
-      detail = "The tool returned. Waiting for the next execution event.";
       break;
     case "tool_attempt_failed":
       label = `Tool attempt ${activity.attempt} failed`;
@@ -93,12 +82,10 @@ export function recordExecutionProgress(entries: readonly ExecutionProgressEntry
       break;
     case "tool_attempt_started":
       label = `Running tool attempt ${activity.attempt}`;
-      detail = "Waiting for the tool result.";
       break;
     default: return entries;
   }
   const previous = entries.at(-1);
-  const sourceTime = activity.kind === "model_started" ? activity.occurredAt : undefined;
   const actionId = "actionId" in activity ? activity.actionId : undefined;
   const origin = actionId === undefined
     ? previous?.runId === event.runId && (previous.kind === "model_started" || isModelOutput(previous.kind))
@@ -111,8 +98,8 @@ export function recordExecutionProgress(entries: readonly ExecutionProgressEntry
     return [...entries.slice(0, -1), { ...previous, lastObservedAt: observedAt }];
   }
   return [...entries, {
-    id: (previous?.id ?? 0) + 1, order, runId: event.runId, kind: activity.kind, label, detail,
-    startedAt: sourceTime === undefined ? observedAt : Date.parse(sourceTime), lastObservedAt: observedAt, hasSourceTime: sourceTime !== undefined,
+    id: (previous?.id ?? 0) + 1, order, runId: event.runId, kind: activity.kind, label, lastObservedAt: observedAt,
+    ...(detail === undefined ? {} : { detail }),
     ...(executionUnitId === undefined ? {} : { executionUnitId }),
     ...(actionId === undefined ? {} : { actionId }),
   }].slice(-20);

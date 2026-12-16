@@ -214,7 +214,8 @@ test("结果不明的动作按原意图身份投影", () => {
     ["i-2", "stop"],
     ["i-3", "resume"],
   ]);
-  assert.equal(unresolved[0]?.retryLabel, "Retry same identity");
+  assert.match(unresolved[0]?.retryLabel ?? "", /original request/i);
+  assert.equal(unresolved[1]?.label, "Stop Run");
 });
 
 test("每个不可用原因都有非空且互不相同的说明", () => {

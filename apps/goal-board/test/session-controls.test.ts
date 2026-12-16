@@ -49,18 +49,18 @@ test("the queue identifies a recorded pause and does not infer a cause from run 
   const queue = { busy: false, enqueue: noCommand, clearQueue: noCommand, continueQueue: noCommand, removeQueuedInput: noCommand };
   const fixture = controlSnapshot().goal;
   for (const [reason, copy] of [
-    ["run_failed", "Next-run queue paused after a Run failed."],
-    ["user_interrupt", "Next-run queue paused by a stop request."],
-    [undefined, "Next-run queue paused; no reason was reported."],
+    ["run_failed", /role="status"[^>]*>[^<]*Run failure/],
+    ["user_interrupt", /role="status"[^>]*>[^<]*after stop/],
+    [undefined, /role="status"[^>]*>[^<]*Queue paused/],
   ] as const) {
     const html = renderToStaticMarkup(React.createElement(GoalMessageQueue, {
       session: { ...fixture, runStatus: "failed", pendingMessages: [{ inputId: "next", content: "Next task" }],
         queue: { paused: true, revision: 1, ...(reason === undefined ? {} : { pauseReason: reason }) } },
       archived: false, disabled: false, queue,
     }));
-    assert.ok(html.includes(copy));
+    assert.match(html, copy);
     assert.match(html, /1 queued, next-run queue paused/);
-    if (reason === undefined) assert.doesNotMatch(html, /a Run failed|by a stop request/);
+    if (reason === undefined) assert.doesNotMatch(html, /Run failure|after stop/);
   }
 });
 

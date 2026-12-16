@@ -246,31 +246,19 @@ export function useRunCommands({
   }, [publishStart, draftGoalId, setCommandError, control.discard]);
 
   const submitDraftMessage = useCallback(
-    async (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null, textAttachments?: readonly BrowserTextAttachment[]): Promise<boolean> => {
+    async (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null, textAttachments?: readonly BrowserTextAttachment[]): Promise<boolean | { readonly error: string }> => {
       const dispatched = skillSelection === undefined || content.trimStart().startsWith("//")
         ? await dispatchBrowserInput(content)
         : { kind: "text" as const, content };
-      if (dispatched.kind === "error") {
-        setCommandError(dispatched.message);
-        return false;
-      }
+      if (dispatched.kind === "error") return { error: dispatched.message };
       if (dispatched.kind === "model") {
         onOpenModelPicker({ kind: "draft" });
         setCommandError(null);
         return true;
       }
-      if (dispatched.kind === "compact") {
-        setCommandError("Open a Goal before compacting its working window.");
-        return false;
-      }
-      if (dispatched.kind === "spec") {
-        setCommandError("Open a Goal before starting a Spec Run.");
-        return false;
-      }
-      if (dispatched.kind === "supervisor") {
-        setCommandError("Promote a Goal from its session, not from a new Goal draft.");
-        return false;
-      }
+      if (dispatched.kind === "compact") return { error: "Open a Goal to compact context." };
+      if (dispatched.kind === "spec") return { error: "Open a Goal to start a Spec Run." };
+      if (dispatched.kind === "supervisor") return { error: "Open a Goal to make it the supervisor." };
       const intent = dispatched.content.trim();
       if (!intent || commandBusy) return false;
       if (startOperation.current) return false;

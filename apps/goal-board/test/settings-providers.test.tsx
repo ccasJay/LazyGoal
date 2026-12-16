@@ -414,7 +414,7 @@ test("a settings conflict reloads the file and the editor keeps the draft", asyn
   />);
   assert.match(html, /role="alert"[^>]*>The settings file changed outside this page\./);
   assert.match(html, /value="200000"/);
-  assert.match(html, /A key is saved\. Leave blank to keep it\./);
+  assert.match(html, /Leave blank to keep the saved key/);
 });
 
 test("settings diagnostics are listed and block saving", async () => {
@@ -581,7 +581,7 @@ test("editing a preset connection shows the provider name and masks the saved ke
   assert.doesNotMatch(html, /Provider family/);
   assert.match(html, /aria-label="Set up Mistral AI connection main"/);
   assert.match(html, /placeholder="••••••••••••"/);
-  assert.match(html, /A key is saved\. Leave blank to keep it\./);
+  assert.match(html, /Leave blank to keep the saved key/);
 });
 
 test("editing a custom connection keeps its own name and key prompt", async () => {

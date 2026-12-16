@@ -319,9 +319,9 @@ function runtimeStopping(interruption: BrowserGoalSessionState["interruption"]):
  * @example
  * ```ts
  * const unresolved: UnverifiedWorkbenchAction = {
- *   intentId: "intent-1", actionId: "stop", label: "Pause Run",
- *   message: "Pause Run result is unknown. Verify it before retrying.",
- *   retryLabel: "Retry same identity",
+ *   intentId: "intent-1", actionId: "stop", label: "Stop Run",
+ *   message: "Stop Run result is unknown. Verify before retrying.",
+ *   retryLabel: "Retry original request",
  * };
  * ```
  */
@@ -369,8 +369,8 @@ export function selectUnverifiedWorkbenchActions(
       unresolved.push({
         intentId: intent.intentId,
         ...mapped,
-        message: `${mapped.label} result is unknown. Verify it before retrying.`,
-        retryLabel: "Retry same identity",
+        message: `${mapped.label} result is unknown. Verify before retrying.`,
+        retryLabel: "Retry original request",
       });
     }
   }
@@ -384,7 +384,7 @@ function unverifiedActionOf(
     case "message": return { actionId: "send_message", label: "Message" };
     case "spec": return { actionId: "send_message", label: "Spec request" };
     case "steer": return { actionId: "steer", label: "Steer" };
-    case "interrupt": return { actionId: "stop", label: "Pause Run" };
+    case "interrupt": return { actionId: "stop", label: "Stop Run" };
     case "resume": return { actionId: "resume", label: "Resume Run" };
     case "queue_control": return { actionId: "send_message", label: "Queue action" };
     case "respond":

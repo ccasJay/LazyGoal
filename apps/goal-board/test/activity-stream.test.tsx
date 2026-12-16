@@ -24,18 +24,18 @@ function activity(status: "completed" | "failed" | "recorded" = "completed", sta
   return { kind: "activity", itemId: `activity:${group.id}`, runId: "run-1", group, position: position(2) };
 }
 
-function stage(eventType: string, sequence: number): SessionTimelineEntry {
+function stage(eventType: string, sequence: number): Extract<SessionTimelineEntry, { kind: "fact" }> {
   return { kind: "fact", itemId: `fact:${sequence}`, runId: "run-1", eventType, title: "Stage event",
     stageId: "stage-1", stageRevision: 1, position: position(sequence),
     ...(eventType === "run_stage_declared" ? { stageTarget: "Verify the implementation" } : {}) };
 }
 
-function render(items: readonly SessionTimelineEntry[], options: { currentRunId?: string; showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; earlierActivityFailed?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean; livePreviews?: readonly LiveTextBlock[]; currentRunPresent?: boolean } = {}) {
+function render(items: readonly SessionTimelineEntry[], options: { currentRunId?: string; showExecutionFacts?: boolean; running?: boolean; waiting?: boolean; olderAvailable?: boolean; loadingEarlier?: boolean; earlierActivityFailed?: boolean; newerItemCount?: number; stages?: SessionTimelineProjection["stages"]; actionGroups?: SessionTimelineProjection["actionGroups"]; supervisor?: boolean; livePreviews?: readonly LiveTextBlock[]; currentRunPresent?: boolean; hasInteractionForm?: boolean } = {}) {
   return renderToStaticMarkup(<SessionTimeline projection={{ items, stages: options.stages ?? [], actionGroups: options.actionGroups ?? [] }}
     currentRunId={options.currentRunId ?? "run-1"} runStatus={options.waiting ? "waiting" : options.running ? "running" : "completed"} olderAvailable={options.olderAvailable ?? false}
     loadingEarlier={options.loadingEarlier ?? false} earlierActivityFailed={options.earlierActivityFailed}
     showExecutionFacts={options.showExecutionFacts ?? true} streamConnected brandMark="/logo.svg" supervisor={options.supervisor ?? false}
-    livePreviews={options.livePreviews} currentRunPresent={options.currentRunPresent}
+    livePreviews={options.livePreviews} currentRunPresent={options.currentRunPresent} hasInteractionForm={options.hasInteractionForm}
     onLoadEarlier={options.olderAvailable ? () => {} : undefined} newerItemCount={options.newerItemCount} />);
 }
 
@@ -220,17 +220,35 @@ test("failed current run shows its recorded error without offering ordinary cont
   assert.match(html, /INVALID_AGENT_DECISION/);
 });
 
-test("progress names only stages supplied by the runtime", () => {
+test("current stage cards show the runtime state without duplicating it as a summary", () => {
   const stages: SessionTimelineProjection["stages"] = [
     { runId: "run-1", stageId: "a", revision: 1, status: "executing", target: "Inspect recovery", firstSequence: 1, completeWithinPage: true },
     { runId: "run-1", stageId: "b", revision: 1, status: "accepted", target: "Read source", firstSequence: 1, completeWithinPage: true },
   ];
-  const html = render([], { running: true, stages });
-  assert.match(html, /In progress: Inspect recovery/);
-  assert.match(html, /Accepted: Read source/);
-  const older = render([], { running: true, stages, newerItemCount: 10 });
+  const items: SessionTimelineEntry[] = [
+    { ...stage("run_stage_declared", 1), stageId: "a", stageTarget: "Inspect recovery" },
+    { ...stage("run_stage_declared", 2), stageId: "b", stageTarget: "Read source" },
+  ];
+  const html = render(items, { running: true, stages });
+  assert.match(html, /timeline-stage running.*>Inspect recovery</);
+  assert.match(html, /timeline-stage completed.*>Read source</);
+  assert.equal((html.match(/>Inspect recovery</g) ?? []).length, 1);
+  assert.equal((html.match(/>Read source</g) ?? []).length, 1);
+  assert.doesNotMatch(html, /Stages in loaded activity|In progress:|Accepted:/);
+  const older = render(items, { running: true, stages, newerItemCount: 10 });
   assert.match(older, /Last recorded in progress: Inspect recovery/);
-  assert.match(older, /Recorded as accepted: Read source/);
+  assert.doesNotMatch(older, /timeline-stage running/);
+});
+
+test("a visible question owns the prompt without steering the user to the next-Run composer", () => {
+  const items: SessionTimelineEntry[] = [
+    { kind: "fact", itemId: "waiting", runId: "run-1", eventType: "run_waiting", title: "Waiting for input", position: position(1) },
+    { kind: "interaction", itemId: "question", runId: "run-1", interactionId: "form", interactionKind: "question", position: position(2) },
+  ];
+  assert.doesNotMatch(render(items, { waiting: true, hasInteractionForm: true }), /Waiting for input|Question pending|Reply below/);
+  const noForm = render(items.slice(1), { waiting: true });
+  assert.match(noForm, /Question pending/);
+  assert.doesNotMatch(noForm, /Reply below/);
 });
 
 test("one lookup row shows a distinct not-found state and expands failure diagnostics", () => {
@@ -746,8 +764,9 @@ test("unconfirmed stopped text is disclosed, and only genuinely active text is o
   });
   assert.match(html, /aria-expanded="false".*Earlier output.*First note/);
   assert.doesNotMatch(html, /Second line only when opened/);
-  assert.match(html, /<strong>LazyGoal<\/strong><small>Generating<\/small><span class="cursor" aria-hidden="true"><\/span>/);
-  assert.doesNotMatch(html, />Draft<|>Streaming<|aria-label="Assistant reply"/);
+  assert.match(html, /data-output-state="generating" aria-label="Generating"/);
+  assert.match(html, /class="cursor" aria-hidden="true"/);
+  assert.doesNotMatch(html, />Draft<|>Streaming<|>Generating<|aria-label="Assistant reply"/);
 });
 
 test("terminal text never gains a final answer label until its same-source committed answer is visible", () => {

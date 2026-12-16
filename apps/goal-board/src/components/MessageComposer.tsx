@@ -133,7 +133,7 @@ export function CurrentModelControl({
       data-status={unavailable ? "unavailable" : undefined}
       disabled={!enabled}
       aria-label={`Current model: ${label}${enabled ? ". Change model" : ""}`}
-      title={enabled ? label : `${label}. Change model after the current action settles or the Run finishes.`}
+      title={label}
       onClick={onClick}
     >
       <span>Model</span>
@@ -243,7 +243,8 @@ export function MessageComposer({
   placeholder: string;
   textareaLabel?: string;
   describedBy?: string;
-  onSubmit: (content: string, skillSelection?: BrowserSkillSelection | null) => Promise<boolean>;
+  /** 本地输入错误返回给输入框，服务端错误由提交方管理。 */
+  onSubmit: (content: string, skillSelection?: BrowserSkillSelection | null) => Promise<boolean | { readonly error: string }>;
   footerControls?: ReactNode;
   /** 与发送按钮同组的控件，显示在按钮左侧。 */
   sendControls?: ReactNode;
@@ -272,9 +273,9 @@ export function MessageComposer({
   const inputRef = textareaRef ?? internalTextareaRef;
   const { shortcut, shortcutLabel } = useComposerKeyboard();
   const [ime] = useState(createImeEnterGuard);
-  const sendHelp = shortcut === "Enter" ? "Enter to send, Shift+Enter for a new line" : `${shortcutLabel} to send, Enter for a new line`;
   const [selectedCommand, setSelectedCommand] = useState(0);
   const [commandMenuClosed, setCommandMenuClosed] = useState(false);
+  const [inputError, setInputError] = useState<{ draft: string; mode: ComposerMode; message: string }>();
   const [blockedAttempt, setBlockedAttempt] = useState(false);
   const [skillPicker, setSkillPicker] = useState<"closed" | "typing" | "button" | "required">("closed");
   const [sendSkillPrefixLiterally, setSendSkillPrefixLiterally] = useState(false);
@@ -282,9 +283,10 @@ export function MessageComposer({
   const [attemptedTypedSkill, setAttemptedTypedSkill] = useState<{ draft: string; skill: BrowserSkillSelection }>();
   const skillPickerId = useId();
   const blockedNoticeId = useId();
+  const inputErrorId = useId();
   const blockedNotice = submitBlocked && blockedAttempt ? submitBlockedReason : undefined;
-  const textareaDescription = blockedNotice === undefined ? describedBy
-    : describedBy === undefined ? blockedNoticeId : `${describedBy} ${blockedNoticeId}`;
+  const draftError = inputError?.draft === draftValue && inputError.mode === composerMode ? inputError.message : undefined;
+  const textareaDescription = [describedBy, blockedNotice && blockedNoticeId, draftError && inputErrorId].filter(Boolean).join(" ") || undefined;
   useEffect(() => {
     if (!submitBlocked) setBlockedAttempt(false);
   }, [submitBlocked]);
@@ -296,7 +298,7 @@ export function MessageComposer({
   const attachmentBlock = !hasAttachments ? undefined
     : attachmentMode === "unavailable" || composerMode === "spec" ? "Remove attachments to send in this mode."
     : slash ? "Remove attachments to run a command." : undefined;
-  const menu = resolveSlashMenuState(draftValue, commandMenuClosed || hasAttachments, composerMode, allowedCommands);
+  const menu = resolveSlashMenuState(draftValue, commandMenuClosed || hasAttachments || draftError !== undefined, composerMode, allowedCommands);
   const candidates = menu.candidates;
   const activeIndex = candidates.length > 0 ? Math.min(selectedCommand, candidates.length - 1) : 0;
   const activeCandidate = candidates[activeIndex];
@@ -315,7 +317,7 @@ export function MessageComposer({
   const pendingSkill = skillControls?.selection;
   const selectionStale = pendingSkill != null && skillControls?.list.status === "ready"
     && !skillControls.list.catalog.skills.some(skill => skill.id === pendingSkill.id && skill.version === pendingSkill.version);
-  const effectivePlaceholder = specMode ? "Describe the requirement for this Spec…" : placeholder;
+  const effectivePlaceholder = specMode ? "Spec requirement…" : placeholder;
   const submitLabel = specMode
     ? (busy ? "Starting Spec Run" : "Start Spec Run")
     : busy
@@ -368,7 +370,11 @@ export function MessageComposer({
       setSkillPicker("button");
       return;
     }
-    if (await onSubmit(content, skillSelection)) {
+    const result = await onSubmit(content, skillSelection);
+    if (typeof result === "object") {
+      setInputError({ draft: submittedDraft, mode: composerMode, message: result.error });
+    } else if (result) {
+      setInputError(undefined);
       if (onDraftSent !== undefined) onDraftSent(skillSelection !== undefined);
       else onDraftChange((current) => (current === submittedDraft ? "" : current));
       setCommandMenuClosed(false);
@@ -392,6 +398,7 @@ export function MessageComposer({
 
   function activateCandidate(candidate: SlashCommandSummary, trigger: "select" | "tab") {
     if (candidate.name === "spec" && onComposerModeChange !== undefined) {
+      setInputError(undefined);
       onComposerModeChange("spec");
       onDraftChange("");
       setCommandMenuClosed(false);
@@ -453,6 +460,7 @@ export function MessageComposer({
     if (specMode && onComposerModeChange !== undefined) {
       if (event.key === "Escape" || (event.key === "Backspace" && draftValue.length === 0)) {
         event.preventDefault();
+        setInputError(undefined);
         onComposerModeChange("default");
         return;
       }
@@ -552,6 +560,7 @@ export function MessageComposer({
           )}
           <RuntimeSkillChips list={activeSkills ?? skillControls?.list} controls={skillControls} disabled={busy}
             focusComposer={() => inputRef.current?.focus({ preventScroll: true })} />
+          {draftError !== undefined && <p id={inputErrorId} className="composer-input-error" role="alert">{draftError}</p>}
           <div className="composer-textarea-wrap" data-replicated-value={draftValue}>
             <InputGroupTextarea
               ref={inputRef}
@@ -560,16 +569,17 @@ export function MessageComposer({
               rows={1}
               aria-label={specMode ? "Spec requirement" : textareaLabel}
               aria-describedby={textareaDescription}
+              aria-invalid={draftError !== undefined || undefined}
               aria-controls={skillMenuOpen ? `${skillPickerId}-list` : undefined}
               aria-activedescendant={skillMenuOpen && highlightedSkill !== undefined ? skillOptionId(highlightedSkill.id) : undefined}
               aria-keyshortcuts={shortcut === "Enter" ? "Enter Shift+Enter" : `${shortcut} Enter`}
-              title={sendHelp}
               placeholder={effectivePlaceholder}
               autoFocus={autoFocus}
               value={draftValue}
               disabled={busy && !keepDraftEditable}
               onChange={(event) => {
                 onDraftChange(event.target.value);
+                setInputError(undefined);
                 setActiveSkillId(undefined);
                 setAttemptedTypedSkill(undefined);
                 setSendSkillPrefixLiterally(false);
@@ -600,7 +610,7 @@ export function MessageComposer({
               {skillControls !== undefined && <Button variant="ghost" size="sm" type="button"
                 className="composer-skill-trigger" aria-label="Choose a skill"
                 aria-expanded={skillMenuOpen} aria-controls={skillMenuOpen ? skillPickerId : undefined}
-                title="Choose a skill (or type $ at the start)" disabled={busy}
+                title="Choose a skill" disabled={busy}
                 onMouseDown={event => event.preventDefault()} onClick={() => {
                   inputRef.current?.focus({ preventScroll: true });
                   setActiveSkillId(undefined);

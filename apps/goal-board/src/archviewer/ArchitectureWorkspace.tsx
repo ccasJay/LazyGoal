@@ -625,8 +625,10 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
       )}
       {selectedNode !== undefined && (
         <div className="architecture-node-dependencies">
-          <NodeDependencies direction="Incoming" connections={incoming} onInspect={inspectNodeConnection} />
-          <NodeDependencies direction="Outgoing" connections={outgoing} onInspect={inspectNodeConnection} />
+          {incoming.length === 0 && outgoing.length === 0 ? <p>No dependencies at this level.</p> : <>
+            <NodeDependencies direction="Incoming" connections={incoming} onInspect={inspectNodeConnection} />
+            <NodeDependencies direction="Outgoing" connections={outgoing} onInspect={inspectNodeConnection} />
+          </>}
         </div>
       )}
     </>
@@ -793,7 +795,7 @@ function NodeDependencies({ direction, connections, onInspect }: {
   return (
     <section aria-label={`${direction} dependencies`}>
       <h3>{direction} dependencies <span>({connections.length})</span></h3>
-      {connections.length === 0 ? <p>None at this level.</p> : (
+      {connections.length > 0 && (
         <ul>
           {connections.map((connection) => (
             <li key={connection.key}>

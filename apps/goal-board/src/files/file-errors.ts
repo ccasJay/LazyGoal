@@ -18,7 +18,7 @@ const meanings: Record<string, string> = {
   file_not_writable: "This file is read-only. It will not be replaced.",
   file_metadata_unsupported: "This file has additional permissions or metadata that would not be preserved. Your draft was kept.",
   file_mixed_line_endings: "This file uses mixed line endings. It is available to read, but not to edit.",
-  file_version_changed: "The disk file changed. Your draft was kept. Compare the versions before reloading.",
+  file_version_changed: "Disk changed. Draft kept.",
   file_save_unconfirmed: "Could not confirm what was saved. Your draft and any recovery copy were kept. Check the disk version.",
   file_save_unavailable: "Could not save this file. Your draft was kept.",
   file_previous_unavailable: "There is no previous version for this file.",

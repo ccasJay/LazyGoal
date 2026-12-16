@@ -526,7 +526,7 @@ export function ProviderEditor(props: {
             onChange={event => update({ baseURL: event.target.value })} />
         </SettingsRow>}
         <SettingsRow title="API key" htmlFor={keyId}
-          description={props.draft.hasApiKey ? "A key is saved. Leave blank to keep it." : undefined}>
+          description={props.draft.hasApiKey ? "Leave blank to keep the saved key." : undefined}>
           <div className="settings-key-field">
             <input id={keyId} type={revealed ? "text" : "password"} autoComplete="new-password" value={props.draft.apiKey}
               placeholder={props.draft.hasApiKey ? "••••••••••••" : "Enter your API key"}
@@ -981,12 +981,13 @@ export function SettingsPage(props: {
         <p className="settings-row-warning" role="alert">{discovery.current.message}</p>
         <Button variant="ghost" size="sm" type="button" className="secondary" onClick={discovery.retry}>Retry</Button>
       </div>
-        : discovery.current?.kind === "loaded" ? <p className="settings-empty-note" role="status">
-          {models.length === 0 ? "No usable models found."
-            : `${models.length} ${models.length === 1 ? "model" : "models"} ${models.length === draft?.models.length
-              ? "configured." : "available in the model selector after saving."}`}
-          {missingCapacity > 0 && ` ${missingCapacity} ${missingCapacity === 1 ? "model has" : "models have"} missing or incompatible capacity limits.`}
-        </p>
+        : discovery.current?.kind === "loaded" ? <>
+          {models.length === 0 && <p className="settings-empty-note" role="status">No usable models found.</p>}
+          {models.length > 0 && <p className="sr-only" role="status">{models.length} {models.length === 1 ? "model" : "models"} found.</p>}
+          {missingCapacity > 0 && <p className="settings-row-warning" role="status">
+            {missingCapacity} {missingCapacity === 1 ? "model has" : "models have"} missing or incompatible capacity limits.
+          </p>}
+        </>
           : <p className="settings-empty-note">Enter an API key to load models.</p>;
   const presetModelContent = preset === undefined ? undefined : <>
     {presetModelFeedback}

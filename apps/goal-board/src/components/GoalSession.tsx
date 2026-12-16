@@ -44,7 +44,7 @@ import { useGoalSessionContext } from "../context/GoalSessionContext";
 import { useRunControlContext } from "../context/RunControlContext";
 import { useSessionModel } from "../hooks/useSessionModel";
 import { MessageComposer, CurrentModelControl, SupervisorIndicator, ThinkingEffortControl, type ComposerMode } from "./MessageComposer";
-import { PendingGoalFeedback, RunFeedback } from "./RunFeedback";
+import { PendingGoalFeedback } from "./PendingGoalFeedback";
 import { SessionMetricsBar } from "./SessionMetricsBar";
 import { GoalMessageQueue } from "./GoalMessageQueue";
 import { GoalVerificationPanel } from "./GoalVerificationPanel";
@@ -280,7 +280,7 @@ export function GoalSession({
   };
 
   /** 在会话输入框内先识别输入模式与 Slash 命令，再决定是否作为普通消息提交。 */
-  const submitSessionMessage = async (content: string, skillSelection?: BrowserSkillSelection | null): Promise<boolean> => {
+  const submitSessionMessage = async (content: string, skillSelection?: BrowserSkillSelection | null): Promise<boolean | { readonly error: string }> => {
     if (composerMode === "spec") {
       const ok = await onSubmitSpec(content);
       if (ok) setComposerMode("default");
@@ -295,18 +295,14 @@ export function GoalSession({
     const dispatched = skillSelection === undefined || content.trimStart().startsWith("//")
       ? await dispatchBrowserInput(content)
       : { kind: "text" as const, content };
-    if (dispatched.kind === "error") {
-      setCommandError(dispatched.message);
-      return false;
-    }
+    if (dispatched.kind === "error") return { error: dispatched.message };
     if (dispatched.kind === "model") {
       if (session !== null && canSwitchCurrentModel) {
         setModelPickerTarget({ kind: "goal", goalId: session.goalId, runId: session.currentRunId });
         setCommandError(null);
         return true;
       }
-      setCommandError("Model cannot be changed while this Run is active.");
-      return false;
+      return { error: "Model changes are unavailable while this Run is active." };
     }
     if (dispatched.kind === "compact") return compactSession();
     if (dispatched.kind === "spec") return onSubmitSpec(dispatched.requirement);
@@ -363,6 +359,19 @@ export function GoalSession({
     stale: stateStale,
     ...(streamRejection === null ? {} : { rejection: streamRejection }),
   });
+  const sessionCommandError = commandError !== null && (
+    <div className="ui-feedback command-error" role="alert">
+      <span>{commandError}</span>
+      {modelPreferenceRetry !== null && (
+        <Button variant="ghost" size="sm" type="button" onClick={() => void retryModelPreference()}>
+          Retry saving default
+        </Button>
+      )}
+      <Button variant="ghost" size="sm" aria-label="Dismiss error" onClick={() => setCommandError(null)}>
+        <X size={13} />
+      </Button>
+    </div>
+  );
   const queue = useQueue({ session, control, onRefreshSession: refreshSelectedSession, onCommandError: setCommandError });
   const queueDisabled = commandBusy || !connection.allowsNewDecisions || sessionError !== null || recoveryRequired;
   const canEnqueue = session?.execution?.state === "active" && session.proposalOnly !== true && !stopPreventsDecisions
@@ -582,9 +591,7 @@ export function GoalSession({
             <Button variant="ghost" size="sm" className="secondary" onClick={() => void refreshSelectedSession()}>Reload session</Button>
           </div>}
           <div className="timeline draft-timeline">
-            {pendingGoal ? (
-              <PendingGoalFeedback key={pendingGoal.intentId} text={pendingGoal.intent} />
-            ) : <div className="timeline-date"><span />No saved messages<span /></div>}
+            {pendingGoal && <PendingGoalFeedback key={pendingGoal.intentId} text={pendingGoal.intent} />}
           </div>
           {commandError && (
             <div className="ui-feedback command-error" role="alert">
@@ -720,16 +727,15 @@ export function GoalSession({
           </div>}
           {connection.isOutdated && (
             <div className="state-stale" role="alert">
-              {streamRejection === "project_not_open"
-                ? "The project is no longer open for live updates."
-                : streamConnected ? "The saved state is being refreshed." : "The live connection dropped."}{" "}
-              The last confirmed content is shown. New Steer and Resume actions are unavailable until live state is confirmed.
-              <Button variant="ghost" size="sm" type="button" onClick={() => void refreshSelectedSession()}>Re-read state</Button>
-              {streamRejection === "project_not_open" && onReopenProject !== undefined && (
+              <span>
+                {streamRejection === "project_not_open" ? "Project closed. Showing last known state."
+                  : connection.detail ?? `${streamConnected ? "Refreshing session" : "Reconnecting"}. Last known state; Steer and Resume unavailable.`}
+              </span>
+              {streamRejection === "project_not_open" && onReopenProject !== undefined ? (
                 <Button variant="outline" size="sm" type="button" disabled={liveRecovery.pending} onClick={() => void reopenAndReconnect()}>
                   {liveRecovery.pending ? "Reopening project…" : "Reopen project and reconnect"}
                 </Button>
-              )}
+              ) : <Button variant="ghost" size="sm" type="button" onClick={() => void refreshSelectedSession()}>Re-read state</Button>}
               {liveRecovery.error !== undefined && <span>{liveRecovery.error}</span>}
             </div>
           )}
@@ -783,8 +789,9 @@ export function GoalSession({
                         showExecutionFacts={false}
                         livePreviews={livePreviews}
                         currentRunPresent={currentRun !== undefined}
-                        progressEntries={progressEntries}
+                        progressEntries={stopFacts.stopping || stopFacts.runtimeStopping ? [] : progressEntries}
                         streamConnected={connection.allowsNewDecisions}
+                        hasInteractionForm={waitingArea.interaction && session.interaction !== undefined}
                         retryingRunId={retryingRunId}
                         onRetryRun={(runId) => void onRetryFailedRun(runId)}
                         onOpenTrajectory={onOpenTrajectory}
@@ -814,7 +821,6 @@ export function GoalSession({
                     <Button variant="ghost" size="sm"
                       className="jump"
                       aria-label="Jump to latest"
-                      title="Jump to latest"
                       onClick={() => {
                         setFollow(true);
                         if (activityWindow.page?.range.newerAvailable) {
@@ -831,25 +837,10 @@ export function GoalSession({
               </SessionBoundary>
           </div>
 
-          {commandError && (
-            <div className="ui-feedback command-error" role="alert">
-              <span>{commandError}</span>
-              {modelPreferenceRetry !== null && (
-                <Button variant="ghost" size="sm" type="button" onClick={() => void retryModelPreference()}>
-                  Retry saving default
-                </Button>
-              )}
-              <Button variant="ghost" size="sm" aria-label="Dismiss error" onClick={() => setCommandError(null)}>
-                <X size={13} />
-              </Button>
-            </div>
-          )}
+          {!desktop && sessionCommandError}
 
           <div className={desktop ? "composer-area desktop-composer-area" : "composer-area"}>
               {scopeNotice}
-              {session.runStatus === "running" && session.execution?.state === "active" && !stopFacts.stopping && !stopFacts.runtimeStopping && (
-                <RunFeedback key={`${session.goalId}:${session.currentRunId}`} connection={connection} progress={progressEntries.filter(entry => entry.runId === session.currentRunId).at(-1)} />
-              )}
               {compacting && (
                 <div className="command-notice compact-status" role="status">
                   <span className="loading-mark small" aria-hidden="true" />
@@ -1030,7 +1021,7 @@ export function GoalSession({
                     hideSendButton={steerText.trim().length === 0}
                     submitBlocked={!workbench.steer.available || scopeBlocked}
                     submitBlockedReason={workbench.steer.available ? undefined : workbenchReasonText(workbench.steer.reason)}
-                    placeholder="Send a steer message while this Run is active…"
+                    placeholder="Steer this Run…"
                     textareaLabel="Steer this Run"
                     draftValue={steerText}
                     onDraftChange={setSteerText}
@@ -1107,6 +1098,7 @@ export function GoalSession({
               {desktop && (
                 <div className="desktop-composer" key={session.goalId}>
                   {questionPopover && waitingInteraction}
+                  {sessionCommandError}
                   {waitingArea.processing && recoveryRequired && (
                     <div className="composer-note">This Goal is waiting to continue.</div>
                   )}
@@ -1218,22 +1210,22 @@ export function GoalSession({
 const desktopDelivery = {
   continue: {
     label: "Send message", shortLabel: "Send",
-    placeholder: "Continue this Goal with another message…", textarea: "Continue this Goal",
+    placeholder: "Continue…", textarea: "Continue this Goal",
     submit: { idle: "Send message", busy: "Sending message" },
   },
   steer: {
     label: "Steer this Run", shortLabel: "Steer",
-    placeholder: "Send a steer message while this Run is active…", textarea: "Steer this Run",
+    placeholder: "Steer this Run…", textarea: "Steer this Run",
     submit: { idle: "Send steer", busy: "Sending steer" },
   },
   resume: {
     label: "Continue this Run", shortLabel: "Continue",
-    placeholder: "Reply to continue this Run…", textarea: "Continue this Run",
+    placeholder: "Continue this Run…", textarea: "Continue this Run",
     submit: { idle: "Continue Run", busy: "Continuing Run" },
   },
   queue: {
     label: "Queue for next Run", shortLabel: "Queue",
-    placeholder: "Write a message for the next Run…", textarea: "Message for the next Run",
+    placeholder: "Queue for next Run…", textarea: "Message for the next Run",
     submit: { idle: "Queue message", busy: "Queueing message" },
   },
 };

@@ -22,12 +22,12 @@ export function GoalMessageQueue({
   const pendingCount = messages.length + steers.length;
   const paused = session.queue?.paused === true;
   const reason = session.queue?.pauseReason;
-  const pauseMessage = reason === "run_failed" ? "Next-run queue paused after a Run failed."
-    : reason === "user_interrupt" ? "Next-run queue paused by a stop request."
-    : "Next-run queue paused; no reason was reported.";
+  const pauseMessage = reason === "run_failed" ? "Paused after Run failure."
+    : reason === "user_interrupt" ? "Paused after stop."
+    : "Queue paused.";
   const canContinue = !archived && paused && session.execution?.state === "inactive" && isTerminalRun(session.runStatus);
-  const pauseHint = archived ? "Unarchive this Goal to manage its queue."
-    : !canContinue ? "You can unpause it here once the current Run has ended."
+  const pauseHint = archived ? "Unarchive to manage the queue."
+    : !canContinue ? "Unpause after the current Run ends."
     : undefined;
   const breakdown = `${steers.length} for this Run, ${messages.length} for later Runs`;
   const actionsDisabled = disabled || queue.busy;
@@ -37,7 +37,7 @@ export function GoalMessageQueue({
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" type="button" className="composer-queue-trigger"
           aria-label={`Message queue, ${pendingCount} queued${paused ? ", next-run queue paused" : ""}`}
-          title={paused ? `${breakdown}. ${pauseMessage}` : breakdown}>
+          title="Message queue">
           {paused ? <Pause data-icon aria-hidden="true" /> : <ListOrdered data-icon aria-hidden="true" />}
           <span className="queue-status-count" aria-hidden="true">{pendingCount}</span>
         </Button>
@@ -50,9 +50,9 @@ export function GoalMessageQueue({
             <li className="queued-input-item" key={steer.messageId}><p>{steer.content}</p></li>
           ))}</ol>
         </section>}
-        {(steers.length > 0 || messages.length > 0 || paused) && <strong>Later Runs ({messages.length})</strong>}
+        {messages.length > 0 && <strong>Later Runs ({messages.length})</strong>}
         {paused && <p>{pauseMessage}{pauseHint && ` ${pauseHint}`}</p>}
-        {messages.length === 0 ? (steers.length === 0 && <p>No queued messages.</p>) : (
+        {messages.length === 0 ? (!paused && steers.length === 0 && <p>No queued messages.</p>) : (
           <ol aria-label="Queued messages" className="grid gap-1.5">
             {messages.map((message, index) => (
               <li className="queued-input-item" key={message.inputId}>

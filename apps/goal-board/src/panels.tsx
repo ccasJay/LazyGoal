@@ -94,10 +94,6 @@ export function GoalDetails({
     ? undefined : state.waitingFor;
   return (
     <div className="detail-panel">
-      <div className="panel-heading">
-        <h3>Goal details</h3>
-        <span>{session.goalId}</span>
-      </div>
       {syncNotice !== null && <p className="panel-empty" role="status">{syncNotice}</p>}
       <Label className="field-label">Objective</Label>
       <p className="objective-text">{session.intent}</p>
@@ -121,6 +117,10 @@ export function GoalDetails({
           <dd data-selection-content tabIndex={0}>{session.currentRunId}</dd>
         </div>
         <div>
+          <dt>Goal ID</dt>
+          <dd data-selection-content tabIndex={0}>{session.goalId}</dd>
+        </div>
+        <div>
           <dt>Runtime steps</dt>
           <dd>{session.currentRunStepCount}</dd>
         </div>
@@ -137,11 +137,11 @@ export function GoalDetails({
       <section className="exemption-panel" aria-labelledby="exemption-panel-title">
         <div className="panel-heading">
           <h3 id="exemption-panel-title">Permission exemptions</h3>
-          <span>{exemptions.length}</span>
+          {!exemptionsLoading && exemptionsError === null && <span>{exemptions.length}</span>}
         </div>
         {exemptionsLoading ? <div className="panel-empty">Loading exemptions…</div>
           : exemptionsError ? <div className="exemption-error" role="alert">{exemptionsError}</div>
-            : exemptions.length === 0 ? <div className="panel-empty">No out-of-boundary access is allowed right now.</div>
+            : exemptions.length === 0 ? null
               : <ul className="exemption-list">{exemptions.map((exemption) => (
                 <li key={exemption.id}>
                   <div className="exemption-copy">

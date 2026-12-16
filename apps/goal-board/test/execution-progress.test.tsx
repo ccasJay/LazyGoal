@@ -18,20 +18,17 @@ test("model progress distinguishes deciding from explicit analysis", () => {
   const entries = (["decide", "think"] as const).reduce((current, stage) => progress(current,
     event({ kind: "model_started", stage, modelCallId: `call-${stage}`, occurredAt: "2026-10-22T00:00:00.000Z", executionUnitId: "unit-1" }), 99), [] as ReturnType<typeof recordExecutionProgress>);
   assert.deepEqual(entries.map(entry => entry.label), ["Choosing next action…", "Thinking…"]);
-  assert.equal(entries[0]?.startedAt, Date.parse("2026-10-22T00:00:00.000Z"));
-  assert.equal(entries[0]?.hasSourceTime, true);
+  assert.equal(entries[0]?.lastObservedAt, 99);
   assert.equal(entries[0]?.executionUnitId, "unit-1");
 });
 
-test("text fragments do not flood recent progress or reset the observed start time", () => {
+test("text fragments update the last-output time without adding duplicate records", () => {
   const delta = event({ kind: "assistant_text_delta", text: "PRIVATE_RESPONSE_TEXT", truncated: false, sourceEventId: "e1", sourceCursor: 1 });
   const initial = progress([], delta, 100);
   const next = progress(initial, delta, 5000);
   assert.equal(next.length, 1);
   assert.equal(next[0]?.id, initial[0]?.id);
   assert.equal(next[0]?.lastObservedAt, 5000);
-  assert.equal(next[0]?.startedAt, 100);
-  assert.equal(next[0]?.hasSourceTime, false);
   assert.equal(JSON.stringify(next).includes("PRIVATE_RESPONSE_TEXT"), false);
 });
 
@@ -42,7 +39,7 @@ test("progress stays bounded and never marks a returned tool result as saved", (
   const next = progress(entries, event({ kind: "tool_finished", sourceEventId: "e1", sourceCursor: 1,
     actionId: "a1", toolId: "read_file", outcome: "success", summary: "PRIVATE_OUTPUT" }), 100);
   assert.equal(next.at(-1)?.label, "Processing tool result…");
-  assert.equal(next.at(-1)?.detail, "The tool returned. Waiting for the next execution event.");
+  assert.equal(next.at(-1)?.detail, undefined);
   assert.equal(JSON.stringify(next).includes("PRIVATE_OUTPUT"), false);
 });
 
@@ -114,22 +111,29 @@ test("non-running runs hide live progress even when connection events remain cac
   }
 });
 
-test("model waiting omits connection diagnostics while response arrival updates its status", () => {
+test("a silent model warns once from local receipt time, and drops the warning on output or disconnect", () => {
   const now = Date.now();
-  const entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1", occurredAt: new Date(now - 70_000).toISOString() }), now - 61_000);
-  const render = (progress: typeof entries, connected = true) => renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
+  const starting = event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1", occurredAt: new Date(now - 70_000).toISOString() });
+  const entries = progress([], starting, now - 61_000);
+  const render = (progress: typeof entries, connected = true, interrupted = false, newerItemCount = 0) =>
+    renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
     currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts
-    progressEntries={progress} streamConnected={connected} brandMark="/logo.svg" />);
-  assert.match(render(entries), /Choosing next action…/);
-  assert.doesNotMatch(render(entries), /No response update for 60 seconds|No response received yet|Last event/);
-  const disconnected = render(entries, false);
-  assert.match(disconnected, /Reconnecting…/);
-  assert.match(disconnected, /lucide-clock/);
-  assert.doesNotMatch(disconnected, /Reconnecting. Showing the last observed operation|No response update for 60 seconds|activity-spinner/);
+    progressEntries={progress} streamConnected={connected} currentRunInterrupted={interrupted} newerItemCount={newerItemCount} brandMark="/logo.svg" />);
+  const fresh = render(progress([], starting, now - 18_000));
+  assert.equal((fresh.match(/timeline-step-summary/g) ?? []).length, 1);
+  assert.doesNotMatch(fresh, /timeline-step-warning|Observed for|Last event/);
+  const silent = render(entries);
+  assert.equal((silent.match(/timeline-step-warning/g) ?? []).length, 1);
+  assert.match(silent, /No output yet/);
+  assert.doesNotMatch(silent, /pause|failed|timed out/i);
+  assert.doesNotMatch(render(entries, false), /timeline-step-warning|activity-spinner|Reconnecting/);
+  assert.doesNotMatch(render(entries, true, true), /timeline-step-warning/);
+  assert.doesNotMatch(render(entries, true, false, 5), /timeline-step-warning/);
   const delta = event({ kind: "assistant_text_delta", text: "PRIVATE_TEXT", truncated: false, sourceEventId: "e2", sourceCursor: 2 });
   const resumed = progress(entries, delta, now);
-  assert.match(render(resumed), /Writing response…/);
-  assert.doesNotMatch(render(resumed), /No response update for 60 seconds|PRIVATE_TEXT/);
+  assert.doesNotMatch(render(resumed), /timeline-step-summary|timeline-step-warning|PRIVATE_TEXT/);
+  const completed = progress(entries, event({ kind: "model_completed" }), now);
+  assert.doesNotMatch(render(completed), /timeline-step-warning/);
 });
 
 test("model completion and tool retries retain their real execution identity without crossing runs", () => {
@@ -205,12 +209,11 @@ test("similar tool attempts from different actions never coalesce into one step"
   assert.deepEqual(second.map(entry => entry.actionId), ["a1", "a2"]);
 });
 
-test("model start detail names the exact stage and falls back when absent", () => {
-  const detailFor = (stage?: "think" | "decide") =>
-    progress([], event({ kind: "model_started", stage }), 99)[0]?.detail;
-  assert.equal(detailFor("decide"), "Choosing the next action. No response received yet.");
-  assert.equal(detailFor("think"), "Analyzing the question. No response received yet.");
-  assert.equal(detailFor(), "Waiting for model output. No response received yet.");
+test("a model start without a stage does not imply reasoning or a tool call", () => {
+  const entry = progress([], event({ kind: "model_started" }), 99)[0];
+  assert.match(entry?.label ?? "", /model/i);
+  assert.doesNotMatch(entry?.label ?? "", /think|action|tool/i);
+  assert.equal(entry?.detail, undefined);
 });
 
 test("an empty tool summary never gains a synthetic detail", () => {
@@ -248,19 +251,15 @@ test("another Run never supplies execution identity", () => {
   assert.equal(afterTool.at(-1)?.executionUnitId, undefined, "tool progress does not supply a text unit");
 });
 
-test("step progress lists earlier events before the active status in chronological order", () => {
-  const earlierAt = Date.parse("2026-10-22T08:58:40.000Z");
-  const latestAt = Date.parse("2026-10-22T08:58:43.000Z");
-  let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), earlierAt);
+test("normal response output does not replay earlier model status and timers", () => {
+  const now = Date.now();
+  let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), now - 3_000);
   entries = progress(entries, event({ kind: "assistant_text_delta", text: "hi", truncated: false,
-    sourceEventId: "e1", sourceCursor: 1 }), latestAt);
+    sourceEventId: "e1", sourceCursor: 1 }), now);
   const html = renderToStaticMarkup(<SessionTimeline projection={{ items: [], stages: [], actionGroups: [] }}
     currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts
     progressEntries={entries} streamConnected brandMark="/logo.svg" />);
-  const earlierIndex = html.indexOf("Choosing next action…");
-  const activeDetailIndex = html.indexOf("Response text is arriving.");
-  assert.ok(earlierIndex >= 0 && activeDetailIndex >= 0, "both earlier entry and active detail must render");
-  assert.ok(earlierIndex < activeDetailIndex, "earlier progress entry must render before the active current detail");
+  assert.doesNotMatch(html, /timeline-step-summary|timeline-step-progress|timeline-step-warning|Observed|Last event/);
 });
 
 test("active ordinary text streaming suppresses duplicate model waiting and generating progress rows while connected", () => {
@@ -283,7 +282,8 @@ test("active ordinary text streaming suppresses duplicate model waiting and gene
   const disconnectedHtml = renderToStaticMarkup(<SessionTimeline projection={projection}
     currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts
     livePreviews={livePreviews} progressEntries={entries} streamConnected={false} brandMark="/logo.svg" />);
-  assert.match(disconnectedHtml, /Reconnecting/);
+  assert.match(disconnectedHtml, /Streaming answer/);
+  assert.doesNotMatch(disconnectedHtml, /timeline-step-summary|timeline-step-warning|Reconnecting/);
 
   entries = progress(entries, event({ kind: "assistant_text_delta", text: "Streaming answer", truncated: false,
     sourceEventId: "e2", sourceCursor: 2 }), Date.now());
@@ -311,7 +311,7 @@ test("a fresh text delta hides the whole output status block while a saved check
   assert.doesNotMatch(html, /Writing response…|Response text is arriving\.|Connected, Last event/);
 });
 
-test("a stale text delta restores the waiting block and no-response warning", () => {
+test("a stale text delta warns without restoring a generating or waiting status row", () => {
   const observedAt = Date.now() - 61_000;
   let entries = progress([], event({ kind: "model_started", stage: "decide", executionUnitId: "unit-1" }), observedAt - 1_000);
   entries = progress(entries, event({ kind: "assistant_text_delta", text: "chunk", truncated: false,
@@ -323,8 +323,9 @@ test("a stale text delta restores the waiting block and no-response warning", ()
   }}
     currentRunId="run-1" runStatus="running" olderAvailable={false} showExecutionFacts
     progressEntries={entries} streamConnected brandMark="/logo.svg" />);
-  assert.match(html, /Writing response…/);
-  assert.match(html, /No response update for 60 seconds/);
+  assert.doesNotMatch(html, /timeline-step-summary|Writing response/);
+  assert.equal((html.match(/timeline-step-warning/g) ?? []).length, 1);
+  assert.match(html, /No new output/);
 });
 
 test("transient model completion and step transitions render as compact status lines", () => {
@@ -346,10 +347,7 @@ test("transient model completion and step transitions render as compact status l
   assert.doesNotMatch(stepHtml, /timeline-step-progress/);
 });
 
-test("reasoning updates model progress and the silence clock, without copying its text or hiding the warning", async () => {
-  const { RunFeedback } = await import("../src/components/RunFeedback");
-  const { selectConnectionPresentation } = await import("../src/connection-presentation");
-  const connected = selectConnectionPresentation({ connected: true, synced: true, stale: false });
+test("reasoning updates the silence clock without duplicating public output or status", () => {
   const now = Date.now();
   const sourceKey = "model_reasoning:call-1:0";
   const delta = (index: number) => event({ kind: "assistant_reasoning_delta", sourceKey,
@@ -358,7 +356,6 @@ test("reasoning updates model progress and the silence clock, without copying it
   const first = progress(start, delta(0), now - 125_000);
   const stale = progress(first, delta(1), now - 61_000);
   assert.equal(stale.length, 2);
-  assert.equal(stale.at(-1)?.startedAt, now - 125_000);
   assert.equal(stale.at(-1)?.lastObservedAt, now - 61_000);
   assert.equal(stale.at(-1)?.executionUnitId, "unit-1");
   assert.doesNotMatch(JSON.stringify(stale), /public analysis/);
@@ -368,14 +365,11 @@ test("reasoning updates model progress and the silence clock, without copying it
     livePreviews={[{ sourceKey, runId: "run-1", active: true, truncated: false, order: 1, channel: "reasoning",
       content: "public analysis", executionUnitId: "unit-1" }]}
     progressEntries={entries} streamConnected={streamConnected} brandMark="/logo.svg" />);
-  assert.match(render(stale), /No response update for 60 seconds/);
-  assert.doesNotMatch(render(stale, false), /No response update for 60 seconds/);
+  assert.match(render(stale), /timeline-step-warning[^>]*role="status">No new output/);
+  assert.doesNotMatch(render(stale, false), /timeline-step-warning/);
   const resumed = progress(stale, delta(2), now);
   assert.match(render(resumed), /Thinking/);
-  assert.doesNotMatch(render(resumed), /No response update|Choosing next action|Thinking…|public analysis/);
-  const feedback = renderToStaticMarkup(<RunFeedback connection={connected} progress={resumed.at(-1)} />);
-  assert.match(feedback, /Thinking/);
-  assert.doesNotMatch(feedback, /Waiting for model output/);
+  assert.doesNotMatch(render(resumed), /timeline-step-warning|Choosing next action|Thinking…|public analysis/);
   const writing = progress(resumed, event({ kind: "assistant_text_delta", sourceKey: "model_text:call-1:1",
     startOffset: 0, text: "Answer", truncated: false, sourceEventId: "answer", sourceCursor: 4 }), now + 1);
   assert.equal(writing.at(-1)?.executionUnitId, "unit-1");
@@ -521,17 +515,10 @@ test("ordinary text streaming suppresses Processing response and deduplicates tr
   assert.doesNotMatch(streamingHtml, /Processing response…/);
 });
 
-test("运行已确认但无模型事件时只显示 Run 活动；失联不继续声称模型正在回复", async () => {
-  const { RunFeedback } = await import("../src/components/RunFeedback");
-  const { selectConnectionPresentation } = await import("../src/connection-presentation");
-  const connected = selectConnectionPresentation({ connected: true, synced: true, stale: false });
-  const disconnected = selectConnectionPresentation({ connected: false, synced: false, stale: true });
-  const entry = progress([], event({ kind: "model_started", stage: "think" }), 100).at(-1);
-  const html = (connection: typeof connected, item = undefined as typeof entry) =>
-    renderToStaticMarkup(<RunFeedback connection={connection} progress={item} />);
-  assert.match(html(connected), /Run active/);
-  assert.doesNotMatch(html(connected), /model output/);
-  assert.match(html(connected, entry), /Waiting for model output/);
-  assert.match(html(disconnected, entry), /Reconnecting. Run status is not live/);
-  assert.doesNotMatch(html(disconnected, entry), /Observed for|Waiting for model output|activity-spinner/);
+test("创建在途保留原消息并播报一次状态，不增加计时或历史条目", async () => {
+  const { PendingGoalFeedback } = await import("../src/components/PendingGoalFeedback");
+  const html = renderToStaticMarkup(<PendingGoalFeedback text="Original message" />);
+  assert.match(html, /Original message/);
+  assert.equal((html.match(/role="status"/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /Waiting \d|Observed|data-item-id|role="alert"/);
 });

@@ -154,22 +154,19 @@ export function PermissionPanel({
           {profileError}
         </p>
       )}
+      {hasGoal && (exemptionsLoading || exemptionsError !== null || exemptions.length > 0) &&
       <Collapsible className="permission-exemptions" defaultOpen>
         <CollapsibleTrigger>
           Permission exemptions{exemptions.length > 0 ? ` (${exemptions.length})` : ""}
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="permission-exemptions-content">
-            {!hasGoal ? (
-              <p>Select a Goal to review or revoke its permission exemptions.</p>
-            ) : exemptionsLoading ? (
+            {exemptionsLoading ? (
               <p>Loading exemptions…</p>
             ) : exemptionsError ? (
               <p className="permission-error" role="alert">
                 {exemptionsError}
               </p>
-            ) : exemptions.length === 0 ? (
-              <p>No out-of-boundary access is allowed right now.</p>
             ) : (
               <ul>
                 {exemptions.map((exemption) => (
@@ -203,7 +200,7 @@ export function PermissionPanel({
             )}
           </div>
         </CollapsibleContent>
-      </Collapsible>
+      </Collapsible>}
     </>
   );
 }

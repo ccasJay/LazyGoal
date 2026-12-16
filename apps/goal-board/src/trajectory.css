@@ -39,9 +39,6 @@
 .tr-status{
   gap:4px;
 }
-.tr-event-count{
-  margin-left:auto;
-}
 .tr-toolbar{
   height:36px;
   gap:15px;
@@ -575,20 +572,6 @@
 .tr-error-copy{
   color:var(--danger);
 }
-.tr-source{
-  display:flex;
-  gap:7px;
-  align-items:center;
-  padding:10px 14px;
-  border-top:var(--border-width) solid var(--line);
-  color:var(--muted);
-  font-size: var(--font-size-xs);
-  flex-shrink:0;
-}
-.tr-source>span:last-child{
-  margin-left:auto;
-  color:var(--subtle);
-}
 .tr-empty{
   padding:40px 20px;
   text-align:center;
@@ -677,9 +660,6 @@
 }
 .trajectory-view .tr-overview{
   height:62px;
-}
-.trajectory-view .tr-source{
-  padding:6px 14px;
 }
 .trajectory-view .tr-grid,.trajectory-view .tr-range{
   bottom:16px;
@@ -1206,21 +1186,6 @@
   background:var(--panel);
   border-color:var(--trace-line);
 }
-.trace-workbench .tr-page-title{
-  display:flex;
-  flex-direction:column;
-  gap:1px;
-  margin-right:auto;
-  min-width:0;
-}
-.trace-workbench .tr-page-title h2{
-  margin:0;
-  font-size:var(--font-size-base);
-  line-height:1.3;
-  font-weight:600;
-  letter-spacing:normal;
-  color:var(--trace-text);
-}
 .trace-workbench .tr-runbar [data-slot="native-select-wrapper"]{
   max-width:210px;
 }
@@ -1239,11 +1204,6 @@
   right:8px;
   width:14px;
   height:14px;
-}
-.trace-workbench .tr-runbar .tr-event-count{
-  margin:0;
-  white-space:nowrap;
-  color:var(--trace-muted);
 }
 .trace-workbench .tr-status{
   white-space:nowrap;
@@ -1759,11 +1719,6 @@
   color:var(--trace-quiet);
   font-size: var(--font-size-xs);
 }
-.trace-workbench .tr-source{
-  padding:5px 14px;
-  background:var(--panel);
-  border-color:var(--trace-line);
-}
 @container(max-width:660px){
   .tr-ledger-layout{
     position:relative;
@@ -1825,9 +1780,6 @@
   }
   .trajectory-view .tr-row,.trajectory-view .tr-table-head{
     grid-template-columns:28px 68px 1fr;
-  }
-  .trajectory-view .tr-source{
-    font-size:var(--font-size-xs);
   }
 }
 
@@ -1917,12 +1869,6 @@
 }
 
 @container(max-width:540px){
-  .trace-workbench .tr-page-title h2{
-    font-size:var(--font-size-title);
-  }
-  .trace-workbench .tr-event-count{
-    display:none;
-  }
   .trace-workbench .tr-overview-heading .tr-coverage{
     display:none;
   }

@@ -33,7 +33,7 @@ test("every ended Desktop Run can be reviewed without an artifact, including fai
   assert.doesNotMatch(render("completed", "different"), /Review changes/);
 });
 
-test("Chat shows a count without artifacts and suppresses review only for a verified empty Run", () => {
+test("Chat does not trail an ordinary no-change Run, but preserves real artifacts and review limits", () => {
   type RunEntry = Extract<SessionTimelineEntry, { kind: "run" }>;
   function render(netChanges?: RunEntry["netChanges"], artifactPaths?: readonly string[]) {
     const position = { runOrder: 2, runId: "run", sequence: 1, order: 0, itemKind: "fact" } as const;
@@ -44,17 +44,19 @@ test("Chat shows a count without artifacts and suppresses review only for a veri
         olderAvailable={false} showExecutionFacts={false} streamConnected={false} brandMark="mark.svg" artifactGoalId="saved" />
     </FilesContext.Provider>);
   }
-  const empty = render({ status: "complete", fileCount: 0, through: 10 }, ["unchanged.ts"]);
-  assert.match(empty, /No net file changes/);
-  assert.match(empty, /Open unchanged.ts in editor/);
-  assert.doesNotMatch(empty, /Review .*for Run 3/);
+  const noChanges = { status: "complete", fileCount: 0, through: 10 } as const;
+  assert.doesNotMatch(render(noChanges), /run-artifacts|No net changes|Review .*for Run 3/);
+  const artifact = render(noChanges, ["unchanged.ts"]);
+  assert.match(artifact, /Open unchanged.ts in editor/);
+  assert.match(artifact, /No net changes/);
+  assert.doesNotMatch(artifact, /Review .*for Run 3/);
   assert.match(render({ status: "complete", fileCount: 1, through: 10 }), /Review 1 file for Run 3/);
   assert.match(render({ status: "partial", fileCount: 2, through: 10 }), /2 files.*partial/);
   for (const html of [
     render(), render({ status: "partial", through: 10 }), render({ status: "unavailable", through: 10 }),
     render({ status: "complete", fileCount: 0, through: 9 }),
   ]) {
-    assert.doesNotMatch(html, /No net file changes|0 files/);
+    assert.doesNotMatch(html, /No net changes|0 files/);
     assert.match(html, /(?:Review|unavailable).*for Run 3/);
   }
 });

@@ -4,14 +4,13 @@ import { NativeSelect } from "./components/ui/native-select";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./components/ui/resizable";
 import { outputRetrySource, requestResult, trajectoryRunOptions } from "./trajectory-presentation";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, FileText, ListTree, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ListTree, PanelRightClose, PanelRightOpen } from "lucide-react";
 import type { ImperativePanelHandle } from "react-resizable-panels";
 import type {
   BrowserGoalSession,
   BrowserModelInputSummary,
   BrowserTrajectoryEntry,
   BrowserTrajectoryRun,
-  BrowserTrajectoryTimeline,
 } from "../../../packages/web-contracts/src/index";
 import { browserApi } from "./api";
 import { runStatusChip, type CurrentRunChipState } from "./run-status-chip";
@@ -51,7 +50,6 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
   const inFlightCatalogPage = useRef<AbortController | null>(null);
   const [loadingMoreRuns, setLoadingMoreRuns] = useState(false);
   const [moreRunsFailed, setMoreRunsFailed] = useState(false);
-  const [overview, setOverview] = useState<BrowserTrajectoryTimeline | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [category, setCategory] = useState("All events");
   const eventTarget = target !== null && "sequence" in target ? target : undefined;
@@ -129,14 +127,6 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
       inFlightCatalogPage.current = null;
     };
   }, [session.goalId, currentRun.id, refresh]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void browserApi.trajectoryTimeline(session.goalId, runId, page?.committedThroughSequence, 100, controller.signal)
-      .then(next => { if (!controller.signal.aborted) setOverview(next); })
-      .catch(() => { if (!controller.signal.aborted) setOverview(null); });
-    return () => controller.abort();
-  }, [session, runId, page?.committedThroughSequence, refresh]);
 
   useEffect(() => {
     if (!ledger.current) return;
@@ -259,7 +249,7 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
     clearPaging();
   }
   function switchRun(id: string) {
-    setInputCalls([]); setRunId(id); setInspection(null); setRange(null); setCategory("All events"); setAllCollapsed(false); setOverview(null);
+    setInputCalls([]); setRunId(id); setInspection(null); setRange(null); setCategory("All events"); setAllCollapsed(false);
     setTimelineMode("sequence"); setTimelineCompact(false); setTimelineZoom(1);
     clearPaging();
     follow.current = true; savedScroll.current = 0;
@@ -331,12 +321,13 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
   const firstEntry = entries[0];
   const lastEntry = entries.at(-1);
   const coverage = loading
-    ? "Loading committed trajectory…"
-    : `${firstEntry ? `#${firstEntry.sequence}–#${lastEntry!.sequence}` : "no events"}, ${entries.length} of ${page?.total ?? 0} matches`;
+    ? "Loading trajectory…"
+    : firstEntry && lastEntry && (canMoveEarlier || canMoveLater || category !== "All events" || range !== null)
+      ? `#${firstEntry.sequence}–#${lastEntry.sequence}` : undefined;
   const hasInspector = inspection !== null || (allCollapsed && entries.length > 0);
   const detailsToggleLabel = hideDetails ? "Expand trajectory details" : "Collapse trajectory details";
   return <div ref={root} className="trajectory-view compact-real trace-workbench" aria-label="Run trajectory" aria-busy={loading}>
-    <div className="tr-runbar"><div className="tr-page-title"><h2>Execution trajectory</h2></div><NativeSelect id="trajectory-run-select" name="runId" aria-label="Select trajectory run" value={runId} onChange={event => switchRun(event.target.value)}>
+    <div className="tr-runbar"><NativeSelect id="trajectory-run-select" name="runId" aria-label="Select trajectory run" value={runId} onChange={event => switchRun(event.target.value)}>
       {trajectoryRunOptions(runs, runId, page?.run, currentRun.id).map(option => (
         <option key={option.runId} value={option.runId} title={option.runId}>{option.label}</option>
       ))}
@@ -344,7 +335,7 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
       <Button variant="ghost" size="sm" type="button" disabled={loadingMoreRuns} onClick={() => void loadMoreRuns()}>
         {loadingMoreRuns ? "Loading more runs…" : moreRunsFailed ? "Retry more runs" : "More runs"}
       </Button>
-    )}<span className="tr-event-count">{overview?.eventCount ?? page?.committedCount ?? "—"} committed events</span></div>
+    )}</div>
     {moreRunsFailed && <p className="tr-feedback" role="alert">Could not load more runs. The runs already shown are still available.</p>}
     {(error || catalogError) && <Alert variant="destructive" className="tr-feedback rounded-none border-x-0 border-t-0">{error ?? catalogError}{page && " Displayed data has not been updated."}<Button variant="ghost" size="sm" onClick={() => setRefresh(value => value + 1)}>Retry</Button></Alert>}
     {focusedSequence !== undefined && !loading && page?.entries.length === 0
@@ -375,7 +366,8 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
         {timelineMode === "sequence" && timelineZoom > 1.001 && <button className="tr-fit" aria-label="Reset timeline zoom" onClick={() => setTimelineZoom(1)}>Fit</button>}
         {timelineMode === "sequence" && <span className="tr-zoom-level" aria-live="polite">{`${Number(timelineZoom.toFixed(1))}×`}</span>}
       </div>
-      <span className="tr-coverage" role="status">{coverage}</span>
+      {coverage !== undefined && <span className="tr-coverage" role="status">{coverage}</span>}
+      {fixedWatermark !== undefined && <span className="tr-coverage">Snapshot through #{fixedWatermark}</span>}
     </div>
     <div className={`tr-ledger-layout ${hasInspector ? "has-inspector" : ""}`}>
     <ResizablePanelGroup direction="horizontal" keyboardResizeBy={2} className="tr-ledger-panels">
@@ -443,6 +435,6 @@ export function Trajectory({ session, target, currentRun }: { session: BrowserGo
     </ResizablePanel>
     </ResizablePanelGroup>
     {inspection !== null && <div className="tr-scrim" aria-hidden="true" onClick={() => setInspection(null)}/>}
-    </div><footer className="tr-source"><FileText size={12}/><span title={`${session.goalId}/${runId}.jsonl`}>{runId.slice(0,8)}…jsonl</span><span>Snapshot committed boundary #{page?.run.committedThroughSequence ?? "—"}</span></footer>
+    </div>
   </div>;
 }
