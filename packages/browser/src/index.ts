@@ -38,6 +38,7 @@ export {
 } from "./browser-project-registry-routes";
 export { createBrowserWorkspaceRoutes, type BrowserWorkspaceContext } from "./browser-workspace";
 export {
+    ArchitectureSourceTooLarge,
     architectureContextBinding,
     createBrowserArchitectureRoutes,
     createBrowserGoalArchitectureRoutes,

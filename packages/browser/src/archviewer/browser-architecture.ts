@@ -3,7 +3,7 @@ import { lstat, opendir, readdir, readFile, realpath, stat } from "node:fs/promi
 import path from "node:path";
 import { Hono } from "hono";
 import { withVerifiedWorkspaceEntry, WorkspaceEntryError } from "../../../sandbox/src/index";
-import { GoalFileError, protectedFilePath, readGoalText, type BoundGoalFileRoot } from "../goal-file-reader";
+import { GoalFileError, protectedFilePath, readBoundedGoalText, readGoalText, type BoundGoalFileRoot } from "../goal-file-reader";
 import { resolveGoalFileScope, type GoalFileRoot } from "../browser-goal-files";
 
 import type {
@@ -55,10 +55,16 @@ import {
 const REFERENCE_CONTEXT_LINES = 3;
 const EVIDENCE_FILE_LIMIT = 5_000;
 const EVIDENCE_ENTRY_LIMIT = 30_000;
+const EVIDENCE_SOURCE_BYTES_LIMIT = 1024 * 1024;
 const EVIDENCE_BYTES_LIMIT = 24 * 1024 * 1024;
 
 class ArchitectureScanLimit extends GoalFileError {
     constructor() { super("architecture_scan_limit", 413); }
+}
+
+/** 已授权的单个源码超限；相对路径仅可在重新确认同一项目／执行根后返回。 */
+export class ArchitectureSourceTooLarge extends GoalFileError {
+    constructor(readonly relativePath: string) { super("architecture_source_too_large", 413); }
 }
 
 /**
@@ -840,6 +846,10 @@ export function createBrowserGoalArchitectureRoutes(
             }
             return context.json(graph satisfies BrowserArchitectureGraph);
         } catch (error) {
+            if (error instanceof ArchitectureSourceTooLarge) {
+                const failure = await architectureSourceLimitBody(options, context.req.param("goalId"), source, error);
+                return failure ? context.json(failure, 413) : context.json({ error: "architecture_unavailable" }, 503);
+            }
             if (error instanceof GoalFileError) return context.json({ error: error.code }, error.status);
             return error instanceof ArchviewerConfigError
                 ? context.json({ error: "architecture_unavailable", message: error.message }, 503)
@@ -867,6 +877,10 @@ export function createBrowserGoalArchitectureRoutes(
             if (!await recheckEvidence(options, goalId, source.evidence)) return context.json({ error: "architecture_unavailable" }, 503);
             return context.json(review);
         } catch (error) {
+            if (error instanceof ArchitectureSourceTooLarge) {
+                const failure = await architectureSourceLimitBody(options, goalId, source, error);
+                return failure ? context.json(failure, 413) : context.json({ error: "architecture_unavailable" }, 503);
+            }
             if (error instanceof GoalFileError) return context.json({ error: error.code }, error.status);
             return context.json({ error: "architecture_unavailable" }, 503);
         }
@@ -913,12 +927,24 @@ export function createBrowserGoalArchitectureRoutes(
                 );
             }
             return context.json(result.preview satisfies BrowserArchitectureReferencePreview);
-        } catch {
+        } catch (error) {
+            if (error instanceof ArchitectureSourceTooLarge) {
+                const failure = await architectureSourceLimitBody(options, context.req.param("goalId"), source, error);
+                return failure ? context.json(failure, 413) : context.json({ error: "reference_unavailable" }, 503);
+            }
+            if (error instanceof ArchitectureScanLimit) return context.json({ error: error.code }, 413);
             return context.json({ error: "reference_unavailable" }, 503);
         }
     });
 
     return routes;
+}
+
+async function architectureSourceLimitBody(options: GoalArchitectureRouteOptions, goalId: string,
+    source: Extract<GoalExecutionSource, { ok: true }>, error: ArchitectureSourceTooLarge) {
+    return source.evidence && await recheckEvidence(options, goalId, source.evidence).catch(() => false)
+        ? { error: error.code, path: error.relativePath }
+        : undefined;
 }
 
 /** 采集状态的键：同一组件的状态按 Goal 分开保存。 */
@@ -1445,10 +1471,23 @@ async function buildWorkspaceSourceIndex(workspaceRoot: string, evidence?: Archi
         const absolutePath = absolutePathByFile.get(file);
         if (absolutePath === undefined) throw new Error("Source is outside the architecture index");
         if (evidence === undefined) return readFile(absolutePath, "utf8");
-        evidence.signal?.throwIfAborted();
-        const text = await readGoalText(evidence.root, file);
-        if ((bytes += Buffer.byteLength(text)) > EVIDENCE_BYTES_LIMIT) throw new ArchitectureScanLimit();
-        return text;
+        try {
+            const remaining = EVIDENCE_BYTES_LIMIT - bytes;
+            const result = await readBoundedGoalText(evidence.root, file, size => {
+                // 从已验证的节点预留读取额度，不先读入超出总预算的源码。
+                if (size > EVIDENCE_SOURCE_BYTES_LIMIT) throw new ArchitectureSourceTooLarge(file);
+                if (size > remaining) throw new ArchitectureScanLimit();
+                return Math.min(EVIDENCE_SOURCE_BYTES_LIMIT, remaining);
+            }, evidence.signal);
+            bytes += result.byteLength;
+            return result.text;
+        } catch (error) {
+            // 初始节点大小曾符合预算，读取期间增长不能被当作稳定的大小诊断。
+            if (error instanceof GoalFileError && error.code === "file_too_large") {
+                throw new GoalFileError("architecture_scan_changed", 409);
+            }
+            throw error;
+        }
     };
     const stamp = async (file: string) => {
         const format = (info: { size: bigint | number; mtimeMs: bigint | number; ctimeMs: bigint | number }) =>

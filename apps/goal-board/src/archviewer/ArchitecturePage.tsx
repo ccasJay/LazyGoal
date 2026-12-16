@@ -28,7 +28,7 @@ type LoadState =
       /** 显示的原位置：优先取 sidecar 报告的目录，退回到 Goal 记录的执行位置。 */
       readonly path?: string;
     }
-  | { readonly kind: "error"; readonly detail?: string }
+  | { readonly kind: "error"; readonly detail?: string; readonly rescan?: true }
   | {
       readonly kind: "ready";
       /** 图对应的 Goal；与当前 Goal 不同时按加载中展示，避免显示上一个 Goal 的图。 */
@@ -40,6 +40,7 @@ type LoadState =
       readonly refreshing: boolean;
       readonly refreshFailed: boolean;
       readonly refreshDetail?: string;
+      readonly refreshRescan?: true;
     };
 
 /** Goal 架构视图所需的目标与返回入口。 */
@@ -119,7 +120,7 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
     }
     const controller = new AbortController();
     setLoadState(currentLoad => currentLoad.kind === "ready" && currentLoad.goalId === goalId
-      ? { ...currentLoad, refreshing: true, refreshFailed: false, refreshDetail: undefined }
+      ? { ...currentLoad, refreshing: true, refreshFailed: false, refreshDetail: undefined, refreshRescan: undefined }
       : { kind: "loading" });
     api.readGraph(controller.signal).then(
       (graph) => {
@@ -176,7 +177,7 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
         <div className="ui-empty architecture-status" role="alert">
           <p>Architecture data is unavailable.</p>
           {view.detail !== undefined && <p>{view.detail}</p>}
-          <Button variant="outline" size="sm" type="button" onClick={reload}>Retry</Button>
+          <Button variant="outline" size="sm" type="button" onClick={reload}>{view.rescan ? "Re-scan" : "Retry"}</Button>
         </div>
       )}
       {view.kind === "ready" && (
@@ -206,7 +207,7 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
                   <span className="architecture-refresh-detail">{view.refreshDetail}</span>
                 )}
               </span>
-              <Button variant="outline" size="sm" type="button" onClick={reload}>Retry</Button>
+              <Button variant="outline" size="sm" type="button" onClick={reload}>{view.refreshRescan ? "Re-scan" : "Retry"}</Button>
             </div>
           )}
           {proposal !== undefined && <section className="architecture-proposal-panel" aria-label="Architecture proposal comparison">
@@ -318,6 +319,6 @@ function describeFailure(
   const view = selectGoalArchitectureFailureView(error, location);
   if (view.kind === "unavailable") return view;
   return current.kind === "ready"
-    ? { ...current, refreshing: false, refreshFailed: true, refreshDetail: view.detail }
+    ? { ...current, refreshing: false, refreshFailed: true, refreshDetail: view.detail, refreshRescan: view.rescan }
     : view;
 }
