@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import { createBrowserGoalArchitectureRoutes, createBrowserGoalFiles, type GoalFileRoot } from "../../../packages/browser/src/index";
 import { createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../../packages/runtime/src/index";
 import { currentProtocols } from "../../../packages/runtime/test/current-fixtures";
+import { browserArchitectureGraphBinding, browserArchitectureReferencePreviewBinding } from "../../../packages/web-contracts/src/index";
 import { createArchitectureAccess } from "../src/architecture-access";
 
 const MiB = 1024 * 1024;
@@ -18,6 +19,13 @@ const statement = 'import { value } from "./value";\nexport const result = value
 
 function paddedSource(size: number, prefix = statement): string {
     return prefix + "/*" + " ".repeat(size - Buffer.byteLength(prefix) - 4) + "*/";
+}
+
+async function readGraph(response: Response) {
+    assert.equal(response.status, 200);
+    const decoded = browserArchitectureGraphBinding.read(await response.json(), "reject");
+    if (!decoded.ok) assert.fail(JSON.stringify(decoded.issues));
+    return decoded.data;
 }
 
 async function fixture(t: TestContext) {
@@ -49,16 +57,16 @@ test("a 1 MiB source is analyzed and can cite its import; the editor limit and s
     await writeFile(join(root, dependency), "export const value = 1;\n");
     await writeFile(join(root, main), paddedSource(MiB));
     const api = routes();
-    const response = await api.request(graphPath);
-    assert.equal(response.status, 200);
-    const graph = await response.json();
+    const graph = await readGraph(await api.request(graphPath));
     assert.ok(graph.contextRevision);
-    assert.ok(graph.files.some(({ path }: { path: string }) => path === main));
+    assert.ok(graph.files.some(({ path }) => path === main));
     assert.deepEqual(graph.dependencies, [{ from: main, to: dependency }]);
     const referenceUrl = graphPath + "/reference?" + new URLSearchParams({ from: main, to: dependency });
     const reference = await api.request(referenceUrl);
     assert.equal(reference.status, 200);
-    assert.equal((await reference.json()).lines[0], 'import { value } from "./value";');
+    const previewBody = browserArchitectureReferencePreviewBinding.read(await reference.json(), "reject");
+    if (!previewBody.ok) assert.fail(JSON.stringify(previewBody.issues));
+    assert.equal(previewBody.data.lines[0], 'import { value } from "./value";');
 
     const file = `/goals/${goalId}/files/text?path=${encodeURIComponent(main)}`;
     const editor = createBrowserGoalFiles(boundRoot).routes;
@@ -97,9 +105,8 @@ test("exactly 24 MiB is accepted; one more byte produces only the aggregate erro
     assert.equal(Buffer.byteLength(source), MiB);
     await Promise.all(Array.from({ length: 24 }, (_, i) => writeFile(join(root, "src", `component-${i}.ts`), source)));
     const api = routes();
-    const atLimit = await api.request(graphPath);
-    assert.equal(atLimit.status, 200);
-    assert.equal((await atLimit.json()).files.length, 24);
+    const atLimit = await readGraph(await api.request(graphPath));
+    assert.equal(atLimit.files.length, 24);
     await writeFile(join(root, "src", "z-extra.ts"), " ");
     const overLimit = await api.request(graphPath);
     assert.equal(overLimit.status, 413);
