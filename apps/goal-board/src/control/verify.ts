@@ -36,6 +36,8 @@ export async function verifyControlIntent(intent: BrowserControlIntentCommand, a
       return verifyPermissionProfile(intent.profile, intent.expectedRevision);
     case "exemption_revoke":
       return verifyExemptionRevoked(intent.goalId, intent.runId, intent.exemptionId);
+    case "architecture_proposal_dismiss":
+      return "unknown";
     case "goal_archive":
       return verifyGoalArchive(intent.goalId, intent.archived, archiveProjectId);
     case "goal_delete":

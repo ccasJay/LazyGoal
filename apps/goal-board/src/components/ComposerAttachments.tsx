@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState } from "react";
-import { FileCode, FileText, FolderTree, Plus, TextSelect, X } from "lucide-react";
+import { FileCode, FileText, FolderTree, Network, Plus, TextSelect, X } from "lucide-react";
 import { type DraftAttachment, type useTextAttachments } from "../text-attachments";
 import { ReadOnlySnippet } from "./ReadOnlySnippet";
 import { Button } from "./ui/button";
@@ -46,7 +46,9 @@ export function AttachmentButton({ controls }: { controls: Controls }) {
   </>;
 }
 
-function displayName({ input }: DraftAttachment) {
+function displayName({ input, label }: DraftAttachment) {
+  if (input.kind === "architecture") return input.propose ? "Proposal only: " + (label ?? "Architecture") : label ?? "Architecture";
+  if (input.kind === "architecture-implementation") return "Confirm implementation: " + (label ?? "Architecture");
   if (input.kind === "workspace-file") return input.path.split("/").pop();
   if (input.kind === "selection") return input.name + ":" + (input.startLine === input.endLine
     ? input.startLine : input.startLine + "–" + input.endLine);
@@ -60,9 +62,11 @@ export function AttachmentChips({ controls, blocked, locked }: { controls: Contr
       <div className="attachment-list" aria-label="Message attachments" role="group">
         {items.map((item, index) => {
           const { input, preview } = item;
-          const path = input.kind === "upload" ? input.name : input.path;
-          const Icon = input.kind === "selection" ? TextSelect : input.kind === "workspace-file" ? FileCode : FileText;
           const name = displayName(item);
+          const architecture = input.kind === "architecture" || input.kind === "architecture-implementation";
+          const path = architecture ? name : input.kind === "upload" ? input.name : input.path;
+          const Icon = architecture ? Network : input.kind === "selection" ? TextSelect
+            : input.kind === "workspace-file" ? FileCode : FileText;
           return <div key={index} className="attachment-chip">
             <Dialog>
               <DialogTrigger asChild>

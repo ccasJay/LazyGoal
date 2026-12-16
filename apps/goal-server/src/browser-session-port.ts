@@ -3,6 +3,8 @@ import { resolveOpenAICompatibleReasoningEfforts } from "../../../packages/llm-a
 import { canonicalJson, type JsonValue } from "../../../packages/contracts/src/index";
 import {
     queryGoalMessages,
+    hasArchitectureProposalAuthorization,
+    isArchitectureProposalActive,
     readGoalMessageBody,
     computeSessionInputDigest,
     findSessionInputRecord,
@@ -21,6 +23,7 @@ import type { Trigger } from "../../../packages/runtime/src/trigger";
 import type { ProjectGoalEvent, ProjectGoalSubscription, ProjectInstance } from "./project-instance";
 import {
     projectSessionInputReceipt,
+    readPublishedArchitectureProposal,
     readBrowserControlSnapshot,
     LiveEventQueue,
     type BrowserGoalLiveFeed,
@@ -487,7 +490,9 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                 return { ok: false, error: "INPUT_CONFLICT" };
             }
             if (continuationState(goal).reason === "queue_pending") return { ok: false, error: "QUEUE_PAUSED" };
-            if (!continuationState(goal).available) return { ok: false, error: "SPEC_UNAVAILABLE" };
+            if (!continuationState(goal).available || isArchitectureProposalActive(goal.state.run)) {
+                return { ok: false, error: "SPEC_UNAVAILABLE" };
+            }
             if (dependencies.assertSpecWritingAvailable === undefined) {
                 return { ok: false, error: "SPEC_CHECKER_UNAVAILABLE" };
             }
@@ -554,9 +559,24 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             }
             const replyTo = latestTerminalResponse(goalId, input.runId);
             if (replyTo === undefined) return { ok: false, error: "CONTINUATION_UNAVAILABLE" };
+            const proposalMode = isArchitectureProposalActive(goal.state.run);
+            const implementation = input.textAttachments?.some(attachment => attachment.kind === "architecture-implementation") ?? false;
+            const proposal = !implementation && (proposalMode
+                || (input.textAttachments?.some(attachment => attachment.kind === "architecture" && attachment.propose === true) ?? false));
+            if (proposal && (!hasArchitectureProposalAuthorization(goal)
+                || !["read_architecture", "propose_architecture"].every(id => root.toolRegistry.get(id)?.definition.isReadOnly))) {
+                return { ok: false, error: "ATTACHMENT_UNAVAILABLE" };
+            }
+            if ((implementation && !proposalMode)
+                || (proposal && (input.skillSelection !== undefined || input.textAttachments?.some(attachment => attachment.kind !== "architecture")))) {
+                return { ok: false, error: "ATTACHMENT_INVALID" };
+            }
             const attachmentDigest = textAttachmentsDigest(input.textAttachments);
-            const attachments = await resolveTextAttachments(input.textAttachments, attachmentDigest === undefined ? undefined : {
-                goalId, resolveRoot: project.createReadApiDependencies().goalFileRoot,
+            const attachmentScope = attachmentDigest === undefined ? undefined : project.createReadApiDependencies();
+            const attachments = await resolveTextAttachments(input.textAttachments, attachmentScope === undefined ? undefined : {
+                goalId, resolveRoot: attachmentScope.goalFileRoot, projectDataDirectory: attachmentScope.workspaceDataDirectory,
+                readProposal: (runId, sequence) => readPublishedArchitectureProposal(
+                    attachmentScope.workspaceGoalStore, attachmentScope.workspaceTrajectoryStore, goalId, runId, sequence),
             });
             if (!attachments.ok) return attachments;
             const trigger: Trigger = {
@@ -571,6 +591,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                     action: "continue",
                     runId: input.runId,
                     content: input.content,
+                    ...(proposal ? { purpose: "architecture-proposal" as const } : {}),
                     ...(attachments.attachments === undefined ? {} : { textAttachments: attachments.attachments }),
                     ...(attachmentDigest === undefined ? {} : { textAttachmentsDigest: attachmentDigest }),
                     ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
@@ -587,6 +608,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             }
             if (result.kind === "rejected") {
                 if (result.code === "QUEUE_PAUSED") return { ok: false, error: "QUEUE_PAUSED" };
+                if (result.code === "ATTACHMENT_STALE" || result.code === "ATTACHMENT_UNAVAILABLE") return { ok: false, error: result.code };
                 return { ok: false, error: result.code === "INVALID_GOAL_INPUT" ? "INVALID_INPUT" : "CONTINUATION_UNAVAILABLE" };
             }
             const saved = triggers.read(input.inputId);
@@ -676,7 +698,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
         }
         if (stored === undefined || stored.type !== "instruction" || stored.payload.action !== "continue"
             || !("goalId" in stored) || stored.goalId !== goalId
-            || stored.payload.purpose !== undefined || stored.payload.runId !== input.runId || stored.payload.content !== input.content
+            || stored.payload.purpose === "spec" || stored.payload.runId !== input.runId || stored.payload.content !== input.content
             || stored.payload.reasoningEffort !== input.reasoningEffort
             || stored.payload.textAttachmentsDigest !== textAttachmentsDigest(input.textAttachments)
             || (stored.payload.skillSelection === null) !== (input.skillSelection === null)
@@ -684,6 +706,10 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             return undefined;
         }
         const appliedRunId = triggers.continuationForTrigger(stored.id)?.appliedRunId;
+        if (!appliedRunId && triggers.routeStatus(stored.id) === "routed"
+            && input.textAttachments?.some(attachment => attachment.kind === "architecture-implementation")) {
+            return { ok: false, error: "ATTACHMENT_STALE" };
+        }
         return {
             ok: true,
             existing: true,

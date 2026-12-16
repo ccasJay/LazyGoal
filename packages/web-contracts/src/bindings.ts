@@ -81,3 +81,5 @@ export { browserGoalFunctionSourceBinding } from "./generated/goal-function-sour
 export { browserRunChangesBinding } from "./generated/run-changes-binding";
 export { browserRunChangeFileBinding } from "./generated/run-change-file-binding";
 export { browserGoalVerificationBinding } from "./generated/goal-verification-binding";
+
+export { browserArchitectureProposalReviewBinding } from "./generated/architecture-proposal-review-binding";

@@ -41,7 +41,7 @@ export const PACKAGE_DEPENDENCY_RULE: "package_dependency_not_allowed";
  * @param workspaceRoot - 工作区绝对路径。
  * @returns 规则加载结果；缺失与格式错误都不产生违规标记。
  */
-export function readArchitectureRules(workspaceRoot: string): Promise<ArchitectureRulesReadResult>;
+export function readArchitectureRules(workspaceRoot: string, readConfig?: (path: string) => Promise<string | undefined>): Promise<ArchitectureRulesReadResult>;
 
 /**
  * 判定应用是否可以依赖指定包。

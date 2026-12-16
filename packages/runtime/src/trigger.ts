@@ -26,6 +26,24 @@ export interface GoalTextAttachment {
     /** @minLength 1
      * @maxLength 32768 */
     readonly text: string;
+    /** 宿主校验且固化的图引用，不发送给模型；打开时仍要重新核实版本。
+     * @minLength 1
+     * @maxLength 2048 */
+    readonly architectureReference?: string;
+    /** 只由已认证桌面宿主在核验所选提案之后标记。不得来自附件内容。 */
+    readonly architectureImplementation?: ArchitectureImplementationRef;
+}
+
+/** 已确认的同 Goal 提案事实身份与获批证据版本；只接受宿主校验产生的记录。 */
+export interface ArchitectureImplementationRef {
+    /** @pattern ^[A-Za-z0-9_-]{1,256}$ */
+    readonly runId: string;
+    /** @asType integer
+     * @minimum 1
+     * @maximum 9007199254740991 */
+    readonly sequence: number;
+    /** @pattern ^[0-9a-f]{64}$ */
+    readonly revision: string;
 }
 
 /** 校验 IPC 与持久化边界的文本快照，内容总量按 UTF-8 原始字节计。 */
@@ -33,7 +51,14 @@ export function isGoalTextAttachments(value: unknown): value is readonly GoalTex
     if (!Array.isArray(value) || value.length < 1 || value.length > 4) return false;
     let bytes = 0;
     for (const item of value) {
-        if (!item || typeof item !== "object" || Object.keys(item).length !== 2
+        if (!item || typeof item !== "object"
+            || Object.keys(item).some(key => key !== "name" && key !== "text" && key !== "architectureReference"
+                && key !== "architectureImplementation")
+            || (item.architectureImplementation !== undefined
+                && (!validArchitectureImplementation(item.architectureImplementation) || item.architectureReference !== undefined))
+            || (item.architectureReference !== undefined && (typeof item.architectureReference !== "string"
+                || !item.architectureReference.length || item.architectureReference.length > 2048
+                || /[\p{Cc}]/u.test(item.architectureReference)))
             || typeof item.name !== "string" || !item.name.trim() || item.name.length > 4096
             || /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(item.name)
             || typeof item.text !== "string" || !item.text.length
@@ -42,6 +67,14 @@ export function isGoalTextAttachments(value: unknown): value is readonly GoalTex
         if (bytes > 32 * 1024) return false;
     }
     return true;
+}
+
+function validArchitectureImplementation(value: unknown): value is ArchitectureImplementationRef {
+    if (!value || typeof value !== "object" || Object.keys(value).length !== 3) return false;
+    const { runId, sequence, revision } = value as Partial<ArchitectureImplementationRef>;
+    return typeof runId === "string" && /^[A-Za-z0-9_-]{1,256}$/u.test(runId)
+        && typeof sequence === "number" && Number.isSafeInteger(sequence) && sequence > 0
+        && typeof revision === "string" && /^[0-9a-f]{64}$/u.test(revision);
 }
 
 /**
@@ -325,7 +358,7 @@ export type Trigger =
             readonly content: string;
             readonly reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
             /** 提供时下一 Run 以 Spec Writing 目的开始。 */
-            readonly purpose?: "spec" | undefined;
+            readonly purpose?: "spec" | "architecture-proposal" | undefined;
         };
         readonly sentAt: string;
         readonly goalId: string;

@@ -1,3 +1,4 @@
+import type { TrajectoryEvent } from "./trajectory";
 import type {
     Goal,
     ToolCallAction,
@@ -134,7 +135,7 @@ export function resolveAuthorizedToolDefinitions(
         if (goalToolIds !== undefined && !goalToolIds.includes(toolId)) continue;
         const registration = registry.get(toolId);
 
-        if (registration !== undefined) {
+        if (registration !== undefined && isRunToolAllowed(goal.state.run.purpose, registration.definition)) {
             definitions.push(Object.freeze({
                 id: registration.definition.id,
                 description: registration.definition.description,
@@ -148,4 +149,55 @@ export function resolveAuthorizedToolDefinitions(
     }
 
     return definitions;
+}
+
+/**
+ * 专用 Run 的授权交集。架构提案只看扫描结果，连通常视为只读的 Shell/Git/网络也不发布。
+ * @example
+ * const allowed = isRunToolAllowed(goal.state.run.purpose, tool.definition);
+ */
+export function isRunToolAllowed(
+    purpose: Goal["state"]["run"]["purpose"], definition: Pick<AnyBoundToolDefinition, "id" | "isReadOnly">,
+): boolean {
+    if (purpose === "architecture-proposal") {
+        return definition.isReadOnly && (definition.id === "read_architecture" || definition.id === "propose_architecture");
+    }
+    if (definition.id === "propose_architecture") return false;
+    return purpose !== "spec" || definition.isReadOnly;
+}
+
+/** 冻结的老 Goal 不具备新工具，不因此扩大其授权。 */
+export function hasArchitectureProposalAuthorization(goal: Goal): boolean {
+    const authorized = goal.definition.triggerContext?.authorization.toolIds;
+    return ["read_architecture", "propose_architecture"].every(id => goal.definition.profile.toolIds.includes(id)
+        && (authorized === undefined || authorized.includes(id)));
+}
+
+/** 只有已经显式放弃的终态提案允许下一条普通聊天离开该用途。 */
+export function isArchitectureProposalActive(run: Goal["state"]["run"]): boolean {
+    return run.purpose === "architecture-proposal" && run.architectureProposalDismissed !== true;
+}
+
+/**
+ * 查找首个真实可写工具的持久尝试；不宣称效果成功。程序父、只读操作和未提交的第一步不算首写。
+ * @example
+ * const mayHaveWritten = hasCommittedWritableToolAttempt(committed, registry);
+ */
+export function hasCommittedWritableToolAttempt(
+    committed: readonly Pick<TrajectoryEvent, "payload">[],
+    registry: { get(id: string): Pick<ToolRegistration, "kind"> & { definition: Pick<AnyBoundToolDefinition, "isReadOnly"> } | undefined },
+): boolean {
+    const writable = new Set<string>();
+    for (const { payload } of committed) {
+        if (payload.type === "action_staged") {
+            const { actionId, toolId } = payload.action;
+            const registration = registry.get(toolId);
+            if (registration !== undefined && registration.kind !== "program" && registration.definition.isReadOnly === false) {
+                writable.add(actionId);
+            }
+        } else if (payload.type === "tool_attempt_started" && writable.has(payload.actionId)) {
+            return true;
+        }
+    }
+    return false;
 }

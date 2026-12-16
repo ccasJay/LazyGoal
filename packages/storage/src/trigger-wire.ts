@@ -40,9 +40,11 @@ export function readTrigger(input: unknown, boundary: "record" | "submission" = 
         if (textAttachments !== undefined && (textAttachmentsDigest === undefined || !isGoalTextAttachments(textAttachments))) {
             return undefined;
         }
-        if (textAttachmentsDigest !== undefined && (purpose !== undefined || (boundary === "submission" && textAttachments === undefined))) {
+        if (textAttachmentsDigest !== undefined && (purpose === "spec" || (boundary === "submission" && textAttachments === undefined))) {
             return undefined;
         }
+        if (textAttachments?.some(attachment => attachment.architectureImplementation !== undefined)
+            && (purpose !== undefined || textAttachments.length !== 1)) return undefined;
     }
     return trigger;
 }

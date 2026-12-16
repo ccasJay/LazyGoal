@@ -4,6 +4,7 @@ import { canonicalJson } from "../../../../packages/contracts/src/index";
 import type { ProjectPermissionProfile } from "../../../../packages/permission/src/index";
 import type { Goal, GoalModelSelection, GoalTriggerContext } from "../../../../packages/runtime/src/domain";
 import { isRunEnded, resolveWaitingFor } from "../../../../packages/runtime/src/domain";
+import { isArchitectureProposalActive } from "../../../../packages/runtime/src/tool";
 import type { ContinuationQueueBinding } from "../../../../packages/runtime/src/goal-coordinator";
 import { computeSessionInputDigest, findSessionInputRecord, goalMessageSourceKey, type SessionInputAdmission } from "../../../../packages/runtime/src/index";
 import type { Trigger } from "../../../../packages/runtime/src/trigger";
@@ -302,6 +303,7 @@ export class WorkerScheduler {
         /**
          * 在同一 Goal 内只提交下一 Run 的续接命令；Scheduler 负责排查与重新派发。
          */
+        readonly verifyArchitectureApproval?: (goalId: string, attachment: NonNullable<ContinuationTrigger["payload"]["textAttachments"]>[number]) => Promise<boolean>;
         readonly commitContinuation: (request: {
             readonly goalId: string;
             readonly runId: string;
@@ -632,6 +634,9 @@ export class WorkerScheduler {
                 return existing.kind === input.kind && existing.digest === computeSessionInputDigest(input)
                     ? { ok: true, existing: true } : { ok: false, error: "INPUT_CONFLICT" };
             }
+            if (isArchitectureProposalActive(goal.state.run)) {
+                return { ok: false, error: "RUN_CONTROL_UNAVAILABLE" };
+            }
             const record = this.options.triggers.queueRecord(goalId);
             const slot = this.cancellationWorker(record);
             if (slot !== undefined) return slot.process.submitQueueInput(goalId, input);
@@ -920,6 +925,14 @@ export class WorkerScheduler {
                 throw new Error("Continuation target is not settled yet");
             }
             this.assertTerminalReply(trigger);
+            const approval = trigger.payload.textAttachments?.[0];
+            if (approval?.architectureImplementation !== undefined
+                && (!isArchitectureProposalActive(goal.state.run) || !await this.options.verifyArchitectureApproval?.(goalId, approval))) {
+                return this.rejectContinuation(trigger, "ATTACHMENT_STALE", "Refresh and review the architecture proposal before implementation.");
+            }
+            if (isArchitectureProposalActive(goal.state.run) && trigger.payload.purpose === "spec") {
+                return this.rejectContinuation(trigger, "INVALID_GOAL_INPUT", "A proposal Run must be left explicitly");
+            }
 
             const reservation = this.options.triggers.reserveContinuation(goalId, trigger.payload.runId, trigger.id);
             if (reservation === "existing") {
@@ -939,7 +952,7 @@ export class WorkerScheduler {
             });
             if (!committed.ok) {
                 if (committed.code === "INVALID_GOAL_INPUT" || committed.code === "GOAL_NOT_COMPLETED"
-                    || committed.code === "RUN_NOT_FOUND" || committed.code === "QUEUE_PAUSED") {
+                    || committed.code === "RUN_NOT_FOUND" || committed.code === "QUEUE_PAUSED" || committed.code === "ATTACHMENT_STALE") {
                     return this.rejectContinuation(trigger, committed.code, committed.message);
                 }
                 throw new Error(committed.message);
@@ -958,7 +971,9 @@ export class WorkerScheduler {
     }
 
     private rejectContinuation(trigger: ContinuationTrigger, code: string, message: string): WorkerContinuationResult {
-        if (this.options.triggers.routeStatus(trigger.id) === "unrouted") this.options.triggers.markRouted(trigger.id);
+        if (this.options.triggers.routeStatus(trigger.id) === "unrouted") {
+            this.options.triggers.markRouted(trigger.id, { goalId: trigger.goalId, runId: trigger.payload.runId });
+        }
         return { kind: "rejected", goalId: trigger.goalId, code, message };
     }
 
@@ -1340,7 +1355,7 @@ export class WorkerScheduler {
                     }
                     return;
                 }
-                if (!isRunEnded(run.status)) return;
+                if (!isRunEnded(run.status) || isArchitectureProposalActive(run)) return;
                 const queue = goal.state.messageQueue;
                 const head = queue?.items[0];
                 if (queue === undefined || head === undefined || queue.pause !== undefined) return;

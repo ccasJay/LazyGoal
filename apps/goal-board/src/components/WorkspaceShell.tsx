@@ -41,6 +41,8 @@ import { EMPTY_MAIN, activateMainTab, activeMainTab, closeMainTab, openMainDocum
 import { GoalSession } from "./GoalSession";
 import { DEFAULT_GOAL_INFORMATION } from "../goal-information-layout";
 import { ArchitecturePage } from "../archviewer";
+import type { ArchitectureProposalSelection } from "../archviewer/goal-architecture";
+import { decodeArchitectureCitation, type ArchitectureCitation } from "../../../../packages/web-contracts/src/index";
 import { ProjectOverview } from "./ProjectOverview";
 import { GoalSearch } from "./GoalSearch";
 import { SessionStatus } from "./SessionToolbar";
@@ -759,6 +761,21 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
   }
 
   const followUp = useFollowUpDraft(followUpDrafts, selectedProjectId ?? "", session?.goalId ?? null);
+  const [architectureJump, setArchitectureJump] = useState<
+    | { readonly key: string; readonly citation: ArchitectureCitation; readonly proposal?: never }
+    | { readonly key: string; readonly proposal: ArchitectureProposalSelection; readonly citation?: never }>();
+  function openArchitectureProposal(runId: string, sequence: number) {
+    if (filesScopeKey === null) return;
+    setArchitectureJump({ key: filesScopeKey, proposal: { runId, sequence } });
+    openTool("architecture");
+  }
+  function openArchitectureReference(reference: string) {
+    if (filesScopeKey === null) return;
+    const citation = decodeArchitectureCitation(reference);
+    if (!citation) return;
+    setArchitectureJump({ key: filesScopeKey, citation });
+    openTool("architecture");
+  }
   const recovery = app.runControlContextValue.draftStartRecovery;
   const attachmentDraft = useTextAttachments(
     app.draftSessionOpen ? "draft" : filesScopeKey, filesScope,
@@ -911,7 +928,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                       <GoalSession activeGoal={app.activeGoal} goals={app.goals} workspaceRoot={workspaceRoot}
                         draftText={app.draftText} onDraftTextChange={app.setDraftText}
                         draftSkill={app.draftSkill} onDraftSkillChange={app.setDraftSkill}
-                        onSelectGoal={selectGoal} onViewArchitecture={() => openTool("architecture")} onChangeArchive={app.onChangeArchive}
+                        onSelectGoal={selectGoal} onViewArchitecture={() => openTool("architecture")} onOpenArchitectureReference={openArchitectureReference} onOpenArchitectureProposal={openArchitectureProposal} onChangeArchive={app.onChangeArchive}
                         renderPermissionControl={app.renderPermissionControl} onRevokeExemption={app.revokeExemption}
                         onDeleteGoal={goal => app.onDeleteGoal(goal, () => {
                           followUpDrafts.discard(selectedProjectId ?? "", goal.goalId);
@@ -996,6 +1013,23 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                                 transientViewport={focused !== null || pose !== undefined
                                   || pendingViewports.some(item => item.scope === focusScope && graphPane.current?.contains(item.element))}
                                 onViewConversation={() => activateDock("chat")}
+                                citation={architectureJump?.key === filesScopeKey ? architectureJump?.citation : undefined}
+                                canPropose={session?.architectureProposalAvailable === true}
+                                proposal={architectureJump?.key === filesScopeKey ? architectureJump.proposal : undefined}
+                                onCloseProposal={() => setArchitectureJump(undefined)}
+                                onDraftImplementation={session?.proposalOnly === true && attachmentDraft.editable && !attachmentDraft.loading
+                                  && attachmentDraft.items.length === 0 ? (selection, review) => {
+                                    attachmentDraft.attachArchitectureImplementation(selection.runId, selection.sequence, review.title,
+                                      review.layers.map(layer => layer.name + ": " + layer.components.join(", ")).join("\n"));
+                                  } : undefined}
+                                onOpenArchitectureReference={attachmentDraft.editable && !attachmentDraft.loading && attachmentDraft.items.length < 4
+                                  ? (reference, label, preview, propose) => {
+                                    attachmentDraft.attachArchitecture(reference, label, preview, propose);
+                                    if (propose && attachmentDraft.items.every(item => item.input.kind === "architecture")) {
+                                      followUp.selectSkill(undefined);
+                                      followUp.update(text => text.trim() ? text : "Propose a virtual architecture grouping based on the scanned dependencies. Do not edit any files.");
+                                    }
+                                  } : undefined}
                                 onOpenSource={(path, anchor, title, trigger) => openFiles({ kind: "function", path, anchor, title }, trigger)} />
                             </SessionBoundary>}
                         </section>

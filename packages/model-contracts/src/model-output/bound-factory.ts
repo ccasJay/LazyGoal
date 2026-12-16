@@ -71,7 +71,7 @@ export type BoundModelOutputRequest =
         /** 是否允许 Decide 使用工具发现控制分支。 */
         readonly allowToolDiscovery?: boolean;
         /** 当前 Run 的写作目的；Spec Run 使用受限决策与工具集合。 */
-        readonly runPurpose?: "spec";
+        readonly runPurpose?: "spec" | "architecture-proposal";
       }
     | { readonly kind: "checkpoint" };
 
@@ -283,6 +283,12 @@ function selectExecutingNonToolBranches(
             specBranches.push(branchOf("request_think", bindings.requestThink));
         }
         return specBranches;
+    }
+    if (request.runPurpose === "architecture-proposal") {
+        return [branchOf("fail", bindings.fail), branchOf("context_lookup", bindings.contextLookup),
+            ...(request.allowToolDiscovery === false ? [] : [branchOf("tool_discovery", bindings.toolDiscovery)]),
+            branchOf("ask_user", bindings.askUser),
+            ...(request.allowThink ? [branchOf("request_think", bindings.requestThink)] : [])];
     }
     const branches: ExecutingBranch[] = [
         branchOf("wait", bindings.wait),
@@ -875,6 +881,24 @@ export function createBoundSpecWritingToolDeclarations(
         ...(allowThink
             ? [createBoundSystemToolDeclaration(SystemRequestThinkSpec, bindings.systemTools.requestThink)]
             : []),
+    ];
+}
+
+/**
+ * 只读提案不发布文件写入、Goal Plan、阶段变更或 Spec 提交能力。
+ * @example
+ * const tools = createBoundArchitectureProposalToolDeclarations(allowedTools, modelOutputBindings);
+ */
+export function createBoundArchitectureProposalToolDeclarations(
+    authorizedTools: readonly AuthorizedToolBinding[], bindings: ModelOutputBindingSet, allowThink = false,
+): readonly SystemToolDeclaration<DecideOutput>[] {
+    return [
+        ...validateAndSortAuthorizedToolBindings(authorizedTools).map(tool => createBoundBusinessToolDeclaration(tool)),
+        createBoundSystemToolDeclaration(SystemFailGoalSpec, bindings.systemTools.failGoal),
+        createBoundSystemToolDeclaration(SystemContextLookupSpec, bindings.systemTools.contextLookup),
+        createBoundSystemToolDeclaration(SystemFindToolsSpec, bindings.systemTools.findTools),
+        createBoundSystemToolDeclaration(SystemAskUserSpec, bindings.systemTools.askUser),
+        ...(allowThink ? [createBoundSystemToolDeclaration(SystemRequestThinkSpec, bindings.systemTools.requestThink)] : []),
     ];
 }
 

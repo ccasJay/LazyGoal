@@ -5,6 +5,7 @@ import { join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import {
     createBrowserArchitectureRoutes,
+    readPublishedArchitectureProposal,
     createBrowserGoalArchitectureRoutes,
     createBrowserGoalFiles,
     createBrowserGoalVerificationRoutes,
@@ -134,6 +135,9 @@ export function createDesktopProjectReadRoutes(
         {
             prefix: "/api",
             routes: createBrowserGoalArchitectureRoutes(dependencies.workspaceGoalStore, {
+                goalFileRoot: dependencies.goalFileRoot,
+                readProposal: (goalId, runId, sequence) => readPublishedArchitectureProposal(
+                    dependencies.workspaceGoalStore, dependencies.workspaceTrajectoryStore, goalId, runId, sequence),
                 workspaceDataDirectory: dependencies.workspaceDataDirectory,
                 refreshMetrics: refreshGoalMetrics,
                 functionAnchors: files.functionAnchors,

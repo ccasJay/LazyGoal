@@ -41,7 +41,7 @@ export type SessionTimelineEntry =
       readonly artifactPaths?: readonly string[];
       readonly netChanges?: BrowserActivityPage["runs"][number]["netChanges"] & { readonly through: number };
     }
-  | { readonly kind: "message"; readonly itemId: string; readonly presentationKey: string; readonly runId: string; readonly role: "user" | "assistant"; readonly purpose?: "process" | "answer" | "notice"; readonly sourceKey?: string; readonly stageId?: string; readonly content: string; readonly truncated?: boolean; readonly position: BrowserActivityPosition }
+  | { readonly kind: "message"; readonly architectureReferences?: ActivityMessageItem["architectureReferences"]; readonly architectureProposals?: ActivityMessageItem["architectureProposals"]; readonly itemId: string; readonly presentationKey: string; readonly runId: string; readonly role: "user" | "assistant"; readonly purpose?: "process" | "answer" | "notice"; readonly sourceKey?: string; readonly stageId?: string; readonly content: string; readonly truncated?: boolean; readonly position: BrowserActivityPosition }
   | { readonly kind: "activity"; readonly itemId: string; readonly runId: string; readonly group: ActivityGroup; readonly position?: BrowserActivityPosition; readonly liveOrder?: number }
   | {
       readonly kind: "lookup";
@@ -232,6 +232,8 @@ function projectMessageEntry(item: ActivityMessageItem): SessionTimelineEntry {
     ...(item.sourceKey === undefined ? {} : { sourceKey: item.sourceKey }),
     ...(item.stageId === undefined ? {} : { stageId: item.stageId }),
     content: item.content,
+    ...(item.architectureReferences === undefined ? {} : { architectureReferences: item.architectureReferences }),
+    ...(item.architectureProposals === undefined ? {} : { architectureProposals: item.architectureProposals }),
     ...(item.truncated ? { truncated: true } : {}),
     position: item.position,
   };

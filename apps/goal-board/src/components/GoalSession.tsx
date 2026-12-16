@@ -72,6 +72,8 @@ export function GoalSession({
   onDraftSkillChange,
   onSelectGoal,
   onViewArchitecture,
+  onOpenArchitectureReference,
+  onOpenArchitectureProposal,
   onChangeArchive,
   renderPermissionControl,
   onRevokeExemption,
@@ -102,6 +104,8 @@ export function GoalSession({
   onDraftSkillChange: React.Dispatch<React.SetStateAction<BrowserSkillSelection | null | undefined>>;
   onSelectGoal: (goalId: string) => void;
   onViewArchitecture: () => void;
+  onOpenArchitectureReference?: (reference: string) => void;
+  onOpenArchitectureProposal?: (runId: string, sequence: number) => void;
   onChangeArchive?: (goal: BrowserGoalListItem, archived: boolean) => Promise<void>;
   renderPermissionControl: (hasGoal: boolean) => ReactNode;
   onRevokeExemption: (exemption: BrowserPermissionExemptionSummary) => Promise<void>;
@@ -361,7 +365,7 @@ export function GoalSession({
   });
   const queue = useQueue({ session, control, onRefreshSession: refreshSelectedSession, onCommandError: setCommandError });
   const queueDisabled = commandBusy || !connection.allowsNewDecisions || sessionError !== null || recoveryRequired;
-  const canEnqueue = session?.execution?.state === "active" && !stopPreventsDecisions
+  const canEnqueue = session?.execution?.state === "active" && session.proposalOnly !== true && !stopPreventsDecisions
     && (session.runStatus === "running" || waitingArea.processing || questionPopover);
   const pendingSteers = session?.pendingSteers ?? [];
   const currentRun = activityPage?.runs.find((run) => run.current);
@@ -418,15 +422,15 @@ export function GoalSession({
   const focusComposerAfterDeliveryChange = useRef(false);
   const prevRunStatusRef = useRef(session?.runStatus);
   const continuationAllowedCommands = useMemo(() => [
-    "spec",
+    ...(session?.proposalOnly === true ? [] : ["spec", "supergoal"]),
     "compact",
     ...(canSwitchCurrentModel ? ["model"] : []),
-    ...(session?.supervisor === true ? [] : ["supergoal"]),
-  ], [canSwitchCurrentModel, session?.supervisor]);
+  ].filter(command => command !== "supergoal" || session?.supervisor !== true),
+  [canSwitchCurrentModel, session?.supervisor, session?.proposalOnly]);
   const blocked = waitingArea.processing && !recoveryRequired;
   const running = session?.runStatus === "running" && !recoveryRequired;
   const canChooseDelivery = canEnqueue && (running || blocked);
-  const delivery = questionPopover || (preferQueue && (running || blocked)) ? "queue"
+  const delivery = canEnqueue && (questionPopover || (preferQueue && (running || blocked))) ? "queue"
     : running ? "steer" : blocked ? "resume" : "continue";
   const selectedDelivery = desktopDelivery[delivery];
   const submitDesktopMessage = delivery === "queue" ? queue.enqueue
@@ -784,6 +788,8 @@ export function GoalSession({
                         retryingRunId={retryingRunId}
                         onRetryRun={(runId) => void onRetryFailedRun(runId)}
                         onOpenTrajectory={onOpenTrajectory}
+                        onOpenArchitectureReference={onOpenArchitectureReference}
+                        onOpenArchitectureProposal={onOpenArchitectureProposal}
                         onLoadEarlier={() => void loadEarlierActivity()}
                         onLoadNewer={() => void loadNewerActivity()}
                         olderItemCount={activityWindow.page?.gaps
@@ -1125,7 +1131,7 @@ export function GoalSession({
                     draftValue={continuationText}
                     onDraftChange={setContinuationText}
                     onDraftSent={clearSubmitted}
-                    skills={(delivery === "queue" || delivery === "continue") ? nextRunSkills : undefined}
+                    skills={session.proposalOnly !== true && (delivery === "queue" || delivery === "continue") ? nextRunSkills : undefined}
                     activeSkills={runtimeSkills.list}
                     textareaRef={continuationTextareaRef}
                     allowedCommands={continuationAvailable ? continuationAllowedCommands : []}
@@ -1133,7 +1139,20 @@ export function GoalSession({
                     onComposerModeChange={setComposerMode}
                     submitLabels={selectedDelivery.submit}
                     footerControls={<>
-                      {renderPermissionControl(true)}
+                      {session.proposalOnly === true ? <>
+                        <span className="tag">Proposal only</span>
+                        {continuationAvailable && <Button variant="ghost" size="sm" type="button" disabled={commandBusy}
+                          onClick={async () => {
+                            const receipt = await browserApi.submitControl({ kind: "architecture_proposal_dismiss",
+                              intentId: crypto.randomUUID(), goalId: session.goalId, runId: session.currentRunId }, projectId);
+                            if (receipt.status === "accepted" || receipt.status === "existing") {
+                              followUpDraft.setAttachments(followUpDraft.attachments.filter(({ input }) =>
+                                input.kind !== "architecture-implementation" && !(input.kind === "architecture" && input.propose)));
+                            }
+                            await refreshSelectedSession();
+                            if (receipt.status === "rejected") setCommandError("Could not discard this proposal.");
+                          }}>Discard proposal</Button>}
+                      </> : renderPermissionControl(true)}
                       {canChooseDelivery ? (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>

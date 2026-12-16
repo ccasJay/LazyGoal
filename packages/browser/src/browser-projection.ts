@@ -1,3 +1,5 @@
+import { hasArchitectureProposalAuthorization, isArchitectureProposalActive } from "../../runtime/src/index";
+import { publishedArchitectureProposals } from "./archviewer/architecture-proposal";
 import { Buffer } from "node:buffer";
 
 import type {
@@ -373,6 +375,8 @@ export function projectBrowserGoalSessionState(goal: Goal, activeGoalId?: string
         intent: boundedText(goal.definition.intent, MAX_TEXT_LENGTH),
         currentRunId: currentRun.id,
         runStatus: currentRun.status,
+        ...(isArchitectureProposalActive(currentRun) ? { proposalOnly: true as const } : {}),
+        ...(hasArchitectureProposalAuthorization(goal) ? { architectureProposalAvailable: true as const } : {}),
         ...(goal.state.modelSelection === undefined
             ? {}
             : { currentModelId: goal.state.modelSelection.modelId }),
@@ -509,10 +513,11 @@ export async function readBrowserGoalActivity(
             return stage?.type === "run_stage_declared" || stage?.type === "run_stage_rejected"
                 ? stage.stageId : undefined;
         };
+        const architectureProposals = publishedArchitectureProposals(committed);
         for (const message of boundedMessages) {
             const stageId = message.role === "assistant" && message.purpose === "process"
                 ? stageIdAt(message.position.afterSequence) : undefined;
-            activity.push(projectActivityMessage(message, run, stageId));
+            activity.push(projectActivityMessage(message, run, stageId, architectureProposals));
         }
         if (run.status === "failed") {
             const failed = [...committed].reverse().find(event => event.payload.type === "run_failed" || event.payload.type === "execution_error");
@@ -645,7 +650,8 @@ function projectActivityRunSnapshots(goal: Goal): ActivityRunSnapshot[] {
 function projectActivityMessage(
     message: Goal["state"]["messages"][number],
     run: ActivityRunSnapshot,
-    stageId?: string,
+    stageId: string | undefined,
+    proposals: ReturnType<typeof publishedArchitectureProposals>,
 ): BrowserActivityMessageItem {
     const noticePrefix = "ask_user:";
     const questionnaireId = message.source.kind === "runtime_notice" && message.source.noticeId.startsWith(noticePrefix)
@@ -653,6 +659,18 @@ function projectActivityMessage(
         : undefined;
     const content = questionnaireId === undefined ? message.content : message.content.replace(/^- \[[^\]\r\n]+\] /gm, "- ");
     const summary = boundedActivityMessage(content, MAX_MESSAGE_LENGTH);
+    const architectureReferences = (message.role === "user" ? [message]
+        : message.purpose === "answer" ? run.messages : []).flatMap(item =>
+        item.role === "user" ? (item.textAttachments ?? []).flatMap(attachment =>
+            attachment.architectureReference === undefined ? []
+                : [{ label: attachment.name, reference: attachment.architectureReference }]) : []).slice(0, 4);
+    const hasAnswer = run.messages.some(item => item.role === "assistant" && item.purpose === "answer");
+    const lastUser = !hasAnswer && isRunEnded(run.status) && message.role === "user"
+        && run.messages.filter(item => item.role === "user").at(-1)?.messageId === message.messageId;
+    const architectureProposals = (message.role === "assistant" && message.purpose === "answer" || lastUser)
+        ? proposals.filter(item => lastUser || item.sequence <= message.position.afterSequence).slice(-4)
+            .map(({ sequence, proposal }) => ({ sequence, title: proposal.title }))
+        : [];
     return {
         type: "message",
         itemId: `message:${message.messageId}`,
@@ -673,6 +691,8 @@ function projectActivityMessage(
             order: message.position.order,
         },
         content: summary.content,
+        ...(architectureReferences.length === 0 ? {} : { architectureReferences }),
+        ...(architectureProposals.length === 0 ? {} : { architectureProposals }),
         contentLength: content.length,
         truncated: summary.truncated,
     };

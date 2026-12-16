@@ -1,3 +1,4 @@
+import type { GoalTextAttachment } from "./trigger";
 import type { ModelContextFrameForStage, PublicTextBlock } from "./step-executor";
 import {
     applyPendingSessionInputs,
@@ -96,7 +97,7 @@ import type {
 } from "../../tool-core/src/index";
 import { TransientToolExecutionFailure } from "../../tool-core/src/index";
 import type { ToolPolicy } from "./tool";
-import { resolveAuthorizedToolDefinitions } from "./tool";
+import { hasCommittedWritableToolAttempt, isRunToolAllowed, resolveAuthorizedToolDefinitions } from "./tool";
 import {
     resolveEffectiveSandboxScope,
     type DerivedSandboxAccess,
@@ -814,6 +815,10 @@ function resolveCommittedProgramCallRevision(
     };
 }
 
+const ARCHITECTURE_PROPOSAL_DECISIONS = new Set<AgentDecision["kind"]>([
+    "tool_call", "tool_discovery", "context_lookup", "ask_user", "complete", "fail", "context_checkpoint",
+]);
+
 function prepareToolAction(
     goal: Goal,
     action: Extract<AgentDecision, { readonly kind: "tool_call" }>['action'],
@@ -874,11 +879,8 @@ function prepareToolAction(
         );
     }
 
-    if (goal.state.run.purpose === "spec" && !registration.definition.isReadOnly) {
-        throw new RunnerExecutionError(
-            "TOOL_NOT_AUTHORIZED",
-            `Tool "${action.toolId}" is not read-only and cannot run in a Spec Writing Run`,
-        );
+    if (!isRunToolAllowed(goal.state.run.purpose, registration.definition)) {
+        throw new RunnerExecutionError("TOOL_NOT_AUTHORIZED", `Tool "${action.toolId}" cannot run for this purpose`);
     }
 
     let prepared: PreparedToolResult;
@@ -1276,6 +1278,8 @@ export interface RunnerDependencies {
     /** 可选的 Run 草案发布与读取边界；省略时 Spec Run 无法提交草案。 */
     readonly runSpecStore?: RunSpecStore;
     readonly permissionProfileStore?: ProjectPermissionProfileStore;
+    /** 宿主确认实施附件的提交证明、授权目录和当前源码版本。缺失时拒绝开启实施。 */
+    readonly verifyArchitectureApproval?: (goalId: string, attachment: GoalTextAttachment, signal?: AbortSignal) => Promise<boolean>;
 }
 
 /**
@@ -1326,6 +1330,7 @@ class RunExecutor {
     private readonly contextCompaction: RunnerDependencies["contextCompaction"];
     private readonly sandboxPlanResolver: SandboxPlanResolver | undefined;
     private readonly permissionProfileStore: ProjectPermissionProfileStore | undefined;
+    private readonly verifyArchitectureApproval: RunnerDependencies["verifyArchitectureApproval"];
     private readonly specDraftChecker: SpecDraftChecker | undefined;
     private readonly runSpecStore: RunSpecStore | undefined;
     private readonly activeRunControllers = new Map<string, AbortController>();
@@ -1353,6 +1358,7 @@ class RunExecutor {
         this.toolPolicy = dependencies.toolPolicy ?? ALLOW_ALL_TOOL_POLICY;
         this.sandboxGrantLookup = dependencies.sandboxGrantLookup;
         this.permissionProfileStore = dependencies.permissionProfileStore;
+        this.verifyArchitectureApproval = dependencies.verifyArchitectureApproval;
         this.specDraftChecker = dependencies.specDraftChecker;
         this.runSpecStore = dependencies.runSpecStore;
         this.workspaceId = dependencies.workspaceId;
@@ -1554,6 +1560,11 @@ class RunExecutor {
 
         this.validateGoalProtocol(goal);
 
+        if (goal.state.run.status === "running") {
+            const blocked = await this.checkArchitectureApproval(goal, effectiveControl);
+            if (blocked !== undefined) return blocked;
+        }
+
         if (
             goal.state.run.status === "running"
             && goal.state.run.pendingSpecSubmission !== undefined
@@ -1612,6 +1623,8 @@ class RunExecutor {
             if (start.kind === "unauthorized") return start.result;
             if (start.kind === "already_started") return { ok: true, state: start.goal.state.run };
 
+            const blocked = await this.checkArchitectureApproval(start.goal, effectiveControl);
+            if (blocked !== undefined) return blocked;
             const contextLookupResult = options.contextLookupResult
                 ?? await this.restoreContextLookupResult(start.goal, effectiveControl);
             return this.runLoop(
@@ -2884,6 +2897,14 @@ class RunExecutor {
                 }],
                 constraints: ["Do not request completion, plan updates, run stages, waits, or other writes. Submit the draft with system_submit_spec."],
             }), "Spec Writing Run decision is not allowed");
+        }
+        if (goal.state.run.purpose === "architecture-proposal" && !ARCHITECTURE_PROPOSAL_DECISIONS.has(decision.kind)) {
+            throw new ModelStageFeedbackError(createRuntimeFeedback({
+                goalId: goal.id, runId: goal.state.run.id, executionUnitId, stepOrdinal: goal.state.run.stepCount + 1,
+                stage: "decide", origin: "decision_semantics", code: "ARCHITECTURE_PROPOSAL_DECISION_UNAVAILABLE", attempt: 1,
+                issues: [{ code: "ARCHITECTURE_PROPOSAL_DECISION_UNAVAILABLE", path: ["result", "kind"],
+                    message: "Review architecture evidence or submit a virtual proposal without updating the Goal plan or Run stages." }],
+            }), "Architecture proposal decision is not allowed");
         }
         if (!specRun && decision.kind === "submit_spec") {
             throw new ModelStageFeedbackError(createRuntimeFeedback({
@@ -4868,10 +4889,9 @@ class RunExecutor {
                 this.toolRegistry,
             );
             throwIfAborted(control);
-            const spec = goal.state.run.purpose === "spec";
-            const skillAllowed = !spec && (goal.definition.triggerContext?.authorization.toolIds.includes("load_skill") ?? true);
-            return definitions.filter(definition => (!spec || definition.isReadOnly)
-                && (definition.id !== "load_skill" || skillAllowed));
+            const skillAllowed = goal.state.run.purpose === undefined
+                && (goal.definition.triggerContext?.authorization.toolIds.includes("load_skill") ?? true);
+            return definitions.filter(definition => definition.id !== "load_skill" || skillAllowed);
         } catch (error) {
             if (isExecutionAbortedError(error)) {
                 throw error;
@@ -4954,6 +4974,23 @@ class RunExecutor {
         };
     }
 
+    private async checkArchitectureApproval(goal: Goal, control?: ExecutionControl): Promise<RunnerResult | undefined> {
+        const attachment = goal.state.messages.flatMap(message => message.role === "user" && message.runId === goal.state.run.id
+            ? message.textAttachments ?? [] : []).find(item => item.architectureImplementation !== undefined);
+        if (attachment === undefined) return undefined;
+        const { committed } = await this.recoveryReader.readTrajectory(
+            { goalId: goal.id, runId: goal.state.run.id }, trajectoryVisibility(goal, goal.state.run.id), control);
+        // 工具可能已写入但尚未提交 Observation。已持久化的真实尝试交回原有恢复边界，
+        // 不抢先宣称零变更；只有 PTC 父开始、只读或未开始首写仍需验版本。
+        if (hasCommittedWritableToolAttempt(committed, this.toolRegistry)) return undefined;
+        const approved = await this.verifyArchitectureApproval?.(goal.id, attachment, control?.signal);
+        throwIfAborted(control);
+        if (approved) return undefined;
+        // stopWithExecutionError 通过终态 checkpoint 原子暂停最新队列；不自动提交普通后续 Run。
+        return this.stopWithExecutionError(goal, new RunnerExecutionError("TOOL_NOT_AUTHORIZED",
+            "Architecture approval expired before implementation. Re-scan and confirm a new proposal. This Run did not edit the workspace."), control);
+    }
+
     private async executeToolAndObserve(
         goal: Goal,
         prepared: PreparedToolAction,
@@ -4972,6 +5009,10 @@ class RunExecutor {
         }
         | { readonly kind: "stopped"; readonly result: RunnerResult }
     > {
+        if (!prepared.registration.definition.isReadOnly) {
+            const blocked = await this.checkArchitectureApproval(goal, control);
+            if (blocked !== undefined) return { kind: "stopped", result: blocked };
+        }
         const association = program === undefined ? {} : {
             programId: program.programId,
             callIndex: program.callIndex,
@@ -5409,6 +5450,8 @@ class RunExecutor {
                 if (validated.registration.kind === "program") {
                     const executionUnitId = await this.findProgramExecutionUnit(goal, validated.action.actionId, control);
                     // 审批等待检查点已经消费该批次项；此处只接手已暂存的程序。
+                    const blocked = await this.checkArchitectureApproval(goal, control);
+                    if (blocked !== undefined) return blocked;
                     goal = await this.beginProgram(goal, validated.action, executionUnitId, undefined, control);
                     transientAuthorization = undefined;
                     continue;
@@ -6301,6 +6344,8 @@ class RunExecutor {
                             }, ...contextNoteDrafts], acceptedPatch, control);
                             continue;
                         }
+                        const blocked = await this.checkArchitectureApproval(goal, control);
+                        if (blocked !== undefined) return blocked;
                         goal = await this.beginProgram(
                             goal,
                             validated.action,
@@ -6962,6 +7007,9 @@ class RunExecutor {
     }
 
     private async continueProgram(goal: Goal, control?: ExecutionControl): Promise<Goal> {
+        if (goal.state.run.purpose === "architecture-proposal") {
+            throw new RunnerExecutionError("TOOL_NOT_AUTHORIZED", "Programs cannot run in an architecture proposal");
+        }
         const program = goal.state.run.pendingProgram;
         if (program === undefined) throw new Error("Missing pending program");
         if (program.pendingStop !== undefined) {

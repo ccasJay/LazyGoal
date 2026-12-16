@@ -44,6 +44,10 @@ export function validateAuthorizedTrigger(input: unknown, principal: TriggerIngr
     if ("skillSelection" in trigger.payload && principal.role !== "user") {
         throw new Error("Explicit Skill selection requires an authenticated user");
     }
+    if (trigger.type === "instruction" && trigger.payload.action === "continue"
+        && trigger.payload.purpose === "architecture-proposal" && principal.role !== "user") {
+        throw new Error("An explicit architecture proposal requires an authenticated user");
+    }
     if ("textAttachments" in trigger.payload && principal.role !== "user") {
         throw new Error("Text attachments require an authenticated user");
     }

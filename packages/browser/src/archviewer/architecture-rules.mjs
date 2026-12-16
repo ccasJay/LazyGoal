@@ -20,12 +20,15 @@ export const PACKAGE_DEPENDENCY_RULE = "package_dependency_not_allowed";
  * 按用途决定是否要求映射非空：CLI 要求 `packageDependencies` 非空，架构图允许仅应用规则。
  *
  * @param workspaceRoot - 工作区绝对路径。
+ * @param {((path: string) => Promise<string | undefined>)=} readConfig - 可选的已授权读取；缺失时返回 undefined。
  * @returns 规则加载结果；两个映射只包含已校验的名称与允许目标列表。
  */
-export async function readArchitectureRules(workspaceRoot) {
+export async function readArchitectureRules(workspaceRoot, readConfig) {
     let text;
     try {
-        text = await readFile(path.join(workspaceRoot, ARCHITECTURE_RULES_FILE), "utf8");
+        text = readConfig === undefined ? await readFile(path.join(workspaceRoot, ARCHITECTURE_RULES_FILE), "utf8")
+            : await readConfig(ARCHITECTURE_RULES_FILE);
+        if (text === undefined) return { state: "missing" };
     } catch (error) {
         return { state: error?.code === "ENOENT" ? "missing" : "invalid" };
     }

@@ -1,3 +1,4 @@
+import type { Dirent } from "node:fs";
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 
@@ -61,6 +62,13 @@ export class ArchviewerConfigError extends Error {
     }
 }
 
+/** 已在项目授权内的目录遍历；缺失目录以 undefined 表示，不能跟随链接。 */
+export interface ArchitectureDirectories {
+    /** 枚举工作区相对目录；非目录与缺失返回 undefined。 */
+    readonly list: (relativePath: string) => Promise<readonly Dirent[] | undefined>;
+    /** 验证配置或约定中的源码根；不枚举其内容。 */
+    readonly exists: (relativePath: string) => Promise<boolean>;
+}
 type ConfiguredSource = {
     readonly root: string;
     readonly language: ArchviewerLanguage;
@@ -95,10 +103,12 @@ type ArchviewerConfigReadResult =
  */
 export async function resolveWorkspaceComponents(
     workspaceRoot: string,
+    readConfig?: (path: string) => Promise<string | undefined>,
+    directories?: ArchitectureDirectories,
 ): Promise<DiscoveredComponent[]> {
-    const config = await readArchviewerConfig(workspaceRoot);
+    const config = await readArchviewerConfig(workspaceRoot, readConfig, directories);
     if (config.state === "invalid") throw new ArchviewerConfigError(config.message);
-    if (config.state === "missing") return discoverConventionalComponents(workspaceRoot);
+    if (config.state === "missing") return discoverConventionalComponents(workspaceRoot, directories);
     return config.sources
         .map((source) => ({
             component: componentForConfiguredRoot(source.root, source.language),
@@ -110,15 +120,20 @@ export async function resolveWorkspaceComponents(
         .sort((left, right) => compareText(left.component.id, right.component.id));
 }
 
-async function readArchviewerConfig(workspaceRoot: string): Promise<ArchviewerConfigReadResult> {
-    let text: string;
+async function readArchviewerConfig(workspaceRoot: string,
+    readConfig?: (path: string) => Promise<string | undefined>,
+    directories?: ArchitectureDirectories,
+): Promise<ArchviewerConfigReadResult> {
+    let text: string | undefined;
     try {
-        text = await readFile(path.join(workspaceRoot, ARCHVIEWER_CONFIG_FILE), "utf8");
+        text = readConfig === undefined ? await readFile(path.join(workspaceRoot, ARCHVIEWER_CONFIG_FILE), "utf8")
+            : await readConfig(ARCHVIEWER_CONFIG_FILE);
     } catch (error) {
         if (isMissingDirectory(error)) return { state: "missing" };
         return { state: "invalid", message: `${ARCHVIEWER_CONFIG_FILE} could not be read.` };
     }
 
+    if (text === undefined) return { state: "missing" };
     let document: unknown;
     try {
         document = JSON.parse(text);
@@ -160,6 +175,10 @@ async function readArchviewerConfig(workspaceRoot: string): Promise<ArchviewerCo
     if (overlap !== undefined) return overlap;
 
     for (const source of configured) {
+        if (directories) {
+            if (!await directories.exists(source.root)) return invalidConfig(source.index, "root", "is not an available directory.");
+            continue;
+        }
         const absoluteRoot = path.join(workspaceRoot, ...source.root.split("/"));
         let stat;
         try {
@@ -267,14 +286,14 @@ function sourceExtensionsFor(language: ArchviewerLanguage): ReadonlySet<string> 
     return language === "rust" ? RUST_SOURCE_EXTENSIONS : CONFIGURED_SOURCE_EXTENSIONS;
 }
 
-async function discoverConventionalComponents(workspaceRoot: string): Promise<DiscoveredComponent[]> {
+async function discoverConventionalComponents(workspaceRoot: string, directories?: ArchitectureDirectories): Promise<DiscoveredComponent[]> {
     const components: DiscoveredComponent[] = [];
-    const workspaceSourceRoot = path.join(workspaceRoot, WORKSPACE_SOURCE_ROOT);
-    const workspaceSourceStat = await lstat(workspaceSourceRoot).catch((error: unknown) => {
-        if (isMissingDirectory(error)) return undefined;
-        throw error;
+    const exists = directories?.exists ?? (async (name: string) => {
+        try { return (await lstat(path.join(workspaceRoot, name))).isDirectory(); }
+        catch (error) { if (isMissingDirectory(error)) return false; throw error; }
     });
-    if (workspaceSourceStat?.isDirectory() === true) {
+    const workspaceSourceRoot = path.join(workspaceRoot, WORKSPACE_SOURCE_ROOT);
+    if (await exists(WORKSPACE_SOURCE_ROOT)) {
         components.push({
             component: {
                 id: WORKSPACE_SOURCE_ROOT,
@@ -293,7 +312,8 @@ async function discoverConventionalComponents(workspaceRoot: string): Promise<Di
     for (const { directory, kind } of CONVENTIONAL_COMPONENT_DIRECTORIES) {
         let entries;
         try {
-            entries = await readdir(path.join(workspaceRoot, directory), { withFileTypes: true });
+            entries = directories === undefined ? await readdir(path.join(workspaceRoot, directory), { withFileTypes: true })
+                : await directories.list(directory) ?? [];
         } catch (error) {
             if (isMissingDirectory(error)) continue;
             throw error;
@@ -302,11 +322,7 @@ async function discoverConventionalComponents(workspaceRoot: string): Promise<Di
             if (!entry.isDirectory()) continue;
             const sourceRoot = `${directory}/${entry.name}/src`;
             const absoluteSourceRoot = path.join(workspaceRoot, directory, entry.name, "src");
-            const sourceStat = await lstat(absoluteSourceRoot).catch((error: unknown) => {
-                if (isMissingDirectory(error)) return undefined;
-                throw error;
-            });
-            if (sourceStat?.isDirectory() !== true) continue;
+            if (!await exists(sourceRoot)) continue;
             components.push({
                 component: {
                     id: `${directory}/${entry.name}`,

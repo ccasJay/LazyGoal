@@ -44,3 +44,5 @@
 | Trajectory、模型输入、Spec 草稿 | `GET /api/goals/{goalId}/trajectory` 及 `runs`、`timeline`、`events/{sequence}` 子路径，`GET /api/goals/{goalId}/model-inputs`、`GET /api/goals/{goalId}/spec-drafts/{runId}` | 已挂载。[只读路由集成测试](../test/desktop-project-routes.integration.test.ts)验证各路由组，当前 WDIO 流程未进入这些页面。 |
 | Goal 指标读取与订阅 | `GET /goals/{goalId}/metrics`、`GET /goals/{goalId}/metrics/stream` | 已挂载。[只读路由集成测试](../test/desktop-project-routes.integration.test.ts)覆盖读取入口，WDIO 未单独断言指标流。 |
 | 获取或释放 Supervisor | `POST/DELETE /api/goals/{goalId}/supervisor` | 项目端口复用 Goal 命令服务与 Runtime 协调器，资格检查、幂等和快照写入只作用于目标项目。当前 Run、运行状态与其他项目都由后端校验。 |
+
+Architecture 可分享引用随已有普通续接消息提交。Sidecar 在受理前验证原 Goal 当前仍挂载的执行目录、证据版本与目标，冻结有限摘要；已有回执仍按原输入去重，不再读盘。

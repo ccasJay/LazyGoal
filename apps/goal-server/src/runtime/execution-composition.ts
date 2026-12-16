@@ -70,6 +70,7 @@ export interface ExecutionComponentDependencies {
     readonly sandboxGrantStore?: SandboxGrantStore;
     /** 项目权限档位存储；Runner 与 Coordinator 共用同一实例。 */
     readonly permissionProfileStore?: ProjectPermissionProfileStore;
+    readonly verifyArchitectureApproval?: RunnerDependencies["verifyArchitectureApproval"];
     /** 用于隔离 Workspace 授权的稳定身份。 */
     readonly workspaceId?: string;
     /** 文件授权身份解析使用的 Workspace 根目录。 */
@@ -126,6 +127,7 @@ export type ExecutionCommands = Pick<
     | "scheduleAuthorizedAction"
     | "continue"
     | "commitContinuation"
+    | "dismissArchitectureProposal"
     | "steer"
     | "interrupt"
     | "promoteSupervisor"
@@ -259,6 +261,7 @@ export function createExecutionComponents(
                 coordinator.continue(ref, content, control, continuation, queueBinding),
             commitContinuation: (ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection, textAttachments) =>
                 coordinator.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection, textAttachments),
+            dismissArchitectureProposal: ref => coordinator.dismissArchitectureProposal(ref),
             steer: (ref, messageId, content, ledger) => coordinator.steer(ref, messageId, content, ledger),
             interrupt: (ref, requestId, ledger) => coordinator.interrupt(ref, requestId, ledger),
             promoteSupervisor: (ref, input, control) => coordinator.promoteSupervisor(ref, input, control),
@@ -288,6 +291,7 @@ function collectRunnerDependencies(
         ...(dependencies.permissionProfileStore === undefined
             ? {}
             : { permissionProfileStore: dependencies.permissionProfileStore }),
+        ...(dependencies.verifyArchitectureApproval === undefined ? {} : { verifyArchitectureApproval: dependencies.verifyArchitectureApproval }),
         ...(dependencies.workspaceId === undefined ? {} : { workspaceId: dependencies.workspaceId }),
         ...(dependencies.workspaceRoot === undefined ? {} : { workspaceRoot: dependencies.workspaceRoot }),
         ...(dependencies.trajectoryStore === undefined ? {} : { trajectoryStore: dependencies.trajectoryStore }),

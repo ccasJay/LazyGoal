@@ -620,6 +620,10 @@ export interface BrowserGoalSessionState {
     /** @pattern \S */
     readonly currentRunId: string;
     readonly runStatus: BrowserRunStatus;
+    /** 当前 Run 只允许读取和提出架构方案。 */
+    readonly proposalOnly?: true;
+    /** 冻结的 Goal 授权包含查询和提交提案两项能力。 */
+    readonly architectureProposalAvailable?: true;
     /**
      * 当前 Goal 已提交的模型标识，随 Run 状态读取；用于在模型目录尚未就绪时显示绑定。
      * @pattern \S
@@ -858,6 +862,27 @@ export interface BrowserActivityMessageItem {
     readonly runId: string;
     readonly position: BrowserActivityPosition;
     readonly content: string;
+    /** 本次回答之前已提交的提案事实位置。
+     * @maxItems 4 */
+    readonly architectureProposals?: readonly {
+        /** @minLength 1
+         * @maxLength 80 */
+        readonly title: string;
+        /** @asType integer
+         * @minimum 1
+         * @maximum 9007199254740991 */
+        readonly sequence: number;
+    }[];
+    /** 当前 Run 已提交的架构引用，供正式回答点击回图；不含证据正文。
+     * @maxItems 4 */
+    readonly architectureReferences?: readonly {
+        /** @minLength 1
+         * @maxLength 4096 */
+        readonly label: string;
+        /** @minLength 1
+         * @maxLength 2048 */
+        readonly reference: string;
+    }[];
     /** @asType integer
      * @maximum 9007199254740991
      * @minimum 0 */
@@ -1114,6 +1139,26 @@ export type BrowserTextAttachmentError =
  * const attachment: BrowserTextAttachment = { kind: "upload", name: "build.log", text: "Finished" };
  */
 export type BrowserTextAttachment =
+    | {
+        readonly kind: "architecture-implementation";
+        /** 提案所属历史 Run。
+         * @pattern ^[A-Za-z0-9_-]{1,256}$ */
+        readonly runId: string;
+        /** 已提交的提案 Observation 的序号。
+         * @asType integer
+         * @minimum 1
+         * @maximum 9007199254740991 */
+        readonly sequence: number;
+    }
+    | {
+        readonly kind: "architecture";
+        /** 不透明的图引用；由当前 Goal 重新扫描并解析。
+         * @minLength 1
+         * @maxLength 2048 */
+        readonly reference: string;
+        /** 将本次明确发送的消息置为仅可提出架构方案，不授权修改源码。 */
+        readonly propose?: true;
+    }
     | {
         readonly kind: "upload";
         /** @maxLength 255
@@ -2509,6 +2554,9 @@ export interface BrowserArchitectureGraph {
     readonly components: readonly BrowserArchitectureComponent[];
     /** 本次扫描开始时源码索引的版本；用于比较显示期间源码是否发生变化。 */
     readonly sourceRevision: string;
+    /** 桌面 Goal 带有上下文授权时的证据版本；绑定范围、内容、拓扑与生效规则，不是文件访问凭据。
+     * @pattern ^[a-f0-9]{64}$ */
+    readonly contextRevision?: string;
     /** 已扫描的 JavaScript / TypeScript 源文件（以及显式配置的 Rust 源文件）及其组件归属；无配置时仅 `.ts` / `.tsx`。TypeScript 文件可带本地声明与转导出摘要。 */
     readonly files: readonly BrowserArchitectureFile[];
     /** 已解析的相对导入、Tauri 调用、Rust 模块声明、`use` 路径与 trait 实现；同一文件对同一关系只出现一次。 */
@@ -2521,12 +2569,51 @@ export interface BrowserArchitectureGraph {
     readonly qualityIssues?: BrowserArchitectureQualityIssues;
 }
 
+/** 一个虚拟层，不改变磁盘组件或其依赖。 */
+export interface BrowserArchitectureProposalLayer {
+    /** @minLength 1
+     * @maxLength 50 */
+    readonly name: string;
+    /** 图中实际组件的稳定身份。
+     * @minItems 1
+     * @maxItems 24 */
+    readonly components: readonly string[];
+}
+
+/** 扫描与虚拟投影的静态关系计数，未分层边不参与方向规则判定。 */
+export interface BrowserArchitectureProposalCounts {
+    readonly relationships: number;
+    readonly actualViolations: number;
+    readonly crossLayer: number;
+    readonly outward: number;
+    readonly unranked: number;
+    readonly ruleStatus: "loaded" | "missing" | "invalid";
+}
+
+/**
+ * 只读复核提案，其中 baseline 是提交时已保存的基准，current 是最新扫描。
+ * 不预测构建或运行时效果，也不确认源码已被移动。
+ */
+export interface BrowserArchitectureProposalReview {
+    readonly title: string;
+    readonly baselineRevision: string;
+    readonly currentRevision: string;
+    /** @minItems 1
+     * @maxItems 10 */
+    readonly layers: readonly BrowserArchitectureProposalLayer[];
+    readonly baseline: BrowserArchitectureProposalCounts;
+    readonly current: BrowserArchitectureProposalCounts;
+    readonly missing: readonly string[];
+    /** 仅完成且基准仍匹配的提案可以被明确确认实施。 */
+    readonly implementationAllowed: boolean;
+}
+
 /**
  * 当前扫描范围的源码版本。
  *
  * @remarks
- * 摘要只覆盖扫描范围内的文件路径与元数据，不读取源码正文；修改扫描范围外的文件
- * 不会改变版本。页面用它与当前显示的架构图版本比较，判断是否需要重新扫描。
+ * 不解析源码正文。Goal 路由同时考虑有效扫描配置、依赖规则和 Rust 清单；项目路由
+ * 只使用源码元数据。页面用它与当前显示图的版本比较，判断是否需要重新扫描。
  *
  * @example
  * ```ts
@@ -2534,7 +2621,7 @@ export interface BrowserArchitectureGraph {
  * ```
  */
 export interface BrowserArchitectureSourceRevision {
-    /** 由排序后的工作区相对路径与文件大小、修改时间和状态变更时间派生的稳定摘要。 */
+    /** 当前扫描输入的稳定摘要，用于提示刷新，不用于附件授权。 */
     readonly sourceRevision: string;
 }
 
@@ -3885,6 +3972,15 @@ export type BrowserControlIntentCommand =
         readonly exemptionId: string;
     }
     | {
+        readonly kind: "architecture_proposal_dismiss";
+        /** @pattern \S */
+        readonly intentId: string;
+        /** @pattern \S */
+        readonly goalId: string;
+        /** @pattern \S */
+        readonly runId: string;
+    }
+    | {
         readonly kind: "goal_archive";
         /** @pattern \S */
         readonly intentId: string;
@@ -3927,6 +4023,7 @@ export type BrowserControlIntentResult =
     | { readonly kind: "model_selection"; readonly result: BrowserModelSelectionResult }
     | { readonly kind: "permission_profile"; readonly result: BrowserPermissionProfileResult }
     | { readonly kind: "exemption_revoke"; readonly result: BrowserPermissionExemptionResult }
+    | { readonly kind: "architecture_proposal_dismiss"; readonly result: { readonly ok: true } }
     | { readonly kind: "goal_archive"; readonly result: BrowserGoalArchiveResult }
     | { readonly kind: "goal_delete"; readonly result: BrowserGoalDeleteResult }
     | { readonly kind: "action_review"; readonly result: BrowserActionReviewResult };

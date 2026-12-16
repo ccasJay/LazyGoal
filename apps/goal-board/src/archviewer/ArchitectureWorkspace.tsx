@@ -1,3 +1,4 @@
+import { encodeArchitectureCitation, type ArchitectureCitation, type ArchitectureTarget } from "../../../../packages/web-contracts/src/index";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -46,6 +47,11 @@ import { DockButton } from "../components/DockChrome";
 
 /** 架构画布的当前工作区来源与刷新入口。 */
 export interface ArchitectureWorkspaceProps {
+  /** 本次已通过图版本匹配的回跳请求；只改变架构画布选择。 */
+  readonly citation?: ArchitectureCitation;
+  /** 将此范围的引用加入聊天草稿，省略时不显示入口。 */
+  readonly onAddToChat?: (reference: string, label: string, preview: string, propose?: true) => void;
+  readonly canPropose?: boolean;
   /** 在专注布局以及宽度还原时，忽略被动滚动，不写回常规位置。 */
   readonly transientViewport?: boolean;
   /** 服务端返回的当前 Goal 执行目录源码架构图。 */
@@ -106,7 +112,7 @@ const NO_FOCUSED_NODES: ReadonlySet<string> = new Set();
  * <ArchitectureWorkspace graph={graph} workspaceRoot={workspaceRoot} api={api} onRefresh={reload} onOpenSource={openSource} />
  * ```
  */
-export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, onOpenSource, transientViewport = false }: ArchitectureWorkspaceProps) {
+export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, onOpenSource, transientViewport = false, citation, onAddToChat, canPropose }: ArchitectureWorkspaceProps) {
   const [scopeId, setScopeId] = useState<string | null>(null);
   const [selection, setSelection] = useState<ArchitectureSelection>(null);
   const [zoom, setZoom] = useState(1);
@@ -141,6 +147,7 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
   const scopeFocusRef = useRef<string | null | undefined>(undefined);
   const detailsHeadingRef = useRef<HTMLHeadingElement>(null);
   const focusConnectionDetailsRef = useRef(false);
+  const shownCitation = useRef<ArchitectureCitation | undefined>(undefined);
 
   const activeScopeId = useMemo(() => resolveScopeId(graph, scopeId), [graph, scopeId]);
   const level = useMemo(() => projectArchitectureLevel(graph, activeScopeId), [graph, activeScopeId]);
@@ -414,6 +421,22 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
     }
   }, [level.parentScopeId, level.scopeId, navigate]);
 
+  useEffect(() => {
+    if (!citation || shownCitation.current === citation) return;
+    shownCitation.current = citation;
+    const destination = projectArchitectureLevel(graph, citation.scope);
+    if (destination.scopeId !== citation.scope) return;
+    const target = citation.target;
+    const next: ArchitectureSelection = target.kind === "node" ? { kind: "node", nodeId: target.id }
+      : { kind: "connection", key: destination.connections.find(({ from, to }) => from.id === target.from && to.id === target.to)?.key ?? "" };
+    if (!selectionInLevel(destination, next)) return;
+    if (destination.scopeId !== level.scopeId) navigate(destination.scopeId);
+    setSelection(next);
+    setFocusedNodeIds(NO_FOCUSED_NODES);
+    setDetailsOpen(true);
+    requestAnimationFrame(() => detailsHeadingRef.current?.focus({ preventScroll: true }));
+  }, [citation, graph, level.scopeId, navigate]);
+
   const enterScope = useCallback((nodeId: string, fromKeyboard: boolean) => {
     navigate(nodeId, fromKeyboard ? null : undefined);
   }, [navigate]);
@@ -550,8 +573,28 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
     <ArchitectureQualityBrief node={selectedNode} hasDiagnostics={qualityDiagnostics.length > 0}
       onOpen={(trigger) => openQuality(selectedNode.id, trigger)} />
   );
+  const referenceTarget: ArchitectureTarget | undefined = selectedConnection
+    ? { kind: "edge", from: selectedConnection.from.id, to: selectedConnection.to.id }
+    : selectedNode ? { kind: "node", id: selectedNode.id } : undefined;
+  const draftArchitecture = (propose?: true) => {
+    if (!onAddToChat || !referenceTarget || graph.contextRevision === undefined) return;
+    const label = referenceTarget.kind === "node" ? referenceTarget.id
+      : referenceTarget.from + " → " + referenceTarget.to;
+    const reference = encodeArchitectureCitation({ revision: graph.contextRevision, scope: level.scopeId, target: referenceTarget });
+    const preview = selectedConnection
+      ? [label, `${selectedConnection.files.length} file relationships`, ...selectedConnection.files.slice(0, 6)
+        .map(({ from, to }) => `${from} → ${to}`)].join("\n")
+      : `${label}\n${selectedSummary}`;
+    onAddToChat(reference, label, preview, propose);
+  };
   const structureDetails = (
     <>
+      {onAddToChat && graph.contextRevision && referenceTarget && (
+        <div className="architecture-proposal-actions">
+          <Button type="button" variant="outline" size="sm" onClick={() => draftArchitecture()}>Add to Chat</Button>
+          {canPropose && <Button type="button" variant="outline" size="sm" onClick={() => draftArchitecture(true)}>Draft proposal</Button>}
+        </div>
+      )}
       {selectedConnection !== undefined ? (
         <ConnectionDetails connection={selectedConnection} readReference={api.readReference} />
       ) : selectedExternal !== undefined ? (

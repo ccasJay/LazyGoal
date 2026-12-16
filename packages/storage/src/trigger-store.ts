@@ -517,7 +517,7 @@ export class TriggerStore {
      * @param triggerId - 已持久化 Trigger 的身份。
      * @throws Trigger 不存在、路由元数据损坏或 SQLite 写入失败时抛出。
      */
-    markRouted(triggerId: string): void {
+    markRouted(triggerId: string, rejectedContinuation?: { readonly goalId: string; readonly runId: string }): void {
         this.database.exec("BEGIN IMMEDIATE");
         try {
             const state = this.routeStatus(triggerId);
@@ -535,6 +535,11 @@ export class TriggerStore {
                 if (trigger?.type === "work" && !("goalId" in trigger)) this.clearFrozenAttachments(triggerId);
             }
             this.database.prepare("DELETE FROM trigger_admission_failures WHERE trigger_id = ?").run(triggerId);
+            if (rejectedContinuation !== undefined && state === "unrouted") {
+                // 只释放同一已拒绝输入的未应用占用；已绑定到后继 Run 的记录绝不可删除。
+                this.database.prepare("DELETE FROM trigger_goal_continuations WHERE trigger_id = ? AND goal_id = ? AND target_run_id = ? AND applied_run_id IS NULL")
+                    .run(triggerId, rejectedContinuation.goalId, rejectedContinuation.runId);
+            }
             this.database.exec("COMMIT");
         } catch (error) {
             this.database.exec("ROLLBACK");

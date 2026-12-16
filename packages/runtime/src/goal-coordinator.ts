@@ -45,6 +45,7 @@ import {
     type ExecutionControl,
 } from "../../execution-control/src/index";
 import { transition } from "./transition";
+import { hasArchitectureProposalAuthorization, isArchitectureProposalActive, isRunToolAllowed } from "./tool";
 import { appendGoalMessage } from "./goal-message";
 import {
     createProgramCallEnvelope,
@@ -832,7 +833,7 @@ export class GoalCoordinator {
             readonly textAttachments?: readonly GoalTextAttachment[] | undefined;
         },
         queueBinding?: ContinuationQueueBinding,
-        purpose?: "spec",
+        purpose?: "spec" | "architecture-proposal",
         requireEmptyQueue = false,
     ): Promise<
         | { readonly progress: Extract<GoalProgressResult, { readonly ok: false }> }
@@ -859,11 +860,21 @@ export class GoalCoordinator {
                     if (!isRunEnded(goal.state.run.status)) {
                         return { progress: this.goalNotCompleted(ref) };
                     }
-                    if (requireEmptyQueue && (goal.state.messageQueue?.items.length ?? 0) > 0) {
+                    const proposalOnly = isArchitectureProposalActive(goal.state.run);
+                    if (purpose === "architecture-proposal" && (!hasArchitectureProposalAuthorization(goal)
+                        || !["read_architecture", "propose_architecture"].every(id => this.toolRegistry.get(id)?.definition.isReadOnly))) {
+                        return { progress: this.invalidGoalInput("The Goal does not authorize architecture proposals.") };
+                    }
+                    const implementation = continuation?.textAttachments?.some(attachment => attachment.architectureImplementation !== undefined);
+                    if (proposalOnly && (queueBinding !== undefined || purpose === "spec")
+                        || implementation && (!proposalOnly || purpose !== undefined)) {
+                        return { progress: this.invalidGoalInput("This proposal requires a separate confirmed implementation message") };
+                    }
+                    if ((requireEmptyQueue || purpose === "architecture-proposal") && (goal.state.messageQueue?.items.length ?? 0) > 0) {
                         return { progress: { ok: false, error: { code: "QUEUE_PAUSED", message: "Process or clear the queued messages first" } } };
                     }
 
-                    let selectedSkill = continuation?.skillSelection;
+                    let selectedSkill = proposalOnly || purpose === "architecture-proposal" ? undefined : continuation?.skillSelection;
                     let queueState:
                         | {
                             readonly inputId: string;
@@ -952,6 +963,7 @@ export class GoalCoordinator {
                         ...(continuation === undefined ? {} : {
                             continuation: { messageId: continuation.messageId, content: newInput, nextRunId: runId },
                         }),
+                        ...(goal.state.run.architectureProposalDismissed === true ? { architectureProposalDismissed: true as const } : {}),
                         ...(goal.state.run.specArtifact === undefined
                             ? {}
                             : { specArtifact: goal.state.run.specArtifact }),
@@ -960,7 +972,8 @@ export class GoalCoordinator {
                     const queuedInputKind = queueState === undefined
                         ? undefined
                         : goal.state.inputLedger?.find((record) => record.inputId === queueState.inputId)?.kind;
-                    const runPurpose = purpose ?? (queuedInputKind === "spec" ? "spec" : undefined);
+                    const runPurpose = proposalOnly && !implementation ? "architecture-proposal"
+                        : purpose ?? (queuedInputKind === "spec" ? "spec" : undefined);
                     const nextRunBase = createRun(runId, runPurpose === undefined ? undefined : { purpose: runPurpose });
                     const nextRun: RunState = {
                         ...nextRunBase,
@@ -1122,7 +1135,7 @@ export class GoalCoordinator {
         inputId: string,
         control?: ExecutionControl,
         reasoningEffort?: GoalModelSelection["reasoningEffort"],
-        purpose?: "spec",
+        purpose?: "spec" | "architecture-proposal",
         queue?: { readonly binding?: ContinuationQueueBinding; readonly requireEmpty?: boolean },
         skillSelection?: SkillSelection | null,
         textAttachments?: readonly GoalTextAttachment[],
@@ -1130,8 +1143,9 @@ export class GoalCoordinator {
         | { readonly ok: true; readonly goalId: string; readonly runId: string }
         | { readonly ok: false; readonly code: string; readonly message: string }
     > {
-        if (textAttachments && (purpose !== undefined || queue?.binding !== undefined)) {
-            return { ok: false, code: "INVALID_GOAL_INPUT", message: "Only ordinary messages can have attachments" };
+        if (textAttachments && (purpose === "spec" || queue?.binding !== undefined
+            || purpose === "architecture-proposal" && textAttachments.some(attachment => attachment.architectureReference === undefined))) {
+            return { ok: false, code: "INVALID_GOAL_INPUT", message: "These attachments cannot be used in this Run" };
         }
         const preparation = await this.commitNextRun(
             ref,
@@ -1146,6 +1160,27 @@ export class GoalCoordinator {
             return { ok: false, code: preparation.progress.error.code, message: preparation.progress.error.message };
         }
         return { ok: true, goalId: preparation.nextRef.goalId, runId: preparation.nextRef.runId };
+    }
+
+    /**
+     * 仅正式用户命令调用。放弃当前已结算提案，不执行模型、工具、队列或任何源码更改。
+     * @example
+     * const dismissed = await coordinator.dismissArchitectureProposal({ goalId, runId });
+     */
+    async dismissArchitectureProposal(ref: RunRef): Promise<
+        { readonly ok: true } | { readonly ok: false; readonly error: "stale_run" | "goal_not_terminal" }
+    > {
+        return withGoalMutationGate(this.store, ref.goalId, async () => {
+            const goal = await this.restore(ref);
+            if (goal === undefined || goal.state.run.purpose !== "architecture-proposal") return { ok: false, error: "stale_run" };
+            this.validateGoalProtocol(goal);
+            const run = goal.state.run;
+            if (!isRunEnded(run.status)) return { ok: false, error: "goal_not_terminal" };
+            if (run.architectureProposalDismissed !== true) {
+                await this.commitGoalWithFacts({ ...goal, state: { ...goal.state, run: { ...run, architectureProposalDismissed: true } } }, []);
+            }
+            return { ok: true };
+        });
     }
 
     /**
@@ -1198,6 +1233,9 @@ export class GoalCoordinator {
                     };
             }
 
+            if (goal.state.run.architectureProposalDismissed === true) {
+                return { ok: false, code: "RUN_NOT_RETRYABLE", message: "The user dismissed this architecture proposal" };
+            }
             const retried = transition(goal.state.run, { kind: "retry_model_stage" });
             if (!retried.ok) {
                 return { ok: false, code: "RUN_NOT_RETRYABLE", message: retried.error.message };
@@ -2620,15 +2658,18 @@ export class GoalCoordinator {
 
     private resolveContinuationAuthorizedToolIds(
         goal: Goal,
-        runPurpose: "spec" | undefined,
+        runPurpose: RunState["purpose"],
     ): readonly string[] {
         const triggerAllowed = goal.definition.triggerContext === undefined
             ? undefined
             : new Set(goal.definition.triggerContext.authorization.toolIds);
         return goal.definition.profile.toolIds.filter((toolId) => {
             if (triggerAllowed !== undefined && !triggerAllowed.has(toolId)) return false;
-            if (runPurpose !== "spec") return true;
-            return this.toolRegistry.get(toolId)?.definition.isReadOnly === true;
+            // 普通 Run 只传递历史发现；Coordinator 可以不持有独立 Runner 的工具目录。
+            // Runner 仍在授权、注册与执行时判断是否可用；提案提交工具不继承到普通 Run。
+            if (runPurpose === undefined) return toolId !== "propose_architecture";
+            const definition = this.toolRegistry.get(toolId)?.definition;
+            return definition !== undefined && isRunToolAllowed(runPurpose, definition);
         });
     }
 

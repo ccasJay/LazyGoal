@@ -2,11 +2,15 @@ import type {
   BrowserArchitectureDependencyKind,
   BrowserGoalFunctionSource,
   BrowserArchitectureGraph,
+  BrowserArchitectureProposalReview,
   BrowserArchitectureMetricsRefreshStatus,
   BrowserArchitectureReferencePreview,
   BrowserArchitectureSourceRevision,
 } from "../../../../packages/web-contracts/src/index";
 import { BrowserApiError, browserApi } from "../api";
+
+/** 会话中已提交的提案引用，复用作用域内的只读比较。 */
+export type ArchitectureProposalSelection = { readonly runId: string; readonly sequence: number };
 
 /**
  * 绑定到一个 Goal 的架构数据读取入口。
@@ -25,6 +29,7 @@ import { BrowserApiError, browserApi } from "../api";
 export interface GoalArchitectureApi {
   /** 读取该 Goal 执行目录的架构图。 */
   readonly readGraph: (signal?: AbortSignal) => Promise<BrowserArchitectureGraph>;
+  readonly readProposal: (proposal: ArchitectureProposalSelection, signal?: AbortSignal) => Promise<BrowserArchitectureProposalReview>;
   /** 读取该 Goal 执行目录当前的源码版本。 */
   readonly readSourceRevision: (signal?: AbortSignal) => Promise<BrowserArchitectureSourceRevision>;
   /** 复核图中函数的作用域、唯一身份和源码版本；无法验证时不退回整文件。 */
@@ -60,6 +65,7 @@ export function goalArchitectureApi(projectId: string, goalId: string): GoalArch
   return {
     readFunction: (path, anchor, signal) => browserApi.goalFunctionSource(projectId, goalId, path, anchor, signal),
     readGraph: signal => browserApi.readGoalArchitecture(projectId, goalId, signal),
+    readProposal: ({ runId, sequence }, signal) => browserApi.readGoalArchitectureProposal(projectId, goalId, runId, sequence, signal),
     readSourceRevision: signal => browserApi.readGoalArchitectureSourceRevision(projectId, goalId, signal),
     readReference: (from, to, signal, kind) =>
       browserApi.readGoalArchitectureReference(projectId, goalId, from, to, signal, kind),
@@ -168,6 +174,14 @@ export function selectGoalArchitectureFailureView(
       ...(path === undefined ? {} : { path }),
     };
   }
-  const detail = error instanceof BrowserApiError ? error.detail : undefined;
+  if (error instanceof BrowserApiError && error.code === "goal_root_unmounted") {
+    return { kind: "unavailable", explanation: "Reattach the execution folder to read its architecture.", path: location.root };
+  }
+  const detail = error instanceof BrowserApiError
+    ? error.code === "architecture_scan_limit" || error.code === "file_too_large"
+      ? "The execution folder exceeds the architecture scan limit."
+      : error.code === "architecture_scan_changed" ? "Sources changed during the scan. Refresh Architecture."
+      : error.detail
+    : undefined;
   return { kind: "error", ...(detail === undefined ? {} : { detail }) };
 }

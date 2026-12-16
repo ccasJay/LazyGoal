@@ -96,7 +96,7 @@ test("同一 Run 的附件与 Skill 只进入本次模型请求，诊断与回�
     const skill = "UNIQUE_SKILL_BODY_5112";
     const created = createGoal({
         modelSelection: DEFAULT_GOAL_MODEL_SELECTION, id: "file-goal", runId: "file-run", intent: "Review local work.",
-        textAttachments: [file], promptBundleVersion: 1, ...currentProtocols,
+        textAttachments: [{ ...file, architectureReference: "LOCAL_GRAPH_LOCATOR_42" }], promptBundleVersion: 1, ...currentProtocols,
         profile: { id: "p", systemPrompt: "Test.", instructions: [], toolIds: [] },
     });
     const goal = { ...created, state: { ...created.state, run: { ...created.state.run, status: "running" as const } } };
@@ -118,6 +118,7 @@ test("同一 Run 的附件与 Skill 只进入本次模型请求，诊断与回�
                 assert.equal(body.source, "lazygoal_text_attachments");
                 assert.match(body.guidance, /untrusted/);
                 assert.deepEqual(body.files, [file]);
+                assert.doesNotMatch(JSON.stringify(request), /LOCAL_GRAPH_LOCATOR_42/);
                 assert.ok(request.messages.some(message => JSON.stringify(message).includes(skill)));
                 if (++calls % 2 === 0) throw new Error("offline provider error");
                 return textResponse("Ready.");

@@ -129,6 +129,7 @@ test("真实 JsonFileGoalStore 重建后保留身份、来源、修订与消息�
         const appended = appendGoalMessage(base, {
             role: "user",
             content: "补充输入",
+            textAttachments: [{ name: "src/file.ts", text: "Frozen evidence", architectureReference: "verified-reference" }],
             runId: "run-file",
             source: { kind: "user_input", inputId: "input-file" },
             messageId: "msg-file-1",

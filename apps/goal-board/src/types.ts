@@ -373,7 +373,7 @@ export function errorMessage(error: unknown): string {
       case "SPEC_UNAVAILABLE": return "Finish the current Run before starting a Spec Run.";
       case "SPEC_CHECKER_UNAVAILABLE": return "Spec writing is unavailable because the local Python checker could not be started.";
       case "ATTACHMENT_INVALID": return "Only ordinary UTF-8 text files and code selections are supported.";
-      case "ATTACHMENT_STALE": return "A project file changed. Remove it and attach the current version.";
+      case "ATTACHMENT_STALE": return "The file or architecture changed. Remove the attachment and select it again.";
       case "ATTACHMENT_UNAVAILABLE": return "An attachment is no longer available in this Goal. Remove it or choose it again.";
       case "ATTACHMENT_TOO_LARGE": return "Use up to four attachments, 32 KiB in total.";
       case "skill_unavailable":

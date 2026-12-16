@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 
 import type {
+  ArchitectureCitation,
   BrowserArchitectureGraph,
+  BrowserArchitectureProposalReview,
   BrowserGoalWorkspace,
 } from "../../../../packages/web-contracts/src/index";
 import { BrowserApiError } from "../api";
@@ -14,6 +16,7 @@ import { pathDisplayName } from "../desktop-project-presentation";
 import type { ArchitectureWorkspaceProps } from "./ArchitectureWorkspace";
 import {
   goalArchitectureApi,
+  type ArchitectureProposalSelection,
   selectGoalArchitectureFailureView,
 } from "./goal-architecture";
 
@@ -33,6 +36,7 @@ type LoadState =
       readonly graph: BrowserArchitectureGraph;
       /** 产生当前图的成功加载标识；同一 `goalId` 只对应一次成功结果。 */
       readonly loadId: number;
+      readonly checkedCitation?: ArchitectureCitation;
       readonly refreshing: boolean;
       readonly refreshFailed: boolean;
       readonly refreshDetail?: string;
@@ -56,6 +60,14 @@ export interface ArchitecturePageProps {
   readonly transientViewport?: boolean;
   /** 由工作台停靠签名函数预览；不在图内创建浮窗。 */
   readonly onOpenSource: ArchitectureWorkspaceProps["onOpenSource"];
+  /** 聊天发起的图定位请求，重新扫描后才应用。 */
+  readonly citation?: ArchitectureCitation;
+  /** 显式将当前选中的架构事实添加到普通消息草稿；不发送模型请求。 */
+  readonly onOpenArchitectureReference?: ArchitectureWorkspaceProps["onAddToChat"];
+  readonly canPropose?: boolean;
+  readonly proposal?: ArchitectureProposalSelection;
+  readonly onCloseProposal?: () => void;
+  readonly onDraftImplementation?: (proposal: ArchitectureProposalSelection, review: BrowserArchitectureProposalReview) => void;
 }
 
 /**
@@ -75,10 +87,21 @@ export interface ArchitecturePageProps {
  *   onViewConversation={openChat} onOpenSource={openSource} />
  * ```
  */
-export function ArchitecturePage({ projectId, goalId, workspace, onViewConversation, onOpenSource, visible = true, focusControl, transientViewport = false }: ArchitecturePageProps) {
+export function ArchitecturePage({ projectId, goalId, workspace, onViewConversation, onOpenSource, visible = true, focusControl, transientViewport = false, citation, onOpenArchitectureReference, canPropose, proposal, onCloseProposal, onDraftImplementation }: ArchitecturePageProps) {
   const api = useMemo(() => goalArchitectureApi(projectId, goalId), [projectId, goalId]);
   const [loadState, setLoadState] = useState<LoadState>({ kind: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
+  const [proposalResult, setProposalResult] = useState<{ readonly target: ArchitectureProposalSelection;
+    readonly token: number; readonly review?: BrowserArchitectureProposalReview }>();
+  useEffect(() => {
+    if (!proposal || !visible) return;
+    const controller = new AbortController();
+    api.readProposal(proposal, controller.signal).then(
+      review => { if (!controller.signal.aborted) setProposalResult({ target: proposal, token: reloadToken, review }); },
+      () => { if (!controller.signal.aborted) setProposalResult({ target: proposal, token: reloadToken }); },
+    );
+    return () => controller.abort();
+  }, [api, proposal, reloadToken, visible]);
   const requestId = useRef(0);
   const workspaceMode = workspace?.mode;
   const workspaceRoot = workspace?.root;
@@ -101,7 +124,7 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
     api.readGraph(controller.signal).then(
       (graph) => {
         if (controller.signal.aborted || !current()) return;
-        setLoadState({ kind: "ready", goalId, graph, loadId: id, refreshing: false, refreshFailed: false });
+        setLoadState({ kind: "ready", goalId, graph, loadId: id, refreshing: false, refreshFailed: false, checkedCitation: citation });
       },
       (error: unknown) => {
         if (controller.signal.aborted || !current()) return;
@@ -109,7 +132,7 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
       },
     );
     return () => controller.abort();
-  }, [api, goalId, reloadToken, workspaceMode, workspaceProjectRoot, workspaceRoot]);
+  }, [api, goalId, reloadToken, workspaceMode, workspaceProjectRoot, workspaceRoot, citation]);
 
   const view: LoadState = loadState.kind === "ready" && loadState.goalId !== goalId
     ? { kind: "loading" }
@@ -121,6 +144,11 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
     refreshing: !visible || (view.kind === "ready" && view.refreshing),
   });
   const reload = useCallback(() => setReloadToken(value => value + 1), []);
+  const comparison = proposal !== undefined && proposalResult?.target === proposal && proposalResult.token === reloadToken
+    ? proposalResult : undefined;
+  const freshComparison = comparison?.review && view.kind === "ready" && !view.refreshing && !view.refreshFailed
+    && !sourceUpdateAvailable && comparison.review.currentRevision === view.graph.contextRevision
+    && comparison.review.implementationAllowed;
 
   return (
     <div className="architecture-page">
@@ -153,6 +181,12 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
       )}
       {view.kind === "ready" && (
         <>
+          {!view.refreshing && !view.refreshFailed && citation !== undefined && view.checkedCitation === citation
+            && view.graph.contextRevision !== citation.revision && (
+              <div className="architecture-refresh-status architecture-refresh-error" role="alert">
+                <span>This architecture reference is out of date.</span>
+              </div>
+            )}
           {sourceUpdateAvailable && (
             <div className="architecture-refresh-status architecture-update-available" role="status">
               <span>Architecture update available.</span>
@@ -175,18 +209,72 @@ export function ArchitecturePage({ projectId, goalId, workspace, onViewConversat
               <Button variant="outline" size="sm" type="button" onClick={reload}>Retry</Button>
             </div>
           )}
+          {proposal !== undefined && <section className="architecture-proposal-panel" aria-label="Architecture proposal comparison">
+            <div className="architecture-proposal-head">
+              <strong>{comparison?.review?.title ?? "Architecture proposal"}</strong>
+              <div className="architecture-proposal-actions">
+                <Button variant="ghost" size="sm" type="button" onClick={reload}>Re-scan</Button>
+                <Button variant="ghost" size="sm" type="button" onClick={onCloseProposal}>Close proposal</Button>
+              </div>
+            </div>
+            {comparison === undefined ? <p role="status">Comparing architecture…</p>
+              : comparison.review === undefined ? <p role="alert">Proposal unavailable.</p>
+                : <ProposalComparison review={comparison.review} />}
+            {onDraftImplementation !== undefined && comparison?.review && (
+              <Button variant="outline" size="sm" type="button" disabled={!freshComparison}
+                onClick={() => { if (freshComparison && comparison.review) onDraftImplementation(proposal, comparison.review); }}>
+                Draft implementation
+              </Button>
+            )}
+          </section>}
           <ArchitectureWorkspace
             graph={view.graph}
             workspaceRoot={workspaceRoot}
             api={api}
             onRefresh={reload}
             onOpenSource={onOpenSource}
+            canPropose={canPropose}
+            onAddToChat={sourceUpdateAvailable || view.refreshing || view.refreshFailed ? undefined : onOpenArchitectureReference}
+            citation={!view.refreshing && !view.refreshFailed && view.checkedCitation === citation
+              && view.graph.contextRevision === citation?.revision ? citation : undefined}
             transientViewport={transientViewport}
           />
         </>
       )}
     </div>
   );
+}
+
+function ProposalComparison({ review }: { readonly review: BrowserArchitectureProposalReview }) {
+  const { baseline, current } = review;
+  const changed = review.baselineRevision !== review.currentRevision;
+  return <>
+    {changed && <p className="architecture-proposal-drift" role="status">Sources changed. This proposal is comparison-only.</p>}
+    <div className="architecture-proposal-columns">
+      <section aria-label="Current architecture">
+        <h2>Current</h2>
+        <dl className="ui-fields">
+          <div><dt>Static relationships</dt><dd>{current.relationships}</dd></div>
+          <div><dt>Rule violations</dt><dd>{current.ruleStatus === "loaded" ? current.actualViolations : "—"}</dd></div>
+        </dl>
+      </section>
+      <section aria-label="Proposed virtual layers">
+        <h2>Proposal <span className="tag">Virtual</span></h2>
+        <dl className="ui-fields">
+          <div><dt>Static relationships</dt><dd>{current.relationships}</dd></div>
+          <div><dt>Cross-layer</dt><dd>{current.crossLayer}</dd></div>
+          <div><dt>Outward dependencies</dt><dd>{changed ? baseline.outward + " → " : ""}{current.outward}</dd></div>
+          <div><dt>Unassigned relationships</dt><dd>{current.unranked}</dd></div>
+        </dl>
+        <ol className="architecture-proposal-layers">
+          {review.layers.map(({ name, components }) => (
+            <li key={name}><strong>{name}</strong><span>{components.join(" · ")}</span></li>
+          ))}
+        </ol>
+      </section>
+    </div>
+    {review.missing.length > 0 && <p className="architecture-proposal-drift" role="status">Missing: {review.missing.join(", ")}</p>}
+  </>;
 }
 
 /**

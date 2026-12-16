@@ -389,6 +389,7 @@ function encodeCompletedRun(record: CompletedRunRecord): GoalSnapshotCompletedRu
             : { excludedFactSequences: [...record.excludedFactSequences] }),
         messageRange: { ...record.messageRange },
         ...(record.continuation === undefined ? {} : { continuation: { ...record.continuation } }),
+        ...(record.architectureProposalDismissed === true ? { architectureProposalDismissed: true as const } : {}),
         ...(record.specArtifact === undefined ? {} : { specArtifact: { ...record.specArtifact } }),
     };
 }
@@ -480,6 +481,7 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
                 id: run.id,
                 status: run.status,
                 ...(run.purpose === undefined ? {} : { purpose: run.purpose }),
+                ...(run.architectureProposalDismissed === true ? { architectureProposalDismissed: true as const } : {}),
                 ...(run.pendingSpecSubmission === undefined ? {} : { pendingSpecSubmission: structuredClone(run.pendingSpecSubmission) }),
                 ...(run.specArtifact === undefined ? {} : { specArtifact: structuredClone(run.specArtifact) }),
                 stepCount: run.stepCount,
@@ -905,6 +907,7 @@ function decodeCompletedRun(record: GoalSnapshotCompletedRunV1): CompletedRunRec
             : { excludedFactSequences: [...record.excludedFactSequences] }),
         messageRange: { ...record.messageRange },
         ...(record.continuation === undefined ? {} : { continuation: { ...record.continuation } }),
+        ...(record.architectureProposalDismissed === true ? { architectureProposalDismissed: true as const } : {}),
         ...(record.specArtifact === undefined ? {} : { specArtifact: { ...record.specArtifact } }),
     };
 }
@@ -1001,6 +1004,7 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
                 id: run.id,
                 status: run.status,
                 ...(run.purpose === undefined ? {} : { purpose: run.purpose }),
+                ...(run.architectureProposalDismissed === true ? { architectureProposalDismissed: true as const } : {}),
                 ...(run.pendingSpecSubmission === undefined ? {} : { pendingSpecSubmission: structuredClone(run.pendingSpecSubmission) }),
                 ...(run.specArtifact === undefined ? {} : { specArtifact: structuredClone(run.specArtifact) }),
                 stepCount: run.stepCount,

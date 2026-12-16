@@ -40,6 +40,7 @@
         "declaredTypes": [
           "Trigger",
           "GoalTextAttachment",
+          "ArchitectureImplementationRef",
           "TriggerActor",
           "TriggerTarget",
           "GoalUserAction",

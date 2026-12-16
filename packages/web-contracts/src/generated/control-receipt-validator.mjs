@@ -4641,8 +4641,8 @@ var require_BrowserControlReceipt_validator = __commonJS({
                       }
                       errors++;
                     }
-                    if ("goal_archive" !== data10) {
-                      const err34 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/5/properties/kind/const", keyword: "const", params: { allowedValue: "goal_archive" }, message: "must be equal to constant" };
+                    if ("architecture_proposal_dismiss" !== data10) {
+                      const err34 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/5/properties/kind/const", keyword: "const", params: { allowedValue: "architecture_proposal_dismiss" }, message: "must be equal to constant" };
                       if (vErrors === null) {
                         vErrors = [err34];
                       } else {
@@ -4653,12 +4653,9 @@ var require_BrowserControlReceipt_validator = __commonJS({
                   }
                   if (data.result !== void 0) {
                     let data11 = data.result;
-                    const _errs38 = errors;
-                    let valid8 = false;
-                    const _errs39 = errors;
                     if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
                       if (data11.ok === void 0) {
-                        const err35 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/required", keyword: "required", params: { missingProperty: "ok" }, message: "must have required property 'ok'" };
+                        const err35 = { instancePath: instancePath + "/result", schemaPath: "#/anyOf/5/properties/result/required", keyword: "required", params: { missingProperty: "ok" }, message: "must have required property 'ok'" };
                         if (vErrors === null) {
                           vErrors = [err35];
                         } else {
@@ -4666,22 +4663,13 @@ var require_BrowserControlReceipt_validator = __commonJS({
                         }
                         errors++;
                       }
-                      if (data11.archived === void 0) {
-                        const err36 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/required", keyword: "required", params: { missingProperty: "archived" }, message: "must have required property 'archived'" };
-                        if (vErrors === null) {
-                          vErrors = [err36];
-                        } else {
-                          vErrors.push(err36);
-                        }
-                        errors++;
-                      }
                       for (const key6 in data11) {
-                        if (!(key6 === "ok" || key6 === "archived")) {
-                          const err37 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" };
+                        if (!(key6 === "ok")) {
+                          const err36 = { instancePath: instancePath + "/result", schemaPath: "#/anyOf/5/properties/result/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key6 }, message: "must NOT have additional properties" };
                           if (vErrors === null) {
-                            vErrors = [err37];
+                            vErrors = [err36];
                           } else {
-                            vErrors.push(err37);
+                            vErrors.push(err36);
                           }
                           errors++;
                         }
@@ -4689,7 +4677,16 @@ var require_BrowserControlReceipt_validator = __commonJS({
                       if (data11.ok !== void 0) {
                         let data12 = data11.ok;
                         if (typeof data12 !== "boolean") {
-                          const err38 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/properties/ok/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                          const err37 = { instancePath: instancePath + "/result/ok", schemaPath: "#/anyOf/5/properties/result/properties/ok/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                          if (vErrors === null) {
+                            vErrors = [err37];
+                          } else {
+                            vErrors.push(err37);
+                          }
+                          errors++;
+                        }
+                        if (true !== data12) {
+                          const err38 = { instancePath: instancePath + "/result/ok", schemaPath: "#/anyOf/5/properties/result/properties/ok/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" };
                           if (vErrors === null) {
                             vErrors = [err38];
                           } else {
@@ -4697,29 +4694,33 @@ var require_BrowserControlReceipt_validator = __commonJS({
                           }
                           errors++;
                         }
-                        if (true !== data12) {
-                          const err39 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/properties/ok/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" };
-                          if (vErrors === null) {
-                            vErrors = [err39];
-                          } else {
-                            vErrors.push(err39);
-                          }
-                          errors++;
-                        }
-                      }
-                      if (data11.archived !== void 0) {
-                        if (typeof data11.archived !== "boolean") {
-                          const err40 = { instancePath: instancePath + "/result/archived", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/properties/archived/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-                          if (vErrors === null) {
-                            vErrors = [err40];
-                          } else {
-                            vErrors.push(err40);
-                          }
-                          errors++;
-                        }
                       }
                     } else {
-                      const err41 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                      const err39 = { instancePath: instancePath + "/result", schemaPath: "#/anyOf/5/properties/result/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                      if (vErrors === null) {
+                        vErrors = [err39];
+                      } else {
+                        vErrors.push(err39);
+                      }
+                      errors++;
+                    }
+                  }
+                } else {
+                  const err40 = { instancePath, schemaPath: "#/anyOf/5/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                  if (vErrors === null) {
+                    vErrors = [err40];
+                  } else {
+                    vErrors.push(err40);
+                  }
+                  errors++;
+                }
+                var _valid0 = _errs31 === errors;
+                valid0 = valid0 || _valid0;
+                if (!valid0) {
+                  const _errs41 = errors;
+                  if (data && typeof data == "object" && !Array.isArray(data)) {
+                    if (data.kind === void 0) {
+                      const err41 = { instancePath, schemaPath: "#/anyOf/6/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
                       if (vErrors === null) {
                         vErrors = [err41];
                       } else {
@@ -4727,246 +4728,245 @@ var require_BrowserControlReceipt_validator = __commonJS({
                       }
                       errors++;
                     }
-                    var _valid1 = _errs39 === errors;
-                    valid8 = valid8 || _valid1;
-                    if (!valid8) {
-                      const _errs46 = errors;
-                      if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
-                        if (data11.ok === void 0) {
-                          const err42 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/required", keyword: "required", params: { missingProperty: "ok" }, message: "must have required property 'ok'" };
-                          if (vErrors === null) {
-                            vErrors = [err42];
-                          } else {
-                            vErrors.push(err42);
-                          }
-                          errors++;
-                        }
-                        if (data11.error === void 0) {
-                          const err43 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/required", keyword: "required", params: { missingProperty: "error" }, message: "must have required property 'error'" };
-                          if (vErrors === null) {
-                            vErrors = [err43];
-                          } else {
-                            vErrors.push(err43);
-                          }
-                          errors++;
-                        }
-                        for (const key7 in data11) {
-                          if (!(key7 === "ok" || key7 === "error")) {
-                            const err44 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" };
-                            if (vErrors === null) {
-                              vErrors = [err44];
-                            } else {
-                              vErrors.push(err44);
-                            }
-                            errors++;
-                          }
-                        }
-                        if (data11.ok !== void 0) {
-                          let data14 = data11.ok;
-                          if (typeof data14 !== "boolean") {
-                            const err45 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/properties/ok/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-                            if (vErrors === null) {
-                              vErrors = [err45];
-                            } else {
-                              vErrors.push(err45);
-                            }
-                            errors++;
-                          }
-                          if (false !== data14) {
-                            const err46 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/properties/ok/const", keyword: "const", params: { allowedValue: false }, message: "must be equal to constant" };
-                            if (vErrors === null) {
-                              vErrors = [err46];
-                            } else {
-                              vErrors.push(err46);
-                            }
-                            errors++;
-                          }
-                        }
-                        if (data11.error !== void 0) {
-                          if (typeof data11.error !== "string") {
-                            const err47 = { instancePath: instancePath + "/result/error", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/properties/error/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                            if (vErrors === null) {
-                              vErrors = [err47];
-                            } else {
-                              vErrors.push(err47);
-                            }
-                            errors++;
-                          }
-                        }
-                      } else {
-                        const err48 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                        if (vErrors === null) {
-                          vErrors = [err48];
-                        } else {
-                          vErrors.push(err48);
-                        }
-                        errors++;
-                      }
-                      var _valid1 = _errs46 === errors;
-                      valid8 = valid8 || _valid1;
-                    }
-                    if (!valid8) {
-                      const err49 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-                      if (vErrors === null) {
-                        vErrors = [err49];
-                      } else {
-                        vErrors.push(err49);
-                      }
-                      errors++;
-                    } else {
-                      errors = _errs38;
-                      if (vErrors !== null) {
-                        if (_errs38) {
-                          vErrors.length = _errs38;
-                        } else {
-                          vErrors = null;
-                        }
-                      }
-                    }
-                  }
-                } else {
-                  const err50 = { instancePath, schemaPath: "#/anyOf/5/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                  if (vErrors === null) {
-                    vErrors = [err50];
-                  } else {
-                    vErrors.push(err50);
-                  }
-                  errors++;
-                }
-                var _valid0 = _errs31 === errors;
-                valid0 = valid0 || _valid0;
-                if (!valid0) {
-                  const _errs53 = errors;
-                  if (data && typeof data == "object" && !Array.isArray(data)) {
-                    if (data.kind === void 0) {
-                      const err51 = { instancePath, schemaPath: "#/anyOf/6/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                      if (vErrors === null) {
-                        vErrors = [err51];
-                      } else {
-                        vErrors.push(err51);
-                      }
-                      errors++;
-                    }
                     if (data.result === void 0) {
-                      const err52 = { instancePath, schemaPath: "#/anyOf/6/required", keyword: "required", params: { missingProperty: "result" }, message: "must have required property 'result'" };
+                      const err42 = { instancePath, schemaPath: "#/anyOf/6/required", keyword: "required", params: { missingProperty: "result" }, message: "must have required property 'result'" };
                       if (vErrors === null) {
-                        vErrors = [err52];
+                        vErrors = [err42];
                       } else {
-                        vErrors.push(err52);
+                        vErrors.push(err42);
                       }
                       errors++;
                     }
-                    for (const key8 in data) {
-                      if (!(key8 === "kind" || key8 === "result")) {
-                        const err53 = { instancePath, schemaPath: "#/anyOf/6/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key8 }, message: "must NOT have additional properties" };
+                    for (const key7 in data) {
+                      if (!(key7 === "kind" || key7 === "result")) {
+                        const err43 = { instancePath, schemaPath: "#/anyOf/6/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key7 }, message: "must NOT have additional properties" };
                         if (vErrors === null) {
-                          vErrors = [err53];
+                          vErrors = [err43];
                         } else {
-                          vErrors.push(err53);
+                          vErrors.push(err43);
                         }
                         errors++;
                       }
                     }
                     if (data.kind !== void 0) {
-                      let data16 = data.kind;
-                      if (typeof data16 !== "string") {
-                        const err54 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/6/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                      let data13 = data.kind;
+                      if (typeof data13 !== "string") {
+                        const err44 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/6/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                         if (vErrors === null) {
-                          vErrors = [err54];
+                          vErrors = [err44];
                         } else {
-                          vErrors.push(err54);
+                          vErrors.push(err44);
                         }
                         errors++;
                       }
-                      if ("goal_delete" !== data16) {
-                        const err55 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/6/properties/kind/const", keyword: "const", params: { allowedValue: "goal_delete" }, message: "must be equal to constant" };
+                      if ("goal_archive" !== data13) {
+                        const err45 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/6/properties/kind/const", keyword: "const", params: { allowedValue: "goal_archive" }, message: "must be equal to constant" };
                         if (vErrors === null) {
-                          vErrors = [err55];
+                          vErrors = [err45];
                         } else {
-                          vErrors.push(err55);
+                          vErrors.push(err45);
                         }
                         errors++;
                       }
                     }
                     if (data.result !== void 0) {
-                      let data17 = data.result;
-                      const _errs60 = errors;
-                      let valid13 = false;
-                      const _errs61 = errors;
-                      if (data17 && typeof data17 == "object" && !Array.isArray(data17)) {
-                        if (data17.ok === void 0) {
-                          const err56 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/required", keyword: "required", params: { missingProperty: "ok" }, message: "must have required property 'ok'" };
+                      let data14 = data.result;
+                      const _errs48 = errors;
+                      let valid10 = false;
+                      const _errs49 = errors;
+                      if (data14 && typeof data14 == "object" && !Array.isArray(data14)) {
+                        if (data14.ok === void 0) {
+                          const err46 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/required", keyword: "required", params: { missingProperty: "ok" }, message: "must have required property 'ok'" };
                           if (vErrors === null) {
-                            vErrors = [err56];
+                            vErrors = [err46];
                           } else {
-                            vErrors.push(err56);
+                            vErrors.push(err46);
                           }
                           errors++;
                         }
-                        if (data17.deleted === void 0) {
-                          const err57 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/required", keyword: "required", params: { missingProperty: "deleted" }, message: "must have required property 'deleted'" };
+                        if (data14.archived === void 0) {
+                          const err47 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/required", keyword: "required", params: { missingProperty: "archived" }, message: "must have required property 'archived'" };
                           if (vErrors === null) {
-                            vErrors = [err57];
+                            vErrors = [err47];
                           } else {
-                            vErrors.push(err57);
+                            vErrors.push(err47);
                           }
                           errors++;
                         }
-                        for (const key9 in data17) {
-                          if (!(key9 === "ok" || key9 === "deleted")) {
-                            const err58 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key9 }, message: "must NOT have additional properties" };
+                        for (const key8 in data14) {
+                          if (!(key8 === "ok" || key8 === "archived")) {
+                            const err48 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key8 }, message: "must NOT have additional properties" };
                             if (vErrors === null) {
-                              vErrors = [err58];
+                              vErrors = [err48];
                             } else {
-                              vErrors.push(err58);
+                              vErrors.push(err48);
                             }
                             errors++;
                           }
                         }
-                        if (data17.ok !== void 0) {
-                          let data18 = data17.ok;
-                          if (typeof data18 !== "boolean") {
-                            const err59 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/properties/ok/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                        if (data14.ok !== void 0) {
+                          let data15 = data14.ok;
+                          if (typeof data15 !== "boolean") {
+                            const err49 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/properties/ok/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
                             if (vErrors === null) {
-                              vErrors = [err59];
+                              vErrors = [err49];
                             } else {
-                              vErrors.push(err59);
+                              vErrors.push(err49);
                             }
                             errors++;
                           }
-                          if (true !== data18) {
-                            const err60 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/properties/ok/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" };
+                          if (true !== data15) {
+                            const err50 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/properties/ok/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" };
                             if (vErrors === null) {
-                              vErrors = [err60];
+                              vErrors = [err50];
                             } else {
-                              vErrors.push(err60);
+                              vErrors.push(err50);
                             }
                             errors++;
                           }
                         }
-                        if (data17.deleted !== void 0) {
-                          let data19 = data17.deleted;
-                          if (typeof data19 !== "boolean") {
-                            const err61 = { instancePath: instancePath + "/result/deleted", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/properties/deleted/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                        if (data14.archived !== void 0) {
+                          if (typeof data14.archived !== "boolean") {
+                            const err51 = { instancePath: instancePath + "/result/archived", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/properties/archived/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
                             if (vErrors === null) {
-                              vErrors = [err61];
+                              vErrors = [err51];
                             } else {
-                              vErrors.push(err61);
-                            }
-                            errors++;
-                          }
-                          if (true !== data19) {
-                            const err62 = { instancePath: instancePath + "/result/deleted", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/properties/deleted/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" };
-                            if (vErrors === null) {
-                              vErrors = [err62];
-                            } else {
-                              vErrors.push(err62);
+                              vErrors.push(err51);
                             }
                             errors++;
                           }
                         }
                       } else {
-                        const err63 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                        const err52 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                        if (vErrors === null) {
+                          vErrors = [err52];
+                        } else {
+                          vErrors.push(err52);
+                        }
+                        errors++;
+                      }
+                      var _valid1 = _errs49 === errors;
+                      valid10 = valid10 || _valid1;
+                      if (!valid10) {
+                        const _errs56 = errors;
+                        if (data14 && typeof data14 == "object" && !Array.isArray(data14)) {
+                          if (data14.ok === void 0) {
+                            const err53 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/required", keyword: "required", params: { missingProperty: "ok" }, message: "must have required property 'ok'" };
+                            if (vErrors === null) {
+                              vErrors = [err53];
+                            } else {
+                              vErrors.push(err53);
+                            }
+                            errors++;
+                          }
+                          if (data14.error === void 0) {
+                            const err54 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/required", keyword: "required", params: { missingProperty: "error" }, message: "must have required property 'error'" };
+                            if (vErrors === null) {
+                              vErrors = [err54];
+                            } else {
+                              vErrors.push(err54);
+                            }
+                            errors++;
+                          }
+                          for (const key9 in data14) {
+                            if (!(key9 === "ok" || key9 === "error")) {
+                              const err55 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key9 }, message: "must NOT have additional properties" };
+                              if (vErrors === null) {
+                                vErrors = [err55];
+                              } else {
+                                vErrors.push(err55);
+                              }
+                              errors++;
+                            }
+                          }
+                          if (data14.ok !== void 0) {
+                            let data17 = data14.ok;
+                            if (typeof data17 !== "boolean") {
+                              const err56 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/properties/ok/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                              if (vErrors === null) {
+                                vErrors = [err56];
+                              } else {
+                                vErrors.push(err56);
+                              }
+                              errors++;
+                            }
+                            if (false !== data17) {
+                              const err57 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/properties/ok/const", keyword: "const", params: { allowedValue: false }, message: "must be equal to constant" };
+                              if (vErrors === null) {
+                                vErrors = [err57];
+                              } else {
+                                vErrors.push(err57);
+                              }
+                              errors++;
+                            }
+                          }
+                          if (data14.error !== void 0) {
+                            if (typeof data14.error !== "string") {
+                              const err58 = { instancePath: instancePath + "/result/error", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/properties/error/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                              if (vErrors === null) {
+                                vErrors = [err58];
+                              } else {
+                                vErrors.push(err58);
+                              }
+                              errors++;
+                            }
+                          }
+                        } else {
+                          const err59 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                          if (vErrors === null) {
+                            vErrors = [err59];
+                          } else {
+                            vErrors.push(err59);
+                          }
+                          errors++;
+                        }
+                        var _valid1 = _errs56 === errors;
+                        valid10 = valid10 || _valid1;
+                      }
+                      if (!valid10) {
+                        const err60 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalArchiveResult/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                        if (vErrors === null) {
+                          vErrors = [err60];
+                        } else {
+                          vErrors.push(err60);
+                        }
+                        errors++;
+                      } else {
+                        errors = _errs48;
+                        if (vErrors !== null) {
+                          if (_errs48) {
+                            vErrors.length = _errs48;
+                          } else {
+                            vErrors = null;
+                          }
+                        }
+                      }
+                    }
+                  } else {
+                    const err61 = { instancePath, schemaPath: "#/anyOf/6/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                    if (vErrors === null) {
+                      vErrors = [err61];
+                    } else {
+                      vErrors.push(err61);
+                    }
+                    errors++;
+                  }
+                  var _valid0 = _errs41 === errors;
+                  valid0 = valid0 || _valid0;
+                  if (!valid0) {
+                    const _errs63 = errors;
+                    if (data && typeof data == "object" && !Array.isArray(data)) {
+                      if (data.kind === void 0) {
+                        const err62 = { instancePath, schemaPath: "#/anyOf/7/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                        if (vErrors === null) {
+                          vErrors = [err62];
+                        } else {
+                          vErrors.push(err62);
+                        }
+                        errors++;
+                      }
+                      if (data.result === void 0) {
+                        const err63 = { instancePath, schemaPath: "#/anyOf/7/required", keyword: "required", params: { missingProperty: "result" }, message: "must have required property 'result'" };
                         if (vErrors === null) {
                           vErrors = [err63];
                         } else {
@@ -4974,64 +4974,65 @@ var require_BrowserControlReceipt_validator = __commonJS({
                         }
                         errors++;
                       }
-                      var _valid2 = _errs61 === errors;
-                      valid13 = valid13 || _valid2;
-                      if (!valid13) {
-                        const _errs68 = errors;
-                        if (data17 && typeof data17 == "object" && !Array.isArray(data17)) {
-                          if (data17.ok === void 0) {
-                            const err64 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/required", keyword: "required", params: { missingProperty: "ok" }, message: "must have required property 'ok'" };
+                      for (const key10 in data) {
+                        if (!(key10 === "kind" || key10 === "result")) {
+                          const err64 = { instancePath, schemaPath: "#/anyOf/7/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key10 }, message: "must NOT have additional properties" };
+                          if (vErrors === null) {
+                            vErrors = [err64];
+                          } else {
+                            vErrors.push(err64);
+                          }
+                          errors++;
+                        }
+                      }
+                      if (data.kind !== void 0) {
+                        let data19 = data.kind;
+                        if (typeof data19 !== "string") {
+                          const err65 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/7/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                          if (vErrors === null) {
+                            vErrors = [err65];
+                          } else {
+                            vErrors.push(err65);
+                          }
+                          errors++;
+                        }
+                        if ("goal_delete" !== data19) {
+                          const err66 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/7/properties/kind/const", keyword: "const", params: { allowedValue: "goal_delete" }, message: "must be equal to constant" };
+                          if (vErrors === null) {
+                            vErrors = [err66];
+                          } else {
+                            vErrors.push(err66);
+                          }
+                          errors++;
+                        }
+                      }
+                      if (data.result !== void 0) {
+                        let data20 = data.result;
+                        const _errs70 = errors;
+                        let valid15 = false;
+                        const _errs71 = errors;
+                        if (data20 && typeof data20 == "object" && !Array.isArray(data20)) {
+                          if (data20.ok === void 0) {
+                            const err67 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/required", keyword: "required", params: { missingProperty: "ok" }, message: "must have required property 'ok'" };
                             if (vErrors === null) {
-                              vErrors = [err64];
+                              vErrors = [err67];
                             } else {
-                              vErrors.push(err64);
+                              vErrors.push(err67);
                             }
                             errors++;
                           }
-                          if (data17.error === void 0) {
-                            const err65 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/required", keyword: "required", params: { missingProperty: "error" }, message: "must have required property 'error'" };
+                          if (data20.deleted === void 0) {
+                            const err68 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/required", keyword: "required", params: { missingProperty: "deleted" }, message: "must have required property 'deleted'" };
                             if (vErrors === null) {
-                              vErrors = [err65];
+                              vErrors = [err68];
                             } else {
-                              vErrors.push(err65);
+                              vErrors.push(err68);
                             }
                             errors++;
                           }
-                          for (const key10 in data17) {
-                            if (!(key10 === "ok" || key10 === "error")) {
-                              const err66 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key10 }, message: "must NOT have additional properties" };
-                              if (vErrors === null) {
-                                vErrors = [err66];
-                              } else {
-                                vErrors.push(err66);
-                              }
-                              errors++;
-                            }
-                          }
-                          if (data17.ok !== void 0) {
-                            let data20 = data17.ok;
-                            if (typeof data20 !== "boolean") {
-                              const err67 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/properties/ok/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-                              if (vErrors === null) {
-                                vErrors = [err67];
-                              } else {
-                                vErrors.push(err67);
-                              }
-                              errors++;
-                            }
-                            if (false !== data20) {
-                              const err68 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/properties/ok/const", keyword: "const", params: { allowedValue: false }, message: "must be equal to constant" };
-                              if (vErrors === null) {
-                                vErrors = [err68];
-                              } else {
-                                vErrors.push(err68);
-                              }
-                              errors++;
-                            }
-                          }
-                          if (data17.error !== void 0) {
-                            if (typeof data17.error !== "string") {
-                              const err69 = { instancePath: instancePath + "/result/error", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/properties/error/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                          for (const key11 in data20) {
+                            if (!(key11 === "ok" || key11 === "deleted")) {
+                              const err69 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key11 }, message: "must NOT have additional properties" };
                               if (vErrors === null) {
                                 vErrors = [err69];
                               } else {
@@ -5040,118 +5041,236 @@ var require_BrowserControlReceipt_validator = __commonJS({
                               errors++;
                             }
                           }
+                          if (data20.ok !== void 0) {
+                            let data21 = data20.ok;
+                            if (typeof data21 !== "boolean") {
+                              const err70 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/properties/ok/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                              if (vErrors === null) {
+                                vErrors = [err70];
+                              } else {
+                                vErrors.push(err70);
+                              }
+                              errors++;
+                            }
+                            if (true !== data21) {
+                              const err71 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/properties/ok/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" };
+                              if (vErrors === null) {
+                                vErrors = [err71];
+                              } else {
+                                vErrors.push(err71);
+                              }
+                              errors++;
+                            }
+                          }
+                          if (data20.deleted !== void 0) {
+                            let data22 = data20.deleted;
+                            if (typeof data22 !== "boolean") {
+                              const err72 = { instancePath: instancePath + "/result/deleted", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/properties/deleted/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                              if (vErrors === null) {
+                                vErrors = [err72];
+                              } else {
+                                vErrors.push(err72);
+                              }
+                              errors++;
+                            }
+                            if (true !== data22) {
+                              const err73 = { instancePath: instancePath + "/result/deleted", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/properties/deleted/const", keyword: "const", params: { allowedValue: true }, message: "must be equal to constant" };
+                              if (vErrors === null) {
+                                vErrors = [err73];
+                              } else {
+                                vErrors.push(err73);
+                              }
+                              errors++;
+                            }
+                          }
                         } else {
-                          const err70 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                          const err74 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                           if (vErrors === null) {
-                            vErrors = [err70];
+                            vErrors = [err74];
                           } else {
-                            vErrors.push(err70);
+                            vErrors.push(err74);
                           }
                           errors++;
                         }
-                        var _valid2 = _errs68 === errors;
-                        valid13 = valid13 || _valid2;
-                      }
-                      if (!valid13) {
-                        const err71 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-                        if (vErrors === null) {
-                          vErrors = [err71];
-                        } else {
-                          vErrors.push(err71);
-                        }
-                        errors++;
-                      } else {
-                        errors = _errs60;
-                        if (vErrors !== null) {
-                          if (_errs60) {
-                            vErrors.length = _errs60;
+                        var _valid2 = _errs71 === errors;
+                        valid15 = valid15 || _valid2;
+                        if (!valid15) {
+                          const _errs78 = errors;
+                          if (data20 && typeof data20 == "object" && !Array.isArray(data20)) {
+                            if (data20.ok === void 0) {
+                              const err75 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/required", keyword: "required", params: { missingProperty: "ok" }, message: "must have required property 'ok'" };
+                              if (vErrors === null) {
+                                vErrors = [err75];
+                              } else {
+                                vErrors.push(err75);
+                              }
+                              errors++;
+                            }
+                            if (data20.error === void 0) {
+                              const err76 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/required", keyword: "required", params: { missingProperty: "error" }, message: "must have required property 'error'" };
+                              if (vErrors === null) {
+                                vErrors = [err76];
+                              } else {
+                                vErrors.push(err76);
+                              }
+                              errors++;
+                            }
+                            for (const key12 in data20) {
+                              if (!(key12 === "ok" || key12 === "error")) {
+                                const err77 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key12 }, message: "must NOT have additional properties" };
+                                if (vErrors === null) {
+                                  vErrors = [err77];
+                                } else {
+                                  vErrors.push(err77);
+                                }
+                                errors++;
+                              }
+                            }
+                            if (data20.ok !== void 0) {
+                              let data23 = data20.ok;
+                              if (typeof data23 !== "boolean") {
+                                const err78 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/properties/ok/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+                                if (vErrors === null) {
+                                  vErrors = [err78];
+                                } else {
+                                  vErrors.push(err78);
+                                }
+                                errors++;
+                              }
+                              if (false !== data23) {
+                                const err79 = { instancePath: instancePath + "/result/ok", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/properties/ok/const", keyword: "const", params: { allowedValue: false }, message: "must be equal to constant" };
+                                if (vErrors === null) {
+                                  vErrors = [err79];
+                                } else {
+                                  vErrors.push(err79);
+                                }
+                                errors++;
+                              }
+                            }
+                            if (data20.error !== void 0) {
+                              if (typeof data20.error !== "string") {
+                                const err80 = { instancePath: instancePath + "/result/error", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/properties/error/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                if (vErrors === null) {
+                                  vErrors = [err80];
+                                } else {
+                                  vErrors.push(err80);
+                                }
+                                errors++;
+                              }
+                            }
                           } else {
-                            vErrors = null;
+                            const err81 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                            if (vErrors === null) {
+                              vErrors = [err81];
+                            } else {
+                              vErrors.push(err81);
+                            }
+                            errors++;
+                          }
+                          var _valid2 = _errs78 === errors;
+                          valid15 = valid15 || _valid2;
+                        }
+                        if (!valid15) {
+                          const err82 = { instancePath: instancePath + "/result", schemaPath: "#/definitions/BrowserGoalDeleteResult/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                          if (vErrors === null) {
+                            vErrors = [err82];
+                          } else {
+                            vErrors.push(err82);
+                          }
+                          errors++;
+                        } else {
+                          errors = _errs70;
+                          if (vErrors !== null) {
+                            if (_errs70) {
+                              vErrors.length = _errs70;
+                            } else {
+                              vErrors = null;
+                            }
                           }
                         }
                       }
-                    }
-                  } else {
-                    const err72 = { instancePath, schemaPath: "#/anyOf/6/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-                    if (vErrors === null) {
-                      vErrors = [err72];
                     } else {
-                      vErrors.push(err72);
-                    }
-                    errors++;
-                  }
-                  var _valid0 = _errs53 === errors;
-                  valid0 = valid0 || _valid0;
-                  if (!valid0) {
-                    const _errs75 = errors;
-                    if (data && typeof data == "object" && !Array.isArray(data)) {
-                      if (data.kind === void 0) {
-                        const err73 = { instancePath, schemaPath: "#/anyOf/7/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
-                        if (vErrors === null) {
-                          vErrors = [err73];
-                        } else {
-                          vErrors.push(err73);
-                        }
-                        errors++;
-                      }
-                      if (data.result === void 0) {
-                        const err74 = { instancePath, schemaPath: "#/anyOf/7/required", keyword: "required", params: { missingProperty: "result" }, message: "must have required property 'result'" };
-                        if (vErrors === null) {
-                          vErrors = [err74];
-                        } else {
-                          vErrors.push(err74);
-                        }
-                        errors++;
-                      }
-                      for (const key11 in data) {
-                        if (!(key11 === "kind" || key11 === "result")) {
-                          const err75 = { instancePath, schemaPath: "#/anyOf/7/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key11 }, message: "must NOT have additional properties" };
-                          if (vErrors === null) {
-                            vErrors = [err75];
-                          } else {
-                            vErrors.push(err75);
-                          }
-                          errors++;
-                        }
-                      }
-                      if (data.kind !== void 0) {
-                        let data22 = data.kind;
-                        if (typeof data22 !== "string") {
-                          const err76 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/7/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                          if (vErrors === null) {
-                            vErrors = [err76];
-                          } else {
-                            vErrors.push(err76);
-                          }
-                          errors++;
-                        }
-                        if ("action_review" !== data22) {
-                          const err77 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/7/properties/kind/const", keyword: "const", params: { allowedValue: "action_review" }, message: "must be equal to constant" };
-                          if (vErrors === null) {
-                            vErrors = [err77];
-                          } else {
-                            vErrors.push(err77);
-                          }
-                          errors++;
-                        }
-                      }
-                      if (data.result !== void 0) {
-                        if (!validate30(data.result, { instancePath: instancePath + "/result", parentData: data, parentDataProperty: "result", rootData })) {
-                          vErrors = vErrors === null ? validate30.errors : vErrors.concat(validate30.errors);
-                          errors = vErrors.length;
-                        }
-                      }
-                    } else {
-                      const err78 = { instancePath, schemaPath: "#/anyOf/7/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                      const err83 = { instancePath, schemaPath: "#/anyOf/7/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                       if (vErrors === null) {
-                        vErrors = [err78];
+                        vErrors = [err83];
                       } else {
-                        vErrors.push(err78);
+                        vErrors.push(err83);
                       }
                       errors++;
                     }
-                    var _valid0 = _errs75 === errors;
+                    var _valid0 = _errs63 === errors;
                     valid0 = valid0 || _valid0;
+                    if (!valid0) {
+                      const _errs85 = errors;
+                      if (data && typeof data == "object" && !Array.isArray(data)) {
+                        if (data.kind === void 0) {
+                          const err84 = { instancePath, schemaPath: "#/anyOf/8/required", keyword: "required", params: { missingProperty: "kind" }, message: "must have required property 'kind'" };
+                          if (vErrors === null) {
+                            vErrors = [err84];
+                          } else {
+                            vErrors.push(err84);
+                          }
+                          errors++;
+                        }
+                        if (data.result === void 0) {
+                          const err85 = { instancePath, schemaPath: "#/anyOf/8/required", keyword: "required", params: { missingProperty: "result" }, message: "must have required property 'result'" };
+                          if (vErrors === null) {
+                            vErrors = [err85];
+                          } else {
+                            vErrors.push(err85);
+                          }
+                          errors++;
+                        }
+                        for (const key13 in data) {
+                          if (!(key13 === "kind" || key13 === "result")) {
+                            const err86 = { instancePath, schemaPath: "#/anyOf/8/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key13 }, message: "must NOT have additional properties" };
+                            if (vErrors === null) {
+                              vErrors = [err86];
+                            } else {
+                              vErrors.push(err86);
+                            }
+                            errors++;
+                          }
+                        }
+                        if (data.kind !== void 0) {
+                          let data25 = data.kind;
+                          if (typeof data25 !== "string") {
+                            const err87 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/8/properties/kind/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                            if (vErrors === null) {
+                              vErrors = [err87];
+                            } else {
+                              vErrors.push(err87);
+                            }
+                            errors++;
+                          }
+                          if ("action_review" !== data25) {
+                            const err88 = { instancePath: instancePath + "/kind", schemaPath: "#/anyOf/8/properties/kind/const", keyword: "const", params: { allowedValue: "action_review" }, message: "must be equal to constant" };
+                            if (vErrors === null) {
+                              vErrors = [err88];
+                            } else {
+                              vErrors.push(err88);
+                            }
+                            errors++;
+                          }
+                        }
+                        if (data.result !== void 0) {
+                          if (!validate30(data.result, { instancePath: instancePath + "/result", parentData: data, parentDataProperty: "result", rootData })) {
+                            vErrors = vErrors === null ? validate30.errors : vErrors.concat(validate30.errors);
+                            errors = vErrors.length;
+                          }
+                        }
+                      } else {
+                        const err89 = { instancePath, schemaPath: "#/anyOf/8/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                        if (vErrors === null) {
+                          vErrors = [err89];
+                        } else {
+                          vErrors.push(err89);
+                        }
+                        errors++;
+                      }
+                      var _valid0 = _errs85 === errors;
+                      valid0 = valid0 || _valid0;
+                    }
                   }
                 }
               }
@@ -5160,11 +5279,11 @@ var require_BrowserControlReceipt_validator = __commonJS({
         }
       }
       if (!valid0) {
-        const err79 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+        const err90 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
         if (vErrors === null) {
-          vErrors = [err79];
+          vErrors = [err90];
         } else {
-          vErrors.push(err79);
+          vErrors.push(err90);
         }
         errors++;
       } else {

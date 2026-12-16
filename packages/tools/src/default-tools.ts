@@ -1,4 +1,6 @@
 import { SearchCodeTool, SEARCH_CODE_TOOL_ID } from "./search-code";
+import { ProposeArchitectureTool, PROPOSE_ARCHITECTURE_TOOL_ID, type ProposeArchitecture } from "./propose-architecture";
+import { ReadArchitectureTool, READ_ARCHITECTURE_TOOL_ID, type ReadArchitecture } from "./read-architecture";
 import type { BeginFileChange } from "./internal/file-change";
 import { LOAD_SKILL_TOOL_ID, LoadSkillTool, type LoadSkillInput } from "./load-skill";
 import type { ProcessSessionStore } from "../../runtime/src/index";
@@ -74,6 +76,8 @@ export const DEFAULT_TOOL_IDS: readonly string[] = Object.freeze([
     LIST_DIRECTORY_TOOL_ID,
     FIND_FILES_TOOL_ID,
     SEARCH_CODE_TOOL_ID,
+    READ_ARCHITECTURE_TOOL_ID,
+    PROPOSE_ARCHITECTURE_TOOL_ID,
     READ_FILE_TOOL_ID,
     WRITE_FILE_TOOL_ID,
     EDIT_FILE_TOOL_ID,
@@ -118,6 +122,9 @@ export interface DefaultToolOptions extends AdditionalWorkspaceRoots {
     /** 宿主提供的写前与写后核验入口，仅传入三个文件写入工具。 */
     readonly beginFileChange?: BeginFileChange | undefined;
     /** 按当前 Goal 的授权目录重新验证 Skill 身份，不提供模型指定路径的能力。 */
+    /** 当前执行身份的工作区架构查询；不装配时工具明确报告不可用。 */
+    readonly readArchitecture?: ReadArchitecture;
+    readonly proposeArchitecture?: ProposeArchitecture;
     readonly skillAvailable?: (goalId: string, selection: LoadSkillInput) => Promise<boolean>;
     /** 长进程生命周期管理器。 */
     readonly processManager?: ProcessManager;
@@ -156,6 +163,8 @@ export function createDefaultToolRegistrations(
         createToolRegistration(new ListDirectoryTool(workspaceRoot, workspaceOptions)),
         createToolRegistration(new FindFilesTool(workspaceRoot, workspaceOptions)),
         createToolRegistration(new SearchCodeTool(workspaceRoot)),
+        createToolRegistration(new ReadArchitectureTool(options?.readArchitecture)),
+        createToolRegistration(new ProposeArchitectureTool(options?.proposeArchitecture)),
         createToolRegistration(new ReadFileTool(workspaceRoot, workspaceOptions)),
         createToolRegistration(new WriteFileTool(workspaceRoot, writeOptions)),
         createToolRegistration(new EditFileTool(workspaceRoot, writeOptions)),

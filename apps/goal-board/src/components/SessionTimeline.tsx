@@ -1,7 +1,7 @@
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "./ui/collapsible";
 import { Button } from "./ui/button";
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Check, ChevronRight, Circle, CircleAlert, Clock3, FileText, Globe, Lightbulb, LoaderCircle, Pencil, RotateCw, Save, Search, ShieldAlert, Terminal, User, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronRight, Circle, CircleAlert, Clock3, FileText, Globe, Lightbulb, LoaderCircle, Network, Pencil, RotateCw, Save, Search, ShieldAlert, Terminal, User, X } from "lucide-react";
 import type {
   BrowserRunStatus,
 } from "../../../../packages/web-contracts/src/index";
@@ -97,6 +97,8 @@ const SessionMessage = memo(function SessionMessage({
   preview,
   outputExpanded,
   onToggleGroup,
+  onOpenArchitectureReference,
+  onOpenArchitectureProposal,
 }: {
   readonly entry: MessageEntry | LiveTextEntry;
   readonly brandMark: string;
@@ -105,6 +107,8 @@ const SessionMessage = memo(function SessionMessage({
   readonly preview?: LiveTextEntry;
   readonly outputExpanded: boolean;
   readonly onToggleGroup: (key: string, open: boolean) => void;
+  readonly onOpenArchitectureReference?: (reference: string) => void;
+  readonly onOpenArchitectureProposal?: (runId: string, sequence: number) => void;
 }) {
   const live = entry.kind === "live-preview";
   const role = live ? "assistant" : entry.role;
@@ -149,6 +153,18 @@ const SessionMessage = memo(function SessionMessage({
           </div>
           {shown.truncated && <small className="candidate-settlement-note">Message truncated for display.</small>}
         </>}
+        {!live && onOpenArchitectureReference && entry.architectureReferences?.map(({ label, reference }, index) => (
+          <Button key={index} type="button" variant="ghost" size="sm" className="message-later-answer"
+            aria-label={`Show ${label} in Architecture`} onClick={() => onOpenArchitectureReference(reference)}>
+            <Network aria-hidden="true" />{label}<ArrowUpRight data-icon="inline-end" aria-hidden="true" />
+          </Button>
+        ))}
+        {!live && onOpenArchitectureProposal && entry.architectureProposals?.map(({ title, sequence }) => (
+          <Button key={sequence} type="button" variant="outline" size="sm"
+            aria-label={"Review architecture proposal: " + title} onClick={() => onOpenArchitectureProposal(entry.runId, sequence)}>
+            <Network aria-hidden="true" />Review proposal<ArrowUpRight data-icon="inline-end" aria-hidden="true" />
+          </Button>
+        ))}
         {!live && laterAnswerId !== undefined && <Button variant="ghost" size="sm" type="button" className="message-later-answer"
           aria-label={`View later answer after Run ${entry.position.runOrder + 1}`}
           onClick={() => {
@@ -213,6 +229,9 @@ export interface SessionTimelineProps {
   readonly retryingRunId?: string | null;
   /** 打开 Trajectory，定位到成员的真实执行单元或已验证的事件。 */
   readonly onOpenTrajectory?: (target: TrajectoryJump) => void;
+  /** 用此次真实消息附带的已提交引用进入 Architecture；不解析回复 Markdown。 */
+  readonly onOpenArchitectureReference?: (reference: string) => void;
+  readonly onOpenArchitectureProposal?: (runId: string, sequence: number) => void;
   /** 读取更早一页；只读，不恢复执行。 */
   readonly onLoadEarlier?: () => void;
   /** 读取更新一页；只读，不恢复执行。 */
@@ -330,6 +349,8 @@ export function SessionTimeline({
   onRetryRun,
   retryingRunId = null,
   onOpenTrajectory,
+  onOpenArchitectureReference,
+  onOpenArchitectureProposal,
   onLoadEarlier,
   onLoadNewer,
   olderItemCount = 0,
@@ -390,7 +411,7 @@ export function SessionTimeline({
     currentRunId, stages: projection.stages, actionGroups: projection.actionGroups, runStatus,
     streamConnected, showExecutionFacts, brandMark, supervisor, expandedGroups, progressByItem, liveTextByMessageId: byMessageId,
     latestProgressId: latest?.id,
-    onToggleGroup: toggleGroup, onOpenTrajectory, laterAnswers, onLoadEarlier, onLoadNewer,
+    onToggleGroup: toggleGroup, onOpenTrajectory, onOpenArchitectureReference, onOpenArchitectureProposal, laterAnswers, onLoadEarlier, onLoadNewer,
     olderAvailable, newerItemCount,
   };
   const runs = projection.items.filter((item): item is Extract<SessionTimelineEntry, { kind: "run" }> => item.kind === "run");
@@ -748,6 +769,8 @@ type TimelineRenderOptions = {
     readonly latestProgressId: number | undefined;
     readonly onToggleGroup: (groupId: string, expanded: boolean) => void;
     readonly onOpenTrajectory: SessionTimelineProps["onOpenTrajectory"];
+    readonly onOpenArchitectureReference: SessionTimelineProps["onOpenArchitectureReference"];
+    readonly onOpenArchitectureProposal: SessionTimelineProps["onOpenArchitectureProposal"];
     readonly laterAnswers: ReadonlyMap<string, string>;
     readonly onLoadEarlier: SessionTimelineProps["onLoadEarlier"];
     readonly onLoadNewer: SessionTimelineProps["onLoadNewer"];
@@ -1341,6 +1364,8 @@ function renderEntry(item: SessionTimelineEntry, options: TimelineRenderOptions,
       supervisorAnswer={options.supervisor && item.runId === options.currentRunId && item.kind === "message"
         && item.role === "assistant" && item.purpose === "answer"}
       laterAnswerId={options.laterAnswers.get(item.itemId)}
+      onOpenArchitectureReference={options.onOpenArchitectureReference}
+      onOpenArchitectureProposal={options.onOpenArchitectureProposal}
       preview={options.liveTextByMessageId.get(item.itemId)}
       outputExpanded={options.expandedGroups.get(presentationKey) ?? false} onToggleGroup={options.onToggleGroup} />;
   }
