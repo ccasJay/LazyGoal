@@ -183,6 +183,14 @@ npm --prefix apps/desktop run test:ui-harness:linux -- /absolute/path/lazygoal.d
 
 ## 打包
 
+桌面图标维护在 [SVG 源文件](./src-tauri/icons/lazygoal.svg)。修改后，在仓库根目录重新生成并更新打包引用的两个资源：
+
+```bash
+icon_output="$(mktemp -d)"
+npm --prefix apps/desktop run tauri -- icon "$PWD/apps/desktop/src-tauri/icons/lazygoal.svg" --output "$icon_output"
+cp "$icon_output/32x32.png" "$icon_output/icon.icns" apps/desktop/src-tauri/icons/
+```
+
 ### macOS arm64
 
 打包顺序固定：先构建前端与 sidecar，再准备 Node 与随包 `rg`，最后由 Tauri 签名并生成 `.app`。命令在仓库根目录执行：
