@@ -180,12 +180,12 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
     refreshProjectRegistry();
   });
 
-  const notice = describeProjectState(project);
   const activeGoals = goals.filter(goal => !goal.archived);
   const archivedGoals = goals.filter(goal => goal.archived);
   const archivedCount = archivedGoals.length;
   const main = mainFolderOf(project);
   const setup = folderSetupAction(project);
+  const notice = project.error === "project_main_folder_required" && setup !== null ? undefined : describeProjectState(project);
   const firstAvailable = project.folders.find(folder => !folder.missing);
 
   return (
@@ -233,10 +233,10 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
           );
         })}
         {project.folders.length === 0 && (
-          <p className="project-section-hint">Add a folder to start the first Goal.</p>
+          <p className="project-section-hint">Add a main folder to start.</p>
         )}
         {setup === "Choose main folder" && main === null && (
-          <p className="project-section-hint">Set a main folder to start a new Goal.</p>
+          <p className="project-section-hint">Choose a main folder.</p>
         )}
       </section>
 
@@ -249,9 +249,9 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
           {onRetryGoals && <Button variant="ghost" size="sm" onClick={onRetryGoals}>Reload goals</Button>}
         </p>}
         {goalsError === null && goalsLoading && <p className="project-section-hint" role="status">Loading goals…</p>}
-        {goalsError === null && !goalsLoading && goals.length === 0 && <p className="project-section-hint">No Goals yet.</p>}
+        {setup === null && goalsError === null && !goalsLoading && goals.length === 0 && <p className="project-section-hint">No Goals yet.</p>}
         {goalsError === null && activeGoals.length === 0 && archivedCount > 0 && (
-          <p className="project-section-hint">No active goals. This project has archived goals.</p>
+          <p className="project-section-hint">No active goals.</p>
         )}
         {activeGoals.map((goal) => {
           const row = selectGoalRowState(goal, project);

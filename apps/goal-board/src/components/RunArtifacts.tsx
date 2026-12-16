@@ -43,7 +43,7 @@ export function RunArtifacts({ goalId, run }: { goalId: string; run: RunEntry })
   const label = reviewLabel(run.netChanges?.through === through ? run.netChanges : undefined);
   const review = !current || through === undefined ? null
     : label === null
-      ? <span className="text-sm text-muted-foreground">No net file changes recorded.</span>
+      ? paths?.length ? <span className="text-sm text-muted-foreground">No net changes</span> : null
       : <Button variant="ghost" size="sm" type="button" aria-label={`${label} for Run ${runNumber}`}
           onClick={event => current.open({ kind: "changes", runId, runNumber, through }, event.currentTarget)}>
           <FileDiff aria-hidden="true" />{label}

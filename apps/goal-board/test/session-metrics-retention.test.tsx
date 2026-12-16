@@ -124,8 +124,7 @@ test("底栏标明 Goal 累计并缩写，弹层分别展示精确用量和最�
 test("上下文用量未结算时保留已知容量，不以 0% 替代占用", async () => {
   const detail = await renderDetails({ ...snapshot, contextUsage: null }, "context");
   assert.match(detail, /Latest settled usage Unavailable Window capacity 200 tok/);
-  assert.match(detail, /No settled usage for this model/);
-  assert.doesNotMatch(detail, /0%/);
+  assert.doesNotMatch(detail, /0%|No settled usage for this model/);
   const estimated = await renderDetails({ ...snapshot, contextUsage: { ...snapshot.contextUsage, estimated: true } }, "context");
   assert.match(estimated, /Usage source Estimated/);
 });

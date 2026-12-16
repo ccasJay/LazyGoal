@@ -295,7 +295,9 @@ export function sessionStatus(session: BrowserGoalSessionState): string {
   if (session.pendingAction?.status === "outcome_unknown") return "Outcome needs review";
   if (session.pendingAction?.status === "awaiting_approval") return "Awaiting approval";
   if (session.pendingAction?.status === "approved") return "Action accepted";
-  if (session.interaction !== undefined) return "Awaiting your response";
+  if (session.interaction?.kind === "question") return "Needs answer";
+  if (session.interaction?.kind === "action_approval") return "Awaiting approval";
+  if (session.interaction?.kind === "action_recovery") return "Outcome needs review";
   if (session.runStatus === "cancelled" || session.runStatus === "completed") return statusFromRun(session.runStatus);
   return session.runStatus.charAt(0).toUpperCase() + session.runStatus.slice(1);
 }
@@ -392,7 +394,7 @@ export function errorMessage(error: unknown): string {
         ? "The local execution service is unavailable, so this Goal was not started. Retry in a moment. If it keeps failing, restart the app."
         : "The local execution service is unavailable, so this Goal was not started. Retry in a moment. If it keeps failing, restart the app with a shorter TMPDIR: local Worker sockets are limited to roughly 100 characters.";
       case "project_not_open": return "This project is closed. Reopen it from the project list to continue.";
-      case "create_failed": return "The local service could not finish creating this Goal. Your draft is kept; retry to try again.";
+      case "create_failed": return "Could not create the Goal. Draft kept. Retry.";
       case "profile_not_found": return "The Agent definition is unavailable. Reopen the project and retry.";
       case "goal_unreadable": return "The saved Goal for this request could not be read. Its local data may be from an incompatible version.";
       case "service_shutting_down": return "The local service is shutting down. Restart LazyGoal Desktop before retrying.";

@@ -1,5 +1,5 @@
-import type { ReactNode, RefObject } from "react";
-import type { BrowserGoalSessionState, BrowserSkillSelection } from "../../../../packages/web-contracts/src/index";
+import type { ComponentProps, ReactNode, RefObject } from "react";
+import type { BrowserGoalSessionState } from "../../../../packages/web-contracts/src/index";
 import type { ComposerSkillControls } from "../composer-skills";
 import { workbenchReasonText, type WorkbenchAction } from "../workbench-actions";
 import { CurrentModelControl, MessageComposer, SupervisorIndicator, type ComposerMode } from "./MessageComposer";
@@ -53,7 +53,7 @@ export function ContinuationComposer({
   readonly onDraftChange: React.Dispatch<React.SetStateAction<string>>;
   /** 按提交时的草稿版本清除已成功发送的文字。 */
   readonly onDraftSent?: (includedSkill: boolean) => void;
-  readonly onSubmit: (content: string, skillSelection?: BrowserSkillSelection | null) => Promise<boolean>;
+  readonly onSubmit: ComponentProps<typeof MessageComposer>["onSubmit"];
   readonly skills?: ComposerSkillControls;
   readonly permissionControls: ReactNode;
   readonly supervisor: boolean;
@@ -73,7 +73,7 @@ export function ContinuationComposer({
       busy={busy}
       submitBlocked={!action.available || submitBlocked}
       submitBlockedReason={action.available ? undefined : workbenchReasonText(action.reason)}
-      placeholder="Continue this Goal with another message…"
+      placeholder="Continue…"
       textareaLabel="Continue this Goal"
       draftValue={draft}
       onDraftChange={onDraftChange}

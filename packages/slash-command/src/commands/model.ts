@@ -15,7 +15,7 @@ import type { ModelCommandEffect, SlashCommandDefinition, SlashCommandInvocation
  */
 export const modelCommandDefinition: SlashCommandDefinition<ModelCommandEffect> = {
     name: "model",
-    description: "Switch the active language model for the current provider",
+    description: "Choose model",
     usage: "/model",
     execute(invocation: SlashCommandInvocation): ModelCommandEffect {
         if (invocation.args.trim().length > 0) {

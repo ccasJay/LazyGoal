@@ -37,9 +37,9 @@ export function useQueue({
       });
       if (receipt.status === "rejected") {
         onCommandError(receipt.error === "QUEUE_REVISION_MISMATCH"
-          ? "The queue changed. Review the latest queue and try again."
+          ? "Queue changed. Review it before retrying."
           : receipt.error === "QUEUE_FULL" || receipt.error === "QUEUE_TEXT_TOO_LARGE"
-            ? "The queue is full. Remove a queued message and try again."
+            ? "Queue full. Remove a queued message."
             : receipt.error === "TEXT_TOO_LARGE"
               ? "Shorten this message and try again."
               : receipt.error === "skill_unavailable" || receipt.error === "SKILL_UNAVAILABLE"

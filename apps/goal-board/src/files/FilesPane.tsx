@@ -36,8 +36,8 @@ function focusVisibleControl(...controls: (HTMLElement | null)[]) {
 }
 
 /** 当前文件经服务端确认后可直接编辑；历史和签名源码只读。 */
-export default function FilesPane({ scope, scopeKey, target, visible, onBackToArchitecture, onTree, focusControl, focusBack = false, editorDrafts, onPinDraft }: {
-  scope: FilesScope; scopeKey: string; target: FileTarget; visible: boolean; onBackToArchitecture?: () => void; onTree: () => void; focusControl: ReactNode; focusBack?: boolean;
+export default function FilesPane({ scope, scopeKey, target, visible, onBackToArchitecture, onTree, treeVisible, focusControl, focusBack = false, editorDrafts, onPinDraft }: {
+  scope: FilesScope; scopeKey: string; target: FileTarget; visible: boolean; onBackToArchitecture?: () => void; onTree: () => void; treeVisible: boolean; focusControl: ReactNode; focusBack?: boolean;
   editorDrafts: ReturnType<typeof createFileEditorDrafts>; onPinDraft: () => void;
 }) {
   const files = useContext(FilesContext);
@@ -271,6 +271,7 @@ export default function FilesPane({ scope, scopeKey, target, visible, onBackToAr
   const hasMarkdownView = current !== undefined && documentText !== undefined && isMarkdownPath(current.path);
   const showingMarkdown = hasMarkdownView && !reviewing && markdownView === "preview";
   const hasDraftActions = dirty || conflict || failure !== undefined;
+  const keepCompareVisible = reviewing || conflict || failure !== undefined;
   const discardLabel = dirty ? "Discard draft" : "Reload disk version";
   const requestDiscard = () => { if (dirty) setDiscard(true); else discardDraft(); };
   const fileStatus = editingAction === "compare" ? "Checking disk…"
@@ -344,7 +345,7 @@ export default function FilesPane({ scope, scopeKey, target, visible, onBackToAr
             {canEdit && !reviewing && <Button variant="default" size="sm" title="Save file (Ctrl+S / Cmd+S)" aria-keyshortcuts="Control+S Meta+S" disabled={!canSave} onClick={save}>
               {saving ? "Saving…" : "Save"}
             </Button>}
-            {draft && (hasDraftActions || reviewing) && <Button ref={compareButton} className={reviewing ? undefined : "files-inline-action"}
+            {draft && (hasDraftActions || reviewing) && <Button ref={compareButton} className={keepCompareVisible ? undefined : "files-inline-action"}
               variant="ghost" size="sm" disabled={checking || saving} aria-disabled={editingAction !== null || undefined} aria-expanded={reviewing}
               aria-controls={reviewing ? comparisonId : undefined} onClick={reviewing ? closeComparison : compareDisk}>
               {reviewing ? "Close comparison" : "Compare with disk"}
@@ -365,7 +366,7 @@ export default function FilesPane({ scope, scopeKey, target, visible, onBackToAr
                   <DropdownMenuContent align="end" onCloseAutoFocus={event => {
                     if (discard || focusVisibleControl(comparisonRegion.current)) event.preventDefault();
                   }}>
-                    {draft && <DropdownMenuItem disabled={checking || saving || editingAction !== null} onSelect={compareDisk}>Compare with disk</DropdownMenuItem>}
+                    {draft && !keepCompareVisible && <DropdownMenuItem disabled={checking || saving || editingAction !== null} onSelect={compareDisk}>Compare with disk</DropdownMenuItem>}
                     {draft && <DropdownMenuItem onSelect={copyDraft}>Copy draft</DropdownMenuItem>}
                     <DropdownMenuItem disabled={saving || editingAction !== null} onSelect={requestDiscard}>{discardLabel}</DropdownMenuItem>
                   </DropdownMenuContent>
@@ -378,9 +379,10 @@ export default function FilesPane({ scope, scopeKey, target, visible, onBackToAr
         {!checking && !failure && result?.notice && <p className="files-draft-note" role="status">{result.notice}</p>}
         {!checking && !failure && result?.readOnlyReason && <p className="files-draft-note" role="status">{result.readOnlyReason}</p>}
         {feedback && <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "files-draft-conflict" : "files-draft-note"}>{feedback.text}</p>}
-        {(failure || conflict) && <p role="alert" className="files-draft-conflict">{reviewing && <TriangleAlert size={14} aria-hidden="true" />}
-          {failure?.message ?? (reviewing ? "The disk file changed. Your draft was kept."
-            : "The disk file changed. Your draft was kept. Compare the versions before reloading the disk file.")}</p>}
+        {(failure || conflict) && <p role="alert" className="files-draft-conflict">
+          {reviewing && <TriangleAlert size={14} aria-hidden="true" />}
+          {failure?.message ?? "Disk changed. Draft kept."}
+        </p>}
         {comparison !== undefined && draft && <FileComparison id={comparisonId} regionRef={comparisonRegion} disk={comparison}
           draft={fileDraftText(draft)} path={entryPath} onClose={closeComparison} />}
         {retainedDraft && result?.error && <p role="alert" className="files-draft-conflict">{result.error} Your draft was kept.</p>}
@@ -402,8 +404,8 @@ export default function FilesPane({ scope, scopeKey, target, visible, onBackToAr
         </> : result?.error ? <div role="alert" className="ui-empty"><p>{result.error}</p>
           {!fn && <Button variant="outline" size="sm" onClick={() => setReload(n => n + 1)}>Reload file</Button>}</div> :
           <p className="ui-empty" role="status">{fn ? "Locating declaration…" : "Reading file…"}</p>}
-      </> : <div className="ui-empty files-empty"><FolderTree size={25} aria-hidden="true" /><h3>Select a file to read</h3>
-        <Button variant="outline" size="sm" onClick={onTree}>Browse files</Button>
+      </> : <div className="ui-empty files-empty"><FolderTree size={25} aria-hidden="true" />
+        {treeVisible ? <h3>Select a file</h3> : <Button variant="outline" size="sm" onClick={onTree}>Browse files</Button>}
       </div>}
     </article>
     <AlertDialog open={discard} onOpenChange={setDiscard}>

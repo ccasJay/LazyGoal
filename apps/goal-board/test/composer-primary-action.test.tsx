@@ -101,7 +101,7 @@ test("the Goal composer renders Spec mode chip and tailored labels without slash
   });
   assert.match(html, /aria-label="Spec Writing mode"/);
   assert.match(html, /aria-label="Exit Spec mode"/);
-  assert.match(html, /Describe the requirement for this Spec/);
+  assert.match(html, /aria-label="Spec requirement"/);
   assert.match(html, /aria-label="Start Spec Run"/);
   assert.doesNotMatch(html, /command-candidates/);
 });

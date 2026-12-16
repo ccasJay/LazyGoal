@@ -1046,7 +1046,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                                 <FilesPane key={filesScopeKey!} scope={filesScope} scopeKey={filesScopeKey!} visible={active && previewVisible}
                                   target={tab.kind === "files" ? { kind: "browse" } : tab.target} editorDrafts={fileEditorDrafts}
                                   onPinDraft={() => changeMain(previous => pinMainTab(previous, tab.id))}
-                                  focusControl={focusControl("main", "File Preview")}
+                                  focusControl={focusControl("main", "File Preview")} treeVisible={treeVisible}
                                   focusBack={active && mobile && sourceIntent?.scope === filesScopeKey && sourceIntent?.tabId === tab.id}
                                   onBackToArchitecture={tab.kind === "document" && tab.target.kind === "function" ? () => backToArchitecture(tab.id) : undefined}
                                   onTree={() => activateDock("tree")} />}

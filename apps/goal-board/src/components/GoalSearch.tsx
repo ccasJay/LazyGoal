@@ -45,7 +45,7 @@ export function GoalSearch({ goals, unreadableCount, error, onRetry, onSelect, o
         <CommandList aria-label="Saved goals">
           <CommandEmpty>{goals.length ? "No matching goals."
             : unreadableCount > 0 ? "No readable saved Goals." : "No saved goals yet."}</CommandEmpty>
-          <CommandGroup heading={query.trim() ? `${matches.length} matching goals` : "Recent goals"}>
+          {matches.length > 0 && <CommandGroup heading={query.trim() ? `${matches.length} matching goals` : "Recent goals"}>
             {matches.map(goal => {
               const status = cardStatusPresentation(goal.runStatus, goal.execution?.state, goal.waitingFor);
               const dot = goal.archived ? statusClass(statusFromRun(goal.runStatus)) : status.className;
@@ -55,7 +55,7 @@ export function GoalSearch({ goals, unreadableCount, error, onRetry, onSelect, o
                 <Badge variant="outline">{goal.archived ? "Archived" : status.label}</Badge>
               </CommandItem>;
             })}
-          </CommandGroup>
+          </CommandGroup>}
         </CommandList>
       </Command>
     </DialogContent>

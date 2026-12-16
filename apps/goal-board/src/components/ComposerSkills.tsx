@@ -16,7 +16,7 @@ export function RuntimeSkillPicker({ id, skills, options, activeId, onPick, idFo
 }) {
   const { list } = skills;
   return <div id={id} className="command-candidates composer-skill-picker">
-    <div className="composer-skill-heading">Skills <span>{chooseSource ? "Choose the skill source" : "Use a skill for the next Run"}</span></div>
+    <div className="composer-skill-heading">{chooseSource ? "Choose skill source" : "Skills for next Run"}</div>
     <div id={`${id}-list`} role="listbox" aria-label="Available skills" className="composer-skill-options">
         {options.map(skill => (
           <div key={skill.id} id={idFor(skill.id)} role="option" aria-selected={activeId === skill.id}
@@ -34,7 +34,7 @@ export function RuntimeSkillPicker({ id, skills, options, activeId, onPick, idFo
       <Button type="button" variant="ghost" size="sm" onClick={skills.retry}>Retry</Button>
     </div>}
     {list.status === "ready" && options.length === 0 && (
-      <div className="command-candidate-empty" role="status">{list.catalog.skills.length === 0 ? "No skills found in this project or globally." : "No matching skills. Press Esc to send as written."}</div>
+      <div className="command-candidate-empty" role="status">{list.catalog.skills.length === 0 ? "No skills available." : "No matching skills. Press Esc to send as written."}</div>
     )}
   </div>;
 }

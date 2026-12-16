@@ -63,7 +63,7 @@ test("项目概览展示目录、Main 标签与非主目录的 Set as main", () 
 
 test("没有目录的项目概览给出添加目录的空态", () => {
   const html = renderToStaticMarkup(React.createElement(ProjectOverview, {
-    project: { ...project, mainFolderId: null, folders: [] },
+    project: { ...project, state: "closed", error: "project_main_folder_required", mainFolderId: null, folders: [] },
     goals: [],
     goalsError: null,
     onSelectGoal: () => {},
@@ -71,8 +71,9 @@ test("没有目录的项目概览给出添加目录的空态", () => {
   }));
 
   assert.doesNotMatch(html, />New goal<|project is (not open|closed)/i);
-  assert.match(html, /Add a folder to start the first Goal\./);
-  assert.match(html, /No Goals yet\./);
+  assert.match(html, />Add folder…</);
+  assert.equal((html.match(/class="project-section-hint"/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /No Goals yet|project-overview-notice/);
   assert.equal(html.match(/Set as main/g)?.length ?? 0, 0);
 });
 
@@ -86,7 +87,8 @@ test("有目录但没有主目录时提示设置主目录", () => {
   }));
 
   assert.doesNotMatch(html, />New goal<|project is (not open|closed)/i);
-  assert.match(html, /Set a main folder to start a new Goal\./);
+  assert.match(html, /data-set-main=""[^>]*>Set as main</);
+  assert.doesNotMatch(html, /No Goals yet/);
 });
 
 test("侧栏项目行分别渲染展开与新建入口，并保留全部 Goal", () => {
@@ -185,6 +187,8 @@ test("当前项目侧栏在第一份摘要到达前没有空态；经过确认�
   assert.match(sidebar(), /Loading goals…/);
   assert.doesNotMatch(sidebar(), /No goals yet/);
   assert.match(sidebar([]), /No goals yet/);
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(ProjectList, { ...props, selectedGoals: [], currentView: "project" })),
+    /No goals yet/);
   assert.match(sidebar([goal("clicked", "Clicked Goal", "/workspace/alpha")]), /Clicked Goal/);
 });
 

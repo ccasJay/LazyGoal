@@ -375,7 +375,7 @@ async function configureFirstModel() {
     const editor = '[data-testid="settings-provider-form"]';
     assert.equal(await browser.$(`${editor} input[type="url"]`).isExisting(), false);
     await (await ui.waitForDisplayed(`${editor} input[type="password"]`)).setValue("harness-mistral-key");
-    await ui.waitForText(`${editor} [role="status"]`, "2 models available in the model selector after saving.");
+    await browser.waitUntil(async () => (await browser.$$(`${editor} [aria-label="Provider models"] > li`)).length === 2);
     await ui.click('[data-testid="settings-save"]');
     await ui.waitForDisplayed('[data-testid="settings-preset-mistral"] button[aria-label="Set up connection mistral"]');
     await ui.click('//button[normalize-space(.)="Done"]');
@@ -675,7 +675,6 @@ describe("desktop project flow", () => {
     const previousQuestion = 'button[aria-label="Previous question"]';
     await withUnavailableGoalModelCatalog(async () => {
       await ui.startGoal(goalQuestion.intent);
-      await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
       await ui.waitForText(questionPopup, questionText);
       assert.equal(await ui.hasText(ui.TIMELINE, questionText), false);
       const timelineHeight = await browser.execute(() => document.querySelector(".timeline").getBoundingClientRect().height);
@@ -710,7 +709,6 @@ describe("desktop project flow", () => {
       await ui.click(nextQuestion);
       assert.equal(await (await ui.waitForDisplayed(`${questionPopup} .question-other-input`)).getValue(), goalQuestion.answer);
       assert.equal(await browser.execute(() => document.querySelector(".timeline").getBoundingClientRect().height), timelineHeight);
-      await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
       await ui.saveViewportScreenshot(join(artifacts, "04b-desktop-questionnaire-freeform.png"));
 
       await ui.openProjectOverview("project-b");
@@ -742,7 +740,7 @@ describe("desktop project flow", () => {
     await questionComposer.setValue(goalQuestion.queuedMessage);
     await ui.click('button[aria-label="Queue message"]');
     await ui.waitForDisplayed('button[aria-label="Message queue, 1 queued"]');
-    await ui.waitForText(ui.SESSION_STATUS, "Awaiting your response");
+    assert.equal(await ui.hasText(questionPopup, "What else should I know?"), true);
     assert.equal(await ui.hasText(ui.USER_MESSAGE, goalQuestion.queuedMessage), false);
     assert.equal(await (await ui.waitForDisplayed(`${questionPopup} .question-other-input`)).getValue(), goalQuestion.answer);
     await ui.saveViewportScreenshot(join(artifacts, "04c-desktop-question-model-and-queue.png"));
@@ -758,7 +756,6 @@ describe("desktop project flow", () => {
     await ui.waitForDisplayed(`button[aria-label="Reveal ${goalQuestion.reportPath} in Finder"]`);
     assert.equal(await readFile(join(projectB, goalQuestion.reportPath), "utf8"), goalQuestion.reportContent);
     await ui.waitForDisplayed('button[aria-label="Review 1 file for Run 1"]');
-    await ui.waitForText(ui.TIMELINE, "No net file changes recorded");
     assert.equal(await (await browser.$('button[aria-label^="Review"][aria-label$="for Run 2"]')).isExisting(), false);
     await ui.saveViewportScreenshot(join(artifacts, "04e-desktop-run-artifact.png"));
     await artifactButton.click();

@@ -60,7 +60,6 @@ export function SessionMetricsDetails({ metrics, section, runStatus }: {
         <dd>{capacity ? `${count(capacity.capacityTokens)} tok` : "Unknown"}</dd>
         {capacity && <><dt>Limit source</dt><dd>{capacity.source === "configured" ? "Configured limit" : "Model capacity"}</dd></>}
       </dl>
-      {!usage && capacity && <p className="metrics-note">No settled usage for this model.</p>}
     </>;
   }
 

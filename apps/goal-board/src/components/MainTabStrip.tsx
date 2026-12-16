@@ -51,7 +51,7 @@ export function MainTabStrip({ state, editorDrafts, filesScopeKey, onClose, onPi
       const tooltip = path && label !== title ? `${label} — ${path}` : path ?? title;
       return <div className="main-tab" key={tab.id} data-active={state.active === tab.id || undefined} data-preview={preview || undefined}>
         <TabsTrigger className="main-tab-trigger" data-main-tab={tab.id} value={tab.id} aria-label={label} aria-describedby={description}
-          title={preview ? `${tooltip}\n${temporaryTabDescription} Choose Keep open to retain it.` : tooltip}
+          title={tooltip}
           onDoubleClick={() => { if (preview) onPin(tab.id); }}
           onKeyDown={event => {
             if (event.key === "Delete") {

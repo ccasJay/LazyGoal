@@ -37,8 +37,8 @@ export interface RunControlContextValue {
   } | null;
   readonly setCommandError: (error: string | null) => void;
   readonly stoppingRunId: string | null;
-  /** 新建 Goal；可选技能和文本附件随原消息一起提交，重试时不可更换。 */
-  readonly onSubmitDraftMessage: (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null, textAttachments?: readonly BrowserTextAttachment[]) => Promise<boolean>;
+  /** 新建 Goal；技能和附件在重试时不可更换。斜杠命令的输入错误直接返回给输入框。 */
+  readonly onSubmitDraftMessage: (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null, textAttachments?: readonly BrowserTextAttachment[]) => Promise<boolean | { readonly error: string }>;
   readonly onInterrupt: () => Promise<void>;
   /** 恢复快照可能重复外部副作用时，要求调用者明确传入确认。 */
   readonly onSubmitResume: (acknowledgeUnknownEffects?: boolean) => Promise<void>;

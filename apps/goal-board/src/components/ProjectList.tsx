@@ -378,7 +378,7 @@ export function ProjectList({
                     <strong>{row.name}</strong>
                     <span>{projectGoals === undefined
                       ? goalErrors[project.projectId] ?? (project.state === "opened" ? "Loading goals…" : "Open project to load goals")
-                      : `${projectGoals.filter(goal => !goal.archived).length} goals`}</span>
+                      : `${projectGoals.filter(goal => !goal.archived).length} active goals`}</span>
                     {project.folders.map(folder => (
                       <span className="project-card-path" key={folder.folderId}>{folder.path}</span>
                     ))}
@@ -431,10 +431,8 @@ export function ProjectList({
                     {goalErrors[project.projectId] === undefined && project.state === "opened" && projectGoals === undefined && (
                       <p className="sidebar-empty" role="status">Loading goals…</p>
                     )}
-                    {pendingCreation && (
-                      <p className="sidebar-empty">Creating Goal…</p>
-                    )}
-                    {goalErrors[project.projectId] === undefined && projectGoals?.length === 0 && !pendingCreation && (
+                    {goalErrors[project.projectId] === undefined && projectGoals?.length === 0 && !pendingCreation
+                      && !(row.current && currentView === "project") && (
                       <p className="sidebar-empty">No goals yet.</p>
                     )}
                     {(projectGoals ?? []).filter(goal => !goal.archived).map((goal) => {
