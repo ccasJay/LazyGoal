@@ -554,7 +554,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
 
     const resize = (requested: number) => {
       const width = Math.min(split.chat.max, Math.max(split.chat.min, Math.round(requested)));
-      if (Math.abs(requested - split.chat.width) < 0.25) return;
+      if (width === split.chat.width || Math.abs(requested - split.chat.width) < 0.25) return;
       const before = Object.fromEntries(Object.entries(normalPlan.boundaries).map(([name, range]) => [name, range.width]));
       setColumnSizing({ frame: columnFrame, widths: { ...before, chat: width }, detailsWidth: normalPlan.detailsSize });
       setDockPreference(current => ({ ...current, widths: { ...current.widths, chat: width } }));
@@ -631,7 +631,13 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
   }
 
   function revealMain() {
-    if (focused?.region === "chat") leaveFocus(false);
+    if (focused?.region === "chat") {
+      leaveFocus(false);
+      if (restingPlan.room !== "narrow" && !restingPlan.open.has("chat")) {
+        touchedDock.current = true;
+        setDockPreference(previous => setDockPanel(previous, "chat", true));
+      }
+    }
     setFocusedDock("main");
     if (mobile) setCollapsed(true);
   }
@@ -645,7 +651,14 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
   function launchFiles() {
     if (filesScopeKey === null) return;
     const next = changeMain(openMainFiles);
-    if (next?.active === "files" && !mobile && focused?.region !== "main" && !shown("tree")) activateDock("tree");
+    if (next?.active === "files" && focused?.region !== "main" && !restingPlan.open.has("tree")) {
+      if (restingPlan.room === "wide") {
+        touchedDock.current = true;
+        setDockPreference(previous => ({ ...setDockPanel(previous, "tree", true), side: previous.side }));
+      } else if (restingPlan.room === "medium" && focused?.region !== "chat" && !restingPlan.open.has("chat")) {
+        activateDock("tree");
+      }
+    }
     revealMain();
   }
 

@@ -495,8 +495,24 @@ describe("desktop project flow", () => {
     const projectBDataDirectory = await projectDataDirectory("project-b");
     await attachCrapSnapshots(projectBDataDirectory);
 
-    // 从底边打开 Architecture：来源仍是该 Goal 的实际执行目录，Chat 与图独立。
-    await ui.click(ui.ARCHITECTURE_VIEW_BUTTON);
+    const originalWindow = await browser.getWindowSize();
+    await browser.setWindowSize(1024, originalWindow.height);
+    try {
+      await browser.waitUntil(() => browser.execute(() => innerWidth >= 880 && innerWidth < 1320));
+      await ui.click('button[aria-label="Focus Chat"]');
+      await ui.waitForAttribute(".docked-app", "data-focus-region", "chat");
+      await ui.click('button[data-dock-toggle="preview"]');
+      await ui.waitForDisplayed('button[role="tab"][data-main-tab="files"]');
+      await ui.waitForDisplayed('.dock-split-resize[role="separator"]');
+      await ui.waitForDisplayed('button[aria-label="Focus Chat"]');
+      await ui.click('button[aria-label="Focus Chat"]');
+      await ui.waitForAttribute(".docked-app", "data-focus-region", "chat");
+      await ui.click(ui.ARCHITECTURE_VIEW_BUTTON);
+      await ui.waitForDisplayed('button[aria-label="Focus Chat"]');
+    } finally {
+      await browser.setWindowSize(originalWindow.width, originalWindow.height);
+    }
+    // Architecture 来源仍是该 Goal 的实际执行目录，Chat 与图独立。
     await ui.waitForText(ui.ARCHITECTURE_SOURCE_TAG, "Local folder");
     await ui.waitForAttribute(ui.ARCHITECTURE_SOURCE_PATH, "title", await realpath(projectB));
     assert.equal(await browser.$$(".architecture-page").length, 1,
