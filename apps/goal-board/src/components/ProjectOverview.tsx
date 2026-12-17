@@ -20,6 +20,7 @@ import { chooseProjectDirectory } from "../desktop-selection";
 import { refreshProjectRegistry } from "../hooks/useProjectRegistry";
 import { cardStatusPresentation, goalDisplayTitle, isTerminalRun } from "../types";
 import { Button } from "./ui/button";
+import { ContextualActionMenu } from "./ContextualActionMenu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -96,7 +97,7 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
   }, [goals]);
   const [message, setMessage] = useState<string | null>(null);
   const focusAfterWrite = useRef<{ folderId: string } | "new-goal" | "add" | null>(null);
-  const removeTrigger = useRef<HTMLButtonElement | null>(null);
+  const removeTrigger = useRef<HTMLElement | null>(null);
   const pending = useRef(false);
 
   useLayoutEffect(() => {
@@ -204,8 +205,17 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
         </div>
         {project.folders.map((folder) => {
           const row = selectFolderRowState(folder, project.mainFolderId);
-          return (
-            <div className="folder-row" key={folder.folderId} data-folder-id={folder.folderId} role="group" aria-label={row.label} tabIndex={-1}>
+          const canSetMain = row.showSetAsMain && !row.missing;
+          return <ContextualActionMenu key={JSON.stringify([project.projectId, folder.folderId])} label={"Folder actions for " + row.label}
+            disabled={busy}
+            actions={[
+              ...(canSetMain ? [{ id: "set-main", label: "Set as main", onSelect: () => void makeMain(folder) }] : []),
+              { id: "remove", label: "Remove", destructive: true, movesFocus: true, onSelect: opener => {
+                removeTrigger.current = opener;
+                setRemoving(folder);
+              } },
+            ]}
+            renderRow={menuButton => <div className="folder-row" data-folder-id={folder.folderId} role="group" aria-label={row.label} tabIndex={-1}>
               <div className="folder-row-info">
                 <div className="folder-row-name">
                   <Folder size={14} aria-hidden="true" />
@@ -217,20 +227,17 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
                 <small className="folder-row-branch">{folder.branch ?? "No Git branch"}</small>
               </div>
               <div className="folder-row-actions">
-                {row.showSetAsMain && !row.missing && (
+                {setup === "Choose main folder" && canSetMain && (
                   <Button variant="outline" size="sm" type="button" disabled={busy}
                     data-set-main="" ref={setup === "Choose main folder" && folder === firstAvailable ? setupButton : undefined}
                     onClick={() => void makeMain(folder)}>
                     Set as main
                   </Button>
                 )}
-                <Button variant="ghost" size="sm" type="button" className="folder-row-remove" disabled={busy}
-                  onClick={event => { removeTrigger.current = event.currentTarget; setRemoving(folder); }}>
-                  Remove
-                </Button>
+                {menuButton}
               </div>
-            </div>
-          );
+            </div>}
+          />;
         })}
         {project.folders.length === 0 && (
           <p className="project-section-hint">Add a main folder to start.</p>
@@ -313,7 +320,7 @@ export function ProjectOverview({ project, goals, goalsError, goalsLoading = fal
       <AlertDialog open={removing !== null} onOpenChange={open => { if (!open) setRemoving(null); }}>
         <AlertDialogContent onCloseAutoFocus={event => {
           event.preventDefault();
-          if (removeTrigger.current?.isConnected && !removeTrigger.current.disabled) removeTrigger.current.focus();
+          if (removeTrigger.current?.isConnected && !removeTrigger.current.matches(":disabled")) removeTrigger.current.focus();
         }}>
           <AlertDialogHeader>
             <AlertDialogTitle>{removing === null ? "Remove folder" : `Remove ${selectFolderRowState(removing, project.mainFolderId).label}?`}</AlertDialogTitle>

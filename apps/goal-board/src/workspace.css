@@ -349,7 +349,6 @@
 .folder-row-path { display: block; margin-top: 4px; color: var(--muted); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
 .folder-row-branch { display: block; margin-top: 2px; color: var(--muted); font-size: var(--font-size-xs); }
 .folder-row-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
-.folder-row-remove { color: var(--danger); }
 .tag { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 4px; background: var(--surface-raised); color: var(--text-secondary); font-size: var(--font-size-xs); font-weight: 400; }
 .tag-missing { color: var(--danger); }
 .project-goal-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); width: 100%; padding: 11px var(--space-2); border-top: var(--border-width) solid var(--line); color: var(--text); font-size: var(--font-size-base); text-align: left; }

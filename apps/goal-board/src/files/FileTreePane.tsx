@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext } from "react";
 import { TextAttachments } from "../text-attachments";
 import { Folder, FolderTree, RefreshCw } from "lucide-react";
 import { DockButton } from "../components/DockChrome";
@@ -14,7 +14,6 @@ export default function FileTreePane({ scope, visible, selected, onChoose, picki
 }) {
   const controls = useContext(TextAttachments);
   const tree = useFileTree(scope, visible);
-  const [menuPath, setMenuPath] = useState<string>();
   return <section className="docked-tree" aria-label="File tree">
     {!picking && <header className="dock-header"><h2><FolderTree aria-hidden="true" />File Tree</h2>
       <DockButton label="Refresh file tree" onClick={tree.refresh}><RefreshCw aria-hidden="true" /></DockButton>
@@ -23,9 +22,8 @@ export default function FileTreePane({ scope, visible, selected, onChoose, picki
       <div><strong>Execution folder</strong><span>{scope.root === undefined ? "Unavailable" : pathDisplayName(scope.root)}</span></div>
     </div>
     <FileTree tree={tree} selected={selected}
-      attachmentMenu={!picking && controls?.editable && !controls.loading ? {
-        menuPath, setMenuPath, attach: controls.attachProjectFile,
-      } : undefined} onChoose={(path, row) => {
+      onAttach={!picking && controls?.editable && !controls.loading
+        ? controls.attachProjectFile : undefined} onChoose={(path, row) => {
       const trigger = row ?? document.activeElement;
       if (trigger instanceof HTMLElement) onChoose(path, trigger);
     }} />

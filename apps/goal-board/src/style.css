@@ -570,7 +570,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .queued-input-status-body > p { color: var(--muted); font-size: var(--font-size-xs); }
 .queued-input-status-body ol { max-block-size: min(164px, 23dvh); overflow: auto; }
 .run-artifacts { display: grid; gap: 0; margin-block: 10px 14px; padding: 4px 12px 8px; border: var(--border-width) solid var(--line); border-radius: var(--radius-overlay); background: var(--surface); }
-.run-artifacts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 5px 0; border-top: var(--border-width) dashed var(--line); }
+.run-artifacts li { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 5px 0; border-top: var(--border-width) dashed var(--line); }
 .run-artifacts li:first-child { border-top: 0; }
 .run-artifact-path { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); }
 .run-artifact-path svg { flex: none; }
@@ -578,7 +578,7 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
   justify-content: flex-start; height: auto; min-height: 32px; max-width: 100%; padding: 0;
   white-space: normal; text-align: start;
 }
-.run-artifact-actions { display: flex; flex-wrap: wrap; }
+.run-artifacts .contextual-action-trigger { margin-inline-start: auto; }
 .run-artifacts [role="alert"] { color: var(--danger); }
 .queued-input-item { min-width: 0; padding: 7px 8px; border: var(--border-width) solid var(--line); border-radius: var(--radius-small); background: var(--panel); }
 .queued-input-item.is-steer { border-style: dashed; }
