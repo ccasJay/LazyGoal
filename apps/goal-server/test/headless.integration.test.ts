@@ -158,7 +158,7 @@ test("headless reads stdin, runs Bash in the original workspace and redacts the 
         assert.equal(run.code, 0, JSON.stringify({ result:run.result, requests:run.requests.length, trace:run.trace.slice(0,3000) }));
         assert.equal(run.result.runStatus, "completed");
         assert.equal(run.result.profile, "default");
-        assert.deepEqual(run.result.headlessAgent, headlessAgentEvidence(resolveAgentDefinition(), [
+        assert.deepEqual(run.result.headlessAgent, headlessAgentEvidence(resolveAgentDefinition("headless"), [
             "list_directory", "find_files", "search_code", "read_file", "write_file", "edit_file",
             "apply_patch", "bash", "git_status", "git_diff", "git_log", "git_show",
         ]));
@@ -305,4 +305,19 @@ test("headless exports independent diagnostics after batched tools", async () =>
     assert.equal(diagnosticLines(run.diagnostics["tool-calls.jsonl"]).length, 2);
     assert.equal(diagnosticLines(run.diagnostics["model-calls.jsonl"]).length, 4);
     assert.equal(diagnosticLines(run.diagnostics["context.jsonl"]).length, 4);
+});
+
+test("headless denies an outside action and continues with an authorized alternative", async () => {
+    const run = await fixture([begin, discover, ["bash", {
+        command: "touch marker",
+        sandboxAccess: { network: { targets: ["example.org"], purpose: "Check external data" } },
+    }], ["system_find_tools", { query: "list_directory" }], ["list_directory", { path: "." }], "answer"]);
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.match(run.requests[0]!, /This run is unattended/);
+    assert.match(run.requests[0]!, /fix them and retest/);
+    assert.match(run.requests[3]!, /TOOL_NOT_AUTHORIZED/);
+    assert.equal(run.result.runStatus, "completed");
+    assert.deepEqual(run.files, []);
+    assert.equal(run.result.toolCalls, 1);
+    assert.match(run.trace, /"toolId":"list_directory"/);
 });

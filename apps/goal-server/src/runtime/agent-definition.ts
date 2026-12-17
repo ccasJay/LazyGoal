@@ -6,6 +6,13 @@ export const DEFAULT_AGENT_ID = "default";
 /** 宿主只能选择既定环境范围，不能注入另一份 Prompt 或 Agent 身份。 */
 export type AgentToolScope = "workspace" | "headless" | "file-search";
 
+const headlessInstructions = [
+    "This run is unattended. Work within the authorized workspace using local resources. If an action is denied, use the reason to choose a permitted alternative. Never bypass a restriction.",
+    "Identify the required deliverable and how to check it. Inspect only the relevant files, then implement a small working change early. Save progress in the requested location after each increment.",
+    "Keep tool calls focused. Split large edits into small patches, bound command output and duration, and change approach if a command stalls or a check keeps failing.",
+    "Reserve time to verify the actual deliverable against the requirements. Run relevant local checks after changes, inspect failures, fix them and retest. Report remaining failures or unverified requirements accurately.",
+];
+
 const headlessTools: readonly string[] = [
     "list_directory", "find_files", "search_code", "read_file", "write_file", "edit_file",
     "apply_patch", "bash", "git_status", "git_diff", "git_log", "git_show",
@@ -15,7 +22,7 @@ const fileSearchTools: readonly string[] = ["list_directory", "find_files", "sea
 /**
  * 解析产品唯一的正式 Agent 定义并限制候选工具。
  *
- * @param scope - 已选宿主的工具范围；仅工作区宿主保留正式定义的全部候选。
+ * @param scope - 已选宿主的工具范围；仅工作区宿主保留全部候选，Headless 追加无人值守执行指令。
  * @returns 用于新建 Goal 的定义；不会读取或替换历史，也不授予执行权限。
  * @example
  * ```ts
@@ -32,7 +39,10 @@ export function resolveAgentDefinition(scope: AgentToolScope = "workspace"): Age
         name: "Default Agent",
         description: "LazyGoal 默认用户 Profile",
         systemPrompt: "You are LazyGoal, a goal-driven, resumable agent runtime.",
-        instructions: ["Advance the goal through safe, verified actions."],
+        instructions: [
+            "Advance the goal through safe, verified actions.",
+            ...(scope === "headless" ? headlessInstructions : []),
+        ],
         toolIds: DEFAULT_TOOL_IDS.filter(id => allowlistedTools.includes(id)),
     });
 }

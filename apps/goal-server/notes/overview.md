@@ -279,6 +279,8 @@ Check that the public behavior described in the notes matches the change.
 
 [Headless CLI](../src/headless.ts)从标准输入读取单一任务，直接以已显式选定的配置装配生产 Runtime，保存并读取同一个 Run 的收束快照。交互式 Goal、浏览器会话和项目宿主不参与该入口。每次执行使用新的 Home 和状态目录；先中止模型流与受管工具，再提交取消事实、导出结果并关闭 Runtime。外部进程仍须提供兜底时限和系统隔离。
 
+单任务 CLI 启动前在临时状态目录设置 `workspace-write` 和 `approvals: never`。越界操作由[权限边界](../../../packages/permission/src/permission-boundary.ts)拒绝，Runner 将 `TOOL_NOT_AUTHORIZED` 和原因交给模型继续处理。模型主动请求用户输入仍可结束为 `waiting`。[Headless 指令](../src/runtime/agent-definition.ts)要求优先交付可验证的小改动，在预算内检查结果、修正失败并复测。这些指令计入归档的 Prompt 指纹。
+
 `result.json` 与 stdout 的结构化摘要包含实际模型、推理强度、状态、原因、Run ID、耗时、步骤、工具次数和用量覆盖。若已创建 Goal，`headlessAgent` 从冻结快照与工具注册表记录 Agent ID、静态 System Prompt 和 Instructions 的 SHA-256、实际候选 Tool ID 顺序。Linux 归档记录构建时的对应值，供 Harbor 核对；摘要不包含 Prompt 原文，摘要中的候选工具也不等于模型已发现或已调用的工具。轨迹只包含时间、序号、事件类型与可用的关联标识（`actionId`、`executionUnitId`、`stepIndex`、`callId`、`toolId`、`outcome`），无法匹配合法格式的外部标识使用单 Trial 内局部编号；不导出用户任务、模型正文或工具输入输出。退出 0 只代表完成；1 失败，2 无效输入，3 等待，4 耗尽步骤，5 认证失败，6 模型故障，70 环境/输出错误，124 超时，130 主动取消。未结算、隔离不成立或产物丢失不能转换为能力分数。
 
 摘要的 `modelAdapter` 单独记录适配器尝试数、完成归一化的次数，以及最近 24 条失败的本地序号和受控分类；已省略失败另计数。序号只在该 Headless 进程内有效，适配器尝试未必发出 HTTP，归一化完成也不等于实际调用工具。拒绝、协议错误、连接失败和取消可区分；未知异常只输出 `ADAPTER_ERROR`，从不写异常消息、正文、路径或参数。诊断不影响重试、退出码和评分。

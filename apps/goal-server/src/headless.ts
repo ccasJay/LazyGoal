@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 
 import { readSettingsDocument, resolveSelectionConfig } from "../../../packages/config/src/index";
 import { acceptsEndpointOverride, createDefaultProviderRegistry } from "../../../packages/llm-adapters/src/index";
+import { DEFAULT_PERMISSION_PROFILE } from "../../../packages/permission/src/index";
 import { resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
 import { headlessAgentEvidence } from "./headless-agent";
 import { observeHeadlessAdapter, projectTrajectoryTrace, writeTrialDiagnostics } from "./headless-diagnostics";
@@ -226,6 +227,8 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
             adapter: modelAdapter.adapter, agentScope: "headless", ...(model.context ? { contextConfig: model.context } : {}),
             onModelContextObservation: (observation) => { observations.push(observation); },
         });
+        // 每次调用都使用新建的临时工作区状态。越界动作以失败观察返回，供模型选择其他操作。
+        await runtime.commands.setPermissionProfile({ ...DEFAULT_PERMISSION_PROFILE, approvals: "never" }, 0);
         const run = await execute(runtime, task, model.modelSelection, options.maxSteps, controller.signal, output, observations);
         result = Object.assign(run, {
             model: options.model, provider: model.modelSelection.provider,

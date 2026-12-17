@@ -24,6 +24,6 @@ LAZYGOAL_HOME=/path/to/isolated-settings node bin/lazygoal.cjs run --headless \
   --timeout-ms 300000 --output-dir /path/to/new-results < task.md
 ```
 
-从 stdin 读取一个 UTF-8 任务（上限 1 MiB），使用外部 `LAZYGOAL_HOME/settings.json` 明确选中的模型，只执行一个 Goal。参数必须给绝对路径、正步数与正时限；结果目录必须是 checkout 之外的全新目录。适配器不换模型、不启动 Desktop/HTTP、不自动批准人工等待，首版不启用 ChatGPT 套餐。Shell 不是通用本地隔离器，可信调用方负责工作区授权与容器隔离；独立配置不是给工具透传凭据的方式。
+从 stdin 读取一个 UTF-8 任务（上限 1 MiB），使用外部 `LAZYGOAL_HOME/settings.json` 明确选中的模型，只执行一个 Goal。参数必须给绝对路径、正步数与正时限；结果目录必须是 checkout 之外的全新目录。适配器不换模型、不启动 Desktop/HTTP、越界操作直接拒绝并将原因交给模型继续处理，首版不启用 ChatGPT 套餐。Shell 不是通用本地隔离器，可信调用方负责工作区授权与容器隔离；独立配置不是给工具透传凭据的方式。
 
 stdout 一条脱敏 JSON；同目录在清理前同时导出经过字段投影的 `model-calls.jsonl`、`context.jsonl` 与 `tool-calls.jsonl` 诊断明细，字段、缺口与限制见 [CLI 契约](notes/overview.md#单任务执行)。打包用 `npm --prefix apps/goal-server run build:headless`（Linux x64、Node 24.24.0）。可选 Harbor 调用见 [独立集成](../../integrations/harbor/README.md)。
