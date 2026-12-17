@@ -236,6 +236,30 @@ h1 span { margin-left: 8px; color: var(--subtle); font-size: var(--font-size-xs)
 .timeline-step-trigger [data-slot="trace-title"] { margin-left: 15px; }
 .timeline-step-trigger > [data-slot="trace-icon"] { margin-left: auto; }
 .timeline-execution [data-slot="trace-collapsible-content-inner"] { margin: 0 8px 6px 16px; padding: 2px 0 0 20px; }
+/* 记录载入后再展开，并由网格按正文的实际高度撑开，避免动画结束时补跳。 */
+[data-recorded-read-disclosure][data-state="open"]:not([hidden], :has([data-recorded-read-pending])) {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: recorded-read-expand 200ms ease-out;
+}
+[data-recorded-read-disclosure] > [data-slot="trace-collapsible-content-inner"] {
+  min-block-size: 0;
+  overflow: hidden;
+  margin-block: 0;
+  padding-block: 0;
+  border-block-width: 0;
+}
+@keyframes recorded-read-expand { from { grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
+
+[data-recorded-read-disclosure]:has([data-recorded-read-pending]) { block-size: 0; animation: none; }
+[data-recorded-read-disclosure]:has([data-recorded-read-pending]) > [data-slot="trace-collapsible-content-inner"] { visibility: hidden; }
+[data-recorded-read-pending] { visibility: visible; }
+.recorded-read-spinner { display: none; }
+[data-slot="trace-collapsible"]:has(> [data-recorded-read-disclosure][data-state="open"] [data-recorded-read-pending])
+  > button [data-slot="trace-line"] > [data-slot="trace-icon"] > svg { display: none; }
+[data-slot="trace-collapsible"]:has(> [data-recorded-read-disclosure][data-state="open"] [data-recorded-read-pending])
+  > button [data-slot="trace-line"] > [data-slot="trace-icon"] > .recorded-read-spinner { display: block; }
+
 .timeline-thinking > [data-slot="trace-collapsible-content"] > [data-slot="trace-collapsible-content-inner"] { margin-inline-start: 16px; padding-inline-start: var(--space-3); border-inline-start: var(--border-width) solid var(--line); }
 
 .timeline-step-progress { display: grid; gap: 4px; padding: 2px 0 0; color: var(--muted); font-size: var(--font-size-xs); }

@@ -1466,6 +1466,7 @@ export function ActivityGroupRow({
 }) {
   const detailId = `activity-detail-${group.id.replace(/[^A-Za-z0-9_-]/gu, "-")}`;
   const showMemberRows = stageMembers !== undefined || group.members.length > 1;
+  const inlineRead = !showMemberRows && group.members[0]?.toolId === "read_file";
   const visibleMembers = stageMembers === "attention"
     ? group.members.filter(member => needsAttentionStatus(member.status)) : group.members;
   const activityIcon = group.category === "think" && group.status === "running" && !streamConnected
@@ -1491,6 +1492,7 @@ export function ActivityGroupRow({
         const memberProgress = showMemberRows ? progress?.filter(entry => entry.actionId === undefined
           ? entry.executionUnitId === member.executionUnitId : entry.actionId === member.actionId) : undefined;
         const program = member.toolId === "execute_program";
+        const recordedRead = member.toolId === "read_file";
         const renderLifecycle = (verified: boolean) => {
           const entries = program ? (member.lifecycle ?? []).filter(entry => entry.detail !== undefined
             || !["Action approved", "Tool started", "Result saved"].includes(entry.title))
@@ -1513,7 +1515,7 @@ export function ActivityGroupRow({
             {member.toolId !== undefined && (member.toolId !== member.label || group.members.length === 1) && <code className="timeline-activity-member-tool">{member.toolId}</code>}
             {member.summary !== undefined && <small className="timeline-activity-member-summary">{member.summary}</small>}
           </div>}
-          {member.toolId === "read_file" ? <RecordedReadCard member={member} renderLifecycle={renderLifecycle} /> : renderLifecycle(false)}
+          {recordedRead ? <RecordedReadCard member={member} renderLifecycle={renderLifecycle} /> : renderLifecycle(false)}
           {member.think !== undefined && (
             <div className="message-body markdown-body timeline-activity-member-think" data-selection-content tabIndex={-1}>
               {member.think.output === undefined
@@ -1563,7 +1565,10 @@ export function ActivityGroupRow({
                   onOpenChange={open => onToggleMember?.(memberKey, open)}>
                   <TraceCollapsibleTrigger className="timeline-activity-member-heading hover:bg-accent hover:shadow-sm">
                     <TraceLine className="timeline-activity-member-line">
-                      <TraceIcon>{activityIconForStatus(member.status, member)}</TraceIcon>
+                      <TraceIcon>
+                        {activityIconForStatus(member.status, member)}
+                        {recordedRead && <LoaderCircle className="activity-spinner recorded-read-spinner" aria-hidden="true" />}
+                      </TraceIcon>
                       {commandPreview
                         ? <code className="timeline-activity-member-preview">{commandPreview}</code>
                         : <TraceTitle>{member.label}</TraceTitle>}
@@ -1575,7 +1580,9 @@ export function ActivityGroupRow({
                   {!memberExpanded && stageMembers !== undefined && needsAttentionStatus(member.status) && member.summary !== undefined && (
                     <p className="timeline-activity-alert">{member.summary}</p>
                   )}
-                  <TraceCollapsibleContent className="timeline-activity-member-detail">{details}</TraceCollapsibleContent>
+                  <TraceCollapsibleContent className="timeline-activity-member-detail" data-recorded-read-disclosure={recordedRead || undefined}>
+                    {details}
+                  </TraceCollapsibleContent>
                 </TraceCollapsible>
               ) : details}
             </li>
@@ -1593,6 +1600,7 @@ export function ActivityGroupRow({
           status={isActiveStatus(group.status) ? "running" : group.status === "failed" || group.status === "partial-failure" ? "error" : undefined}>
           <TraceIcon className="timeline-activity-marker">
             {activityIcon}
+            {inlineRead && <LoaderCircle className="activity-spinner recorded-read-spinner" aria-hidden="true" />}
           </TraceIcon>
           <TraceTitle title={group.summary}>{thinking ? "Thinking" : group.summary}</TraceTitle>
           {!thinking && <TraceDescription className="timeline-activity-counts">{settledCounts.length > 0 ? settledCounts.join(" / ") : callCount}</TraceDescription>}
@@ -1604,7 +1612,7 @@ export function ActivityGroupRow({
       {!expanded && group.members.some(member => needsAttentionStatus(member.status)) && (
         <p className="timeline-activity-alert">{group.members.find((member) => needsAttentionStatus(member.status))?.summary ?? activityStatusLabel(group.status)}</p>
       )}
-      <TraceCollapsibleContent id={detailId}>
+      <TraceCollapsibleContent id={detailId} data-recorded-read-disclosure={inlineRead || undefined}>
         {!thinking && <p className="timeline-activity-outcome">
           {group.counts.completed > 0 && <span>{group.counts.completed} succeeded</span>}
           {group.counts.failed > 0 && <span className="text-destructive">{group.counts.failed} failed</span>}

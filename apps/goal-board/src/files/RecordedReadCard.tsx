@@ -36,7 +36,8 @@ export function RecordedReadCard({ member, renderLifecycle }: { member: Activity
   }, [identity, callKey, canRead, actionId, mark, position.sequence, runId, scope?.projectId, scope?.goalId, scope?.hostEpoch]);
   if (!files || !scope) return renderLifecycle(false);
   const latest = result?.identity === identity ? result : undefined;
-  if (!canRead || !latest?.record) return <>{renderLifecycle(false)}<p className="file-read-notice">{canRead ? latest?.error ?? "Loading recorded read…" : "No committed successful read is available."}</p></>;
+  if (canRead && !latest) return <span className="sr-only" role="status" data-recorded-read-pending>Loading recorded read…</span>;
+  if (!canRead || !latest?.record) return <>{renderLifecycle(false)}<p className="file-read-notice">{canRead ? latest?.error : "No committed successful read is available."}</p></>;
   const record = latest.record;
   const lines = previewLines(record);
   const relative = currentRelativePath(record.path, scope.root);
