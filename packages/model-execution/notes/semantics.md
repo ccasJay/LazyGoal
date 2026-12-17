@@ -15,3 +15,4 @@
 | 公开正文块结果 | 混合响应中被接受后应保存为过程正文的公开正文块与块下标。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | 阶段反馈转换 | 协议错误到有界 RuntimeFeedback 的转换；固定类型诊断保留期望 JSON 类型，不回传参数值或任意错误正文。 | [模型执行协调](../README.md) | [反馈转换](../src/stage-feedback.ts) |
 | 字面量纠错提示 | 保留 Schema 期望值及 JSON 类型的有界反馈。 | [模型执行协调](../README.md) | [反馈转换](../src/stage-feedback.ts) |
+| 截断反馈 | Decide 或 Think 收到长度截断后丢弃残缺输出，请求缩短重写，沿用 Runtime 当前阶段最多三次尝试的纠错预算。 | [本模块](../README.md) | [源码](../src/stage-feedback.ts) |

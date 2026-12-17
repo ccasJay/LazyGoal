@@ -7,6 +7,7 @@ import {
     createBoundUnifiedToolDeclarations,
     modelOutputBindings,
 } from "../../model-contracts/src/index";
+import { ChatCompletionsIncompleteError } from "../../wire-chat-completions/src/index";
 import { toModelStageFeedback } from "../src/stage-feedback";
 import { currentProtocols } from "../../agent/test/current-fixtures";
 
@@ -130,4 +131,19 @@ test("未授权或未知系统工具调用生成清晰提示切换合法工具",
         mapped.feedback.issues[0]!.message,
         /Tool call "system_start_run_stage" is not declared or not authorized in the current state/,
     );
+});
+
+test("长度截断只反馈当前阶段，其他未完成响应保留原错误", () => {
+    const input = { goal, executionUnitId: "unit" };
+    for (const stage of ["decide", "think"] as const) {
+        const error = new ChatCompletionsIncompleteError("PRIVATE", "length");
+        const mapped = toModelStageFeedback(error, input, stage);
+        assert.ok(mapped instanceof ModelStageFeedbackError);
+        assert.equal(mapped.feedback.code, "CHAT_STREAM_LENGTH");
+        assert.equal(mapped.feedback.executionUnitId, "unit");
+        assert.equal(mapped.feedback.stage, stage);
+        assert.equal(JSON.stringify(mapped.feedback).includes("PRIVATE"), false);
+    }
+    const filtered = new ChatCompletionsIncompleteError("Filtered", "content_filter");
+    assert.equal(toModelStageFeedback(filtered, input, "decide"), filtered);
 });

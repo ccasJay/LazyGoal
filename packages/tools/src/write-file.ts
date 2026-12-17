@@ -91,7 +91,7 @@ export interface WriteFileInput {
 export class WriteFileTool implements BoundTool<WriteFileInput> {
     readonly definition: BoundToolDefinition<WriteFileInput> = {
         id: WRITE_FILE_TOOL_ID,
-        description: "写入 workspaceRoot 内的 UTF-8 文本文件（覆盖已有内容）",
+        description: "Create or overwrite a UTF-8 file in the workspace. Create missing parent directories first with mkdir -p via bash.",
         discoveryAliases: [
             "write file", "save file", "create file", "generate file",
             "写文件", "写入文件", "保存文件", "保存为文件", "保存到文件", "创建文件", "新建文件", "生成文件",

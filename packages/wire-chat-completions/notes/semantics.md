@@ -15,3 +15,4 @@
 | SSE 分帧 | 字节流到 `ServerSentEvent` 的增量切分，归 `llm-core`。 | [LLM 核心契约](../../llm-core/README.md) | [SSE 分帧](../../llm-core/src/sse.ts) |
 | 缓存亲和投影 | 流式与非流式按连接能力发送请求体 `prompt_cache_key` 或请求头 `x-session-id`。 | [Chat Completions 线格式](../README.md) | [连接投影](../src/client.ts) |
 | 推理档位与内容块 | 流式和非流式共用档位校验。Thinking 解析为受限块，并可在同一原生对话身份下回放。 | [Chat Completions 线格式](../README.md) | [请求构造](../src/request.ts)、[事件映射](../src/events.ts) |
+| 长度终态 | 只有 `length` 映射为输出截断，过滤和其他协议故障保留各自的错误分类。 | [本模块](../README.md) | [源码](../src/errors.ts) |

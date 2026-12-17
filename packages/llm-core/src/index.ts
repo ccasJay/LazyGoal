@@ -53,6 +53,7 @@ export { isModelAssistantMessage } from "../../model-contracts/src/index";
 export type { GeminiContinuationPart } from "../../model-contracts/src/index";
 
 export {
+    LLMIncompleteResponseError,
     LLMStreamProtocolError,
     createContentBlockStreamTracker,
 } from "./content-block-stream";

@@ -146,7 +146,8 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
         const [records, coverage, modelInputs] = await Promise.all([
             runtime.metricsStore.read(ref),
             runtime.metricsStore.readCoverage(goalId),
-            runtime.readWorkspaceModelInputs(ref.goalId, ref.runId),
+            // 输入只补充步骤和执行单元，读取失败时保留独立的指标、上下文与工具轨迹。
+            runtime.readWorkspaceModelInputs(ref.goalId, ref.runId).catch(() => []),
         ]);
         await writeTrialDiagnostics({
             outputDir: output, goalId: ref.goalId, runId: ref.runId,

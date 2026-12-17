@@ -6,6 +6,7 @@ import {
     type RuntimeFeedbackStage,
 } from "../../runtime/src/runtime-feedback";
 import type { Goal } from "../../runtime/src/domain";
+import { LLMIncompleteResponseError } from "../../llm-core/src/index";
 import { LLMResponseProtocolError } from "../../model-response/src/index";
 
 /**
@@ -17,6 +18,22 @@ export function toModelStageFeedback(
     input: { readonly goal: Goal; readonly executionUnitId?: string },
     stage: RuntimeFeedbackStage,
 ): unknown {
+    if (error instanceof LLMIncompleteResponseError && error.outputTruncated) {
+        const code = "CHAT_STREAM_LENGTH";
+        const message = "Output reached the token limit. The incomplete response was discarded.";
+        const feedback = createRuntimeFeedback({
+            goalId: input.goal.id,
+            runId: input.goal.state.run.id,
+            executionUnitId: input.executionUnitId ?? "unbound",
+            stepOrdinal: input.goal.state.run.stepCount + 1,
+            stage, origin: "output_contract", code, attempt: 1,
+            issues: [{ code, path: [], message }],
+            constraints: [stage === "decide"
+                ? "Continue from the last confirmed result. Return one short, complete action. Split large edits across calls and avoid repeating successful actions."
+                : "Return a shorter complete answer for the same Think goal without calling tools."],
+        });
+        return new ModelStageFeedbackError(feedback, message, error);
+    }
     if (!(error instanceof LLMResponseProtocolError)) return error;
 
     const issues = error.issues?.slice(0, 8).map((issue) => ({

@@ -629,7 +629,7 @@ function runShellCommand(
 export class BashTool implements BoundTool<BashInput> {
     readonly definition: BoundToolDefinition<BashInput> = {
         id: BASH_TOOL_ID,
-        description: "在 workspaceRoot 内以 bash 执行命令并返回截断后的 stdout/stderr",
+        description: "Run a bash command in the workspace and return bounded stdout and stderr. Use short, non-interactive commands. Set timeoutMs within the remaining task time and reserve time to verify results.",
         discoveryAliases: [
             "shell command", "run command", "run a command", "execute command", "execute a command",
             "run tests", "run the tests", "run unit tests", "run the test suite",
