@@ -12,7 +12,7 @@ import { resolveAgentDefinition } from "../src/runtime";
 const cli = fileURLToPath(new URL("../../../bin/lazygoal.cjs", import.meta.url));
 const model = "offline-test";
 const instruction = "Check this repository. 中文\nQuoted $() ' content, task-text-canary.\n";
-type Reply = [name: string, args: Record<string, unknown>] | "answer" | "stall" | "invalid_stream" | 401 | 400;
+type Reply = [name: string, args: Record<string, unknown>] | "answer" | "stall" | "invalid_stream" | "length" | "batch" | 401 | 400;
 const begin: Reply = ["system_start_run_stage", { target: "Inspect workspace", acceptanceCriteria: ["Report result"] }];
 const discover: Reply = ["system_find_tools", { query: "bash" }];
 
@@ -40,6 +40,23 @@ async function fixture(replies: Reply[], options: {
         }
         res.writeHead(200, { "Content-Type": "text/event-stream" });
         const emit = (value: unknown) => res.write("data: " + JSON.stringify(value) + "\n\n");
+        if (reply === "batch") {
+            emit({ id: "msg-" + n, model, choices: [{ index: 0, delta: {
+                tool_calls: [0, 1].map(index => ({ type: "function", index, id: "call-" + index,
+                    function: { name: "list_directory", arguments: JSON.stringify({ path: "." }) } })),
+            }, finish_reason: "tool_calls" }] });
+            res.end("data: [DONE]\n\n");
+            return;
+        }
+        if (reply === "length") {
+            emit({ id: "msg-" + n, model, choices: [{ index: 0, delta: {
+                tool_calls: [{ type: "function", index: 0, id: "partial", function: {
+                    name: "bash", arguments: '{"command":"touch marker"',
+                } }],
+            }, finish_reason: "length" }] });
+            res.end("data: [DONE]\n\n");
+            return;
+        }
         if (reply === "stall") {
             res.on("close", () => { streamClosed = true; });
             emit({ id: "msg-" + n, model, choices: [{ index: 0, delta: { role: "assistant" } }] });
@@ -267,4 +284,25 @@ test("headless keeps stable request and stream failures without recording payloa
     assert.ok(malformed.result.modelAdapter.failures.every(({ attempt, code }: { attempt: number; code: string }) =>
         Number.isSafeInteger(attempt)
         && (code === "CHAT_STREAM_UNSUPPORTED_CONTENT" || code === "REQUEST_SERVICE_UNAVAILABLE")));
+});
+
+test("headless discards truncated actions and bounds correction attempts", async () => {
+    const recovered = await fixture([begin, discover, "length", "answer"]);
+    assert.equal(recovered.code, 0, JSON.stringify(recovered.result));
+    assert.match(recovered.requests[3]!, /CHAT_STREAM_LENGTH/);
+    assert.deepEqual(recovered.files, []);
+    assert.equal(recovered.result.toolCalls, 0);
+    const exhausted = await fixture(["length", "length", "length"]);
+    assert.equal(exhausted.result.status, "failed");
+    assert.equal(exhausted.requests.length, 3);
+    assert.equal(exhausted.result.toolCalls, 0);
+});
+
+test("headless exports independent diagnostics after batched tools", async () => {
+    const run = await fixture([begin, ["system_find_tools", { query: "list_directory" }], "batch", "answer"]);
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(run.result.toolCalls, 2);
+    assert.equal(diagnosticLines(run.diagnostics["tool-calls.jsonl"]).length, 2);
+    assert.equal(diagnosticLines(run.diagnostics["model-calls.jsonl"]).length, 4);
+    assert.equal(diagnosticLines(run.diagnostics["context.jsonl"]).length, 4);
 });
