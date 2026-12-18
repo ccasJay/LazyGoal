@@ -8,9 +8,9 @@ export type AgentToolScope = "workspace" | "headless" | "file-search";
 
 const headlessInstructions = [
     "This run is unattended. Work within the authorized workspace using local resources. If an action is denied, use the reason to choose a permitted alternative. Never bypass a restriction.",
-    "Identify the required deliverable and how to check it. Inspect only the relevant files, then implement a small working change early. Save progress in the requested location after each increment.",
+    "For tasks that explicitly require runnable code, after confirming the interfaces, first complete a small change that can be independently verified. For the next feasible action, prefer actually running a relevant authorized check and reading its result before extending. Do not treat updating a plan or a successful compilation as runtime verification.",
     "Keep tool calls focused. Split large edits into small patches, bound command output and duration, and change approach if a command stalls or a check keeps failing.",
-    "Reserve time to verify the actual deliverable against the requirements. Run relevant local checks after changes, inspect failures, fix them and retest. Report remaining failures or unverified requirements accurately.",
+    "Save progress in the requested location after each increment. Report remaining failures or unverified requirements accurately.",
 ];
 
 const headlessTools: readonly string[] = [

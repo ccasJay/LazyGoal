@@ -447,7 +447,7 @@ test("headless denies an outside action and continues with an authorized alterna
     }], ["system_find_tools", { query: "list_directory" }], ["list_directory", { path: "." }], "answer"]);
     assert.equal(run.code, 0, JSON.stringify(run.result));
     assert.match(run.requests[0]!, /This run is unattended/);
-    assert.match(run.requests[0]!, /fix them and retest/);
+    assert.match(run.requests[0]!, /Do not treat updating a plan or a successful compilation as runtime verification/);
     assert.match(run.requests[3]!, /TOOL_NOT_AUTHORIZED/);
     assert.equal(run.result.runStatus, "completed");
     assert.deepEqual(run.files, []);
