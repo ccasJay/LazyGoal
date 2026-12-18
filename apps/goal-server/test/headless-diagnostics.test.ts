@@ -28,7 +28,7 @@ import type {
     ModelInputRecord,
 } from "../../../packages/runtime/src/index";
 import { SessionMetricsService } from "../../../packages/session-metrics/src/index";
-import { buildContextRows, buildModelCallRows, buildToolCallRows, projectTrajectoryTrace, writeTrialDiagnostics } from "../src/headless-diagnostics";
+import { buildContextRows, buildModelCallRows, buildToolCallRows, writeTrialDiagnostics } from "../src/headless-diagnostics";
 import { MAX_DIAGNOSTIC_FILE_BYTES } from "../src/headless-diagnostics";
 import type { TrajectoryEvent } from "../../../packages/runtime/src/index";
 
@@ -532,14 +532,6 @@ test("tool-calls 从已提交事件重建同名交错动作、重试与中文字
     assert.equal(rowA!.endedAt, events[12]!.occurredAt);
     assert.ok(!JSON.stringify(rows).includes("free canary"));
     assert.ok(!JSON.stringify(rows).includes("echo 中文"));
-
-    const trace = projectTrajectoryTrace(events);
-    assert.equal(trace.find(row => row.sequence === 3)?.actionId, "raw-a");
-    assert.equal(trace.find(row => row.sequence === 3)?.toolId, "bash");
-    assert.equal(trace.find(row => row.sequence === 3)?.executionUnitId, "unit-1");
-    assert.equal(trace.find(row => row.sequence === 3)?.stepIndex, 2);
-    assert.ok(!JSON.stringify(trace).includes("free canary"));
-    assert.ok(!JSON.stringify(trace).includes("echo 中文"));
 });
 
 test("tool-calls 区分有证据取消与未知结果，且不使用未提交尾部事件", () => {
@@ -590,13 +582,9 @@ test("无法安全匹配的外部标识按 Trial 内局部编号投影", () => {
         traceEvent(2, "tool_started", { actionId: rawActionId, payload: { actionId: rawActionId, toolId: "bash", input: { command: "true" } } }),
     ];
     const rows = buildToolCallRows({ goalId: "goal-1", runId: "run-1", events });
-    const trace = projectTrajectoryTrace(events);
     assert.equal(rows.length, 1);
     assert.equal(rows[0]!.actionId, "action-1");
-    assert.equal(trace[0]!.actionId, "action-1");
-    assert.equal(trace[1]!.actionId, "action-1");
     assert.ok(!JSON.stringify(rows).includes("canary"));
-    assert.ok(!JSON.stringify(trace).includes("canary"));
 });
 
 function contextObservation(callId: string): ModelContextObservation {

@@ -16,20 +16,29 @@ import { projectModelCallDetails } from "../../../packages/session-metrics/src/i
 const MAX_ADAPTER_FAILURES = 24;
 
 /**
- * 记录 Headless 适配器调用和归一化完成数，不改变返回值、错误类型或重试。
+ * 记录 Headless 适配器调用和归一化完成数，超出请求额度时在发送前中止本次 Run。
  *
  * @remarks
  * 调用序号只在本 CLI 内有效，未必发出了 HTTP。失败仅保留最近 24 条本地枚举；
  * 不保存异常消息、模型响应、请求或凭据。完成表示适配器已产生完整响应，不等于工具已执行。
  *
  * @param adapter - 本进程正常执行使用的适配器。
- * @returns 等价适配器和限量统计读取口。
+ * @param budget - 流式与非流式调用共用的上限和本次运行的中止控制器。
+ * @returns 受请求额度约束的适配器和限量统计读取口。
  */
-export function observeHeadlessAdapter(adapter: LLMAdapter) {
+export function observeHeadlessAdapter(adapter: LLMAdapter, budget?: { limit: number; controller: AbortController }) {
     let attempts = 0;
     let completed = 0;
     let omittedFailures = 0;
     const failures: Array<{ attempt: number; code: string }> = [];
+
+    function beginAttempt(): number {
+        if (budget && attempts >= budget.limit) {
+            budget.controller.abort("request_limit");
+            throw new DOMException("Model request budget exhausted", "AbortError");
+        }
+        return ++attempts;
+    }
 
     function record(attempt: number, error: unknown): void {
         if (failures.length === MAX_ADAPTER_FAILURES) {
@@ -45,7 +54,7 @@ export function observeHeadlessAdapter(adapter: LLMAdapter) {
             nativeConversationIdentity: adapter.nativeConversationIdentity,
         }),
         async generate(request, control) {
-            const attempt = ++attempts;
+            const attempt = beginAttempt();
             try {
                 const response = await adapter.generate(request, control);
                 completed += 1;
@@ -57,7 +66,7 @@ export function observeHeadlessAdapter(adapter: LLMAdapter) {
         },
         ...(stream === undefined ? {} : {
             async *stream(request, control) {
-                const attempt = ++attempts;
+                const attempt = beginAttempt();
                 try {
                     let finished = false;
                     for await (const event of stream.call(adapter, request, control)) {
@@ -326,69 +335,6 @@ const SAFE_TOOL_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 /** 受控错误码的安全格式。 */
 const SAFE_ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 
-/**
- * `trajectory.jsonl` 的关联投影行。
- *
- * @remarks
- * 保留原序号、时间、类型与可用的内部关联标识；不包含工具参数、观察正文或其他自由文本。
- * 无法匹配合法格式的外部标识使用 Trial 内局部编号。
- *
- * @example
- * ```ts
- * const row: TrajectoryTraceRow = {
- *     sequence: 4, occurredAt: "2026-01-01T00:00:00.000Z", type: "tool_started",
- *     actionId: "action-1", toolId: "bash",
- * };
- * ```
- */
-export interface TrajectoryTraceRow {
-    readonly sequence: number;
-    readonly occurredAt: string;
-    readonly type: TrajectoryEvent["eventType"];
-    readonly executionUnitId?: string;
-    readonly stepIndex?: number;
-    readonly actionId?: string;
-    readonly toolId?: string;
-    readonly outcome?: string;
-    readonly callId?: string;
-}
-
-/**
- * 将已提交轨迹事件投影为带关联标识的 JSONL 行。
- *
- * @param events - 同一 Goal/Run 的已提交轨迹事件。
- * @returns 按 `sequence` 升序排列的投影行；不改变原始事件。
- * @throws Error 事件属于其他 Goal/Run 时抛出。
- * @example
- * ```ts
- * const trace = projectTrajectoryTrace(events);
- * ```
- */
-export function projectTrajectoryTrace(events: readonly TrajectoryEvent[]): readonly TrajectoryTraceRow[] {
-    const sorted = [...events].sort((left, right) => left.sequence - right.sequence);
-    const identity = transitionIdentity(sorted);
-    const actionIds = actionIdMap(sorted);
-    return sorted.map((event) => {
-        assertEventIdentity(event, identity);
-        const rawActionId = eventActionId(event);
-        const toolId = eventToolId(event);
-        const outcome = eventOutcome(event);
-        const callId = eventCallId(event);
-        return {
-            sequence: event.sequence,
-            occurredAt: event.occurredAt,
-            type: event.eventType,
-            ...(event.executionUnitId !== undefined && SAFE_IDENTIFIER.test(event.executionUnitId)
-                ? { executionUnitId: event.executionUnitId } : {}),
-            ...(event.stepIndex === undefined ? {} : { stepIndex: event.stepIndex }),
-            ...(rawActionId === undefined ? {} : { actionId: actionIds.get(rawActionId)! }),
-            ...(toolId !== undefined && SAFE_TOOL_NAME.test(toolId) ? { toolId } : {}),
-            ...(outcome === undefined ? {} : { outcome }),
-            ...(callId !== undefined && SAFE_IDENTIFIER.test(callId) ? { callId } : {}),
-        };
-    });
-}
-
 /** 单次工具动作的 PowerShell 中立诊断结果类别。 */
 export type ToolCallDiagnosticOutcome = "success" | "failure" | "rejected" | "cancelled" | "unknown";
 
@@ -586,20 +532,6 @@ function actionIdMap(events: readonly TrajectoryEvent[]): ReadonlyMap<string, st
     return mapping;
 }
 
-function transitionIdentity(events: readonly TrajectoryEvent[]) {
-    const first = events[0];
-    return first === undefined ? undefined : { goalId: first.goalId, runId: first.runId };
-}
-
-function assertEventIdentity(
-    event: TrajectoryEvent,
-    identity: ReturnType<typeof transitionIdentity>,
-): void {
-    if (identity !== undefined && (event.goalId !== identity.goalId || event.runId !== identity.runId)) {
-        throw new Error("Cross-run trajectory event");
-    }
-}
-
 function eventActionId(event: TrajectoryEvent): string | undefined {
     if (event.actionId !== undefined && event.actionId.length > 0) return event.actionId;
     const payload = event.payload as { actionId?: unknown; action?: { actionId?: unknown } };
@@ -613,17 +545,6 @@ function eventToolId(event: TrajectoryEvent): string | undefined {
     if (typeof payload.toolId === "string") return payload.toolId;
     if (typeof payload.action?.toolId === "string") return payload.action.toolId;
     return undefined;
-}
-
-function eventOutcome(event: TrajectoryEvent): string | undefined {
-    if (event.eventType !== "tool_finished") return undefined;
-    const observation = (event.payload as { observation?: { kind?: unknown } }).observation;
-    return typeof observation?.kind === "string" ? observation.kind : undefined;
-}
-
-function eventCallId(event: TrajectoryEvent): string | undefined {
-    const payload = event.payload as { modelCallId?: unknown };
-    return typeof payload.modelCallId === "string" ? payload.modelCallId : undefined;
 }
 
 function startedInput(event: TrajectoryEvent): unknown {

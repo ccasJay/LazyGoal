@@ -8,16 +8,16 @@ import { acceptsEndpointOverride, createDefaultProviderRegistry } from "../../..
 import { DEFAULT_PERMISSION_PROFILE } from "../../../packages/permission/src/index";
 import { resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
 import { headlessAgentEvidence } from "./headless-agent";
-import { observeHeadlessAdapter, projectTrajectoryTrace, writeTrialDiagnostics } from "./headless-diagnostics";
+import { observeHeadlessAdapter, writeTrialDiagnostics } from "./headless-diagnostics";
 import type { ModelContextObservation } from "../../../packages/model-call/src/index";
 import { createRuntimeComposition, type RuntimeComposition } from "./runtime";
 
 const exitCodes = {
     completed: 0, failed: 1, invalid_input: 2, waiting: 3, step_limit: 4, authentication: 5,
-    model_error: 6, environment_error: 70, timeout: 124, cancelled: 130,
+    model_error: 6, request_limit: 7, environment_error: 70, timeout: 124, cancelled: 130,
 } as const;
 type Status = keyof typeof exitCodes;
-type Stop = "timeout" | "cancelled";
+type Stop = "timeout" | "cancelled" | "request_limit";
 class InvalidInput extends Error {}
 
 function budget(value?: string): number {
@@ -31,7 +31,7 @@ function parse(argv: readonly string[]) {
             return parseArgs({
                 args: [...argv], tokens: true, options: {
                     headless: { type: "boolean" }, workspace: { type: "string" }, model: { type: "string" },
-                    "max-steps": { type: "string" }, "timeout-ms": { type: "string" }, "output-dir": { type: "string" },
+                    "max-requests": { type: "string" }, "max-steps": { type: "string" }, "timeout-ms": { type: "string" }, "output-dir": { type: "string" },
                 },
             });
         } catch {
@@ -40,9 +40,10 @@ function parse(argv: readonly string[]) {
     })();
     const { values, tokens } = parsed;
     const { workspace, model, "output-dir": output } = values;
-    if (!values.headless || tokens.length !== 6 || !workspace || !isAbsolute(workspace)
+    if (!values.headless || tokens.length !== (values["max-requests"] === undefined ? 6 : 7) || !workspace || !isAbsolute(workspace)
         || !output || !isAbsolute(output) || !model || !/^[\w][\w./:+-]{0,190}$/.test(model)) throw new InvalidInput();
     return { workspace: resolve(workspace), model, output: resolve(output),
+        maxRequests: values["max-requests"] === undefined ? undefined : budget(values["max-requests"]),
         maxSteps: budget(values["max-steps"]), timeoutMs: budget(values["timeout-ms"]) };
 }
 
@@ -140,8 +141,7 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
         ? { status: signal.reason as Stop, reason: signal.reason as Stop } : outcome(run);
     const metrics = await runtime.sessionMetricsService.read(goalId);
     const events = (await runtime.readWorkspaceTrajectory(ref)).committed;
-    const trace = projectTrajectoryTrace(events);
-    await writeFile(join(output, "trajectory.jsonl"), trace.map(event => JSON.stringify(event) + "\n").join(""),
+    await writeFile(join(output, "trajectory.jsonl"), events.map(event => JSON.stringify(event) + "\n").join(""),
         { flag: "wx", mode: 0o600 });
     try {
         const [records, coverage, modelInputs] = await Promise.all([
@@ -161,7 +161,7 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
         ...result, ...ref, runStatus: run.status, steps: run.stepCount,
         headlessAgent: headlessAgentEvidence(goal.definition.profile,
             resolveAuthorizedToolDefinitions(goal, runtime.toolRegistry).map(({ id }) => id)),
-        toolCalls: trace.filter(event => event.type === "tool_started").length,
+        toolCalls: events.filter(event => event.eventType === "tool_started").length,
         usage: metrics ? {
             coverage: metrics.coverage, reportedCalls: metrics.reportedCalls, missingCalls: metrics.missingCalls,
             inputTokens: metrics.inputTokens, outputTokens: metrics.outputTokens,
@@ -171,7 +171,7 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
 }
 
 /**
- * 执行单个 Goal 并写出脱敏结果。仅由独占 stdin、信号和进程环境的 CLI 调用。
+ * 执行单个 Goal，写出受限摘要和完整的本地已提交轨迹。仅由独占 stdin、信号和进程环境的 CLI 调用。
  *
  * @param argv - 不含 run 的命令参数。
  * @param env - 启动环境；LAZYGOAL_HOME 指向提供商配置，不传给执行工具。
@@ -221,7 +221,8 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
             HOME: home, LAZYGOAL_HOME: home, TMPDIR: tmp, PATH: env.PATH ?? "/usr/bin:/bin",
             LANG: env.LANG ?? "C.UTF-8", ...(env.LAZYGOAL_RG_PATH ? { LAZYGOAL_RG_PATH: env.LAZYGOAL_RG_PATH } : {}),
         };
-        modelAdapter = observeHeadlessAdapter(model.adapter);
+        modelAdapter = observeHeadlessAdapter(model.adapter, options.maxRequests === undefined
+            ? undefined : { limit: options.maxRequests, controller });
         runtime = await createRuntimeComposition({
             cwd: workspace, dataDirectory: join(root, "data"), env: process.env,
             adapter: modelAdapter.adapter, agentScope: "headless", ...(model.context ? { contextConfig: model.context } : {}),

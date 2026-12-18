@@ -17,7 +17,7 @@ const begin: Reply = ["system_start_run_stage", { target: "Inspect workspace", a
 const discover: Reply = ["system_find_tools", { query: "bash" }];
 
 async function fixture(replies: Reply[], options: {
-    budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
+    maxRequests?: string; budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
     answerText?: string;
 } = {}) {
     const root = await mkdtemp(join(tmpdir(), "lazygoal-headless-test-"));
@@ -94,6 +94,7 @@ async function fixture(replies: Reply[], options: {
         }));
         const child = spawn(process.execPath, [cli, "run", "--headless", "--workspace", work,
             "--model", options.differentModel ? "not-selected" : model, "--max-steps", options.budget ?? "12",
+            ...(options.maxRequests ? ["--max-requests", options.maxRequests] : []),
             "--timeout-ms", String(options.timeoutMs ?? 20_000), "--output-dir", output], {
             env: { PATH: process.env.PATH, HOME: home, LAZYGOAL_HOME: home, SCRATCH_SECRET: "env-canary" },
             stdio: ["pipe", "pipe", "pipe"],
@@ -126,7 +127,7 @@ async function fixture(replies: Reply[], options: {
         }
         const resultFile = await readFile(join(output, "result.json"), "utf8").catch(() => undefined);
         if (resultFile) assert.deepEqual(JSON.parse(resultFile), result);
-        assert.doesNotMatch(trace + stdout + stderr + Object.values(diagnostics).join(""),
+        assert.doesNotMatch(stdout + stderr + Object.values(diagnostics).join(""),
             /task-text-canary|env-canary|loopback-placeholder|model-text-canary|stage-canary|not-a-json-frame-canary/);
         const files = await readdir(work);
         const dirs = await readdir(root);
@@ -150,7 +151,7 @@ test("headless disallows unlimited steps or an unselected model before creating 
     }
 });
 
-test("headless reads stdin, runs Bash in the original workspace and redacts the trajectory",
+test("headless reads stdin, runs Bash in the original workspace and records its trajectory",
     { skip: process.platform !== "linux" }, async () => {
         const run = await fixture([begin, discover, ["bash", {
             command: 'test -z "$SCRATCH_SECRET"; printf shell-ok > marker',
@@ -262,7 +263,9 @@ test("headless diagnostics stay projected and do not enter requests or outputs",
         "answer",
     ], { answerText: "model-text-canary finished" });
     assert.equal(run.code, 0, JSON.stringify(run.result));
-    const outputs = [run.trace, run.stdout, run.stderr, ...Object.values(run.diagnostics).map(value => value ?? "")].join("");
+    assert.match(run.trace, /model-text-canary finished/);
+    assert.match(run.trace, /stage-canary/);
+    const outputs = [run.stdout, run.stderr, ...Object.values(run.diagnostics).map(value => value ?? "")].join("");
     assert.doesNotMatch(outputs, /task-text-canary|env-canary|loopback-placeholder|model-text-canary|stage-canary|not-a-json-frame-canary/);
     for (const request of run.requests) {
         assert.ok(!request.includes("model-calls.jsonl"));
@@ -320,4 +323,18 @@ test("headless denies an outside action and continues with an authorized alterna
     assert.deepEqual(run.files, []);
     assert.equal(run.result.toolCalls, 1);
     assert.match(run.trace, /"toolId":"list_directory"/);
+});
+
+
+test("headless stops before exceeding the request budget and retains committed events", async () => {
+    const run = await fixture([begin, ["system_find_tools", { query: "list_directory" }],
+        ["list_directory", { path: "." }], "answer"], { maxRequests: "3" });
+    assert.equal(run.code, 7, JSON.stringify(run.result));
+    assert.equal(run.result.status, "request_limit");
+    assert.equal(run.requests.length, 3);
+    const events = run.trace.trim().split("\n").map((line: string) => JSON.parse(line));
+    assert.equal(events.find(event => event.eventType === "tool_started").payload.input.path, ".");
+    assert.equal(events.find(event => event.eventType === "tool_finished").payload.observation.kind, "success");
+    assert.equal(run.result.modelAdapter.attempts, 3);
+    assert.equal((await fixture(["answer"], { maxRequests: "1" })).code, 0);
 });
