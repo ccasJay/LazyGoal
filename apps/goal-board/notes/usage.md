@@ -11,7 +11,7 @@ npm run build:web
 npm run desktop
 ```
 
-`npm run desktop` 重新构建页面并启动桌面开发应用，后者启动 sidecar 并注入后端连接。桌面构建也支持先执行 `npm run build:web` 再使用打包应用；不存在独立的浏览器入口。
+`npm run desktop` 重新构建页面、sidecar 与随包运行时，生成 release `.app` 并打开；应用启动 sidecar 并注入后端连接。打包与验收命令见 [Desktop 打包说明](../../desktop/README.md#打包)；不存在独立的浏览器入口。
 
 ## 审批修订与重新执行
 

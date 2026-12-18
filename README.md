@@ -8,7 +8,7 @@ LazyGoal 是开发者在本地仓库使用的 AI 工作台。把一件具体的�
 
 ## 启动和体验
 
-当前适合从源码在 **Apple Silicon Mac** 上体验完整桌面端；Linux amd64 构建是启动预览，不是等价的 Agent 运行环境。没有发布下载包也可以按下列步骤运行。准备 Node.js、Git、Rust 与 Xcode Command Line Tools；在刚克隆的仓库根目录执行：
+当前适合从源码在 **Apple Silicon Mac** 上体验完整桌面端；Linux amd64 构建是启动预览，不是等价的 Agent 运行环境。没有发布下载包也可以按下列步骤构建并打开本地 `.app`。准备 Node.js、Git、Rust 与 Xcode Command Line Tools；在刚克隆的仓库根目录执行：
 
 ```bash
 git switch dev

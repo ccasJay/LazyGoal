@@ -43,13 +43,13 @@ node --import tsx scripts/migrate-desktop-projects.ts --apply
 )
 ```
 
-在仓库根目录启动桌面端。该命令会先重新构建界面和 sidecar。
+在仓库根目录构建并打开桌面端。该命令依次重新构建界面与 sidecar、准备随包 Node 与 `rg`、生成 release `.app`，最后打开该应用。
 
 ```bash
 npm run desktop
 ```
 
-修改界面或 sidecar 后，重新运行该命令即可加载新构建。已安装的应用通过[打包](#打包)更新。
+产物位于 `src-tauri/target/release/bundle/macos/LazyGoal Desktop.app`。修改界面或 sidecar 后，先退出正在运行的应用，再重新运行该命令即可加载新构建。需要安装到其他位置或做分发验收时，按[打包](#打包)执行。
 
 Rust 单元测试覆盖协议解析、重启退避、令牌格式与序列化字段：
 
