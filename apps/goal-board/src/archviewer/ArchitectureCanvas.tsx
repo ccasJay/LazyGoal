@@ -1,4 +1,5 @@
-import { memo, useMemo, useRef, useState, type PointerEvent, type RefObject } from "react";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/ui/context-menu";
+import { memo, useMemo, useRef, useState, type PointerEvent, type ReactElement, type KeyboardEvent, type RefObject } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight } from "lucide-react";
 
 import type {
@@ -39,6 +40,8 @@ export interface ArchitectureCanvasProps {
   readonly selection: ArchitectureSelection;
   /** 激活卡片时更新详情选择并立即切换依赖聚焦。 */
   readonly onSelectNode: (nodeId: string) => void;
+  readonly onDraftTarget?: ((subject: ArchitectureNode | ArchitectureConnection, propose?: true) => void) | undefined;
+  readonly canPropose?: boolean | undefined;
   /** 质量角标是独立按钮，打开详情不重写依赖聚焦或节点选择。 */
   readonly onOpenQuality: (nodeId: string, trigger: HTMLButtonElement) => void;
   /** 单击空白画布时清空聚焦。拖拽或取消手势时不调用。 */
@@ -82,6 +85,8 @@ export function ArchitectureCanvas({
   canvasRef,
   selection,
   onSelectNode,
+  onDraftTarget,
+  canPropose,
   onOpenQuality,
   onClearFocus,
   onOpenScope,
@@ -270,6 +275,8 @@ export function ArchitectureCanvas({
                     path={path}
                     active={active}
                     onSelect={onSelectConnection}
+                    draft={onDraftTarget}
+                    canPropose={canPropose}
                   />
                 );
               })}
@@ -305,6 +312,8 @@ export function ArchitectureCanvas({
                 active={nodeActive}
                 selectedConnectionKey={selectedConnectionKey}
                 onSelectNode={onSelectNode}
+                draft={onDraftTarget}
+                canPropose={canPropose}
                 onOpenQuality={onOpenQuality}
                 onOpenScope={onOpenScope}
                 onSelectConnection={onSelectConnection}
@@ -317,14 +326,53 @@ export function ArchitectureCanvas({
   );
 }
 
+type DraftTarget = ArchitectureCanvasProps["onDraftTarget"];
+
+function GraphActions({ target, draft, canPropose, children }: {
+  target: ArchitectureNode | ArchitectureConnection;
+  draft?: DraftTarget;
+  canPropose?: boolean | undefined;
+  children: ReactElement;
+}) {
+  const trigger = useRef<HTMLButtonElement | SVGPathElement>(null);
+  const restoreOnClose = useRef(false);
+  if (!draft) return children;
+  const keyboard = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+    event.preventDefault();
+    const { x, y, width, height } = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true,
+      clientX: x + width / 2, clientY: y + height / 2 }));
+  };
+  const label = "from" in target ? edgeAriaLabel(target) : nodeAriaLabel(target);
+  const itemStyle = "cursor-default select-none rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent focus:text-accent-foreground";
+  return <ContextMenu modal={false}>
+    <ContextMenuTrigger asChild ref={element => { trigger.current = element as HTMLButtonElement | SVGPathElement | null; }}
+      onKeyDown={keyboard}>{children}</ContextMenuTrigger>
+    <ContextMenuContent aria-label={label}
+      onEscapeKeyDown={() => { restoreOnClose.current = true; }}
+      onCloseAutoFocus={event => {
+        if (!restoreOnClose.current) return;
+        restoreOnClose.current = false;
+        event.preventDefault();
+        if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
+      }}>
+      <ContextMenuItem className={itemStyle} onSelect={() => draft(target)}>Add to Chat</ContextMenuItem>
+      {canPropose && <ContextMenuItem className={itemStyle} onSelect={() => draft(target, true)}>Draft proposal</ContextMenuItem>}
+    </ContextMenuContent>
+  </ContextMenu>;
+}
+
 interface ArchitectureEdgeProps {
   readonly connection: ArchitectureConnection;
   readonly path: string;
   readonly active: boolean;
+  readonly draft?: DraftTarget;
+  readonly canPropose?: boolean | undefined;
   readonly onSelect: (key: string) => void;
 }
 
-const ArchitectureEdge = memo(function ArchitectureEdge({ connection, path, active, onSelect }: ArchitectureEdgeProps) {
+const ArchitectureEdge = memo(function ArchitectureEdge({ connection, path, active, onSelect, draft, canPropose }: ArchitectureEdgeProps) {
   const violation = connection.violationCount > 0;
   const marker = violation ? "architecture-arrow-violation" : active ? "architecture-arrow-active" : "architecture-arrow";
   return (
@@ -334,23 +382,25 @@ const ArchitectureEdge = memo(function ArchitectureEdge({ connection, path, acti
       data-active={active ? "true" : undefined}
       data-violation={violation ? "true" : undefined}
     >
-      <path
-        className="architecture-edge-pointer"
-        d={path}
-        vectorEffect="non-scaling-stroke"
-        data-connection-key={connection.key}
-        tabIndex={0}
-        role="button"
-        aria-label={edgeAriaLabel(connection)}
-        onClick={() => onSelect(connection.key)}
-        onKeyDown={(event) => {
-          if (event.key === " ") event.preventDefault();
-          if (event.key === "Enter") onSelect(connection.key);
-        }}
-        onKeyUp={(event) => {
-          if (event.key === " ") onSelect(connection.key);
-        }}
-      />
+      <GraphActions target={connection} draft={draft} canPropose={canPropose}>
+        <path
+          className="architecture-edge-pointer"
+          d={path}
+          vectorEffect="non-scaling-stroke"
+          data-connection-key={connection.key}
+          tabIndex={0}
+          role="button"
+          aria-label={edgeAriaLabel(connection)}
+          onClick={() => onSelect(connection.key)}
+          onKeyDown={(event) => {
+            if (event.key === " ") event.preventDefault();
+            if (event.key === "Enter") onSelect(connection.key);
+          }}
+          onKeyUp={(event) => {
+            if (event.key === " ") onSelect(connection.key);
+          }}
+        />
+      </GraphActions>
       <path
         className="architecture-edge-line"
         d={path}
@@ -375,6 +425,8 @@ interface ArchitectureNodeViewProps {
   readonly selected: boolean;
   readonly active: boolean;
   readonly selectedConnectionKey: string | undefined;
+  readonly draft?: DraftTarget;
+  readonly canPropose?: boolean | undefined;
   readonly onSelectNode: ArchitectureCanvasProps["onSelectNode"];
   readonly onOpenQuality: ArchitectureCanvasProps["onOpenQuality"];
   readonly onOpenScope: ArchitectureCanvasProps["onOpenScope"];
@@ -388,6 +440,8 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
   active,
   selectedConnectionKey,
   onSelectNode,
+  draft,
+  canPropose,
   onOpenQuality,
   onOpenScope,
   onSelectConnection,
@@ -409,32 +463,34 @@ const ArchitectureNodeView = memo(function ArchitectureNodeView({
         height: layoutNode.height,
       }}
     >
-      <button
-        type="button"
-        className="architecture-node"
-        data-kind={node.kind}
-        data-active={active ? "true" : undefined}
-        aria-pressed={selected}
-        aria-label={nodeAriaLabel(node)}
-        title={summary?.title ?? node.id}
-        onClick={(event) => {
-          if (event.detail <= 1) onSelectNode(node.id);
-        }}
-      >
-        <span className="architecture-node-heading">
-          <span className="architecture-node-label">{title}</span>
-        </span>
-        {summary === undefined ? (
-          <span className="architecture-node-detail">{node.detail}</span>
-        ) : summary.members.length > 0 && (
-          <span className="architecture-node-summary">
-            {summary.reExports && <span className="architecture-node-summary-caption">Exports</span>}
-            {summary.members.map(({ name, nested }, index) => (
-              <code className="architecture-node-member" data-nested={nested} key={`${name}:${index}`}>{name}</code>
-            ))}
+      <GraphActions target={node} draft={draft} canPropose={canPropose}>
+        <button
+          type="button"
+          className="architecture-node"
+          data-kind={node.kind}
+          data-active={active ? "true" : undefined}
+          aria-pressed={selected}
+          aria-label={nodeAriaLabel(node)}
+          title={summary?.title ?? node.id}
+          onClick={(event) => {
+            if (event.detail <= 1) onSelectNode(node.id);
+          }}
+        >
+          <span className="architecture-node-heading">
+            <span className="architecture-node-label">{title}</span>
           </span>
-        )}
-      </button>
+          {summary === undefined ? (
+            <span className="architecture-node-detail">{node.detail}</span>
+          ) : summary.members.length > 0 && (
+            <span className="architecture-node-summary">
+              {summary.reExports && <span className="architecture-node-summary-caption">Exports</span>}
+              {summary.members.map(({ name, nested }, index) => (
+                <code className="architecture-node-member" data-nested={nested} key={`${name}:${index}`}>{name}</code>
+              ))}
+            </span>
+          )}
+        </button>
+      </GraphActions>
 
       {node.hasChildren && (
         <Button
