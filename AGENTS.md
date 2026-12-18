@@ -84,6 +84,7 @@ When performing a task, load and follow the matching skill under `.agents/skills
 * 本地功能分支合入就绪检查或按请求合入 → `lg-feature-integration`
 * 同仓库 GitHub 堆叠 PR 的合并就绪审查与按请求落地 → `lg-merging-stacked-prs`
 * 推送前变更范围审查、靶向验证、安全推送与 PR CI 跟踪 → `lg-pre-push-checks`
+* 运行、续跑或分析 Harbor Benchmark（Terminal-Bench、SWE-bench Verified），通过 Viewer 管理实验 → [lg-harbor-benchmark](.agents/skills/lg-harbor-benchmark/SKILL.md)
 * 启动单个 GEPA 优化运行、管理与汇报 → `lg-gepa-optimization`
 * 在独立 worktree 执行多轮 GEPA 变异循环与自纠错 → `lg-gepa-loop`
 * 在独立 worktree 执行 Harness2 双轨变异优化与框架自愈落地 → `lg-harness2-optimization`
