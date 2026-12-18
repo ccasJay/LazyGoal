@@ -1,4 +1,4 @@
-import { createRef, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import React, { createRef, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button as AriaButton, Tree, TreeItem, TreeItemContent, type Key } from "react-aria-components";
 import { ContextualActionMenu } from "../components/ContextualActionMenu";
 import { ChevronDown, ChevronRight, File, Folder, FolderOpen } from "lucide-react";

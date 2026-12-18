@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import React, { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { Ellipsis } from "lucide-react";
 import { cn } from "../ui-utils";
 import { Button } from "./ui/button";

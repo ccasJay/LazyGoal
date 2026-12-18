@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import React, { useContext } from "react";
 import { TextAttachments } from "../text-attachments";
 import { Folder, FolderTree, RefreshCw } from "lucide-react";
 import { DockButton } from "../components/DockChrome";

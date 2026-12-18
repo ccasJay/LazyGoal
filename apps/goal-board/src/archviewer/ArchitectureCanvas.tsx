@@ -1,5 +1,5 @@
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../components/ui/context-menu";
-import { memo, useMemo, useRef, useState, type PointerEvent, type ReactElement, type KeyboardEvent, type RefObject } from "react";
+import React, { memo, useMemo, useRef, useState, type PointerEvent, type ReactElement, type KeyboardEvent, type RefObject } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight } from "lucide-react";
 
 import type {

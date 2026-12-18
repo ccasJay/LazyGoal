@@ -1,5 +1,5 @@
 import { encodeArchitectureCitation, type ArchitectureCitation, type ArchitectureTarget } from "../../../../packages/web-contracts/src/index";
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import React, { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowLeftRight,

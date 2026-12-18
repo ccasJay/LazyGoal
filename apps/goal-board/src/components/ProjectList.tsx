@@ -1,4 +1,4 @@
-import { Fragment, type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { Fragment, type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertCircle, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import type { BrowserGoalListItem } from "../../../../packages/web-contracts/src/index";
 import { readConnection, readSelectedWorkspaceId, selectWorkspace } from "../api-connection";
