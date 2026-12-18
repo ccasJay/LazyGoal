@@ -495,8 +495,24 @@ describe("desktop project flow", () => {
     const projectBDataDirectory = await projectDataDirectory("project-b");
     await attachCrapSnapshots(projectBDataDirectory);
 
-    // 从底边打开 Architecture：来源仍是该 Goal 的实际执行目录，Chat 与图独立。
-    await ui.click(ui.ARCHITECTURE_VIEW_BUTTON);
+    const originalWindow = await browser.getWindowSize();
+    await browser.setWindowSize(1024, originalWindow.height);
+    try {
+      await browser.waitUntil(() => browser.execute(() => innerWidth >= 880 && innerWidth < 1320));
+      await ui.click('button[aria-label="Focus Chat"]');
+      await ui.waitForAttribute(".docked-app", "data-focus-region", "chat");
+      await ui.click('button[data-dock-toggle="preview"]');
+      await ui.waitForDisplayed('button[role="tab"][data-main-tab="files"]');
+      await ui.waitForDisplayed('.dock-split-resize[role="separator"]');
+      await ui.waitForDisplayed('button[aria-label="Focus Chat"]');
+      await ui.click('button[aria-label="Focus Chat"]');
+      await ui.waitForAttribute(".docked-app", "data-focus-region", "chat");
+      await ui.click(ui.ARCHITECTURE_VIEW_BUTTON);
+      await ui.waitForDisplayed('button[aria-label="Focus Chat"]');
+    } finally {
+      await browser.setWindowSize(originalWindow.width, originalWindow.height);
+    }
+    // Architecture 来源仍是该 Goal 的实际执行目录，Chat 与图独立。
     await ui.waitForText(ui.ARCHITECTURE_SOURCE_TAG, "Local folder");
     await ui.waitForAttribute(ui.ARCHITECTURE_SOURCE_PATH, "title", await realpath(projectB));
     assert.equal(await browser.$$(".architecture-page").length, 1,
@@ -753,7 +769,8 @@ describe("desktop project flow", () => {
     assert.equal(await ui.hasText(ui.TIMELINE, "[o-1]"), false);
     const artifactButton = await ui.waitForDisplayed(`button[aria-label="Open ${goalQuestion.reportPath} in editor"]`);
     assert.equal(await browser.execute((node) => node.closest(".timeline-run-block").querySelector(".timeline-run-summary strong").textContent, artifactButton), "Run 1");
-    await ui.waitForDisplayed(`button[aria-label="Reveal ${goalQuestion.reportPath} in Finder"]`);
+    const artifactActions = `button[aria-label="File actions for ${goalQuestion.reportPath}"]`;
+    await browser.$(artifactActions).waitForExist();
     assert.equal(await readFile(join(projectB, goalQuestion.reportPath), "utf8"), goalQuestion.reportContent);
     await ui.waitForDisplayed('button[aria-label="Review 1 file for Run 1"]');
     assert.equal(await (await browser.$('button[aria-label^="Review"][aria-label$="for Run 2"]')).isExisting(), false);
@@ -773,10 +790,16 @@ describe("desktop project flow", () => {
         return response;
       };
     });
-    for (const [action, label] of [["open", `Open ${goalQuestion.reportPath} externally`], ["reveal", `Reveal ${goalQuestion.reportPath} in Finder`]]) {
-      await ui.click(`button[aria-label="${label}"]`);
-      await browser.waitUntil(() => browser.execute((key) => document.documentElement.dataset[key] === "200", `${action}ArtifactStatus`), {
-        timeout: 12_000, timeoutMsg: `The Desktop rejected the ${action} file action`,
+    for (const [action, label] of [["open", "Open externally"], ["reveal", "Reveal in Finder"]]) {
+      if (action === "open") await artifactButton.click({ button: "right" });
+      else {
+        const menuButton = await browser.$(artifactActions);
+        await menuButton.moveTo();
+        await menuButton.click();
+      }
+      await ui.click('[role="menuitem"]*=' + label);
+      await browser.waitUntil(() => browser.execute((key) => document.documentElement.dataset[key] === "200", action + "ArtifactStatus"), {
+        timeout: 12_000, timeoutMsg: "The Desktop rejected the " + action + " file action",
       });
     }
     const reportPath = await realpath(join(projectB, goalQuestion.reportPath));

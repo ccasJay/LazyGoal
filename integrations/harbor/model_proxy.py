@@ -20,6 +20,7 @@ LIVE = "live"
 OFFLINE = "offline"
 CANCEL = "offline-cancel"
 GO = "https://opencode.ai/inference/go/openai/v1/chat/completions"
+REQUEST_BUDGET_EXHAUSTED = "REQUEST_BUDGET_EXHAUSTED"
 MAX_REQUEST = 512 * 1024
 DEFAULT_TOTAL = 4 * 1024 * 1024
 TERMINALS = frozenset({"stop", "tool_calls", "length", "content_filter", "function_call"})
@@ -199,7 +200,7 @@ class Gateway:
             try:
                 body = self.validate(line)
             except (LazyGoalEnvironmentError, ValueError):
-                code = "REQUEST_BUDGET_EXHAUSTED" if (
+                code = REQUEST_BUDGET_EXHAUSTED if (
                     self.requests > self.limit or len(line) > MAX_REQUEST or self.bytes > self.total_limit
                 ) else "REQUEST_REJECTED"
                 raise ModelRouteError(code) from None

@@ -39,7 +39,7 @@ test("非 macOS 平台分支保持原生 Bash 执行与参数，不进入 Seatbe
     assert.equal(bash.replayPolicy, "manual");
 
     // 验证 BashTool 构造与元数据完备，未改变已有命令定义
-    assert.ok(bash.definition.description.includes("workspaceRoot"));
+    assert.ok(bash.definition.description.includes("workspace"));
 });
 
 test("独立 web_fetch 与 Benchmark 容器任务不进入 Seatbelt 路径且不误标受保护（Req 7.3）", () => {

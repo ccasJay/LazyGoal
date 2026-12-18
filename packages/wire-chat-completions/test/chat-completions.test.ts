@@ -285,6 +285,7 @@ test("只在完整 stop/tool_calls 终态交付响应并保留 reasoning 来源"
         { reason: "content_filter", finish: "content_filter", deltas: [{ content: "partial" }] },
         { reason: "missing_finish_reason", finish: null, deltas: [{ content: "partial" }] },
         { reason: "tool_calls_without_call", finish: "tool_calls", deltas: [] },
+        { reason: "duplicate_finish_reason", finish: "stop", deltas: [{ content: "partial" }, { _duplicateTerminal: true }] },
         { reason: "unsupported_finish_reason", finish: "unknown", deltas: [{ content: "partial" }] },
         { reason: "missing_tool_call_id", finish: "tool_calls", deltas: [{ tool_calls: [{ index: 0, type: "function", function: { name: "read_file", arguments: "{}" } }] }] },
     ] as const) {
@@ -292,7 +293,9 @@ test("只在完整 stop/tool_calls 终态交付响应并保留 reasoning 来源"
             await readBody(incoming);
             outgoing.writeHead(200, { "Content-Type": "text/event-stream" });
             outgoing.end(sse([
-                ...scenario.deltas.map(delta => chunk(delta)),
+                ...scenario.deltas.flatMap(delta => "_duplicateTerminal" in delta
+                    ? [chunk({}, "tool_calls")]
+                    : [chunk(delta)]),
                 ...(scenario.finish === null ? [] : [chunk({}, scenario.finish)]),
             ]));
         }, async baseURL => {
@@ -322,54 +325,70 @@ test("只在完整 stop/tool_calls 终态交付响应并保留 reasoning 来源"
     });
 });
 
-test("终态后的重复终态元数据分片被合并，新内容或冲突终态仍被拒绝", async () => {
+test("同一响应的空重复终态只交付一次工具和用量", async () => {
+    const call = { index: 0, id: "call-once", type: "function", function: { name: "read_file", arguments: "{}" } };
+    const usage = { prompt_tokens: 120, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 32 } };
+    const repeat = { ...chunk({ role: "assistant", content: "", tool_calls: [], refusal: null }, "tool_calls"), usage };
     await withServer(async (incoming, outgoing) => {
         await readBody(incoming);
         outgoing.writeHead(200, { "Content-Type": "text/event-stream" });
-        outgoing.end(sse([
-            chunk({ content: "partial" }),
-            chunk({}, "stop"),
-            {
-                id: "chatcmpl-1", object: "chat.completion.chunk", created: 1, model: "stream-model",
-                choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: "stop" }],
-                usage: { prompt_tokens: 11, completion_tokens: 7 },
-            },
-        ]));
+        outgoing.end(sse([chunk({ tool_calls: [call] }, "tool_calls"), repeat, repeat]));
     }, async baseURL => {
         const events: LLMStreamEvent[] = [];
         for await (const event of streamChatCompletions(connection(baseURL), {
-            messages: [{ role: "user", content: "Read." }],
+            messages: [{ role: "user", content: "Read." }], tools: [TOOLS[0]!], toolChoice: "auto",
             acceptedFinishReasons: ["stop", "tool_calls"],
         })) events.push(event);
-        const completed = events.at(-1);
-        assert.equal(completed?.kind, "completed");
-        if (completed?.kind !== "completed") return;
-        assert.equal(readAssistantText(completed.response), "partial");
-        assert.deepEqual(readNormalizedUsage(completed.response.providerMetadata), {
-            inputTokens: 11, outputTokens: 7,
+        assert.equal(events.filter(event => event.kind === "content_block_completed").length, 1);
+        const completions = events.filter(event => event.kind === "completed");
+        assert.equal(completions.length, 1);
+        assert.deepEqual(readToolCalls(completions[0]!.response).map(call => call.callId), ["call-once"]);
+        assert.deepEqual(readNormalizedUsage(completions[0]!.response.providerMetadata), {
+            inputTokens: 120, outputTokens: 5, cachedInputTokens: 32,
         });
-        assert.equal((completed.response.providerMetadata as Record<string, unknown>).finishReason, "stop");
     });
+});
 
-    for (const chunks of [
-        [chunk({ content: "partial" }), chunk({}, "stop"), chunk({ content: "late" })],
-        [chunk({ content: "partial" }), chunk({}, "stop"), chunk({}, "length")],
-    ]) {
-        await withServer(async (incoming, outgoing) => {
-            await readBody(incoming);
-            outgoing.writeHead(200, { "Content-Type": "text/event-stream" });
-            outgoing.end(sse(chunks));
-        }, async baseURL => {
+test("重复终态不能隐藏身份变化、冲突终态、后续内容或不同用量", async () => {
+    const first = { ...chunk({ content: "Finished." }, "stop"), usage: { prompt_tokens: 100, completion_tokens: 5 } };
+    const endings = [
+        { ...chunk({}, "stop"), id: "another-response" },
+        { ...chunk({}, "stop"), id: undefined },
+        { ...chunk({}, "stop"), choices: [{ delta: {}, finish_reason: "stop" }] },
+        { ...chunk({}, "stop"), choices: [{ index: 1, delta: {}, finish_reason: "stop" }] },
+        { ...chunk({}, "stop"), choices: [
+            { index: 0, delta: {}, finish_reason: "stop" },
+            { index: 1, delta: {}, finish_reason: "stop" },
+        ] },
+        chunk({}, "tool_calls"),
+        chunk({ content: "late" }, "stop"),
+        chunk({ reasoning_content: "late thinking" }, "stop"),
+        chunk({ refusal: "late refusal" }, "stop"),
+        chunk({ tool_calls: [{ index: 0, function: { arguments: "}" } }] }, "stop"),
+        chunk({ unknown_extension: "late data" }, "stop"),
+        { ...chunk({}, "stop"), error: { message: "unexpected provider error" } },
+        { ...chunk({}, "stop"), content: "unexpected top-level text" },
+        { ...chunk({}, "stop"), usage: { prompt_tokens: 100, completion_tokens: -1 } },
+        { ...chunk({}, "stop"), usage: { prompt_tokens: 100, completion_tokens: 6 } },
+    ];
+    let index = 0;
+    await withServer(async (incoming, outgoing) => {
+        await readBody(incoming);
+        outgoing.writeHead(200, { "Content-Type": "text/event-stream" });
+        outgoing.end(sse([first, endings[index++]]));
+    }, async baseURL => {
+        for (const ending of endings) {
             const events: LLMStreamEvent[] = [];
             await assert.rejects(async () => {
                 for await (const event of streamChatCompletions(connection(baseURL), {
-                    messages: [{ role: "user", content: "Read." }],
+                    messages: [{ role: "user", content: "Finish." }],
                     acceptedFinishReasons: ["stop", "tool_calls"],
                 })) events.push(event);
-            }, (error: unknown) => error instanceof ChatCompletionsIncompleteError && error.reason === "duplicate_finish_reason");
-            assert.equal(events.some(event => event.kind === "completed"), false);
-        });
-    }
+            }, (error: unknown) => error instanceof ChatCompletionsIncompleteError
+                && error.reason === "duplicate_finish_reason", JSON.stringify(ending));
+            assert.ok(!events.some(event => event.kind === "content_block_completed" || event.kind === "completed"));
+        }
+    });
 });
 
 test("截断、内容过滤、无有效结束与不支持内容都不产生成功响应", async () => {

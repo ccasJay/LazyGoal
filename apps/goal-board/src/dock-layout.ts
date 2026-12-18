@@ -14,6 +14,7 @@ export const DOCK_COLUMNS = {
   tree: { min: 172, initial: 204, max: 360 },
 } as const;
 export const DOCK_MAIN_MIN = 400;
+const CHAT_SPLIT_GROWTH_ROOM = 64;
 export type DockColumn = keyof typeof DOCK_COLUMNS;
 type DockSlot = DockColumn | "stage" | "details";
 type DockWidths = Partial<Record<DockColumn, number>>;
@@ -139,14 +140,25 @@ export function dockAppearance(input: {
       ? { min: GOAL_INFORMATION_MIN_WIDTH, max: GOAL_INFORMATION_MAX_WIDTH, target: input.detailsWidth }
       : { min: DOCK_COLUMNS[slot].min, max: slot === "chat" ? width : DOCK_COLUMNS[slot].max,
         target: preference.widths?.[slot] ?? DOCK_COLUMNS[slot].initial };
-    // 先保住所有可交互栏的下限，按从左往右的顺序分配偏好，Main 取剩余。
     const usable = width - (slots.length - 1) * gap;
     let roomAboveMinimum = Math.max(0, usable - fluidMin
       - fixed.reduce((total, slot) => total + limits(slot).min, 0));
+    const sideTargets: Partial<Record<DockColumn | "details", number>> = {};
+    if (chat && fluid === "stage") {
+      // 分隔线需要可移动的余量；先收窄项目栏，再收窄右栏，不修改保存的宽度。
+      let sideExtra = Math.max(0, roomAboveMinimum - (DOCK_COLUMNS.chat.initial - DOCK_COLUMNS.chat.min) - CHAT_SPLIT_GROWTH_ROOM);
+      for (const slot of [...fixed].reverse()) {
+        if (slot === "chat") continue;
+        const { min, max, target } = limits(slot);
+        const size = Math.min(min + sideExtra, max, Math.max(min, target));
+        sideTargets[slot] = size;
+        sideExtra -= size - min;
+      }
+    }
     const occupied: Partial<Record<DockColumn | "details", number>> = {};
     for (const slot of fixed) {
       const { min, max, target } = limits(slot);
-      const size = Math.min(min + roomAboveMinimum, max, Math.max(min, target));
+      const size = Math.min(min + roomAboveMinimum, max, Math.max(min, sideTargets[slot] ?? target));
       occupied[slot] = size;
       roomAboveMinimum -= size - min;
     }

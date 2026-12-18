@@ -17,12 +17,6 @@ import type {
     LLMTextBlockFormat,
 } from "./types";
 
-/** 供应商在完整响应生成前结束输出。仅明确的长度截断可以请求模型缩短后重新生成。 */
-export abstract class LLMIncompleteResponseError extends Error {
-    /** 输出达到长度上限时为 true，部分内容不可执行。 */
-    abstract readonly outputTruncated: boolean;
-}
-
 /**
  * 流式块协议违规。
  *

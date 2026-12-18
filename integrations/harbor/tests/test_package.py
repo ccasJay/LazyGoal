@@ -152,9 +152,15 @@ class PackagedCli(unittest.IsolatedAsyncioTestCase):
                 reason = "stop"
             chunk = {"id": f"response-{attempt}", "model": "hy4-flash",
                      "choices": [{"index": 0, "delta": {"role": "assistant", **delta}, "finish_reason": reason}]}
+            frames = [chunk]
+            if attempt == 3 and mode == "duplicate":
+                frames.append({**chunk, "choices": [
+                    {"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": "tool_calls"},
+                ], "usage": {"prompt_tokens": 100, "completion_tokens": 20}})
             responses.append(attempt)
             return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
-                                  text="data: " + json.dumps(chunk) + "\n\ndata: [DONE]\n\n")
+                                  text="".join("data: " + json.dumps(frame) + "\n\n" for frame in frames)
+                                  + "data: [DONE]\n\n")
 
         kwargs = {"transport": httpx.MockTransport(fake)}
         with patch("model_proxy.httpx.AsyncClient", side_effect=lambda **kw: client(**kwargs, **kw)):
@@ -169,6 +175,17 @@ class PackagedCli(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["passed"], result)
         self.assertEqual(result["summary"]["toolCalls"], 1)
         self.assertEqual(result["summary"]["modelAdapter"]["completed"], 4)
+
+    async def test_packaged_openai_compatible_relay_delivers_empty_duplicate_without_repeating_tool(self):
+        result = await self.run_read_fixture("duplicate")
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(result["summary"]["toolCalls"], 1)
+        self.assertEqual(result["summary"]["modelAdapter"]["failures"], [])
+        self.assertEqual(len(result["routes"]), 4)
+        route = result["routes"][2]
+        self.assertEqual(route["terminals"], ["tool_calls", "tool_calls"])
+        self.assertTrue(route["usageReported"])
+        self.assertEqual(route["delivery"], "written")
 
     async def test_probe_rejection_does_not_look_like_a_stream_error(self):
         result = await self.run_read_fixture("guard")

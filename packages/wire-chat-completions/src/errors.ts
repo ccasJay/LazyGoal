@@ -1,5 +1,3 @@
-import { LLMIncompleteResponseError } from "../../llm-core/src/index";
-
 /**
  * Chat Completions 响应无法以可接受的方式完成。
  *
@@ -12,12 +10,7 @@ import { LLMIncompleteResponseError } from "../../llm-core/src/index";
  * throw new ChatCompletionsIncompleteError("Stream ended without a finish reason", "missing_finish_reason");
  * ```
  */
-export class ChatCompletionsIncompleteError extends LLMIncompleteResponseError {
-    /** 只有明确的 length 终态表示模型输出被长度预算截断。 */
-    get outputTruncated(): boolean {
-        return this.reason === "length";
-    }
-
+export class ChatCompletionsIncompleteError extends Error {
     /** 稳定的错误标识。 */
     readonly code = "CHAT_COMPLETIONS_INCOMPLETE_RESPONSE";
 
@@ -27,9 +20,10 @@ export class ChatCompletionsIncompleteError extends LLMIncompleteResponseError {
     /**
      * @param message - 不含响应正文的诊断信息。
      * @param reason - 终态或响应协议失败类别。
+     * @param options - 可选的中性截断原因，不承载任何部分响应。
      */
-    constructor(message: string, reason: ChatCompletionsIncompleteReason) {
-        super(message);
+    constructor(message: string, reason: ChatCompletionsIncompleteReason, options?: ErrorOptions) {
+        super(message, options);
         this.name = "ChatCompletionsIncompleteError";
         this.reason = reason;
     }

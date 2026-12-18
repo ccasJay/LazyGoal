@@ -597,6 +597,22 @@ function contextObservation(callId: string): ModelContextObservation {
     };
 }
 
+test("调用指标不可读时跳过用量明细，不影响上下文或工具明细", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lazygoal-diag-missing-metrics-"));
+    try {
+        const status = await writeTrialDiagnostics({
+            outputDir: dir, goalId: "goal-1", runId: "run-1",
+            modelCalls: null, observations: [contextObservation("call-1")], events: [],
+        });
+        assert.deepEqual(status, { modelCalls: "skipped", context: "written", toolCalls: "written" });
+        await assert.rejects(readFile(join(dir, "model-calls.jsonl"), "utf8"), /ENOENT/);
+        assert.match(await readFile(join(dir, "context.jsonl"), "utf8"), /"callId":"call-1"/);
+        assert.equal(await readFile(join(dir, "tool-calls.jsonl"), "utf8"), "");
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
 test("writeTrialDiagnostics 隔离单文件导出失败与超限且不抛错", async () => {
     const dir = await mkdtemp(join(tmpdir(), "lazygoal-diag-export-"));
     try {
@@ -604,7 +620,7 @@ test("writeTrialDiagnostics 隔离单文件导出失败与超限且不抛错", a
         await mkdir(join(dir, "model-calls.jsonl"));
         const status = await writeTrialDiagnostics({
             outputDir: dir, goalId: "goal-1", runId: "run-1",
-            records: [], gaps: [], modelInputs: [], observations: [contextObservation("call-1")], events: [],
+            modelCalls: { records: [], gaps: [] }, observations: [contextObservation("call-1")], events: [],
         });
         assert.equal(status.modelCalls, "skipped");
         assert.equal(status.context, "written");
@@ -617,7 +633,7 @@ test("writeTrialDiagnostics 隔离单文件导出失败与超限且不抛错", a
             const observations = Array.from({ length: 8000 }, (_, index) => contextObservation("call-" + index));
             const oversized = await writeTrialDiagnostics({
                 outputDir: big, goalId: "goal-1", runId: "run-1",
-                records: [], gaps: [], modelInputs: [], observations, events: [],
+                modelCalls: { records: [], gaps: [] }, observations, events: [],
             });
             assert.ok(observations.length > 0);
             assert.equal(oversized.context, "skipped", "超过 2 MiB 的明细文件被跳过");

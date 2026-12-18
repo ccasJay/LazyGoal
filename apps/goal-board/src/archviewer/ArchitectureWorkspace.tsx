@@ -1,5 +1,5 @@
 import { encodeArchitectureCitation, type ArchitectureCitation, type ArchitectureTarget } from "../../../../packages/web-contracts/src/index";
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import React, { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -549,18 +549,18 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
     : level.scopeKind === "group"
       ? "component"
       : "item";
+  const nodeSummary = (node: ArchitectureNode) => {
+    const crate = node.kind === "external" ? (graph.externalCrates ?? []).find(item => item.id === node.id) : undefined;
+    if (crate) return crate.alias + ", package " + crate.package + ", " + countLabel(crate.referencedBy.length, "file");
+    if (node.kind === "file" && graph.files.some(file => file.path === node.id)) return node.id;
+    const ins = level.connections.filter(({ to }) => to.id === node.id).length;
+    const outs = level.connections.filter(({ from }) => from.id === node.id).length;
+    return node.label + ", " + countLabel(node.fileCount, "file") + ", " + ins + " incoming, " + outs + " outgoing";
+  };
   const selectedSummary = selectedConnection !== undefined
-    ? `${selectedConnection.from.label} to ${selectedConnection.to.label}, ${countLabel(selectedConnection.files.length, "file")}${
-      selectedConnection.violationCount > 0
-        ? `, ${countLabel(selectedConnection.violationCount, "rule violation")}`
-        : ""
-    }`
-    : selectedExternal !== undefined
-      ? `${selectedExternal.alias}, package ${selectedExternal.package}, ${countLabel(selectedExternal.referencedBy.length, "file")}`
-      : selectedFile === undefined
-        ? selectedNode === undefined ? "No node or connection selected"
-          : `${selectedNode.label}, ${countLabel(selectedNode.fileCount, "file")}, ${incoming.length} incoming, ${outgoing.length} outgoing`
-        : selectedFile.path;
+    ? selectedConnection.from.label + " to " + selectedConnection.to.label + ", " + countLabel(selectedConnection.files.length, "file") +
+      (selectedConnection.violationCount > 0 ? ", " + countLabel(selectedConnection.violationCount, "rule violation") : "")
+    : selectedNode === undefined ? "No node or connection selected" : nodeSummary(selectedNode);
   const detailsKey = selectedNode?.id ?? selectedConnection?.key;
   const selectedFileModule = selectedNode?.moduleSummary?.title;
   const qualityDiagnostics = graph.qualityIssues === undefined ? [] : [
@@ -573,26 +573,26 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
     <ArchitectureQualityBrief node={selectedNode} hasDiagnostics={qualityDiagnostics.length > 0}
       onOpen={(trigger) => openQuality(selectedNode.id, trigger)} />
   );
-  const referenceTarget: ArchitectureTarget | undefined = selectedConnection
-    ? { kind: "edge", from: selectedConnection.from.id, to: selectedConnection.to.id }
-    : selectedNode ? { kind: "node", id: selectedNode.id } : undefined;
-  const draftArchitecture = (propose?: true) => {
-    if (!onAddToChat || !referenceTarget || graph.contextRevision === undefined) return;
-    const label = referenceTarget.kind === "node" ? referenceTarget.id
-      : referenceTarget.from + " → " + referenceTarget.to;
-    const reference = encodeArchitectureCitation({ revision: graph.contextRevision, scope: level.scopeId, target: referenceTarget });
-    const preview = selectedConnection
-      ? [label, `${selectedConnection.files.length} file relationships`, ...selectedConnection.files.slice(0, 6)
-        .map(({ from, to }) => `${from} → ${to}`)].join("\n")
-      : `${label}\n${selectedSummary}`;
+  const draftTarget = (subject: ArchitectureNode | ArchitectureConnection, propose?: true) => {
+    if (!onAddToChat || !graph.contextRevision || (propose && !canPropose)) return;
+    const target: ArchitectureTarget = "from" in subject
+      ? { kind: "edge", from: subject.from.id, to: subject.to.id }
+      : { kind: "node", id: subject.id };
+    const label = target.kind === "node" ? target.id : target.from + " → " + target.to;
+    const reference = encodeArchitectureCitation({ revision: graph.contextRevision, scope: level.scopeId, target });
+    const preview = "from" in subject
+      ? [label, subject.files.length + " file relationships", ...subject.files.slice(0, 6)
+        .map(({ from, to }) => from + " → " + to)].join("\n")
+      : label + "\n" + nodeSummary(subject);
     onAddToChat(reference, label, preview, propose);
   };
+  const selectedTarget = selectedConnection ?? selectedNode;
   const structureDetails = (
     <>
-      {onAddToChat && graph.contextRevision && referenceTarget && (
+      {onAddToChat && graph.contextRevision && selectedTarget && (
         <div className="architecture-proposal-actions">
-          <Button type="button" variant="outline" size="sm" onClick={() => draftArchitecture()}>Add to Chat</Button>
-          {canPropose && <Button type="button" variant="outline" size="sm" onClick={() => draftArchitecture(true)}>Draft proposal</Button>}
+          <Button type="button" variant="outline" size="sm" onClick={() => draftTarget(selectedTarget)}>Add to Chat</Button>
+          {canPropose && <Button type="button" variant="outline" size="sm" onClick={() => draftTarget(selectedTarget, true)}>Draft proposal</Button>}
         </div>
       )}
       {selectedConnection !== undefined ? (
@@ -756,6 +756,8 @@ export function ArchitectureWorkspace({ graph, workspaceRoot, api, onRefresh, on
           canvasRef={canvasRef}
           selection={selection}
           onSelectNode={selectNode}
+          onDraftTarget={onAddToChat && graph.contextRevision ? draftTarget : undefined}
+          canPropose={canPropose}
           onOpenQuality={openQuality}
           onClearFocus={clearFocus}
           onOpenScope={enterScope}

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Chunk } from "@codemirror/merge";
 import { EditorState } from "@codemirror/state";
 import type { BrowserRunChanges, BrowserRunStatus } from "../../../packages/web-contracts/src";
-import { browserApi } from "../src/api";
+import { actOnRunArtifact, browserApi } from "../src/api";
 import { clearConnection, selectWorkspace, setConnection } from "../src/api-connection";
 import type { SessionTimelineEntry } from "../src/session-timeline";
 import { SessionTimeline } from "../src/components/SessionTimeline";
@@ -48,6 +48,8 @@ test("Chat does not trail an ordinary no-change Run, but preserves real artifact
   assert.doesNotMatch(render(noChanges), /run-artifacts|No net changes|Review .*for Run 3/);
   const artifact = render(noChanges, ["unchanged.ts"]);
   assert.match(artifact, /Open unchanged.ts in editor/);
+  assert.match(artifact, /File actions for unchanged.ts/);
+  assert.doesNotMatch(artifact, />Open externally<|>Reveal in Finder</);
   assert.match(artifact, /No net changes/);
   assert.doesNotMatch(artifact, /Review .*for Run 3/);
   assert.match(render({ status: "complete", fileCount: 1, through: 10 }), /Review 1 file for Run 3/);
@@ -123,6 +125,23 @@ test("requests stay with the original project and reject mismatched Run, file or
     response = { ...file, ...mismatch };
     await assert.rejects(detail, /invalid_api_response/);
   }
+});
+
+test("Run artifact actions keep the menu's project, Run and file even when another project is selected", async t => {
+  setConnection({ baseUrl: "http://localhost", token: "fixture", hostEpoch: "host" });
+  t.after(clearConnection);
+  selectWorkspace("other");
+  let called = 0;
+  t.mock.method(globalThis, "fetch", async (input: string, init: RequestInit) => {
+    called++;
+    assert.equal(new URL(input).pathname, "/api/projects/original/api/goals/saved/runs/run/artifacts/reveal");
+    assert.equal(init.method, "POST");
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer fixture");
+    assert.deepEqual(JSON.parse(String(init.body)), { path: "docs/report.md" });
+    return Response.json({ ok: true });
+  });
+  await actOnRunArtifact("original", "saved", "run", "docs/report.md", "reveal");
+  assert.equal(called, 1);
 });
 
 test("a verified After jump requires both the latest disk text and any visible draft to match, including line endings", async () => {

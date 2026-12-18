@@ -99,6 +99,34 @@ test("中宽窗真正预留每栏下限，压窄后默认恢复原用户宽度",
   assert.deepEqual(custom.widths, { workspace: 336, chat: 534, tree: 320 });
 });
 
+test("同时打开 Chat 与 Main 时临时收窄项目栏，分隔线仍能移动", () => {
+  const saved = { ...DEFAULT_DOCK, widths: { workspace: 360, chat: 318 } };
+  for (const width of [880, 1024]) {
+    const { split, boundaries } = plan(width, { preference: saved, gap: 0.5 });
+    assert.ok(split);
+    assert.ok(boundaries.workspace!.width < saved.widths.workspace);
+    assert.ok(split.chat.max > split.chat.min);
+    const tracks = widths(dockSplitPose(split, split.chat.max));
+    assert.equal(tracks[0], boundaries.workspace!.width);
+    assert.equal(tracks[2], DOCK_MAIN_MIN);
+  }
+  const wide = plan(1600, { preference: saved });
+  assert.equal(wide.boundaries.workspace?.width, 360);
+  assert.equal(wide.split?.chat.width, 318);
+  assert.deepEqual(saved.widths, { workspace: 360, chat: 318 });
+});
+
+test("宽窗的辅助栏不能耗尽 Chat 的可拖空间；拖动不挤压侧栏", () => {
+  const saved = { ...preference, widths: { workspace: 360, chat: 318, tree: 360 } };
+  const { split, boundaries } = plan(1320, { preference: saved });
+  assert.ok(split);
+  assert.ok(split.chat.max > split.chat.width);
+  assert.ok(boundaries.workspace!.width >= DOCK_COLUMNS.workspace.min);
+  assert.ok(boundaries.tree!.width >= DOCK_COLUMNS.tree.min);
+  assert.deepEqual(widths(dockSplitPose(split, split.chat.max)),
+    [boundaries.workspace!.width, split.chat.max, DOCK_MAIN_MIN, boundaries.tree!.width]);
+});
+
 test("只持久化有效的宽度数值，不因隐藏栏丢失偏好", () => {
   const widths: Partial<Record<DockColumn, number>> = { workspace: 252, chat: 388, tree: 235 };
   const hidden = setDockPanel({ ...preference, widths }, "tree", false);

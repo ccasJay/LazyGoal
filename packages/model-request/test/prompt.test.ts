@@ -293,7 +293,7 @@ test("执行请求只展示调用方传入的授权 ToolDefinition", async () =>
 const CURRENT_TOOL_DEFINITIONS: readonly AnyBoundToolDefinition[] = [
     {
         id: BASH_TOOL_ID,
-        description: "在 workspaceRoot 内以 bash 执行命令并返回截断后的 stdout/stderr",
+        description: "Run a bash command in the workspace and return bounded stdout and stderr. Use short, non-interactive commands. Set timeoutMs within the remaining task time and reserve time to verify results.",
         inputBinding: bashInputBinding,
         isReadOnly: false,
     },
@@ -305,7 +305,7 @@ const CURRENT_TOOL_DEFINITIONS: readonly AnyBoundToolDefinition[] = [
     },
     {
         id: WRITE_FILE_TOOL_ID,
-        description: "写入 workspaceRoot 内的 UTF-8 文本文件（覆盖已有内容）",
+        description: "Create or overwrite a UTF-8 file in the workspace. Create missing parent directories first with mkdir -p via bash.",
         inputBinding: writeFileInputBinding,
         isReadOnly: false,
     },

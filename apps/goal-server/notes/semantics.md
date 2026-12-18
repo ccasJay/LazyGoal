@@ -68,6 +68,6 @@
 | Chat 文本附件 | 用户提交的有界文本快照或需要复核版本的当前 Goal 文件引用；解析后写入普通用户消息，不改变工作区授权。 | [Goal Server](../README.md) | [附件受理](../src/text-attachments.ts)、[浏览器会话端口](../src/browser-session-port.ts) |
 | 正式 Agent 定义 | 只在装配时绑定新 Goal；宿主按固定范围收窄，不接受 Profile 选择。工作区只读兼容固定旧定义，恢复不重算。 | [Goal Server](../README.md) | [定义解析](../src/runtime/agent-definition.ts) |
 | 单任务 Headless CLI | 临时工作区拒绝越界动作并回传原因，模型可继续选用已授权工具。执行指令要求尽早交付并复测。摘要记录 Agent 指纹和候选工具。请求额度耗尽时以 request_limit 收束，轨迹保留完整已提交事件。 | [Goal Server](../README.md) | [单任务执行](./overview.md#单任务执行)、[CLI](../src/headless.ts) |
-| 单任务诊断明细 | 模型输入读取失败时保留独立诊断。摘要附适配器尝试及完成数和有界枚举失败；清理前按固定文件名导出逐调用用量、请求上下文估算与工具动作；按 `callId`/`actionId` 关联并限制为安全字段，单文件失败隔离且不改变结果、轨迹与退出码。 | [Goal Server](../README.md) | [诊断导出](../src/headless-diagnostics.ts)、[模块说明](./overview.md#单任务执行) |
+| 单任务诊断明细 | 摘要附适配器尝试及完成数和有界枚举失败；清理前按固定文件名导出逐调用用量、请求上下文估算与工具动作；按 `callId`/`actionId` 关联并限制为安全字段。输入不可读只省略缺失的步序，指标不可读只跳过调用明细，不影响其余文件或执行结果。 | [Goal Server](../README.md) | [诊断导出](../src/headless-diagnostics.ts)、[模块说明](./overview.md#单任务执行) |
 
 架构工具由宿主按当前 Goal 与 Run 装配，经正常工具发现和授权使用，不依赖打开 Architecture 页面。它复用 Browser 扫描器，但不会向工作区执行测试、采集指标或授予读写范围；Headless 和 File Search 的工具边界不变。

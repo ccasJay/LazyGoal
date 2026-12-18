@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
     extractJsonText,
+    ModelOutputTruncatedError,
     parseJsonText,
     repairJsonText,
     toSafeTokenCount,
@@ -14,6 +15,10 @@ import {
     type NormalizedUsage,
 } from "../../llm-core/src/index";
 import { ChatCompletionsIncompleteError, ChatCompletionsRefusalError } from "./errors";
+
+const TERMINAL_FRAME_FIELDS = new Set([
+    "id", "object", "created", "model", "system_fingerprint", "service_tier", "choices", "usage",
+]);
 
 /**
  * 缺失供应商调用身份时的处理策略。
@@ -94,8 +99,8 @@ export function toChatCompletionsResponse(body: unknown, options: ChatCompletion
     if (options.request.acceptedFinishReasons !== undefined && toolCalls.some(call => call.callId.length === 0)) {
         throw new ChatCompletionsIncompleteError("Chat Completions tool call ended without a provider call ID", "missing_tool_call_id");
     }
-    assertAcceptedFinishReason(finishReason, options.request.acceptedFinishReasons, toolCalls.length);
     const usage = extractUsage(root.usage);
+    assertAcceptedFinishReason(finishReason, options.request.acceptedFinishReasons, toolCalls.length, usage);
     const blocks: LLMContentBlock[] = [];
     const content = new Map<ContentPart["kind"], string>();
     for (const part of readContent(message?.content, "message content", options.thinkingChunks)) {
@@ -139,7 +144,8 @@ export function toChatCompletionsResponse(body: unknown, options: ChatCompletion
  *
  * @remarks
  * 每个分片产生块开始与增量事件；只有收齐合法终态后才在 {@link finish} 产生块完成与响应完成事件。
- * 已发布分片只用于观察：任何终态或协议失败都在 finish 阶段拒绝，不产出 `completed`。
+ * 已发布分片只用于观察：任何终态或协议失败均不产出 `completed`。
+ * 已验证为同一响应和候选的空重复成功终态不产生事件；与先前计数不冲突的尾帧用量仍可记录。
  *
  * @example
  * ```ts
@@ -155,6 +161,7 @@ export class ChatCompletionsStreamAssembler {
     private thought: { readonly index: number; text: string } | undefined;
     private readonly toolBlocks = new Map<number, { readonly index: number; callId: string; toolId: string; argumentsJson: string }>();
     private finishReason: string | null = null;
+    private terminalChoiceIndex: number | undefined;
     private sawChunk = false;
     private requestId: string | undefined;
     private model: string | undefined;
@@ -167,35 +174,48 @@ export class ChatCompletionsStreamAssembler {
     /**
      * @param chunk - 一条已反序列化的流分片。
      * @returns 块开始与增量事件，按分片内字段顺序排列。
-     * @throws ChatCompletionsIncompleteError 分片在终态后继续携带新内容、出现冲突终态或结构非法时抛出；
-     * 重复同一终态且没有新内容的分片只合并用量与响应元数据。
+     * @throws ChatCompletionsIncompleteError 分片在终态后继续携带内容或结构非法时抛出。
      * @throws ChatCompletionsRefusalError 模型明确拒绝时抛出。
      */
     push(chunk: unknown): readonly LLMStreamEvent[] {
         const root = requireRecord(chunk, "stream chunk");
         this.sawChunk = true;
         const choices = readArray(root.choices) ?? [];
-        this.requestId ??= readOptionalString(root.id);
-        this.model ??= readOptionalString(root.model);
-        this.created ??= readOptionalNumber(root.created);
-        this.usage = extractUsage(root.usage) ?? this.usage;
-
         const choice = asRecord(choices[0]);
-        const delta = asRecord(choice?.delta);
         const chunkFinishReason = readOptionalString(choice?.finish_reason);
-        if (this.options.request.acceptedFinishReasons !== undefined && this.finishReason !== null && choices.length > 0) {
-            if (chunkFinishReason !== undefined && chunkFinishReason !== this.finishReason) {
-                throw new ChatCompletionsIncompleteError("Chat Completions stream contained multiple finish reasons", "duplicate_finish_reason");
+        const chunkId = readOptionalString(root.id);
+        const usage = extractUsage(root.usage);
+        const accepted = this.options.request.acceptedFinishReasons;
+        if (accepted !== undefined && this.finishReason !== null && choices.length > 0) {
+            const repeated = choices.length === 1 && choice !== undefined
+                && this.terminalChoiceIndex !== undefined && choice.index === this.terminalChoiceIndex
+                && chunkId === this.requestId && chunkFinishReason === this.finishReason
+                && (chunkFinishReason === "stop" || chunkFinishReason === "tool_calls")
+                && accepted.includes(chunkFinishReason)
+                && (root.model === undefined || root.model === this.model)
+                && Object.keys(root).every(key => TERMINAL_FRAME_FIELDS.has(key)) && isEmptyTerminalChoice(choice)
+                && (root.usage == null || usage !== undefined)
+                && (this.usage === undefined || usage === undefined || sameUsage(this.usage, usage));
+            if (!repeated) {
+                throw new ChatCompletionsIncompleteError("Chat Completions stream emitted a conflicting frame after its finish reason", "duplicate_finish_reason");
             }
-            if (hasDeltaContent(delta)) {
-                throw new ChatCompletionsIncompleteError("Chat Completions stream emitted content after its finish reason", "duplicate_finish_reason");
-            }
+            this.usage ??= usage;
             return [];
         }
+        this.requestId ??= chunkId;
+        this.model ??= readOptionalString(root.model);
+        this.created ??= readOptionalNumber(root.created);
+        this.usage = usage ?? this.usage;
 
         const events: LLMStreamEvent[] = [];
+        const delta = asRecord(choice?.delta);
         if (chunkFinishReason !== undefined) {
             this.finishReason = chunkFinishReason;
+            const index = choice?.index;
+            if (choices.length === 1 && typeof index === "number" && Number.isSafeInteger(index) && index >= 0
+                && chunkId !== undefined && chunkId.trim() !== "" && chunkId === this.requestId) {
+                this.terminalChoiceIndex = index;
+            }
         }
 
         for (const part of readContent(delta?.content, "stream content delta", this.options.thinkingChunks)) {
@@ -274,7 +294,7 @@ export class ChatCompletionsStreamAssembler {
         if (this.finishReason === null) {
             throw new ChatCompletionsIncompleteError("Chat Completions stream ended without a valid finish reason", "missing_finish_reason");
         }
-        assertAcceptedFinishReason(this.finishReason, this.options.request.acceptedFinishReasons, this.toolBlocks.size);
+        assertAcceptedFinishReason(this.finishReason, this.options.request.acceptedFinishReasons, this.toolBlocks.size, this.usage);
         if (this.options.request.acceptedFinishReasons !== undefined
             && [...this.toolBlocks.values()].some(block => block.callId.length === 0)) {
             throw new ChatCompletionsIncompleteError("Chat Completions tool call ended without a provider call ID", "missing_tool_call_id");
@@ -338,16 +358,48 @@ export class ChatCompletionsStreamAssembler {
     }
 }
 
+/** 重复终态只允许未携带语义的已知占位字段；未知字段不能证明为空。 */
+function isEmptyTerminalChoice(choice: Record<string, unknown>): boolean {
+    if (!Object.keys(choice).every(key => key === "index" || key === "finish_reason" || key === "delta"
+        || key === "logprobs" && choice.logprobs === null)) return false;
+    const delta = asRecord(choice.delta);
+    return delta !== undefined && Object.entries(delta).every(([key, value]) => {
+        switch (key) {
+            case "role":
+                return value === "assistant";
+            case "content":
+            case "reasoning_content":
+            case "thought":
+            case "refusal":
+                return value === null || value === "";
+            case "tool_calls":
+                return value === null || Array.isArray(value) && value.length === 0;
+            default:
+                return false;
+        }
+    });
+}
+
+function sameUsage(left: NormalizedUsage, right: NormalizedUsage): boolean {
+    return left.inputTokens === right.inputTokens && left.outputTokens === right.outputTokens
+        && left.cachedInputTokens === right.cachedInputTokens;
+}
+
 /** 归一化终态；只接受请求声明的 `stop` 与 `tool_calls`。 */
 function assertAcceptedFinishReason(
     finishReason: string | null,
     acceptedFinishReasons: LLMRequest["acceptedFinishReasons"],
     toolCallCount: number,
+    usage?: NormalizedUsage,
 ): void {
-    if (finishReason === "length" || finishReason === "content_filter" || finishReason === "error") {
+    if (finishReason === "length") {
+        throw new ChatCompletionsIncompleteError("Chat Completions response reached its output limit", "length",
+            { cause: new ModelOutputTruncatedError(usage) });
+    }
+    if (finishReason === "content_filter" || finishReason === "error") {
         throw new ChatCompletionsIncompleteError(
             `Chat Completions response did not complete normally (${finishReason})`,
-            finishReason === "length" ? "length" : finishReason === "content_filter" ? "content_filter" : "provider_error",
+            finishReason === "content_filter" ? "content_filter" : "provider_error",
         );
     }
     if (acceptedFinishReasons === undefined) return;
@@ -403,17 +455,6 @@ function readContent(value: unknown, label: string, thinkingChunks = false): rea
         }
         throw new ChatCompletionsIncompleteError(`Chat Completions ${label} contained an unsupported part`, "unsupported_content");
     });
-}
-
-/** 判断终态后的分片是否仍携带需要并入响应的内容或工具增量。 */
-function hasDeltaContent(delta: Record<string, unknown> | undefined): boolean {
-    if (delta === undefined) return false;
-    if (typeof delta.content === "string" && delta.content.length > 0) return true;
-    if (Array.isArray(delta.content) && delta.content.length > 0) return true;
-    if (typeof delta.refusal === "string" && delta.refusal.length > 0) return true;
-    if (typeof delta.reasoning_content === "string" && delta.reasoning_content.length > 0) return true;
-    if (typeof delta.thought === "string" && delta.thought.length > 0) return true;
-    return Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0;
 }
 
 /** 从响应用量提取归一化计数；核心字段缺失或非法时整体缺省。 */

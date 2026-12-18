@@ -53,7 +53,6 @@ export { isModelAssistantMessage } from "../../model-contracts/src/index";
 export type { GeminiContinuationPart } from "../../model-contracts/src/index";
 
 export {
-    LLMIncompleteResponseError,
     LLMStreamProtocolError,
     createContentBlockStreamTracker,
 } from "./content-block-stream";
@@ -73,6 +72,7 @@ export {
     readNormalizedUsage,
 } from "./usage";
 export type { NormalizedUsage } from "./usage";
+export { ModelOutputTruncatedError, readModelOutputTruncation } from "./output-truncation";
 
 export { classifyContextWindowRejection, classifyTransientModelFailure } from "./model-request-failure";
 

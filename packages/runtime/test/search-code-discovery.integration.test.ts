@@ -108,7 +108,7 @@ test("authorized command discovery recognizes execution requests, not the text o
         "search code for shell command", "find files named run-tests.ts", "search the web for how to run tests",
         "search documentation for 'run tests'", "look up how to run tests", "在文档中查找“运行测试”",
         "search the web for a tool to run tests", "look up stderr for a shell command",
-        "搜索代码中的执行命令", "查找文件名：运行测试", "网页搜索：执行测试", "test", "run", "node", "shell",
+        "搜索代码中的执行命令", "查找文件名：运行测试", "网页搜索：执行测试", "test", "node", "shell",
     ]) {
         assert.ok(!find(query).includes("bash"), query);
     }

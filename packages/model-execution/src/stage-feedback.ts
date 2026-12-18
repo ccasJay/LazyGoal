@@ -1,12 +1,13 @@
 import {
     createRuntimeFeedback,
+    MODEL_OUTPUT_TRUNCATED,
     ModelStageFeedbackError,
     type RuntimeFeedback,
     type RuntimeFeedbackOrigin,
     type RuntimeFeedbackStage,
 } from "../../runtime/src/runtime-feedback";
 import type { Goal } from "../../runtime/src/domain";
-import { LLMIncompleteResponseError } from "../../llm-core/src/index";
+import { ModelOutputTruncatedError } from "../../llm-core/src/index";
 import { LLMResponseProtocolError } from "../../model-response/src/index";
 
 /**
@@ -18,21 +19,27 @@ export function toModelStageFeedback(
     input: { readonly goal: Goal; readonly executionUnitId?: string },
     stage: RuntimeFeedbackStage,
 ): unknown {
-    if (error instanceof LLMIncompleteResponseError && error.outputTruncated) {
-        const code = "CHAT_STREAM_LENGTH";
-        const message = "Output reached the token limit. The incomplete response was discarded.";
+    if (error instanceof ModelOutputTruncatedError && stage === "decide") {
         const feedback = createRuntimeFeedback({
             goalId: input.goal.id,
             runId: input.goal.state.run.id,
             executionUnitId: input.executionUnitId ?? "unbound",
             stepOrdinal: input.goal.state.run.stepCount + 1,
-            stage, origin: "output_contract", code, attempt: 1,
-            issues: [{ code, path: [], message }],
-            constraints: [stage === "decide"
-                ? "Continue from the last confirmed result. Return one short, complete action. Split large edits across calls and avoid repeating successful actions."
-                : "Return a shorter complete answer for the same Think goal without calling tools."],
+            stage,
+            origin: "response_parse",
+            code: MODEL_OUTPUT_TRUNCATED,
+            attempt: 1,
+            issues: [{
+                code: "output_limit",
+                path: [],
+                message: "The previous response reached the output limit before any decision or tool call from it was applied.",
+            }],
+            constraints: [
+                "Continue from the already committed results. Produce just one small, complete next decision or authorized tool call.",
+                "Do not continue the unfinished response or repeat any earlier completed action. Split large work across later steps.",
+            ],
         });
-        return new ModelStageFeedbackError(feedback, message, error);
+        return new ModelStageFeedbackError(feedback, "Decide response reached the output limit", error, undefined, error.modelCallId);
     }
     if (!(error instanceof LLMResponseProtocolError)) return error;
 
