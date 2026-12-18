@@ -32,9 +32,9 @@ description: '在 LazyGoal 中运行、续跑、排查或比较 Harbor Benchmark
 
 ## 启动与跟踪
 
-复用指向同一项目的 LazyGoal Viewer。需要启动时在独立进程运行 `uv run --frozen python viewer.py --port 8819`，检查 [Experiments](http://127.0.0.1:8819/bench) 可访问。使用实际端口。Viewer 和 CLI 任选一个入口发起同一轮，避免重复调用。
+复用指向同一项目的本地 Viewer。需要查看结果时在独立进程运行 `uv run --frozen python viewer.py --port 8819`，打开 [Harbor Viewer](http://127.0.0.1:8819/)；它只读展示已结算结果。发起、暂停、续跑和 live 授权都通过 `run.py`。
 
-以下示例只执行对照。正式评测在同一条命令末尾加 `--live`，调度器会先核验对照，无需再单独跑一轮。macOS 长任务在 CLI 命令前加 `caffeinate -dimsu`。Viewer 在 macOS 检测到该命令时会自动使用。
+以下示例只执行对照。正式评测在同一条命令末尾加 `--live`，调度器会先核验对照，无需再单独跑一轮。macOS 长任务在 CLI 命令前加 `caffeinate -dimsu`。
 
 ```sh
 uv run --frozen python run.py --config configs/terminal-bench-4.1.0.yaml --parallel 2
@@ -42,5 +42,5 @@ uv run --frozen python run.py --config configs/terminal-bench-4.1.0.yaml --paral
 
 - 默认两题并行。资源受限或做隔离复测时用 `--parallel 1`。调度器会让 `nextjs-performance` 在本批内独占执行，避免同时另开高负载实验。
 - 由调度器校验证据并复用成功对照。仅在明确需要强制复验时使用 `--refresh-controls`，它会清除相应缓存记录。
-- 记录启动输出的 `Results:` 目录或 Viewer 返回的实验 ID，提供 `http://127.0.0.1:8819/bench#<实验ID>` 直达链接。按阶段变化汇报，长时间运行时拉长检查间隔。用单题 `state.json` 查看当前阶段，`summary.json` 在题目结算后更新。
-- 要求跑完时跟踪至全部结算或遇到明确阻塞。暂停、异常或未计分时查[恢复指南](references/troubleshooting.md)，结束后按[报告指南](references/reporting.md)汇总。
+- 记录启动输出的 `Results:` 目录和退出时打印的 `Viewer job:` 名；Viewer 链接为 `http://127.0.0.1:8819/jobs/<Job 名>`（使用实际端口）。按阶段变化汇报，长时间运行时拉长检查间隔。用单题 `state.json` 查看当前阶段，`summary.json` 在题目结算后更新。
+- 需要暂停时运行 `uv run --frozen python run.py --pause "$experiment_id"`，调度器停止领取新题并等待当前题结算。要求跑完时跟踪至全部结算或遇到明确阻塞。暂停、异常或未计分时查[恢复指南](references/troubleshooting.md)，结束后按[报告指南](references/reporting.md)汇总。

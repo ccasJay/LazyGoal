@@ -2,15 +2,63 @@
 
 import json
 import os
+import re
+import sys
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from harbor.metrics.mean import Mean
 from harbor.models.job.config import JobConfig
 from harbor.models.job.result import JobResult, JobStats
 from harbor.models.trial.result import TrialResult
 
-from lifecycle import attempt_path, run_path, write_json
+from experiment import Experiment
+from isolated import LazyGoalEnvironmentError
+from lifecycle import attempt_path, run_path, task_state, write_json
+
+
+def jobs_directory(storage):
+    reports = storage.reports().resolve()
+    jobs = reports.parent / "viewer-jobs" if storage.project_id else reports / ".viewer-jobs"
+    jobs.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return jobs
+
+
+def job_name(root, stage, spec):
+    label = re.sub(r"[^A-Za-z0-9_.-]+", "-", f"{spec.dataset}-{spec.model}").strip("-.")
+    label = label[:96].strip("-.") or "experiment"
+    return f"{label}-{root.name}-{stage}"
+
+
+def experiment_view(root):
+    spec = Experiment.model_validate_json((root / "experiment.json").read_bytes())
+    plan_file = root / "plan.json"
+    if plan_file.exists():
+        rows = {task: task_state(root, task) for task in spec.tasks}
+        live = json.loads(plan_file.read_text())["live"]
+    else:
+        summary = json.loads((root / "summary.json").read_text())
+        rows = {task: summary[task] for task in spec.tasks if task in summary}
+        live = any((root / task / "live").exists() for task in rows)
+    return spec, rows, live
+
+
+def publish_experiment(root, jobs):
+    spec, rows, live = experiment_view(root)
+    return publish(root, rows, jobs, "live" if live else "offline", spec)
+
+
+def publish_all(storage, jobs):
+    reports = storage.reports().resolve()
+    if not reports.is_dir():
+        return
+    for root in reports.iterdir():
+        if not root.is_dir() or root.is_symlink() or len(root.name) != 32:
+            continue
+        try:
+            publish_experiment(root, jobs)
+        except (OSError, ValueError, KeyError, LazyGoalEnvironmentError) as exc:
+            print(f"Could not load {root.name}: {type(exc).__name__}", file=sys.stderr)
 
 
 def link_trial(source, target):
@@ -24,8 +72,9 @@ def link_trial(source, target):
             os.link(path, destination)
 
 
-def publish(root: Path, rows, jobs: Path, stage="live"):
-    name = root.name if stage == "live" else root.name + "-" + stage
+def publish(root: Path, rows, jobs: Path, stage="live", spec=None):
+    spec = spec or Experiment.model_validate_json((root / "experiment.json").read_bytes())
+    name = job_name(root, stage, spec)
     target = jobs / name
     trials = []
     configs = []
@@ -63,7 +112,8 @@ def publish(root: Path, rows, jobs: Path, stage="live"):
                        for _ in names]
             if rewards:
                 group.metrics = [Mean().compute(rewards)]
-    result = JobResult(id=UUID(root.name), started_at=min(t.started_at for t in trials),
+    job_id = UUID(root.name) if stage == "live" else uuid5(UUID(root.name), stage)
+    result = JobResult(id=job_id, started_at=min(t.started_at for t in trials),
                        finished_at=max(t.finished_at for t in trials), n_total_trials=len(trials), stats=stats)
     config = configs[0].model_dump(mode="json")
     config.update(job_name=name, jobs_dir=str(jobs),

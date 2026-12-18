@@ -35,6 +35,14 @@ def lock_run(root):
         yield
 
 
+def is_locked(root):
+    try:
+        with lock_run(root):
+            return False
+    except LazyGoalEnvironmentError:
+        return True
+
+
 def run_path(reports, run_id):
     require(re.fullmatch(r"[a-f0-9]{32}", run_id), "Invalid experiment ID")
     path = reports / run_id

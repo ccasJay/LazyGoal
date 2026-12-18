@@ -44,10 +44,12 @@ from isolated import (
     require,
 )
 from lifecycle import (
-    attempt_path, cached_control, control_inputs, control_path, digest, lock_run, result_hash, run_path, task_state, write_json,
+    attempt_path, cached_control, control_inputs, control_path, digest, is_locked, lock_run, result_hash, run_path,
+    task_state, write_json,
 )
 from lazygoal_agent import HOST_ADAPTER_CONTRACT, LazyGoalAgent
 from model_proxy import CANCEL, LIVE, OFFLINE, resolve_upstream
+from viewer_jobs import jobs_directory, publish_experiment
 
 CONTROLS = {"nop": 0, "oracle": 1}
 PINNED_CHECKOUTS = {
@@ -627,22 +629,44 @@ async def main(spec: Experiment, live: bool, *, parallel=2, resume=None, refresh
         require(plan["specHash"] == digest(spec.model_dump()), "Experiment configuration changed")
         (root / "stop").unlink(missing_ok=True)
         print("Results:", root, flush=True)
-        if spec.dataset == TB4:
-            directory = await prepare_terminal_bench_tasks(directory, spec.tasks, Path(tmp) / "tasks")
-        await schedule(root, spec, directory, artifact, upstream, parallel, refresh)
+        try:
+            if spec.dataset == TB4:
+                directory = await prepare_terminal_bench_tasks(directory, spec.tasks, Path(tmp) / "tasks")
+            await schedule(root, spec, directory, artifact, upstream, parallel, refresh)
+        finally:
+            try:
+                job = publish_experiment(root, jobs_directory(storage))
+                if job:
+                    print("Viewer job:", job, flush=True)
+            except (OSError, ValueError, KeyError, LazyGoalEnvironmentError) as exc:
+                print(f"Viewer publication failed: {type(exc).__name__}", file=sys.stderr)
+
+
+def pause(reports, experiment_id):
+    root = run_path(reports, experiment_id)
+    require((root / "plan.json").exists() and is_locked(root), "Experiment is not running")
+    (root / "stop").touch()
+    print("Pause requested:", root.name, flush=True)
 
 
 def launch():
     options = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    options.add_argument("--parallel", type=int, choices=(1, 2), default=2)
+    options.add_argument("--parallel", type=int, choices=(1, 2), default=None)
     options.add_argument("--resume", metavar="ID")
     options.add_argument("--refresh-controls", action="store_true")
+    options.add_argument("--pause", metavar="ID")
     args, remaining = options.parse_known_args()
+    if args.pause:
+        require(args.parallel is None and not args.resume and not args.refresh_controls and not remaining,
+                "Only --pause applies")
+        pause(Storage.load().reports(), args.pause)
+        return
     if args.resume:
         require(remaining in ([], ["--live"]), "Only --live and scheduling options apply to resume")
         root = run_path(Storage.load().reports(), args.resume)
         remaining += ["--config", str(root / "experiment.json")]
-    asyncio.run(main(*parse_args(remaining), parallel=args.parallel, resume=args.resume, refresh=args.refresh_controls))
+    asyncio.run(main(*parse_args(remaining), parallel=args.parallel or 2, resume=args.resume,
+                     refresh=args.refresh_controls))
 
 
 if __name__ == "__main__":

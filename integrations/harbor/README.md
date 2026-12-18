@@ -42,32 +42,32 @@ project_id: "<已注册的 LazyGoal 项目 UUID>"
 - 把构建归档放在 `<data_root>/benchmarks/artifacts/<artifact_sha256>/headless.tar.gz`。若显式设置 `LAZYGOAL_HEADLESS_SHA256`，优先使用仓库构建目录下的归档并校验该摘要。改变 Runtime 后需重新构建并更新摘要，评测报告会列出归档实际包含的 Git 提交。
 - 指定 `project_id` 时，结果写入 Home 下的 `projects/<project_id>/benchmarks/harbor/runs/<实验 ID>/`。省略时使用 `~/.local/state/lazygoal-harbor/<实验 ID>/`。Docker 镜像由本机 Docker 引擎管理。
 
-## 在 Harbor Viewer 中操作
+## 在 Harbor Viewer 中查看
 
-在本目录运行以下命令。新评测需要已支持 `--max-requests` 与完整事件导出的 Headless 归档。
+实验退出或暂停时由[结果发布](viewer_jobs.py)写入可重建的本地 `viewer-jobs/` 目录。在本目录运行本机只读 Viewer：
 
 ```sh
 uv run --frozen python viewer.py --port 8819
 ```
 
-打开 [Experiments](http://127.0.0.1:8819/bench)。[本机入口](viewer.py)加载 Harbor 0.28.0 的原生 Viewer，并为 Job、Rollout 和 Compare 页面增加 LazyGoal 入口。普通 `harbor view` 只加载上游功能。
+打开 [Harbor Viewer](http://127.0.0.1:8819/)。它加载 Harbor 0.28.0 原生界面，展示已结算的 Job、Trial、Trajectory、Verifier、Files 与 Compare。
 
-1. 选择 **New experiment**，从预设填入题目，每行一题。可以修改提供商名称、模型、推理强度、并发和执行预算。默认只跑对照。勾选 **Run live after controls** 并确认后，每个待执行题目授权一次正式试验。提供商凭据由宿主读取。
-2. 运行进程独立于浏览器。**Pause after active tasks** 停止领取新题，当前题结算后可从同一实验恢复。**Resume live** 需要再次明确授权。机器休眠仍可能触发容器超时。
-3. 题目名打开单题报告，**Open Harbor job** 查看有效正式试验。仅对照实验可打开离线试验。原生 Compare 按 Job 比较，未计分题只在 Experiments 中统计。Job 内的异常数和宿主的未计分数有不同含义。
-4. [结果发布](viewer_jobs.py)使用项目内的 `viewer-jobs/` 作为可重建的本地视图，按实验生成 Job 配置与统计，以硬链接引用已结算的普通文件。旧实验可以浏览原有数据，缺失的正文无法重建。仅本机同源操作页可以发起写请求，Viewer 的原生上传与远程分析入口在此模式下禁用。
+- 发布视图按实验生成一个 Job，目录名和 Job 名包含数据集、模型、完整实验 ID 与阶段（`live` 或 `offline`）。`run.py` 退出或暂停时打印 `Viewer job:`；旧实验会由 Viewer 启动时补发。未结算题、attempt 历史、对照门禁与单题 `report.html` 不在原生 Viewer 中，查看实验目录的 `summary.json`、各题 `state.json` 和 `report.html`，操作使用下文的 `run.py` 命令。
+- 结果发布使用结果根目录旁的 `viewer-jobs/`（未配置 `project_id` 时为其下的 `.viewer-jobs/`）作为本地视图，以硬链接引用已结算的普通文件。旧实验可以浏览原有数据，缺失的正文无法重建。
+- Viewer 只监听本机且只允许 `GET` 与 `HEAD`；Harbor 原生的启动、上传、删除和分析等写入口在此模式下禁用。
 
 ### 续跑与缓存
 
 ```sh
 uv run --frozen python run.py --config configs/terminal-bench-4.1.0.yaml --parallel 2
+uv run --frozen python run.py --pause "$experiment_id"
 uv run --frozen python run.py --resume "$experiment_id"
 uv run --frozen python run.py --resume "$live_experiment_id" --live
 ```
 
-[实验调度](run.py)为同一实验加互斥锁。每题在阶段切换时原子更新 `state.json`。首次尝试保存在原题目目录，后续尝试写在该题的 `attempts/<序号>/`，每次都保留 `attempt.json`。恢复时核对归档摘要、实验参数与 live 模式，跳过已计分或已完成的题。中断题在新容器中重新执行，先前失败记录保留。缺少配置指纹的历史批次只供查看。
+[实验调度](run.py)为同一实验加互斥锁。暂停写入停止标记，当前题结算后退出并停止领取新题；恢复需要重新执行原实验，live 模式仍需显式 `--live`。每题在阶段切换时原子更新 `state.json`。首次尝试保存在原题目目录，后续尝试写在该题的 `attempts/<序号>/`，每次都保留 `attempt.json`。恢复时核对归档摘要、实验参数与 live 模式，跳过已计分或已完成的题。中断题在新容器中重新执行，先前失败记录保留。缺少配置指纹的历史批次只供查看。
 
-[对照记录](lifecycle.py)保存在实验根目录同级的 `.controls/`。按题目摘要、平台、镜像 ID、隔离配置与校验规则匹配；离线探针另核对归档及适配器指纹。仅成功且原 Trial 证据摘要一致时复用。镜像无法固定时重新执行。正式试验总在新容器内重新核验环境、工作区和授权。用 `--refresh-controls` 或界面的 **Rerun validated controls** 强制重验。
+[对照记录](lifecycle.py)保存在实验根目录同级的 `.controls/`。按题目摘要、平台、镜像 ID、隔离配置与校验规则匹配；离线探针另核对归档及适配器指纹。仅成功且原 Trial 证据摘要一致时复用。镜像无法固定时重新执行。正式试验总在新容器内重新核验环境、工作区和授权。用 `--refresh-controls` 强制重验。
 
 ## 选择题目
 
