@@ -43,7 +43,7 @@ const project = {
   state: "opened" as const,
 };
 
-test("项目概览展示目录、Main 标签与非主目录的 Set as main", () => {
+test("项目概览保留添加入口和主目录标签，已配置目录的次要操作收进菜单", () => {
   const html = renderToStaticMarkup(React.createElement(ProjectOverview, {
     project,
     goals: [goal("goal-1", "Improve recovery", "/workspace/alpha"), goal("goal-2", "Retired folder work", "/workspace/gamma")],
@@ -56,7 +56,9 @@ test("项目概览展示目录、Main 标签与非主目录的 Set as main", () 
   assert.match(html, /\/workspace\/alpha/);
   assert.match(html, /feat\/desktop/);
   assert.equal(html.match(/<span[^>]*>Main<\/span>/g)?.length, 1);
-  assert.equal(html.match(/Set as main/g)?.length, 1);
+  assert.match(html, />Add folder…</);
+  assert.match(html, /aria-label="Folder actions for beta"/);
+  assert.doesNotMatch(html, />Set as main<|>Remove</);
   assert.match(html, /Improve recovery/);
   assert.match(html, /Folder removed from this project/);
 });

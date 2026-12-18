@@ -1,7 +1,7 @@
-import { createRef, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import React, { createRef, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button as AriaButton, Tree, TreeItem, TreeItemContent, type Key } from "react-aria-components";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
-import { Plus, ChevronDown, ChevronRight, File, Folder, FolderOpen } from "lucide-react";
+import { ContextualActionMenu } from "../components/ContextualActionMenu";
+import { ChevronDown, ChevronRight, File, Folder, FolderOpen } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { BrowserApiError, browserApi } from "../api";
 import type { FilesScope } from "./files-context";
@@ -80,8 +80,8 @@ export function useFileTree(scope: FilesScope, visible: boolean) {
   return { pages, expanded, expand, load, refresh: () => refresh(directories) };
 }
 
-export function FileTree({ tree, selected, onChoose, attachmentMenu }: {
-  attachmentMenu?: { menuPath?: string; setMenuPath: (path?: string) => void; attach: (path: string) => void };
+export function FileTree({ tree, selected, onChoose, onAttach }: {
+  onAttach?: (path: string) => void;
   tree: ReturnType<typeof useFileTree>; selected?: string; onChoose: (path: string, trigger: HTMLElement | null) => void;
 }) {
   const { pages, expanded, expand, load } = tree;
@@ -100,6 +100,15 @@ export function FileTree({ tree, selected, onChoose, attachmentMenu }: {
       const directory = item.kind === "directory";
       const current = !directory && selected === item.path;
       const row = createRef<HTMLDivElement>();
+      function renderRow({ level, isExpanded }: { level: number; isExpanded: boolean }, menuButton?: ReactNode) {
+        return <div className="files-tree-row" style={{ paddingInlineStart: (level - 1) * 14 }}>
+          {directory ? <AriaButton slot="chevron" aria-label={(isExpanded ? "Collapse " : "Expand ") + item.name}>
+            {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</AriaButton> : <span className="files-tree-gutter" />}
+          {directory ? (isExpanded ? <FolderOpen size={15} /> : <Folder size={15} />) : <File size={15} />}
+          <span className="files-tree-name" aria-current={current ? "location" : undefined}>{item.name}</span>
+          {menuButton}
+        </div>;
+      }
       return <TreeItem data-current={current || undefined} key={item.path} id={item.path} textValue={item.name} hasChildItems={directory}
         ref={row}
         onAction={() => {
@@ -108,25 +117,11 @@ export function FileTree({ tree, selected, onChoose, attachmentMenu }: {
           if (next.has(item.path)) next.delete(item.path); else next.add(item.path);
           expand(next);
         }}>
-        <TreeItemContent>{({ level, isExpanded }) => <div className="files-tree-row" onContextMenu={event => {
-          if (attachmentMenu && !directory) { event.preventDefault(); attachmentMenu.setMenuPath(item.path); }
-        }} style={{ paddingInlineStart: (level - 1) * 14 }}>
-          {directory ? <AriaButton slot="chevron" aria-label={`${isExpanded ? "Collapse" : "Expand"} ${item.name}`}>
-            {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</AriaButton> : <span className="files-tree-gutter" />}
-          {directory ? (isExpanded ? <FolderOpen size={15} /> : <Folder size={15} />) : <File size={15} />}
-          <span className="files-tree-name" aria-current={current ? "location" : undefined}>{item.name}</span>
-          {!directory && attachmentMenu && <DropdownMenu open={attachmentMenu.menuPath === item.path}
-            onOpenChange={open => attachmentMenu.setMenuPath(open ? item.path : undefined)}>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="files-attach" type="button" size="sm" aria-label={"Attach " + item.name}>
-                <Plus aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => attachmentMenu.attach(item.path)}>Add to Chat</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>}
-        </div>}</TreeItemContent>
+        <TreeItemContent>{state => !directory && onAttach
+          ? <ContextualActionMenu label={"File actions for " + item.path} keyboardTarget={row}
+              actions={[{ id: "attach", label: "Add to Chat", movesFocus: true, onSelect: () => onAttach(item.path) }]}
+              renderRow={menuButton => renderRow(state, menuButton)} />
+          : renderRow(state)}</TreeItemContent>
         {directory && expanded.has(item.path) && nodes(item.path)}
         {directory && expanded.has(item.path) && folderStatus(item.path)}
       </TreeItem>;

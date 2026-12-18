@@ -4,6 +4,7 @@ import type { SessionTimelineEntry } from "../session-timeline";
 import { FilesContext } from "../files/files-context";
 import { actOnRunArtifact } from "../api";
 import { Button } from "./ui/button";
+import { ContextualActionMenu } from "./ContextualActionMenu";
 
 type RunEntry = Extract<SessionTimelineEntry, { kind: "run" }>;
 
@@ -27,10 +28,11 @@ export function RunArtifacts({ goalId, run }: { goalId: string; run: RunEntry })
   const [error, setError] = useState<string | null>(null);
 
   async function act(path: string, action: "open" | "reveal") {
+    if (!current || busy) return;
     setBusy(true);
     setError(null);
     try {
-      await actOnRunArtifact(goalId, runId, path, action);
+      await actOnRunArtifact(current.scope.projectId, goalId, runId, path, action);
     } catch (cause) {
       setError(cause instanceof Error && cause.message === "artifact_not_found"
         ? `This file is no longer available: ${path}`
@@ -53,18 +55,21 @@ export function RunArtifacts({ goalId, run }: { goalId: string; run: RunEntry })
     <section aria-label="Run files" className="run-artifacts">
       <div className="flex flex-wrap items-center justify-between"><strong>Files</strong>{review}</div>
       <ul>
-        {paths.map(path => (
-          <li key={path}>
-            {current ? <Button type="button" variant="link" className="run-artifact-path" aria-label={`Open ${path} in editor`}
-              onClick={event => current.open({ kind: "current", path }, event.currentTarget)}>
-              <FileText aria-hidden="true" />{path}
-            </Button> : <span className="run-artifact-path"><FileText size={14} aria-hidden="true" />{path}</span>}
-            <div className="run-artifact-actions">
-              <Button size="sm" variant="ghost" type="button" disabled={busy} aria-label={`Open ${path} externally`} onClick={() => void act(path, "open")}>Open externally</Button>
-              <Button size="sm" variant="ghost" type="button" disabled={busy} aria-label={`Reveal ${path} in Finder`} onClick={() => void act(path, "reveal")}>Reveal in Finder</Button>
-            </div>
-          </li>
-        ))}
+        {paths.map(path => current ? (
+          <ContextualActionMenu key={path} label={"File actions for " + path} disabled={busy}
+            actions={[
+              { id: "open", label: "Open externally", onSelect: () => void act(path, "open") },
+              { id: "reveal", label: "Reveal in Finder", onSelect: () => void act(path, "reveal") },
+            ]}
+            renderRow={menuButton => <li>
+              <Button type="button" variant="link" className="run-artifact-path" aria-label={"Open " + path + " in editor"}
+                onClick={event => current.open({ kind: "current", path }, event.currentTarget)}>
+                <FileText aria-hidden="true" />{path}
+              </Button>
+              {menuButton}
+            </li>}
+          />
+        ) : <li key={path}><span className="run-artifact-path"><FileText size={14} aria-hidden="true" />{path}</span></li>)}
       </ul>
       {error !== null && <p role="alert">{error}</p>}
     </section>

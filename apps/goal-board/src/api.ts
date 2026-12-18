@@ -976,12 +976,12 @@ async function requestContract<T>(
  * 请求 Desktop 对已提交的 Run 文件执行本机操作。项目、Run 与路径来源由 sidecar 复核。
  * @example
  * ```ts
- * await actOnRunArtifact("goal-1", "run-1", "report.md", "reveal");
+ * await actOnRunArtifact("project-1", "goal-1", "run-1", "report.md", "reveal");
  * ```
  */
-export async function actOnRunArtifact(goalId: string, runId: string, path: string, action: "open" | "reveal"): Promise<void> {
+export async function actOnRunArtifact(projectId: string, goalId: string, runId: string, path: string, action: "open" | "reveal"): Promise<void> {
   await requestJson(
-    `/api/goals/${encodeURIComponent(goalId)}/runs/${encodeURIComponent(runId)}/artifacts/${action}`,
+    projectApiPath(projectId, `/api/goals/${encodeURIComponent(goalId)}/runs/${encodeURIComponent(runId)}/artifacts/${action}`),
     (value): value is { ok: true } => isRecord(value) && value.ok === true,
     undefined,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) },

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertCircle, Archive, ChevronDown, ChevronRight, Ellipsis, Plus } from "lucide-react";
+import React, { Fragment, type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AlertCircle, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import type { BrowserGoalListItem } from "../../../../packages/web-contracts/src/index";
 import { readConnection, readSelectedWorkspaceId, selectWorkspace } from "../api-connection";
 import {
@@ -29,7 +29,7 @@ import { GOAL_ARCHIVE_CHANGED } from "../hooks/useGoals";
 import type { WorkspaceView } from "../workspace-view";
 import { cardStatusPresentation, goalDisplayTitle, isTerminalRun } from "../types";
 import { Button } from "./ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import { ContextualActionMenu } from "./ContextualActionMenu";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 
@@ -86,6 +86,12 @@ export function ProjectList({
   onArchiveGoal,
   archiveBusy = false,
 }: ProjectListProps) {
+  const [tooltipProject, setTooltipProject] = useState<string | null>(null);
+  const [menuTarget, setMenuTarget] = useState<string | null>(null);
+  const menuChanged = (key: string, open: boolean) => {
+    if (open) setTooltipProject(null);
+    setMenuTarget(current => open ? key : current === key ? null : current);
+  };
   const [actionError, setActionError] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Readonly<Record<string, string>>>({});
   const [busyProjects, setBusyProjects] = useState<ReadonlySet<string>>(new Set());
@@ -347,8 +353,7 @@ export function ProjectList({
             const busy = busyProjects.has(project.projectId);
             const notice = rowError ?? row.notice;
             const newGoalLabel = `${folderSetupAction(project) ?? "New goal"} in ${row.name}`;
-            return (
-              <div className={`project-list-row${row.current ? " current" : ""}`} key={project.projectId}>
+            const renderProjectRow = (menuButton?: ReactElement) => (
                 <div className="project-list-row-main">
                   <Button type="button" size="sm" variant="ghost" className="project-list-chevron"
                     aria-label={`${isExpanded ? "Collapse" : "Expand"} goals in ${row.name}`}
@@ -356,7 +361,8 @@ export function ProjectList({
                     disabled={busy} onClick={() => void toggle(project)}>
                     {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                   </Button>
-                  <TooltipProvider delayDuration={250}><Tooltip>
+                  <TooltipProvider delayDuration={250}><Tooltip open={menuTarget === null && tooltipProject === project.projectId}
+                    onOpenChange={open => setTooltipProject(current => open && menuTarget === null ? project.projectId : current === project.projectId ? null : current)}>
                   <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
@@ -386,29 +392,7 @@ export function ProjectList({
                   </TooltipContent>
                   </Tooltip></TooltipProvider>
                   <div className="project-list-row-tail">
-                    {project.state === "opened" && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="icon project-list-action"
-                            aria-label={`Actions for ${row.name}`}
-                            disabled={busy}
-                          >
-                            <Ellipsis aria-hidden="true" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start" side="right" sideOffset={6}>
-                          <DropdownMenuItem onSelect={() => void close(project.projectId)} aria-label="Close project"
-                            aria-description={BACKGROUND_GOALS_NOTICE} className="project-close-action">
-                            Close project
-                            <span>{BACKGROUND_GOALS_NOTICE}</span>
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
+                    {menuButton}
                     <Button
                       variant="ghost"
                       size="sm"
@@ -423,6 +407,14 @@ export function ProjectList({
                     </Button>
                   </div>
                 </div>
+            );
+            return (
+              <div className={`project-list-row${row.current ? " current" : ""}`} key={project.projectId}>
+                {project.state === "opened" ? <ContextualActionMenu label={"Actions for " + row.name} disabled={busy}
+                  onOpenChange={open => menuChanged(project.projectId, open)}
+                  actions={[{ id: "close", label: "Close project", description: BACKGROUND_GOALS_NOTICE,
+                    onSelect: () => void close(project.projectId) }]}
+                  renderRow={renderProjectRow} /> : renderProjectRow()}
                 {isExpanded && (
                   <div className="project-list-goals" id={`project-goals-${project.projectId}`}>
                     {goalErrors[project.projectId] !== undefined && (
@@ -440,8 +432,8 @@ export function ProjectList({
                       const attention = (goal.runStatus === "waiting" && goal.waitingFor !== undefined)
                         || goal.runStatus === "failed" || status.label === "Interrupted";
                       const canArchive = isTerminalRun(goal.runStatus) && goal.execution?.state === "inactive";
-                      return (
-                        <div className="project-list-goal-row" key={goal.goalId}>
+                      const renderGoalRow = (menuButton?: ReactElement) => (
+                        <div className="project-list-goal-row">
                           <Button variant="ghost" size="sm" className="project-list-goal"
                             data-attention={attention ? "" : undefined} title={goal.intent}
                             data-nav-key={`${project.projectId}/${goal.goalId}`}
@@ -450,25 +442,18 @@ export function ProjectList({
                             <span className="recent-title">{goalDisplayTitle(goal)}</span>
                             {attention && <small className={`goal-list-status ${status.className}`}>{status.label}</small>}
                           </Button>
-                          {onArchiveGoal && <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button type="button" variant="ghost" size="sm" className="icon project-list-action"
-                                aria-label={`Goal actions for ${goalDisplayTitle(goal)}`} disabled={busy}>
-                                <Ellipsis aria-hidden="true" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start" side="right" sideOffset={6}>
-                              <DropdownMenuItem disabled={archiveBusy || !canArchive}
-                                onSelect={() => {
-                                  archiveFocus.current = { projectId: project.projectId, goalId: goal.goalId };
-                                  void onArchiveGoal(project.projectId, goal);
-                                }}>
-                                <Archive aria-hidden="true" /> Archive
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>}
+                          {menuButton}
                         </div>
                       );
+                      return onArchiveGoal ? <ContextualActionMenu key={goal.goalId}
+                        label={"Goal actions for " + goalDisplayTitle(goal)} disabled={busy}
+                        onOpenChange={open => menuChanged(project.projectId + "/" + goal.goalId, open)}
+                        actions={[{ id: "archive", label: "Archive", disabled: archiveBusy || !canArchive,
+                          onSelect: () => {
+                            archiveFocus.current = { projectId: project.projectId, goalId: goal.goalId };
+                            void onArchiveGoal(project.projectId, goal);
+                          } }]}
+                        renderRow={renderGoalRow} /> : <Fragment key={goal.goalId}>{renderGoalRow()}</Fragment>;
                     })}
                   </div>
                 )}
