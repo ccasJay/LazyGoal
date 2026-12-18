@@ -279,7 +279,7 @@ Check that the public behavior described in the notes matches the change.
 
 [Headless CLI](../src/headless.ts)从标准输入读取单一任务，直接以已显式选定的配置装配生产 Runtime，保存并读取同一个 Run 的收束快照。交互式 Goal、浏览器会话和项目宿主不参与该入口。每次执行使用新的 Home 和状态目录；先中止模型流与受管工具，再提交取消事实、导出结果并关闭 Runtime。外部进程仍须提供兜底时限和系统隔离。
 
-单任务 CLI 启动前在临时状态目录设置 `workspace-write` 和 `approvals: never`。越界操作由[权限边界](../../../packages/permission/src/permission-boundary.ts)拒绝，Runner 将 `TOOL_NOT_AUTHORIZED` 和原因交给模型继续处理。模型主动请求用户输入仍可结束为 `waiting`。[Headless 指令](../src/runtime/agent-definition.ts)要求对明确交付可运行代码的任务，在接口确认后先完成能独立验证的小改动，优先运行相关且已授权的检查并在读取结果后再扩展，不把更新计划或编译成功当作运行验证。这些指令计入归档的 Prompt 指纹。
+单任务 CLI 启动前在临时状态目录设置 `workspace-write` 和 `approvals: never`。越界操作由[权限边界](../../../packages/permission/src/permission-boundary.ts)拒绝，Runner 将 `TOOL_NOT_AUTHORIZED` 和原因交给模型继续处理。模型主动请求用户输入仍可结束为 `waiting`。[Headless 指令](../src/runtime/agent-definition.ts)要求先识别交付物及检查方式；对明确交付可运行代码的任务，在接口确认后先完成能独立验证的小改动，优先运行相关且已授权的检查并在读取结果后再扩展，对照任务实际要求验证而非依赖共享假设的自造替身，不把更新计划或编译成功当作运行验证；检查失败、关键假设被推翻或已知限制可能影响交付物时，在预算内修复并复测。这些指令计入归档的 Prompt 指纹。
 
 `result.json` 与 stdout 的结构化摘要包含实际模型、推理强度、状态、原因、Run ID、耗时、步骤、工具次数和用量覆盖。若已创建 Goal，`headlessAgent` 从冻结快照与工具注册表记录 Agent ID、静态 System Prompt 和 Instructions 的 SHA-256、实际候选 Tool ID 顺序。Linux 归档记录构建时的对应值，供 Harbor 核对；摘要不包含 Prompt 原文，摘要中的候选工具也不等于模型已发现或已调用的工具。本地 `trajectory.jsonl` 按提交顺序逐行保留完整 TrajectoryEvent，包括模型响应、动作输入和工具实际返回的 Observation。工具自身的截断与未提交的流片段无法从轨迹还原。轨迹可能包含任务、文件内容及工具返回的敏感数据，按私有结果保管。可选 `--max-requests` 对流式和非流式调用联合计数，达到上限后若需要再次调用则先中止 Run 并导出已提交结果，最后一次允许的响应仍可正常完成。退出 0 只代表完成；1 失败，2 无效输入，3 等待，4 耗尽步骤，5 认证失败，6 模型故障，7 请求额度耗尽（request_limit），70 环境/输出错误，124 超时，130 主动取消。未结算、隔离不成立或产物丢失不能转换为能力分数。
 
