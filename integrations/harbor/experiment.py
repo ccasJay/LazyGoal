@@ -8,14 +8,21 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from isolated import BASE, PACKAGE, SHA, LazyGoalEnvironmentError, require
 
 TB = "terminal-bench@2.0"
+TB4 = "terminal-bench@4.1.0"
+TERMINAL_BENCH = (TB, TB4)
 SWE = "swe-bench-verified@2"
-TB_COMMIT = "2fd12b88aafdd04a52c298e3940bcb189f9766d6"
-PRESETS = {TB: "terminal-bench-small.yaml", SWE: "swe-bench-verified.yaml"}
+TB_COMMITS = {
+    TB: "2fd12b88aafdd04a52c298e3940bcb189f9766d6",
+    TB4: "4070d6cef56a7d20cb5dc98d5e10ada88a6b9440",
+}
+TB_ROOT = {TB: "", TB4: "tasks"}
+TB_COMMIT = TB_COMMITS[TB]
+PRESETS = {TB: "terminal-bench-small.yaml", TB4: "terminal-bench-4.1.0.yaml", SWE: "swe-bench-verified.yaml"}
 TaskName = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")]
 
 
@@ -74,21 +81,35 @@ class Storage(BaseModel):
         return project / "benchmarks/harbor/runs"
 
 
+MAX_STEPS = 128
+MAX_TIMEOUT_SECONDS = 900
+MAX_REQUESTS = 48
+MAX_OUTPUT = 16384
+
+
 class Experiment(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
-    dataset: Literal["terminal-bench@2.0", "swe-bench-verified@2"]
+    dataset: Literal["terminal-bench@2.0", "terminal-bench@4.1.0", "swe-bench-verified@2"]
     tasks: list[TaskName] = Field(min_length=1)
     provider: str | None = Field(default=None, min_length=1)
     model: str = Field(pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_./:+-]{0,190}$")
     reasoning_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
-    max_steps: int = Field(default=24, ge=1, le=24)
-    timeout: int = Field(default=300, ge=1, le=300)
-    max_requests: int = Field(default=24, ge=1, le=24)
-    max_output_tokens: int = Field(default=4096, ge=1, le=4096)
+    max_steps: int = Field(default=24, ge=1, le=MAX_STEPS)
+    timeout: int = Field(default=300, ge=1, le=MAX_TIMEOUT_SECONDS)
+    max_requests: int = Field(default=24, ge=1, le=MAX_REQUESTS)
+    max_output_tokens: int = Field(default=4096, ge=1, le=MAX_OUTPUT)
+
+    @model_validator(mode="after")
+    def check_selection(self):
+        if len({task.casefold() for task in self.tasks}) != len(self.tasks):
+            raise LazyGoalEnvironmentError("Duplicate task selection")
+        if self.model in ("offline", "offline-cancel"):
+            raise LazyGoalEnvironmentError("Reserved model name")
+        return self
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="Run isolated Harbor tasks serially", allow_abbrev=False)
+    parser = argparse.ArgumentParser(description="Run isolated Harbor tasks. Scheduling: --parallel {1,2}, --resume ID, --refresh-controls", allow_abbrev=False)
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--config", type=Path)
     source.add_argument("--dataset", choices=PRESETS)
@@ -112,21 +133,24 @@ def parse_args(argv=None):
     except ValidationError as error:
         field = error.errors()[0]
         parser.error(f"{field['loc']}: {field['msg']}")
-    require(len({name.casefold() for name in spec.tasks}) == len(spec.tasks), "Duplicate task selection")
-    require(spec.model not in ("offline", "offline-cancel"), "Reserved model name")
     return spec, live
 
 
-def terminal_directory(storage, tasks):
-    root = storage.cache() / "datasets" / "terminal-bench" / TB_COMMIT
+def terminal_directory(storage, tasks, dataset=TB):
+    commit = TB_COMMITS.get(dataset)
+    require(commit is not None, "Unknown Terminal-Bench dataset")
+    root = storage.cache() / "datasets" / "terminal-bench" / commit
     require((root / ".git").is_dir(), f"Missing Terminal-Bench checkout: {root}")
 
     def git(*args):
         return subprocess.check_output(["git", "-C", root, *args], text=True).strip()
 
-    require(git("rev-parse", "HEAD") == TB_COMMIT, "Unexpected Terminal-Bench revision")
+    require(git("rev-parse", "HEAD") == commit, "Unexpected Terminal-Bench revision")
+    prefix = TB_ROOT[dataset]
+    tasks_root = root / prefix if prefix else root
     for task in tasks:
-        require((root / task / "task.toml").is_file() and not (root / task).is_symlink(),
+        require((tasks_root / task / "task.toml").is_file() and not (tasks_root / task).is_symlink(),
                 f"Unknown Terminal-Bench task: {task}")
-        require(not git("status", "--porcelain", "--ignored", "--", task), f"Modified task: {task}")
-    return root
+        relative = f"{prefix}/{task}" if prefix else task
+        require(not git("status", "--porcelain", "--ignored", "--", relative), f"Modified task: {task}")
+    return tasks_root

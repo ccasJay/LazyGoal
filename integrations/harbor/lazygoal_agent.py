@@ -17,7 +17,8 @@ from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 from harbor.trial.errors import AgentTimeoutError
 
-from experiment import Storage
+from atif import export_trajectory
+from experiment import MAX_REQUESTS, MAX_STEPS, MAX_TIMEOUT_SECONDS, Storage
 from diagnostics import DIAGNOSTIC_FILES, accept_diagnostics
 from isolated import BASE, DOCKER_HOST, Artifact, LazyGoalEnvironmentError, inspect_trial, require
 from model_proxy import CANCEL, MAX_OUTPUT, OFFLINE, Gateway, Upstream, relay
@@ -27,7 +28,7 @@ INSTALL = "/installed-agent/lazygoal"
 USER = "61000:61000"
 PROXY = "61001:61001"
 CODES = {0: "completed", 1: "failed", 2: "invalid_input", 3: "waiting", 4: "step_limit",
-         5: "authentication", 6: "model_error", 70: "environment_error", 124: "timeout", 130: "cancelled"}
+         5: "authentication", 6: "model_error", 7: "request_limit", 70: "environment_error", 124: "timeout", 130: "cancelled"}
 
 MODEL_ADAPTER_CODES = frozenset({
     "CHAT_STREAM_LENGTH", "CHAT_STREAM_CONTENT_FILTER", "CHAT_STREAM_PROVIDER_ERROR", "CHAT_STREAM_EMPTY_STREAM",
@@ -47,7 +48,7 @@ def classify(code: int):
         return
     error = {
         1: NonZeroAgentExitCodeError, 3: NonZeroAgentExitCodeError, 4: NonZeroAgentExitCodeError,
-        5: AgentAuthenticationError, 6: UnknownApiError, 124: AgentTimeoutError, 130: LazyGoalCancelled,
+        5: AgentAuthenticationError, 6: UnknownApiError, 7: NonZeroAgentExitCodeError, 124: AgentTimeoutError, 130: LazyGoalCancelled,
     }.get(code, LazyGoalEnvironmentError)
     raise error("LazyGoal: " + CODES.get(code, "unexpected_process_exit"))
 
@@ -95,7 +96,7 @@ def read_summary(text: str, model: str, max_steps: int, timeout_ms: int, *, expe
             require(result["profile"] == expected_agent["id"] and raw.get("headlessAgent") == expected_agent,
                     "CLI Agent definition does not match the archive")
             result["headlessAgent"] = raw["headlessAgent"]
-        expected = {"completed": "completed", "waiting": "waiting", "cancelled": "cancelled", "timeout": "cancelled"}
+        expected = {"completed": "completed", "waiting": "waiting", "cancelled": "cancelled", "timeout": "cancelled", "request_limit": "cancelled"}
         require(result["runStatus"] == expected.get(result["status"], "failed"), "Inconsistent Run state")
         usage = raw.get("usage")
         if usage is not None:
@@ -141,17 +142,19 @@ class LazyGoalAgent(BaseInstalledAgent):
                 "Unsupported model, agent environment or prompt override")
         require(re.fullmatch(r"/[a-zA-Z0-9_-][a-zA-Z0-9_./-]*", workspace) and ".." not in workspace
                 and (checkout is None or re.fullmatch(r"[a-f0-9]{40}", checkout)), "Invalid checkout")
-        require(natural(max_steps) and 0 < max_steps <= 24 and natural(timeout_ms) and 0 < timeout_ms <= 300000,
+        require(natural(max_steps) and 0 < max_steps <= MAX_STEPS
+                and natural(timeout_ms) and 0 < timeout_ms <= MAX_TIMEOUT_SECONDS * 1000,
                 "Invalid execution budget")
         super().__init__(logs_dir=logs_dir, model_name=model_name, **kwargs)
         self.workspace, self.checkout = workspace, checkout
         self.steps, self.timeout = max_steps, timeout_ms
-        require(natural(max_requests) and 0 < max_requests <= 24
+        require(natural(max_requests) and 0 < max_requests <= MAX_REQUESTS
                 and natural(max_output_tokens) and 0 < max_output_tokens <= MAX_OUTPUT, "Invalid model budget")
         self.max_requests = max_requests
         self.max_output = max_output_tokens
         self.home = "/run/lg-" + uuid4().hex
         self.summary = None
+        self.instruction = None
         self.upstream = "offline"
         self.effort = None
         self.model_route = []
@@ -244,6 +247,7 @@ class LazyGoalAgent(BaseInstalledAgent):
                 await run_checked(env, f"cd {trial}; chown {USER} settings.json task; chmod 600 settings.json task")
                 command = shlex.join([f"{INSTALL}/lazygoal", "run", "--headless", "--model", self.model_name,
                                       "--workspace", self.workspace, "--max-steps", str(self.steps),
+                                      "--max-requests", str(self.max_requests),
                                       "--timeout-ms", str(self.timeout), "--output-dir", trial + "/out"])
                 result = await env.exec(command=f'exec env -i PATH="$PATH" HOME={trial} LAZYGOAL_HOME={trial} '
                                         f'LANG=C.UTF-8 {command} < {trial}/task 2> {trial}/stderr',
@@ -256,16 +260,22 @@ class LazyGoalAgent(BaseInstalledAgent):
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext):
         try:
             try:
+                self.instruction = instruction
                 result = await self._run(instruction, environment)
             finally:
                 # 停止残存写入者再进入评分。如果必须强行清理，不宣称结果有效。
                 await run_checked(environment, f"""
-                    if pgrep -u 61000,61001 >/dev/null; then
-                        pkill -KILL -u 61000,61001 || true
-                        exit 1
-                    else
-                        test "$?" = 1
-                    fi
+                    # 容器 init 回收刚退出的子进程后再检查，仍有写入者时拒绝评分。
+                    remaining=20
+                    while true; do
+                        pgrep -u 61000,61001 >/dev/null || {{ test "$?" = 1; break; }}
+                        if test "$remaining" -eq 0; then
+                            pkill -KILL -u 61000,61001 || true
+                            exit 1
+                        fi
+                        remaining=$((remaining - 1))
+                        sleep 0.1
+                    done
                     cd {self.workspace}
                     chown -hR 0:0 -- .
                 """, limit=10)
@@ -283,8 +293,10 @@ class LazyGoalAgent(BaseInstalledAgent):
                 cd {self.home}/trial/out
                 test "$(pwd -P)" = "{self.home}/trial/out"
                 for file in result.json trajectory.jsonl; do
-                    test -f "$file"; test ! -L "$file"; test "$(stat -c%s "$file")" -le 2097152
-                    install -m 644 -- "$file" /logs/agent/
+                    test -f "$file"; test ! -L "$file"
+                    if test "$file" = result.json; then limit=2097152; else limit=268435456; fi
+                    test "$(stat -c%s "$file")" -le "$limit"
+                    install -m 600 -- "$file" /logs/agent/
                 done
                 for file in {' '.join(DIAGNOSTIC_FILES)}; do
                     if test -f "$file" && test ! -L "$file" && test "$(stat -c%s "$file")" -le 2097152; then
@@ -317,6 +329,8 @@ class LazyGoalAgent(BaseInstalledAgent):
         statuses = accept_diagnostics(self.logs_dir, expected)
         trace = self.logs_dir / "trajectory.jsonl"
         require(trace.is_file() and not trace.is_symlink() and trace.stat().st_size > 0, "Missing synchronized trajectory")
+        if self.instruction is not None:
+            export_trajectory(self.logs_dir, self.instruction, result, self.artifact.manifest["commit"])
         context.metadata = {"lazygoal": {**result, **self.artifact.manifest, "image": self.image,
                                          "upstream": self.upstream, "requestedEffort": self.effort,
                                          "archiveSha256": self.artifact.digest, "checkout": self.checkout,

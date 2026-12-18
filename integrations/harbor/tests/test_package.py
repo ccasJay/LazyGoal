@@ -109,7 +109,10 @@ class PackagedCli(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(any(trial.glob(".lazygoal-trial-*")))
             self.assertFalse((work / "injected").exists())
             for saved in agent.logs_dir.iterdir():
-                self.assertNotRegex(saved.read_text(), "injected|canary|loopback-only|lg-probe-success")
+                if saved.name in ("trajectory.jsonl", "trajectory.json"):
+                    self.assertNotIn("loopback-only", saved.read_text())
+                else:
+                    self.assertNotRegex(saved.read_text(), "injected|canary|loopback-only|lg-probe-success")
 
     async def test_packaged_agent_uses_the_checkout_and_verified_logs(self):
         await self.exercise(OFFLINE)

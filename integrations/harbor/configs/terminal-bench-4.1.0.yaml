@@ -1,0 +1,19 @@
+dataset: terminal-bench@4.1.0
+tasks:
+  - react-lead-form
+  - nextjs-performance
+  - vf2-speedup-networkx
+  - ks-solver-cpp
+  - vba-userform-port
+  - layout-config-recreation
+  - layout-config-recreation2
+  - session-window-debug
+  - retro-console-soc
+  - cargo-flight-dispatch
+provider: opencode-go-default
+model: hy4-flash
+reasoning_effort: high
+max_steps: 24
+timeout: 300
+max_requests: 24
+max_output_tokens: 4096

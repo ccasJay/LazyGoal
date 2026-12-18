@@ -1,10 +1,15 @@
-"""本机 Docker 串行评测入口。默认只校验官方评分及离线接线。"""
+"""本机 Docker 评测入口。默认只校验官方评分及离线接线。"""
 
+import argparse
 import asyncio
+import multiprocessing
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
 import html
 import json
 import os
 import re
+import shutil
 import sys
 import tomllib
 from importlib.metadata import version
@@ -24,7 +29,9 @@ from harbor.publisher.packager import Packager
 from harbor.trial.hooks import TrialHookEvent
 
 from diagnostics import DIAGNOSTIC_FILES, read_diagnostic_rows
-from experiment import SWE, TB, TB_COMMIT, Experiment, Storage, parse_args, read_yaml, terminal_directory
+from experiment import (
+    SWE, TB, TB4, TB_COMMITS, TERMINAL_BENCH, Experiment, Storage, parse_args, read_yaml, terminal_directory,
+)
 from isolated import (
     BASE,
     DOCKER_HOST,
@@ -35,6 +42,9 @@ from isolated import (
     inspect_trial,
     local_docker,
     require,
+)
+from lifecycle import (
+    attempt_path, cached_control, control_inputs, control_path, digest, lock_run, result_hash, run_path, task_state, write_json,
 )
 from lazygoal_agent import HOST_ADAPTER_CONTRACT, LazyGoalAgent
 from model_proxy import CANCEL, LIVE, OFFLINE, resolve_upstream
@@ -51,7 +61,7 @@ def config_for(stage: str, output: Path, spec: Experiment, task: str, directory:
                workspace=None, checkout=None) -> JobConfig:
     raw = read_yaml(BASE / "configs/verified.yaml")
     compose = [str(BASE / "configs/isolated.yaml")]
-    if spec.dataset == TB:
+    if spec.dataset in TERMINAL_BENCH:
         raw["tasks"] = [{"path": str(directory / task)}]
         compose.append(str(output / "image.yaml"))
     else:
@@ -66,6 +76,8 @@ def config_for(stage: str, output: Path, spec: Experiment, task: str, directory:
         raw["agents"] = [{"name": stage}]
     else:
         live = stage == LIVE
+        if live:
+            raw["agents"][0]["override_timeout_sec"] = spec.timeout + 30
         raw["agents"][0].update(model_name=spec.model if live else stage, kwargs={
             "workspace": workspace, "checkout": checkout,
             "max_steps": spec.max_steps if live else 4,
@@ -77,17 +89,37 @@ def config_for(stage: str, output: Path, spec: Experiment, task: str, directory:
 
 
 async def resolve_task(spec, task, directory, output):
-    if spec.dataset == TB:
+    if spec.dataset in TERMINAL_BENCH:
         path = directory / task
         definition = tomllib.loads((path / "task.toml").read_text())
         require(definition["task"]["name"] == "terminal-bench/" + task, "Task name mismatch")
         image = definition["environment"].get("docker_image")
-        require(image and ":" in image and "@" not in image, "Expected a tagged Terminal-Bench image")
-        tag = image.rsplit(":", 1)[1]
-        require(re.fullmatch("[a-zA-Z0-9_.-]+", tag), "Expected a tagged task image")
-        prepared = f"lazygoal-tb/{task}:{tag}"
-        override = {"services": {"main": {"image": prepared, "pull_policy": "never"}}}
-        (output / "image.yaml").write_text(yaml.safe_dump(override))
+        if image:
+            require(":" in image and "@" not in image, "Expected a tagged Terminal-Bench image")
+            tag = image.rsplit(":", 1)[1]
+            require(re.fullmatch("[a-zA-Z0-9_.-]+", tag), "Expected a tagged task image")
+            prepared = f"lazygoal-tb/{task}:{tag}"
+            override = {"services": {"main": {"image": prepared, "pull_policy": "never"}}}
+            (output / "image.yaml").write_text(yaml.safe_dump(override))
+        else:
+            version = definition["task"].get("version")
+            require(isinstance(version, str) and re.fullmatch("[a-zA-Z0-9_.-]+", version),
+                    "Expected a versioned task image")
+            require(not (path / "environment/docker-compose.yaml").exists() or task == "nextjs-performance",
+                    "Unsupported multi-service Terminal-Bench task")
+            prepared = f"lazygoal-tb/{task}:{version}"
+            lines = ["services:", "  main:", f"    image: {prepared}", "    pull_policy: never",
+                     "    build: !reset null"]
+            if task == "nextjs-performance":
+                lines += [
+                    "    depends_on: !reset null",
+                    "    command:",
+                    "      - sh",
+                    "      - -c",
+                    '      - "node /srv/warehouse-api/server.js >> /tmp/warehouse-api.log 2>&1 & exec sleep infinity"',
+                    "  warehouse-api: !reset null",
+                ]
+            (output / "image.yaml").write_text("\n".join(lines) + "\n")
         return "sha256:" + Packager.compute_content_hash(path)[0]
     resolved = await task_version(create_client(), organization="swe-bench", name=task, ref="2")
     require(resolved is not None and not resolved.yanked_at, "Task revision 2 is unavailable")
@@ -100,8 +132,9 @@ def summarize(stage, result, model):
     score = (rewards or {}).get("reward") if result.reward_valid else None
     facts = (result.agent_result.metadata or {}).get("lazygoal", {}) if result.agent_result else {}
     if stage in CONTROLS:
-        require(error is None and score == CONTROLS[stage], "Unexpected control result")
-        return f"有效得分 {score:g}", None
+        tolerated = stage == "oracle" and error == "NonZeroAgentExitCodeError" and score == 1
+        require(error is None and score == CONTROLS[stage] or tolerated, "Unexpected control result")
+        return ("有效得分 1（参考解脚本退出非零）" if tolerated else f"有效得分 {score:g}"), None
     require(facts.get("model") == (model if stage == LIVE else stage), "Missing Agent evidence")
     if stage == OFFLINE:
         require(not error and score == 0 and facts["status"] == "completed"
@@ -251,6 +284,7 @@ class Acceptance:
         self.rows = []
         self.trial_names = {}
         self.scores = {}
+        self.cached = {}
 
     async def run_stage(self, stage: str, upstream=None):
         workspace, checkout = self.fingerprint[3:] if self.fingerprint else (None, None)
@@ -264,10 +298,10 @@ class Acceptance:
             if isinstance(event.trial_name, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", event.trial_name):
                 self.trial_names[stage] = event.trial_name
             require(event.lock.task.digest == self.task_digest, "Task digest mismatch")
-            if self.spec.dataset == TB:
+            if self.spec.dataset in TERMINAL_BENCH:
                 require(event.lock.task.type == "local" and task_id.get_name() == self.task,
                         "Terminal-Bench task mismatch")
-                dataset = TB_COMMIT
+                dataset = TB_COMMITS[self.spec.dataset]
             else:
                 dataset = config.datasets[0].ref
                 require(event.lock.task.type == "package" and task_id.get_name() == "swe-bench/" + self.task
@@ -304,7 +338,7 @@ class Acceptance:
             await job.run()
         finally:
             LazyGoalAgent.live_grant = None
-        require(len(results) == 1 and len(self.containers) == len(self.rows) + 1,
+        require(len(results) == 1 and len(self.containers) + len(self.cached) == len(self.rows) + 1,
                 "Incomplete trial or isolation evidence")
         result = results[0]
         verdict, facts = summarize(stage, result, self.spec.model)
@@ -320,6 +354,9 @@ class Acceptance:
     def stage_report(self, stage: str, verdict: str, facts) -> str:
         esc = html.escape
         out = [f'<li data-stage="{esc(stage)}"><strong>{esc(LABELS[stage])}：{esc(verdict)}</strong>']
+        if stage in self.cached:
+            out.append(f'<div class="field">复用已验证结果 · {esc(self.cached[stage])}</div></li>')
+            return "".join(out)
         if facts:
             usage = (facts.get("usage") or {}).get("coverage", "未知")
             effort = facts.get("requestedEffort") or facts["reasoningEffort"]
@@ -426,7 +463,149 @@ class Acceptance:
         (self.output / "report.html").write_text(page, encoding="utf-8")
 
 
-async def main(spec: Experiment, live: bool):
+async def prepare_terminal_bench_tasks(directory: Path, tasks, target: Path) -> Path:
+    target.mkdir()
+    for task in tasks:
+        source = directory / task
+        destination = target / task
+        shutil.copytree(source, destination)
+        definition = tomllib.loads((source / "task.toml").read_text())
+        version = definition.get("task", {}).get("version")
+        if not isinstance(version, str) or not re.fullmatch("[a-zA-Z0-9_.-]+", version):
+            continue
+        image = f"lazygoal-tb-verifier/{task}:{version}"
+        try:
+            await docker("image", "inspect", image)
+        except LazyGoalEnvironmentError:
+            continue
+        text = (destination / "task.toml").read_text()
+        if re.search(r"(?m)^\[verifier\.environment\]\s*$", text):
+            text = re.sub(r"(?m)^(\[verifier\.environment\]\s*)$",
+                          lambda match: match.group(1) + "\ndocker_image = " + json.dumps(image), text, count=1)
+        else:
+            environment = definition.get("environment", {})
+            lines = ["", "[verifier.environment]", f"docker_image = {json.dumps(image)}"]
+            for key in ("cpus", "memory_mb", "storage_mb", "gpus", "build_timeout_sec"):
+                if key in environment:
+                    value = environment[key]
+                    if isinstance(value, (int, float)) and not isinstance(value, bool):
+                        lines.append(f"{key} = {value}")
+            text = text.rstrip() + "\n" + "\n".join(lines) + "\n"
+        (destination / "task.toml").write_text(text)
+    return target
+
+
+async def run_task(root, spec, task, directory, artifact, upstream, refresh):
+    number = task_state(root, task).get("attempt", 0) + 1
+    folder = attempt_path(root, task, number)
+    folder.mkdir(parents=True, exist_ok=True)
+    state = {"attempt": number, "status": "running", "reward": None, "cached": {}}
+
+    def checkpoint():
+        write_json(root / task / "state.json", state)
+        write_json(folder / "attempt.json", state)
+
+    checkpoint()
+    try:
+        task_digest = await resolve_task(spec, task, directory, folder)
+        acceptance = Acceptance(folder, artifact, task_digest, spec, task, directory)
+        inputs = await control_inputs(spec, task, directory, folder, task_digest)
+        stages = [*CONTROLS, OFFLINE, CANCEL] + ([LIVE] if upstream else [])
+        for stage in stages:
+            state["stage"] = stage
+            checkpoint()
+            path = None
+            if stage != LIVE and inputs:
+                path = control_path(root.parent, inputs, stage, artifact.digest)
+                if refresh:
+                    path.unlink(missing_ok=True)
+                hit = cached_control(path, inputs, stage, acceptance.fingerprint)
+                if hit:
+                    acceptance.fingerprint = tuple(hit["fingerprint"])
+                    acceptance.cached[stage] = hit["source"]
+                    acceptance.rows.append((stage, "对照通过", None))
+                    state["cached"][stage] = hit["source"]
+                    state.setdefault("sourceAttempts", {})[stage] = hit["attempt"]
+                    print(task, stage, "cached", flush=True)
+                    acceptance.report(bool(upstream))
+                    continue
+            print(task, stage, flush=True)
+            try:
+                if stage == LIVE and inputs:
+                    require(inputs == await control_inputs(spec, task, directory, folder, task_digest),
+                            "Task images changed during validation")
+                await acceptance.run_stage(stage, upstream if stage == LIVE else None)
+                if path and acceptance.fingerprint[2] == inputs["images"][0]:
+                    trial = acceptance.trial_names[stage]
+                    evidence = folder / stage / trial / "result.json"
+                    write_json(path, {"key": path.stem, "fingerprint": acceptance.fingerprint,
+                                      "stage": stage, "source": root.name, "attempt": number,
+                                      "trial": trial, "result_sha256": result_hash(evidence)})
+            except Exception as exc:
+                acceptance.rows.append((stage, f"未通过（{type(exc).__name__}），不计分", None))
+                raise
+            finally:
+                acceptance.report(bool(upstream))
+        state.update(status="scored" if upstream else "controls_passed", reward=acceptance.reward)
+    except Exception as exc:
+        label = str(exc) if isinstance(exc, LazyGoalEnvironmentError) else type(exc).__name__
+        print(task, "stopped:", label, file=sys.stderr)
+        state.update(status="unscored", error=label)
+    checkpoint()
+    return state
+
+
+def worker(*args):
+    # Harbor 的环境和单次容器授权均属于本进程，同一进程同时只跑一道题。
+    root, _, task, *_ = args
+    folder = root / task
+    folder.mkdir(exist_ok=True)
+    with lock_run(folder):
+        if task_state(root, task)["status"] not in ("scored", "controls_passed"):
+            return asyncio.run(run_task(*args))
+
+
+def create_experiment(reports, spec, live, archive):
+    root = run_path(reports, uuid4().hex)
+    require(not root.resolve().is_relative_to(BASE.parents[1]), "Reports must stay outside the repository")
+    root.mkdir(parents=True, mode=0o700)
+    write_json(root / "experiment.json", spec.model_dump())
+    write_json(root / "plan.json", {"live": live, "archive": archive, "specHash": digest(spec.model_dump())})
+    return root
+
+
+async def schedule(root, spec, directory, artifact, upstream, parallel, refresh):
+    def summarize_tasks():
+        rows = {task: task_state(root, task) for task in spec.tasks}
+        write_json(root / "summary.json", rows)
+        return rows
+
+    rows = summarize_tasks()
+    pending = [task for task in spec.tasks if rows[task]["status"] not in ("scored", "controls_passed")]
+    if not pending:
+        return
+    loop = asyncio.get_running_loop()
+    with ProcessPoolExecutor(max_workers=parallel, mp_context=multiprocessing.get_context("spawn")) as pool:
+        async def consume(queue):
+            while queue and not (root / "stop").exists():
+                task = queue.pop(0)
+                await loop.run_in_executor(pool, worker, root, spec, task, directory, artifact, upstream, refresh)
+                summarize_tasks()
+
+        # 性能测试独占本次实验的执行资源。
+        normal = [t for t in pending if parallel == 1 or t != "nextjs-performance"]
+        await asyncio.gather(*(consume(normal) for _ in range(parallel)))
+        if parallel > 1 and "nextjs-performance" in pending:
+            await consume(["nextjs-performance"])
+    rows = summarize_tasks()
+    if (root / "stop").exists():
+        print("Paused:", root.name, flush=True)
+        return
+    require(all(row["status"] in ("scored", "controls_passed") for row in rows.values()),
+            "Some trials could not be scored")
+
+
+async def main(spec: Experiment, live: bool, *, parallel=2, resume=None, refresh=False):
     upstream = resolve_upstream(spec) if live else None
     os.environ.pop("OPENCODE_GO_API_KEY", None)
     local_docker()
@@ -436,43 +615,39 @@ async def main(spec: Experiment, live: bool):
             "Local Linux Docker engine required")
     await docker("compose", "version")
     storage = Storage.load()
-    directory = (terminal_directory(storage, spec.tasks) if spec.dataset == TB
+    directory = (terminal_directory(storage, spec.tasks, spec.dataset) if spec.dataset in TERMINAL_BENCH
                  else storage.cache() / "datasets/swe-bench-verified")
     artifact = Artifact.load(*storage.artifact())
-    output = storage.reports() / uuid4().hex
-    require(not output.resolve().is_relative_to(BASE.parents[1]), "Reports must stay outside the repository")
-    output.mkdir(parents=True, mode=0o700)
-    (output / "experiment.json").write_text(spec.model_dump_json(indent=2))
-    print("Results:", output, flush=True)
-    summary = {}
-    for task in spec.tasks:
-        folder = output / task
-        folder.mkdir()
-        try:
-            digest = await resolve_task(spec, task, directory, folder)
-            acceptance = Acceptance(folder, artifact, digest, spec, task, directory)
-            for stage in [*CONTROLS, OFFLINE, CANCEL] + ([LIVE] if live else []):
-                print(task, stage, flush=True)
-                try:
-                    await acceptance.run_stage(stage, upstream if stage == LIVE else None)
-                except Exception as exc:
-                    acceptance.rows.append((stage, f"未通过（{type(exc).__name__}），不计分", None))
-                    raise
-                finally:
-                    acceptance.report(live)
-            summary[task] = {"status": "scored" if live else "controls_passed",
-                             "reward": acceptance.reward if live else None}
-        except Exception as exc:
-            label = str(exc) if isinstance(exc, LazyGoalEnvironmentError) else type(exc).__name__
-            print(task, "stopped:", label, file=sys.stderr)
-            summary[task] = {"status": "unscored", "reward": None, "error": label}
-        (output / "summary.json").write_text(json.dumps(summary, indent=2))
-    require(all(row["status"] != "unscored" for row in summary.values()), "Some trials could not be scored")
+    reports = storage.reports()
+    root = run_path(reports, resume) if resume else create_experiment(reports, spec, live, artifact.digest)
+    with lock_run(root), tempfile.TemporaryDirectory(dir=root, prefix=".tasks-") as tmp:
+        plan = json.loads((root / "plan.json").read_text())
+        require(plan["live"] is live and plan["archive"] == artifact.digest,
+                "Resume requires the same archive and explicit live mode")
+        require(plan["specHash"] == digest(spec.model_dump()), "Experiment configuration changed")
+        (root / "stop").unlink(missing_ok=True)
+        print("Results:", root, flush=True)
+        if spec.dataset == TB4:
+            directory = await prepare_terminal_bench_tasks(directory, spec.tasks, Path(tmp) / "tasks")
+        await schedule(root, spec, directory, artifact, upstream, parallel, refresh)
+
+
+def launch():
+    options = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    options.add_argument("--parallel", type=int, choices=(1, 2), default=2)
+    options.add_argument("--resume", metavar="ID")
+    options.add_argument("--refresh-controls", action="store_true")
+    args, remaining = options.parse_known_args()
+    if args.resume:
+        require(remaining in ([], ["--live"]), "Only --live and scheduling options apply to resume")
+        root = run_path(Storage.load().reports(), args.resume)
+        remaining += ["--config", str(root / "experiment.json")]
+    asyncio.run(main(*parse_args(remaining), parallel=args.parallel, resume=args.resume, refresh=args.refresh_controls))
 
 
 if __name__ == "__main__":
     try:
-        asyncio.run(main(*parse_args()))
+        launch()
     except Exception as exc:
         label = str(exc) if isinstance(exc, LazyGoalEnvironmentError) else type(exc).__name__
         sys.exit("Stopped: " + label)

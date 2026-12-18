@@ -37,7 +37,7 @@ from model_proxy import (
     LIVE,
     MAX_OUTPUT,
     MAX_REQUEST,
-    MAX_TOTAL,
+    DEFAULT_TOTAL,
     OFFLINE,
     Gateway,
     Upstream,
@@ -158,6 +158,7 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
         config = run.config_for(LIVE, self.path, spec, "regex-log", self.path, "/app")
         self.assertEqual(config.tasks[0].path, self.path / "regex-log")
         agent = config.agents[0]
+        self.assertEqual(agent.override_timeout_sec, 40)
         self.assertEqual(agent.model_name, MODEL)
         self.assertEqual(agent.kwargs, dict(workspace="/app", checkout=None, max_steps=1,
                                            timeout_ms=10000, max_requests=2, max_output_tokens=512))
@@ -170,8 +171,8 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
 
     def test_yaml_cannot_grant_live_access_or_override_hard_limits(self):
         config = self.path / "experiment.yaml"
-        for change in ({"live": True}, {"timeout": 301}, {"max_steps": 0}, {"max_requests": 25},
-                       {"max_output_tokens": 4097}, {"tasks": ["../outside"]}):
+        for change in ({"live": True}, {"timeout": 901}, {"max_steps": 129}, {"max_steps": 0}, {"max_requests": 49},
+                       {"max_output_tokens": 16385}, {"tasks": ["../outside"]}):
             config.write_text(json.dumps({**self.spec.model_dump(), **change}))
             with patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
                 parse_args(["--config", str(config)])
@@ -289,7 +290,7 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
         for code, expected, valid in [
             (1, "NonZeroAgentExitCodeError", True), (3, "NonZeroAgentExitCodeError", True),
             (4, "NonZeroAgentExitCodeError", True), (5, "AgentAuthenticationError", False),
-            (6, "UnknownApiError", False), (124, "AgentTimeoutError", True),
+            (6, "UnknownApiError", False), (7, "NonZeroAgentExitCodeError", True), (124, "AgentTimeoutError", True),
             (130, "LazyGoalCancelled", False), (2, "LazyGoalEnvironmentError", False),
             (70, "LazyGoalEnvironmentError", False), (137, "LazyGoalEnvironmentError", False),
         ]:
@@ -345,13 +346,21 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Blocked):
                 Gateway(MODEL, 1, UPSTREAM).validate(body(**override))
         gateway = Gateway(MODEL, 1, UPSTREAM)
-        self.assertEqual(gateway.validate(body())["max_tokens"], MAX_OUTPUT)
+        self.assertEqual(gateway.validate(body())["max_tokens"], 4096)
+        expanded = Gateway(MODEL, 48, UPSTREAM, MAX_OUTPUT)
+        self.assertEqual(gateway.stream_limit, 2 * 1024 * 1024)
+        self.assertEqual(expanded.stream_limit, 8 * 1024 * 1024)
+        self.assertEqual(expanded.total_limit, 48 * MAX_REQUEST)
+        for _ in range(48):
+            self.assertEqual(expanded.validate(body())["max_tokens"], 16384)
+        with self.assertRaises(Blocked):
+            expanded.validate(body())
         with self.assertRaises(Blocked):
             gateway.validate(body())
         with self.assertRaises(Blocked):
             Gateway(MODEL, 24, UPSTREAM).validate(b" " * (MAX_REQUEST + 1))
         gateway = Gateway(MODEL, 24, UPSTREAM)
-        gateway.bytes = MAX_TOTAL
+        gateway.bytes = DEFAULT_TOTAL
         with self.assertRaises(Blocked):
             gateway.validate(body())
 

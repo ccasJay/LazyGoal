@@ -48,6 +48,41 @@ class RouteEvidence(unittest.IsolatedAsyncioTestCase):
                     response = await local.post(f"http://127.0.0.1:{port}/v1/chat/completions", json=request())
         return response, gateway.evidence()
 
+    async def test_transient_status_preserves_remaining_budget_and_retry_delay(self):
+        replies = iter([httpx.Response(429, headers={"Retry-After": "3"}), httpx.Response(503),
+                        mock_stream(chunk("read_file", "probe.txt"))])
+        transport = httpx.MockTransport(lambda _: next(replies))
+        client = httpx.AsyncClient
+        gateway = Gateway(MODEL, 3, FAKE_UPSTREAM)
+        async with relay(["node", str(PATH)], gateway, 5000) as port:
+            with patch("model_proxy.httpx.AsyncClient", side_effect=lambda **kw: client(transport=transport, **kw)):
+                async with client(trust_env=False, timeout=2) as local:
+                    url = f"http://127.0.0.1:{port}/v1/chat/completions"
+                    first = await local.post(url, json=request())
+                    self.assertEqual(first.status_code, 429)
+                    self.assertEqual(first.headers["retry-after"], "3")
+                    self.assertEqual((await local.post(url, json=request())).status_code, 503)
+                    self.assertEqual((await local.post(url, json=request())).status_code, 200)
+        self.assertEqual(gateway.requests, 3)
+        self.assertEqual([row["httpStatus"] for row in gateway.evidence()], [429, 503, 200])
+
+    async def test_compaction_uses_a_bounded_json_response_without_tools(self):
+        payload = {"model": MODEL, "choices": [{"message": {"role": "assistant", "content": "summary"},
+                                              "finish_reason": "stop"}]}
+        body = {"model": MODEL, "messages": [{"role": "system", "content": "compact"},
+                                             {"role": "user", "content": "summarize"}]}
+        transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
+        client = httpx.AsyncClient
+        gateway = Gateway(MODEL, 2, FAKE_UPSTREAM)
+        async with relay(["node", str(PATH)], gateway, 2000) as port:
+            with patch("model_proxy.httpx.AsyncClient", side_effect=lambda **kw: client(transport=transport, **kw)):
+                async with client(trust_env=False, timeout=2) as local:
+                    response = await local.post(f"http://127.0.0.1:{port}/v1/chat/completions", json=body)
+        self.assertEqual(response.json(), payload)
+        self.assertEqual(response.headers["Content-Type"], "application/json")
+        self.assertEqual(gateway.evidence()[0]["terminals"], ["stop"])
+        self.assertEqual(gateway.requests, 1)
+
     async def test_same_relative_file_passes_and_writer_reports_finished(self):
         response, rows = await self.round_trip(chunk("read_file", "./probe.txt"))
         self.assertEqual(response.status_code, 200)

@@ -69,7 +69,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     if (!current || !current.requestIndex) throw new Error("Unexpected model relay reply");
     if (reply.status && !current.delivery) {
         try {
-            current.res.writeHead(reply.status, { "Content-Type": "text/event-stream" });
+            const headers = { "Content-Type": reply.jsonResponse ? "application/json" : "text/event-stream" };
+            if (Number.isInteger(reply.retryAfter)) headers["Retry-After"] = String(reply.retryAfter);
+            current.res.writeHead(reply.status, headers);
         } catch {
             current.delivery = "RELAY_HTTP_WRITE_FAILED";
         }

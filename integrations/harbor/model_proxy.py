@@ -13,18 +13,18 @@ from uuid import uuid4
 
 import httpx
 
-from experiment import Experiment, home
+from experiment import MAX_OUTPUT, MAX_REQUESTS, Experiment, home
 from isolated import LazyGoalEnvironmentError, require
 
 LIVE = "live"
 OFFLINE = "offline"
 CANCEL = "offline-cancel"
 GO = "https://opencode.ai/inference/go/openai/v1/chat/completions"
-MAX_OUTPUT = 4096
 MAX_REQUEST = 512 * 1024
-MAX_TOTAL = 4 * 1024 * 1024
+DEFAULT_TOTAL = 4 * 1024 * 1024
 TERMINALS = frozenset({"stop", "tool_calls", "length", "content_filter", "function_call"})
-MAX_STREAM_BYTES = 2 * 1024 * 1024
+DEFAULT_OUTPUT = 4096
+DEFAULT_STREAM_BYTES = 2 * 1024 * 1024
 FIELDS = {"model", "messages", "stream", "stream_options", "max_tokens",
           "tools", "tool_choice", "parallel_tool_calls"}
 
@@ -146,7 +146,7 @@ def connection_failure(error):
 
 
 class Gateway:
-    def __init__(self, model: str, budget: int, upstream: Upstream | None = None, max_output: int = MAX_OUTPUT,
+    def __init__(self, model: str, budget: int, upstream: Upstream | None = None, max_output: int = DEFAULT_OUTPUT,
                  *, guard=None):
         if model in (OFFLINE, CANCEL):
             require(upstream is None, "Offline probes cannot use a model credential")
@@ -154,9 +154,13 @@ class Gateway:
             require(upstream and upstream.model == model and upstream.key, "Invalid model authorization")
         self.model = model
         self.upstream = upstream
+        require(0 < max_output <= MAX_OUTPUT, "Invalid output budget")
         self.max_output = max_output
+        # SSE 分片会重复携带标识和字段名，按输出预算为长响应预留相同比例的传输空间。
+        self.stream_limit = DEFAULT_STREAM_BYTES * max(DEFAULT_OUTPUT, max_output) // DEFAULT_OUTPUT
         self.session = "ses_" + uuid4().hex
-        self.limit = min(budget, 24)
+        self.limit = min(budget, MAX_REQUESTS)
+        self.total_limit = DEFAULT_TOTAL if self.limit <= 24 else self.limit * MAX_REQUEST
         self.requests = 0
         self.bytes = 0
         self.guard = guard
@@ -168,14 +172,22 @@ class Gateway:
     def validate(self, line: bytes) -> dict:
         self.requests += 1
         self.bytes += len(line)
-        require(len(line) <= MAX_REQUEST and self.requests <= self.limit and self.bytes <= MAX_TOTAL,
+        require(len(line) <= MAX_REQUEST and self.requests <= self.limit and self.bytes <= self.total_limit,
                 "Model request budget exhausted")
         body = json.loads(line)
         require(isinstance(body, dict) and not body.keys() - FIELDS
-                and body.get("model") == self.model and body.get("stream") is True
+                and body.get("model") == self.model
                 and isinstance(body.get("messages"), list) and body["messages"] and all(
                     isinstance(m, dict) and isinstance(m.get("content"), (str, type(None))) for m in body["messages"])
                 and body.get("stream_options", {}) in ({}, {"include_usage": True}), "Invalid model request")
+        if body.get("stream") is not True:
+            # 运行时压缩上下文时只发两条纯文本消息，且不带工具或流式选项。
+            messages = body["messages"]
+            require(self.upstream is not None and self.guard is None
+                    and set(body) <= {"model", "messages", "max_tokens"}
+                    and [m.get("role") for m in messages] == ["system", "user"]
+                    and all(set(m) == {"role", "content"} and isinstance(m["content"], str) for m in messages),
+                    "Invalid summary request")
         max_tokens = body.setdefault("max_tokens", self.max_output)
         require(type(max_tokens) is int and 0 < max_tokens <= self.max_output, "Invalid output budget")
         return body
@@ -188,7 +200,7 @@ class Gateway:
                 body = self.validate(line)
             except (LazyGoalEnvironmentError, ValueError):
                 code = "REQUEST_BUDGET_EXHAUSTED" if (
-                    self.requests > self.limit or len(line) > MAX_REQUEST or self.bytes > MAX_TOTAL
+                    self.requests > self.limit or len(line) > MAX_REQUEST or self.bytes > self.total_limit
                 ) else "REQUEST_REJECTED"
                 raise ModelRouteError(code) from None
             if self.guard is not None:
@@ -231,13 +243,41 @@ class Gateway:
         headers = {"Authorization": f"Bearer {self.upstream.key}", "User-Agent": "LazyGoal"}
         if self.upstream.provider == "opencode-go":
             headers["x-opencode-session"] = self.session
-        async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=60) as client:
+        timeout = httpx.Timeout(60, read=180 if self.max_output > DEFAULT_OUTPUT else 60)
+        async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout) as client:
             async with client.stream("POST", self.upstream.url, json=body, headers=headers) as response:
                 row.httpStatus = response.status_code
                 if response.status_code != 200:
-                    self.limit = self.requests
+                    # 短暂故障由 Runtime 按剩余预算重试，每次都经过相同的请求校验。
+                    transient = response.status_code in (408, 429) or 500 <= response.status_code < 600
+                    if not transient or self.guard is not None:
+                        self.limit = self.requests
                     row.error = "UPSTREAM_HTTP_REJECTED"
-                    await send(status=response.status_code, end=True)
+                    retry_after = response.headers.get("retry-after", "")
+                    if transient and retry_after.isascii() and retry_after.isdigit() and len(retry_after) <= 9:
+                        await send(status=response.status_code, retryAfter=int(retry_after), end=True)
+                    else:
+                        await send(status=response.status_code, end=True)
+                    return
+                if "stream" not in body:
+                    if "application/json" not in response.headers.get("content-type", ""):
+                        raise ModelRouteError("UPSTREAM_NOT_JSON")
+                    data = bytearray()
+                    async for part in response.aiter_bytes():
+                        if len(data) + len(part) > self.stream_limit:
+                            raise ModelRouteError("UPSTREAM_STREAM_TOO_LARGE")
+                        data.extend(part)
+                    try:
+                        event = json.loads(data)
+                    except ValueError:
+                        raise ModelRouteError("UPSTREAM_EVENT_INVALID") from None
+                    if not isinstance(event, dict) or "error" in event:
+                        raise ModelRouteError("UPSTREAM_EVENT_INVALID")
+                    if event.get("model") != self.model:
+                        raise ModelRouteError("UPSTREAM_MODEL_MISMATCH")
+                    row.observe(event, self.model)
+                    row.upstreamComplete = True
+                    await send(status=200, jsonResponse=True, data=base64.b64encode(data).decode(), end=True)
                     return
                 if "text/event-stream" not in response.headers.get("content-type", ""):
                     raise ModelRouteError("UPSTREAM_NOT_SSE")
@@ -249,7 +289,7 @@ class Gateway:
                 size = 0
                 async for chunk in response.aiter_lines():
                     size += len(chunk.encode())
-                    if size > MAX_STREAM_BYTES:
+                    if size > self.stream_limit:
                         raise ModelRouteError("UPSTREAM_STREAM_TOO_LARGE")
                     if not chunk.startswith("data:"):
                         continue

@@ -12,7 +12,7 @@ uv sync --frozen
 uv run --frozen python -m unittest discover -s tests -v
 ```
 
-前置测试检查 Harbor 的真实配置加载、异常分类与运行门禁，替代下载、Docker 和模型。两个打包态测试需要可信的运行包。Linux x64 构建机安装 Node 24.24.0、Git、GNU tar 和 sha256sum，在干净的仓库根目录执行：
+前置测试检查 Harbor 的真实配置加载、异常分类与运行门禁，替代下载、Docker 和模型。打包态测试需要可信的运行包。Linux x64 构建机安装 Node 24.24.0、Git、GNU tar 和 sha256sum，在干净的仓库根目录执行：
 
 ```sh
 npm ci
@@ -42,19 +42,48 @@ project_id: "<已注册的 LazyGoal 项目 UUID>"
 - 把构建归档放在 `<data_root>/benchmarks/artifacts/<artifact_sha256>/headless.tar.gz`。若显式设置 `LAZYGOAL_HEADLESS_SHA256`，优先使用仓库构建目录下的归档并校验该摘要。改变 Runtime 后需重新构建并更新摘要，评测报告会列出归档实际包含的 Git 提交。
 - 指定 `project_id` 时，结果写入 Home 下的 `projects/<project_id>/benchmarks/harbor/runs/<实验 ID>/`。省略时使用 `~/.local/state/lazygoal-harbor/<实验 ID>/`。Docker 镜像由本机 Docker 引擎管理。
 
+## 在 Harbor Viewer 中操作
+
+在本目录运行以下命令。新评测需要已支持 `--max-requests` 与完整事件导出的 Headless 归档。
+
+```sh
+uv run --frozen python viewer.py --port 8819
+```
+
+打开 [Experiments](http://127.0.0.1:8819/bench)。[本机入口](viewer.py)加载 Harbor 0.28.0 的原生 Viewer，并为 Job、Rollout 和 Compare 页面增加 LazyGoal 入口。普通 `harbor view` 只加载上游功能。
+
+1. 选择 **New experiment**，从预设填入题目，每行一题。可以修改提供商名称、模型、推理强度、并发和执行预算。默认只跑对照。勾选 **Run live after controls** 并确认后，每个待执行题目授权一次正式试验。提供商凭据由宿主读取。
+2. 运行进程独立于浏览器。**Pause after active tasks** 停止领取新题，当前题结算后可从同一实验恢复。**Resume live** 需要再次明确授权。机器休眠仍可能触发容器超时。
+3. 题目名打开单题报告，**Open Harbor job** 查看有效正式试验。仅对照实验可打开离线试验。原生 Compare 按 Job 比较，未计分题只在 Experiments 中统计。Job 内的异常数和宿主的未计分数有不同含义。
+4. [结果发布](viewer_jobs.py)使用项目内的 `viewer-jobs/` 作为可重建的本地视图，按实验生成 Job 配置与统计，以硬链接引用已结算的普通文件。旧实验可以浏览原有数据，缺失的正文无法重建。仅本机同源操作页可以发起写请求，Viewer 的原生上传与远程分析入口在此模式下禁用。
+
+### 续跑与缓存
+
+```sh
+uv run --frozen python run.py --config configs/terminal-bench-4.1.0.yaml --parallel 2
+uv run --frozen python run.py --resume "$experiment_id"
+uv run --frozen python run.py --resume "$live_experiment_id" --live
+```
+
+[实验调度](run.py)为同一实验加互斥锁。每题在阶段切换时原子更新 `state.json`。首次尝试保存在原题目目录，后续尝试写在该题的 `attempts/<序号>/`，每次都保留 `attempt.json`。恢复时核对归档摘要、实验参数与 live 模式，跳过已计分或已完成的题。中断题在新容器中重新执行，先前失败记录保留。缺少配置指纹的历史批次只供查看。
+
+[对照记录](lifecycle.py)保存在实验根目录同级的 `.controls/`。按题目摘要、平台、镜像 ID、隔离配置与校验规则匹配；离线探针另核对归档及适配器指纹。仅成功且原 Trial 证据摘要一致时复用。镜像无法固定时重新执行。正式试验总在新容器内重新核验环境、工作区和授权。用 `--refresh-controls` 或界面的 **Rerun validated controls** 强制重验。
+
 ## 选择题目
 
-在 `integrations/harbor/` 运行。默认只执行对照，不调用真实模型。重复 `--task` 可以指定多道题，按给定顺序串行执行。命令行题目列表替换预设中的整份列表。重复题名会被拒绝。
+在 `integrations/harbor/` 运行。默认只执行对照，不调用真实模型。重复 `--task` 可以指定多道题，默认由两个独立进程并行执行，`--parallel 1` 可限制为单进程。性能题 `nextjs-performance` 在本批其他题结束后独占执行。命令行题目列表替换预设中的整份列表。重复题名会被拒绝。
 
 ```sh
 uv run --frozen python run.py --dataset terminal-bench@2.0 --task fix-git
 uv run --frozen python run.py --dataset terminal-bench@2.0 --task regex-log --task cancel-async-tasks
 uv run --frozen python run.py --config configs/terminal-bench-small.yaml
+uv run --frozen python run.py --config configs/terminal-bench-4.1.0.yaml
 uv run --frozen python run.py --dataset swe-bench-verified@2 --task psf__requests-1142
 ```
 
 - [SWE-bench Verified](configs/swe-bench-verified.yaml) 是省略参数时的预设。[数据集修订 2](https://hub.harborframework.com/orgs/swe-bench/datasets/swe-bench-verified/2) 通过 Harbor Hub 按题名解析，要求数据集内的题目与独立查询的题目修订 2 摘要相同。题目包按内容摘要缓存在 `<data_root>/benchmarks/datasets/swe-bench-verified/`。原题 `psf__requests-1142` 额外核对已知的 Git 提交。
 - [Terminal-Bench 2.0](configs/terminal-bench-small.yaml) 使用[固定 Git 提交](https://github.com/laude-institute/terminal-bench-2/tree/2fd12b88aafdd04a52c298e3940bcb189f9766d6)。运行时检查 HEAD、所选题目目录和 Harbor 任务锁。Agent 不会看到官方解答和评分脚本。预设包含一道 Git 题和两道普通目录题。
+- [Terminal-Bench 4.1.0](configs/terminal-bench-4.1.0.yaml) 固定到 [harbor-framework/terminal-bench 的 v4.1.0 标签](https://github.com/harbor-framework/terminal-bench/tree/v4.1.0)（提交 `4070d6cef56a7d20cb5dc98d5e10ada88a6b9440`），题目位于 `tasks/`。题目环境与独立验证器都由 `environment/Dockerfile` 和 `tests/Dockerfile` 构建，要求二元判分。预设覆盖 `react-lead-form`、`nextjs-performance`、`vf2-speedup-networkx`、`ks-solver-cpp`、`vba-userform-port`、`layout-config-recreation`、`layout-config-recreation2`、`session-window-debug`、`retro-console-soc` 和 `cargo-flight-dispatch`。除 `nextjs-performance` 外不支持带额外 compose 服务的题目；`nextjs-performance` 的 `warehouse-api` 伴随服务会并入代理镜像，运行覆盖移除该服务和 `depends_on`，并在主容器内启动它。
 
 ### 首次准备 Terminal-Bench
 
@@ -80,6 +109,48 @@ done
 
 其他题目需要根据其 `task.toml` 中的 `docker_image` 准备 `lazygoal-tb/<题名>:<原镜像标签>`。此 Dockerfile 只适用于上述三题的依赖组合。当前支持单容器、可写的 `/app`、`/workspace`、`/testbed` 或其子目录和二元判分。依赖外网、多服务或额外权限的题目需要另行适配。缓存题目不代表所有镜像都能运行。
 
+### 首次准备 Terminal-Bench 4.1.0
+
+把 `root` 换成本机已挂载的 `data_root`。已有对应提交时直接复用：
+
+```sh
+root=/Volumes/sryhy/LazyGoal
+rev=4070d6cef56a7d20cb5dc98d5e10ada88a6b9440
+dir="$root/benchmarks/datasets/terminal-bench/$rev"
+git clone --depth 1 --branch v4.1.0 https://github.com/harbor-framework/terminal-bench.git "$dir"
+git -C "$dir" rev-parse HEAD
+```
+
+4.1.0 题目没有预置 `docker_image`。每道题先从 `tasks/<题名>/environment/Dockerfile` 构建基础镜像，再用 [代理镜像 Dockerfile](terminal-bench-v4-agent.Dockerfile) 补齐 `procps`、`libstdc++6`、`bash` 等 Headless CLI 运行所需工具，标签为 `lazygoal-tb/<题名>:<task.toml 中的任务版本>`，例如 `lazygoal-tb/react-lead-form:2.3.0`。`nextjs-performance` 还需构建 `Dockerfile.api` 基础镜像，并用 [伴随服务 Dockerfile](terminal-bench-v4-nextjs.Dockerfile) 将 `warehouse-api` 服务端并入代理镜像。镜像缺失时题目在启动阶段失败，不计分。
+
+```sh
+cd integrations/harbor
+root=/Volumes/sryhy/LazyGoal
+rev=4070d6cef56a7d20cb5dc98d5e10ada88a6b9440
+task=react-lead-form
+version=2.3.0
+tasks_dir=$root/benchmarks/datasets/terminal-bench/$rev/tasks
+docker build --platform linux/amd64 -t "lazygoal-tb-base/$task:$version" \
+  -f "$tasks_dir/$task/environment/Dockerfile" "$tasks_dir/$task/environment"
+docker build --platform linux/amd64 \
+  --build-arg "TASK_IMAGE=lazygoal-tb-base/$task:$version" \
+  -t "lazygoal-tb/$task:$version" - < terminal-bench-v4-agent.Dockerfile
+```
+
+`nextjs-performance` 的镜像构建把 `Dockerfile.api` 基础镜像传给 `API_IMAGE`，其余步骤相同。
+
+每道题还需要从 `tasks/<题名>/tests/Dockerfile` 构建独立验证器镜像 `lazygoal-tb-verifier/<题名>:<版本>`：
+
+```sh
+docker build --platform linux/amd64 \
+  -t "lazygoal-tb-verifier/$task:$version" \
+  -f "$tasks_dir/$task/tests/Dockerfile" "$tasks_dir/$task/tests"
+```
+
+运行时把选中题目复制到输出目录的临时 `.tasks-*/tasks/`；若本机存在对应版本的验证器镜像，[入口](run.py)会在副本的 `task.toml` 注入 `[verifier.environment].docker_image`。验证器镜像缺失或版本不一致时，Harbor 在试验启动阶段构建 `tests/Dockerfile`，容易超过环境构建超时。
+
+在 Apple Silicon 的 Rosetta 下运行 linux/amd64 验证器时，`nextjs-performance`、`vf2-speedup-networkx` 和 `vba-userform-port` 的验证脚本调用 `pidfd_open` 会收到 `ENOSYS`，验证器镜像的 `/tests` 脚本需提供回退；`nextjs-performance` 的耗时阈值按原生 x86 速度设定，模拟运行需按比例放宽；`layout-config-recreation` 的 `/tmp/google_fonts_cache` 需包含锁定版本中的 DM Sans、League Spartan 与 Poppins 字体。
+
 ## 模型与预算
 
 `--config` 读取自定义 YAML，`--dataset` 选择内置预设，两者互斥。命令行的模型和预算参数覆盖 YAML 同名设置。YAML 使用下划线命名，参见[三题配置](configs/terminal-bench-small.yaml)。配置不能开启付费调用。
@@ -93,13 +164,19 @@ uv run --frozen python run.py --dataset terminal-bench@2.0 --task fix-git \
   --max-requests 24 --max-output-tokens 4096 --live
 ```
 
-- `--provider` 是宿主 `settings.json` 中唯一的连接名。支持 OpenCode Go 与 HTTPS OpenAI Compatible 的 Chat Completions 工具模型，模型必须在该连接下配置。上游需支持流式 SSE 并返回相同模型 ID。未指定连接时，原 SWE-bench 预设从宿主环境读取 `OPENCODE_GO_API_KEY`。不要把凭据写入命令或 YAML。
+- `--provider` 是宿主 `settings.json` 中唯一的连接名。支持 OpenCode Go 与 HTTPS OpenAI Compatible 的 Chat Completions 工具模型，模型必须在该连接下配置。正式请求收到 HTTP 408、429 或 5xx 时，代理保留剩余请求额度，转发秒数形式的 Retry-After，重试由 Runtime 决定且逐次计入预算。上游需支持流式 SSE 并返回相同模型 ID。上下文压缩通过相同连接发送仅含 system 和 user 文本的无工具请求，接收有界 JSON 响应并计入请求预算。未指定连接时，原 SWE-bench 预设从宿主环境读取 `OPENCODE_GO_API_KEY`。不要把凭据写入命令或 YAML。
 - `--reasoning-effort` 由[宿主代理](model_proxy.py)写入上游请求，传入 `default` 可取消预设的强度。CLI 摘要保留本地适配器看到的 `provider-default`，Harbor 元数据的 `requestedEffort` 记录代理请求的强度。选择模型时需确认上游支持该值。
-- 上例为单题正式执行的各项上限。均可调低，单位依次为步、秒、请求数和每次输出 Token。请求单次最多 512 KiB、合计最多 4 MiB，不承诺金额上限。对照使用独立固定预算。新运行包使用正式 `default` Agent，保留 Headless 原有候选工具限制。宿主核对归档、CLI stdout 和同步的 `result.json` 中 Agent ID、Prompt 指纹与每个工具 ID；候选工具不等于实际调用。旧归档仍按 `headless-coding` 校验，不宣称其提供新证据；旧 HTML 报告无需转换。新归档需使用支持上述契约的宿主适配器。
+- 上例采用默认预算。单题最多 128 步、900 秒、48 次请求，每次最多输出 16384 Token。Harbor 为正式 Agent 额外预留 30 秒用于启动和清理。单次 SSE 响应在 4096 Token 以内限 2 MiB，超过后按输出预算同比例扩大，最高 8 MiB。单次输出上限超过 4096 Token 时，上游读取空闲超时从 60 秒延长到 180 秒，整题仍受执行时限约束。请求单次最多 512 KiB。请求预算不超过 24 次时合计最多 4 MiB，超过 24 次时按每次 512 KiB 计算总上限，最多 24 MiB，不承诺金额上限。对照使用独立固定预算。新运行包使用正式 `default` Agent，保留 Headless 原有候选工具限制。宿主核对归档、CLI stdout 和同步的 `result.json` 中 Agent ID、Prompt 指纹与每个工具 ID；候选工具不等于实际调用。旧归档仍按 `headless-coding` 校验，不宣称其提供新证据；旧 HTML 报告无需转换。新归档需使用支持上述契约的宿主适配器。
+
+## 轨迹与预算收束
+
+新归档在本地 `agent/trajectory.jsonl` 逐行保留完整已提交事件，含模型响应、工具参数及工具实际返回的 Observation。[ATIF 导出](atif.py)生成 `agent/trajectory.json` 供原生 Trajectory 页查看对话和关联工具结果。工具自身截断前的内容与未提交的模型片段无法从事件还原。两份轨迹可能包含任务和工作区中的敏感内容，保存在私有实验目录，避免公开共享。下文的脱敏规则仅适用于摘要和专用诊断。
+
+Headless 在下一次模型请求超出额度时中止本次 Run，导出 `request_limit`、轨迹和已有工具结果，退出码为 7。最后一次允许的响应可正常结束。宿主代理继续独立限制请求数和字节数；最终只采纳符合 Harbor 有效性规则且具备完整执行证据的成绩。
 
 ## 判分与诊断
 
-每题重新创建容器，依次要求空操作得 0、官方参考解得 1、离线模型用四次请求通过 Bash 读写探针并得 0、取消探针在 7 秒超时后结算为取消且得 0。[适配器](lazygoal_agent.py)以非 root 身份执行 CLI，在评分前检查残留进程、同步结果和轨迹。模型代理通过 Docker 标准管道与容器回环通信，长期凭据留在宿主。
+实际执行的每个阶段使用独立容器。四个对照依次要求空操作得 0、官方参考解得 1、离线模型用四次请求通过 Bash 读写探针并得 0、取消探针在 7 秒超时后结算为取消且得 0。[适配器](lazygoal_agent.py)以非 root 身份执行 CLI，在评分前检查残留进程、同步结果和轨迹。模型代理通过 Docker 标准管道与容器回环通信，长期凭据留在宿主。
 
 实验目录中的 `experiment.json` 保存生效参数，`summary.json` 按题记录状态。每题的 `report.html` 与各阶段的原始 Harbor 作业目录并列。仅当 Harbor 的 `reward_valid` 成立并且原验证器返回有效 0 或 1 时记录正式得分。对照通过、环境失败和无效结果的 `reward` 均为空。单题失败后继续下一题，存在未通过的题目时进程以非零状态结束。原始记录仅供本地诊断，不提交到仓库。
 

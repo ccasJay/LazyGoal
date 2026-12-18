@@ -161,10 +161,10 @@ async def run_packaged_probe(artifact, upstream, context_window):
         read_verified = False
         try:
             trace = [json.loads(line) for line in (output / "trajectory.jsonl").read_text().splitlines()]
-            read_verified = sum(event.get("type") == "tool_started" and event.get("toolId") == "read_file"
+            read_verified = sum(event.get("eventType") == "tool_started" and event["payload"].get("toolId") == "read_file"
                                 for event in trace) == 1 and any(
-                event.get("type") == "tool_finished" and event.get("toolId") == "read_file"
-                and event.get("outcome") == "success" for event in trace)
+                event.get("eventType") == "tool_finished" and event["payload"].get("toolId") == "read_file"
+                and event["payload"]["observation"].get("kind") == "success" for event in trace)
         except (OSError, ValueError):
             pass
     attempts = gateway.evidence()
