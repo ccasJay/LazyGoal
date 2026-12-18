@@ -322,8 +322,8 @@
 .project-home-sidebar { width: 240px; border-right: var(--border-width) solid var(--line); }
 .project-home-main { align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-6); }
 .project-home-main h1 { margin: 0; font-size: var(--font-size-title); }
-.project-close-action { flex-direction: column; align-items: flex-start; gap: var(--space-1); max-width: min(15rem, calc(100vw - 32px)); }
-.project-close-action span { color: var(--text-secondary); font-size: var(--font-size-xs); white-space: normal; }
+.contextual-action-described { flex-direction: column; align-items: flex-start; gap: var(--space-1); max-width: min(15rem, calc(100vw - 32px)); }
+.contextual-action-described span { color: var(--text-secondary); font-size: var(--font-size-xs); white-space: normal; }
 .project-start { width: min(100%, 32rem); display: grid; gap: var(--space-3); }
 .project-start-steps { display: flex; flex-wrap: wrap; column-gap: 1.6rem; row-gap: .25rem; color: var(--muted); font-size: var(--font-size-xs); padding-inline-start: 1rem; margin: 0; }
 .project-start-steps [aria-current="step"] { color: var(--accent-ink); font-weight: 600; }

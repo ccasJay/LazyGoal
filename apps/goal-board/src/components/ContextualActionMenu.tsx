@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 export interface ContextualAction {
   readonly id: string;
   readonly label: string;
+  readonly description?: string;
   readonly disabled?: boolean;
   readonly destructive?: boolean;
   /** 动作将焦点交给对话框、输入栏等其他控件。 */
@@ -21,11 +22,12 @@ interface Props {
   readonly disabled?: boolean;
   /** 集合控件可能把键盘焦点设在可见行的父节点上。 */
   readonly keyboardTarget?: RefObject<HTMLElement | null>;
+  readonly onOpenChange?: (open: boolean) => void;
   readonly renderRow: (menuButton: ReactElement) => ReactElement;
 }
 
 /** 同一行的右键菜单与更多按钮共用动作定义，业务与授权由调用方持有。 */
-export function ContextualActionMenu({ label, actions, disabled, keyboardTarget, renderRow }: Props) {
+export function ContextualActionMenu({ label, actions, disabled, keyboardTarget, onOpenChange, renderRow }: Props) {
   const [mode, setMode] = useState<"context" | "button" | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -39,6 +41,7 @@ export function ContextualActionMenu({ label, actions, disabled, keyboardTarget,
     opener.current = event.target instanceof HTMLElement ? event.target : button.current;
     closeFocus.current = undefined;
     setMode("button");
+    onOpenChange?.(true);
   };
 
   useEffect(() => {
@@ -53,6 +56,7 @@ export function ContextualActionMenu({ label, actions, disabled, keyboardTarget,
   const menuChanged = (next: "context" | "button", open: boolean) => {
     if (open) closeFocus.current = undefined;
     setMode(current => open ? next : current === next ? null : current);
+    if (open || mode === next) onOpenChange?.(open);
   };
 
   const onEscapeKeyDown = () => { closeFocus.current = opener.current ?? button.current; };
@@ -67,7 +71,8 @@ export function ContextualActionMenu({ label, actions, disabled, keyboardTarget,
 
   const items = (Item: typeof ContextMenuItem | typeof DropdownMenuItem) => actions.map(action => (
     <Item key={action.id} disabled={disabled || action.disabled}
-      className={cn("relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+      aria-label={action.description ? action.label : undefined} aria-description={action.description}
+      className={cn(action.description && "contextual-action-described", "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         action.destructive && "text-destructive focus:text-destructive")}
       onSelect={() => {
         const target = opener.current ?? button.current;
@@ -75,7 +80,7 @@ export function ContextualActionMenu({ label, actions, disabled, keyboardTarget,
         closeFocus.current = action.movesFocus ? null : target;
         action.onSelect(target);
       }}>
-      {action.label}
+      {action.label}{action.description && <span>{action.description}</span>}
     </Item>
   ));
 
