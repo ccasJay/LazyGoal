@@ -5,7 +5,7 @@ description: '在 LazyGoal 中运行、续跑、排查或比较 Harbor Benchmark
 
 # LazyGoal Harbor 评测
 
-先从用户请求和已有实验确认题集、代码版本、模型、预算与授权范围。用户说「这 10 题」时，核对上轮的 `experiment.json` 和[十题预设](../../../integrations/harbor/configs/terminal-bench-4.1.0.yaml)，特别留意上轮的命令行覆盖值。命令在 `integrations/harbor/` 执行，构建归档时按 [Harbor 说明](../../../integrations/harbor/README.md)切换目录。
+先从用户请求和已有实验确认题集、代码版本、模型、预算与授权范围。用户说「这 10 题」时，核对上轮的 `experiment.json` 和[十题预设](../../../integrations/harbor/configs/terminal-bench-4.1.0.yaml)，特别留意上轮的命令行覆盖值。命令在 `integrations/harbor/` 执行，构建归档时按 [Harbor 说明](../../../integrations/harbor/README.md)切换目录。用户未另行指定模型时，正式评测默认使用 `deepseek-v4.1-flash`（DeepSeek V4.1 Flash 1217）与 `reasoning_effort: high`；三份预设已按此配置，该默认值不替代用户对 `--live` 的授权。
 
 ## 选择操作
 

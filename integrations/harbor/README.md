@@ -153,7 +153,7 @@ docker build --platform linux/amd64 \
 
 ## 模型与预算
 
-`--config` 读取自定义 YAML，`--dataset` 选择内置预设，两者互斥。命令行的模型和预算参数覆盖 YAML 同名设置。YAML 使用下划线命名，参见[三题配置](configs/terminal-bench-small.yaml)。配置不能开启付费调用。宿主的请求预算耗尽时保留 `REQUEST_BUDGET_EXHAUSTED`，该轮不计分，不混入验证器的有效零分。
+`--config` 读取自定义 YAML，`--dataset` 选择内置预设，两者互斥。命令行的模型和预算参数覆盖 YAML 同名设置。YAML 使用下划线命名，参见[三题配置](configs/terminal-bench-small.yaml)。配置不能开启付费调用。宿主的请求预算耗尽时保留 `REQUEST_BUDGET_EXHAUSTED`，该轮不计分，不混入验证器的有效零分。三份预设默认使用 `deepseek-v4.1-flash` 与 `reasoning_effort: high`（OpenCode Go 的 DeepSeek V4.1 Flash 1217）；SWE-bench 预设未指定连接时仍从 `OPENCODE_GO_API_KEY` 读取凭据。
 
 下例在所有前置对照通过后，对指定题目发起一次真实试验。仅对允许发送给所选模型的任务使用 `--live`。未指定 `--task` 时，`--live` 会对预设中的每道题各授权一次。
 

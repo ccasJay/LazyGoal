@@ -11,7 +11,7 @@ tasks:
   - retro-console-soc
   - cargo-flight-dispatch
 provider: opencode-go-default
-model: hy4-flash
+model: deepseek-v4.1-flash
 reasoning_effort: high
 max_steps: 24
 timeout: 300
