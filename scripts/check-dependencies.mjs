@@ -15,7 +15,7 @@ export { extractModuleSpecifiers };
 /**
  * 依赖与边界检查。
  *
- * 只扫描生产源码：各 package 的 `src/`、各 app 的 `src/` 与各 benchmark 的 `src/`；
+ * 扫描各 package 和 app 的 `src/`、各 benchmark 场景的直接源文件与既有 `src/`；
  * 包内单测与测试夹具不在范围（组件消费型测试按既有规则单独纳入）。检查覆盖：
  *   1. package / app / benchmark 允许的依赖方向与 benchmark 隔离；
  *   2. llm-core 与 config 不得引用供应商 SDK（运行时或类型）；
@@ -498,7 +498,13 @@ async function collectAppSourceFiles(projectRoot) {
     return files.sort();
 }
 
-/** 产品用例独立发现，不列出退役的评测或扫描忽略产物。 */
+const BENCHMARK_SOURCE_EXTENSION = /\.(ts|tsx|mjs|cjs|js)$/;
+
+function isBenchmarkScenario(name) {
+    return name !== "src" && !name.startsWith(".");
+}
+
+/** 发现各场景的直接源文件与既有 src/；共享层和报告目录不属于场景。 */
 async function collectBenchmarkSourceFiles(projectRoot) {
     const base = path.join(projectRoot, "benchmarks");
     let entries;
@@ -510,16 +516,23 @@ async function collectBenchmarkSourceFiles(projectRoot) {
     }
     const files = [];
     for (const entry of entries) {
-        if (entry.isDirectory() && entry.name !== "src" && !entry.name.startsWith(".")) {
-            await walkSourceFiles(path.join(base, entry.name, "src"), files, /\.(ts|tsx|mjs|cjs|js)$/);
+        if (!entry.isDirectory() || !isBenchmarkScenario(entry.name)) continue;
+        const scenarioRoot = path.join(base, entry.name);
+        for (const child of await readdir(scenarioRoot, { withFileTypes: true })) {
+            if (child.isFile() && BENCHMARK_SOURCE_EXTENSION.test(child.name)) {
+                files.push(path.join(scenarioRoot, child.name));
+            }
         }
+        await walkSourceFiles(path.join(scenarioRoot, "src"), files, BENCHMARK_SOURCE_EXTENSION);
     }
     return files.sort();
 }
 
 function benchmarkNameOf(projectRoot, filePath) {
-    const match = /^benchmarks\/([^/]+)\/src(?:\/|$)/.exec(toProjectRelativePath(projectRoot, filePath));
-    return match?.[1] ?? null;
+    const match = /^benchmarks\/([^/]+)\/(?:src(?:\/|$)|[^/]+$)/.exec(
+        toProjectRelativePath(projectRoot, filePath),
+    );
+    return match && isBenchmarkScenario(match[1]) ? match[1] : null;
 }
 
 /** 收集组件边界、入口规则与消费型测试涉及的文件。 */
