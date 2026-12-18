@@ -153,6 +153,23 @@ test("discovers new JavaScript product cases without a registration list", async
     ]);
 });
 
+test("rejects cross benchmark imports between flat and src layouts", async () => {
+    const root = await fixtureProject({
+        "benchmarks/flat/flat.run.mjs": [
+            'export { other } from "../other/other.run";',
+            'export { legacy } from "../legacy/src/worker";',
+        ].join("\n"),
+        "benchmarks/legacy/src/worker.ts": 'export { other as legacy } from "../../other/other.run";\n',
+        "benchmarks/other/other.run.ts": "export const other = true;\n",
+    });
+
+    assert.deepEqual(await analyzeDependencies(root), [
+        "禁止 benchmark 交叉依赖：benchmarks/flat 不得导入 benchmarks/legacy（benchmarks/flat/flat.run.mjs 引用 ../legacy/src/worker）",
+        "禁止 benchmark 交叉依赖：benchmarks/flat 不得导入 benchmarks/other（benchmarks/flat/flat.run.mjs 引用 ../other/other.run）",
+        "禁止 benchmark 交叉依赖：benchmarks/legacy 不得导入 benchmarks/other（benchmarks/legacy/src/worker.ts 引用 ../../other/other.run）",
+    ]);
+});
+
 test("allows apps/goal-board to import web-contracts and rejects backend packages", async () => {
     const root = await fixtureProject({
         "packages/web-contracts/src/index.ts": "export const contracts = true;\n",
@@ -1172,6 +1189,28 @@ test("文件级边界允许未禁止的包引用", async () => {
 
         assert.deepEqual(await analyzeDependencies(root), [], relativePath);
     }
+});
+
+test("allows flat benchmark imports within the scenario and through shared entry points", async () => {
+    const root = await fixtureProject({
+        "benchmarks/flat/flat.run.mjs": [
+            'export { current } from "./flat.grade";',
+            'export { legacy } from "./src/worker";',
+            'export { shared } from "../benchmark.report";',
+            'export { olderShared } from "../src/shared";',
+            'export { call } from "../../packages/model-call/src/index";',
+        ].join("\n"),
+        "benchmarks/flat/flat.grade.ts": "export const current = true;\n",
+        "benchmarks/flat/src/worker.ts": 'export { current as legacy } from "../flat.grade";\n',
+        "benchmarks/benchmark.report.ts": "export const shared = true;\n",
+        "benchmarks/.lg-report/generated.mjs": 'export { current } from "../flat/flat.grade";\n',
+        "benchmarks/flat/.artifacts/generated.mjs": 'export { run } from "../../other/other.run";\n',
+        "benchmarks/other/other.run.ts": "export const run = true;\n",
+        "benchmarks/src/shared.ts": "export const olderShared = true;\n",
+        "packages/model-call/src/index.ts": "export const call = true;\n",
+    });
+
+    assert.deepEqual(await analyzeDependencies(root), []);
 });
 
 test("allows benchmark shared-layer and same-benchmark imports", async () => {
