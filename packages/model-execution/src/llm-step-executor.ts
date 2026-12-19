@@ -509,7 +509,7 @@ export class LLMStepExecutor implements StepExecutor {
             && input.runtimeFeedback.attempt === 2 && selectedEffort && reasoningEfforts) {
             const levels: readonly NonNullable<LLMRequest["reasoningEffort"]>[] = ["none", "low", "medium", "high", "xhigh", "max"];
             const lower = levels.slice(1, levels.indexOf(selectedEffort));
-            reasoningEffort = lower.findLast(level => reasoningEfforts.includes(level)) ?? selectedEffort;
+            reasoningEffort = lower.reverse().find(level => reasoningEfforts.includes(level)) ?? selectedEffort;
         }
         this.assertEpochCapacity?.(goal);
         return callModel({
