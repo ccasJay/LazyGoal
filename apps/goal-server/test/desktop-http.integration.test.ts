@@ -1253,16 +1253,26 @@ test("desktop Supervisor commands stay inside each project and remain idempotent
 });
 
 
-test("desktop SuperGoal delegates to one isolated Worker and consumes its persisted result", {
+test("desktop SuperGoal delegates to an isolated Worker and receives its file and Git status observations", {
     timeout: 75_000,
-}, async () => {
+}, () => verifySuperGoalGitStatus("on-request"));
+
+test("desktop SuperGoal delegates to an isolated Worker and receives unknown status when Git access is denied", {
+    timeout: 75_000,
+}, () => verifySuperGoalGitStatus("never"));
+
+async function verifySuperGoalGitStatus(approvals: "on-request" | "never"): Promise<void> {
     const environment = await createHotReloadEnvironment({ withProfile: false });
     const marker = "fixture-release-7419";
     const path = join(environment.project, "notes.txt");
     const modelId = "gpt-4o-mini";
     let delegates = 0;
     let reads = 0;
+    let statusQueries = 0;
+    let sawChildGitGuidance = false;
+    let sawGitDenial = false;
     let summaries = 0;
+    let requestCount = 0;
     const observations: unknown[] = [];
     const model = createServer(async (request, response) => {
         if (request.method === "GET") {
@@ -1272,35 +1282,43 @@ test("desktop SuperGoal delegates to one isolated Worker and consumes its persis
         }
         let body = "";
         for await (const part of request) body += part;
+        const requestId = ++requestCount;
         const input = JSON.parse(body);
         const text = JSON.stringify(input.input);
         const names = (input.tools ?? []).map((item: { name?: string }) => item.name);
         const child = text.includes("Worker only: read notes.txt");
+        if (child && text.includes("To check your worktree's Git status, use git_status instead of bash.")) {
+            sawChildGitGuidance = true;
+        }
         let tool: string | undefined;
         let args: Record<string, unknown> = {};
         let answer = "Review the release marker";
         if (text.includes("supergoalResult")) {
             summaries++;
             observations.push(input.input);
-            answer = text.includes(marker) ? marker : "Worker result missing";
-        } else if (child && text.includes(marker)) {
-            answer = marker;
-        } else if (child && names.includes("read_file")) {
+            answer = text.includes(marker) ? "Worker result received" : "Worker result missing";
+        } else if (child && statusQueries > 0) {
+            sawGitDenial = text.includes("TOOL_NOT_AUTHORIZED");
+            answer = marker + (text.includes("Clean working directory") ? ": Worktree verified clean" : ": Worktree status unknown");
+        } else if (child && text.includes(marker) && names.includes("git_status")) {
+            statusQueries++;
+            tool = "git_status";
+        } else if (child && !text.includes(marker) && names.includes("read_file")) {
             reads++;
             tool = "read_file";
             args = { path: "notes.txt" };
         } else if (!child && names.includes("delegate_goal")) {
             delegates++;
             tool = "delegate_goal";
-            args = { task: "Worker only: read notes.txt and return the release marker." };
+            args = { task: "Worker only: read notes.txt and verify whether the current Git worktree is clean." };
         } else if (names.includes("system_find_tools")) {
             tool = "system_find_tools";
-            args = { query: child ? "read_file" : "delegate_goal" };
+            args = { query: !child ? "delegate_goal" : text.includes(marker) ? "git_status" : "read_file" };
         }
         const message = tool === undefined
-            ? { type: "message", id: "msg-" + (delegates + reads + summaries), role: "assistant", status: "completed",
+            ? { type: "message", id: "msg-" + requestId, role: "assistant", status: "completed",
                 content: [{ type: "output_text", text: answer }] }
-            : { type: "function_call", id: "fc-" + tool, call_id: "call-" + tool, name: tool,
+            : { type: "function_call", id: "fc-" + requestId, call_id: "call-" + requestId, name: tool,
                 arguments: JSON.stringify(args), status: "completed" };
         response.writeHead(200, { "Content-Type": "text/event-stream" });
         response.end("data: " + JSON.stringify({
@@ -1327,6 +1345,11 @@ test("desktop SuperGoal delegates to one isolated Worker and consumes its persis
         assert.equal(opened.status, 200, JSON.stringify(opened.body));
         const projectId = readString(opened.body, "projectId");
         const project = "/api/projects/" + projectId;
+        const permission = await request(project + "/api/project/permission-profile", { method: "POST", body: {
+            profile: { sandbox: "workspace-write", approvals, reviewer: "auto_review", writableRoots: [] },
+            expectedRevision: 0,
+        } });
+        assert.equal(permission.status, 200, JSON.stringify(permission.body));
         const parentGoalId = "supergoal-parent";
         const submitted = await request(project + "/api/control", { method: "POST", body: {
             kind: "create_session", intentId: "supergoal-start", inputId: "supergoal-start", goalId: parentGoalId,
@@ -1342,8 +1365,17 @@ test("desktop SuperGoal delegates to one isolated Worker and consumes its persis
         assert.ok(state.supergoal?.childGoalId);
         assert.equal(delegates, 1);
         assert.equal(reads, 1);
+        assert.equal(statusQueries, 1);
+        assert.equal(sawChildGitGuidance, true);
         assert.equal(summaries, 1);
         assert.match(JSON.stringify(observations[0]), new RegExp(marker));
+        assert.equal(sawGitDenial, approvals === "never");
+        if (approvals === "never") {
+            assert.match(JSON.stringify(observations[0]), /Worktree status unknown/);
+            assert.doesNotMatch(JSON.stringify(observations[0]), /Worktree verified clean/);
+        } else {
+            assert.match(JSON.stringify(observations[0]), /Worktree verified clean/);
+        }
         assert.equal(await readFile(path, "utf8"), marker + "\n");
         const child = await request(project + "/goals/" + state.supergoal.childGoalId + "?view=state");
         assert.equal((child.body.goal as { runStatus: string }).runStatus, "completed");
@@ -1355,7 +1387,7 @@ test("desktop SuperGoal delegates to one isolated Worker and consumes its persis
         }
         await environment.cleanup();
     }
-});
+}
 
 const BLOCKED_INTENT = "Pause until the operator supplies the next instruction.";
 const BLOCKED_RESUME_CONTENT = "Apply the operator instruction and finish.";

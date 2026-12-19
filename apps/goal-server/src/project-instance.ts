@@ -2094,7 +2094,17 @@ async function createGoalThroughWorker(input: {
     return {
         goal: input.parentGoalId === undefined ? goal : {
             ...goal,
-            definition: { ...goal.definition, parentGoalId: input.parentGoalId },
+            definition: {
+                ...goal.definition,
+                parentGoalId: input.parentGoalId,
+                profile: {
+                    ...goal.definition.profile,
+                    instructions: [
+                        ...goal.definition.profile.instructions,
+                        "To check your worktree's Git status, use git_status instead of bash. If the tool is not exposed, look it up with system_find_tools. If the query is unavailable, denied, or fails, report Git status as unknown, not clean.",
+                    ],
+                },
+            },
         },
         authorization: {
             workspace,
