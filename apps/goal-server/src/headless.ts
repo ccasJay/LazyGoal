@@ -244,10 +244,16 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
                 const recentAverageRequestMs = observed.readAverageRequestMs();
                 const estimatedRemainingRequests = recentAverageRequestMs === undefined ? undefined
                     : Math.min(Math.floor(remainingTimeMs / recentAverageRequestMs), remainingModelRequests ?? Infinity);
-                const prioritizeVerification = options.maxSteps - stepCount <= 2
+                const remainingSteps = Math.max(0, options.maxSteps - stepCount);
+                const prioritizeVerification = remainingSteps <= 2
                     || (estimatedRemainingRequests ?? remainingModelRequests ?? Infinity) <= 2;
                 return {
                     remainingTimeMs,
+                    remainingSteps,
+                    timeUsedRatio: (options.timeoutMs - remainingTimeMs) / options.timeoutMs,
+                    ...(options.maxRequests === undefined || remainingModelRequests === undefined ? {} : {
+                        requestsUsedRatio: (options.maxRequests - remainingModelRequests) / options.maxRequests,
+                    }),
                     prioritizeVerification,
                     ...(fileEditObserved ? { fileEditObserved: true as const } : {}),
                     ...(recentAverageRequestMs === undefined ? {} : { recentAverageRequestMs }),

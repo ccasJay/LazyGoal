@@ -83,7 +83,7 @@ export interface StepPromptStageContext {
     readonly toolDiscoveryResult?: ToolDiscoveryResult;
     /** 宿主根据本轮余量、近期调用和已提交动作提供的 Decide 提示，不修改 Goal。 */
     readonly executionBudget?: Pick<ModelWorkingContext["execution"], "remainingTimeMs" | "remainingModelRequests"
-        | "recentAverageRequestMs" | "estimatedRemainingRequests" | "fileEditObserved" | "prioritizeVerification">;
+        | "remainingSteps" | "timeUsedRatio" | "requestsUsedRatio" | "recentAverageRequestMs" | "estimatedRemainingRequests" | "fileEditObserved" | "prioritizeVerification">;
 }
 
 /**

@@ -701,6 +701,12 @@ export interface ModelWorkingContext {
         readonly remainingTimeMs?: number;
         /** 本轮调用前的 Headless 适配器余量，包含本轮在内；未设上限时省略。 */
         readonly remainingModelRequests?: number;
+        /** 本次决策前剩余的 Step，批量操作按各自结算的 Step 计数。 */
+        readonly remainingSteps?: number;
+        /** 单调时钟已用时长占本次截止时间预算的比例。 */
+        readonly timeUsedRatio?: number;
+        /** 已开始的适配器调用占额度的比例，未配置请求上限时省略。 */
+        readonly requestsUsedRatio?: number;
         /** 最近至多三次适配器调用的平均毫秒数，含截断；尚无样本时省略。 */
         readonly recentAverageRequestMs?: number;
         /** 按平均耗时及请求余量估算的可用次数，含本次，不扣除工具时间。 */

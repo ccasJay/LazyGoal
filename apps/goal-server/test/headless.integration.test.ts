@@ -442,6 +442,27 @@ test("headless uses a minimal decision after two truncations without replaying p
     ]);
 });
 
+function workingContext(request: string) {
+    const control = JSON.parse(request).messages.find((message: { content?: string }) =>
+        message.content?.startsWith('{\n  "phase": "executing"'));
+    return JSON.parse(control.content);
+}
+
+test("headless accounts for five batched reads independently from request and time budgets", async () => {
+    const reads: ToolReply[] = Array.from({ length: 5 }, () => ["list_directory", { path: "." }]);
+    const run = await fixture([begin, ["system_find_tools", { query: "list_directory" }], { calls: reads }, "answer"],
+        { budget: "96", maxRequests: "24" });
+    assert.equal(run.code, 0);
+    const before = workingContext(run.requests[2]!).execution;
+    const after = workingContext(run.requests[3]!).execution;
+    assert.equal(before.remainingSteps, 94);
+    assert.equal(after.remainingSteps, 89);
+    assert.equal(after.remainingModelRequests, 21);
+    assert.equal(after.requestsUsedRatio, 3 / 24);
+    assert.ok(after.timeUsedRatio >= 0 && after.timeUsedRatio <= 1);
+    assert.equal(workingContext(run.requests[0]!).execution.requestsUsedRatio, 0);
+});
+
 test("headless distinguishes an observed edit from a verified deliverable", async () => {
     const run = await fixture([begin, ["system_find_tools", { query: "write_file" }],
         ["write_file", { path: "marker", content: "first" }], "answer"]);

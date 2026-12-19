@@ -10,7 +10,7 @@
 
 `createStageMessages` 生成带 `source` 标记的临时阶段消息：Think 历史、Think 目标、工具发现结果与 Runtime 反馈；反馈始终移动到请求末尾，且不进入真实 Conversation。
 
-Decide 在 Working Context 末尾重申当前 Run 最近一条已应用的 Steer，提醒模型完成补充要求，或在目标和验收条件变化时修订阶段。历史消息和原生交换保留原位。重申参与同一次请求的预算，不写入 Conversation，也不额外增加模型调用。Decide 将宿主提供的时间和请求余量、近期耗时与可用次数估计、文件修改和验证提示写入本轮 Working Context 的 execution；Think 不发送这些字段。
+Decide 在 Working Context 末尾重申当前 Run 最近一条已应用的 Steer，提醒模型完成补充要求，或在目标和验收条件变化时修订阶段。历史消息和原生交换保留原位。重申参与同一次请求的预算，不写入 Conversation，也不额外增加模型调用。Decide 将宿主提供的 Step、时间和请求余量、消耗比例、近期耗时与可用次数估计、文件修改和验证提示写入本轮 Working Context 的 execution；Think 不发送这些字段。
 
 [过程正文去重](../src/process-message-dedup.ts) 在分层组装之后、预算裁剪之前生效：只有本次请求实际包含的同身份已结算原生交换（含同 Epoch 前序 Run 的 `priorRunExchanges` 与当前 Run `hot` 中的原生交换）可以覆盖同源过程正文，覆盖以模型调用身份关联而不是比较正文字符串，因此同文的用户消息、其他调用与独立答案都不受影响。交换未结算、被预算淘汰、协议身份切换或不存在时，过程正文按原顺序继续参与预算与裁剪。渲染请求时先按归档顺序拼接 `priorRunExchanges`、再接当前 Run 排序后的原生交换并按全局消息位置交错插入会话，同时从尾部 `WorkingContext` JSON 中剥离 `priorRunExchanges`，并且只在存在前序 Run 工具交换时附带历史工具不构成完成证据的提示。
 
