@@ -109,7 +109,7 @@ async function fixture(replies: Reply[], options: {
         };
         const id = "msg-" + n;
         const usage = { prompt_tokens: 300, completion_tokens: 15, prompt_tokens_details: { cached_tokens: 150 } };
-        emit({ id, model, choices: [{ index: 0, delta: { role: "assistant", ...delta },
+        emit({ id, model, choices: [{ index: 0, delta: { role: "assistant", reasoning_content: "opaque-" + n, ...delta },
             finish_reason: reply === "answer" ? "stop" : tail === "length" ? "length" : "tool_calls" }] });
         if (tail === "duplicate" || tail === "extra_arguments") {
             emit({ id, model, choices: [{ index: 0, finish_reason: "tool_calls", delta: tail === "duplicate"
@@ -422,6 +422,20 @@ test("headless retries a truncated decision once, keeps committed actions and di
         assert.doesNotMatch(run.stdout + run.stderr + run.trace + Object.values(run.diagnostics).join(""),
             /truncated-plan-canary|must-not-run/);
     });
+
+test("rejected batches never replay their text or reasoning as accepted history", async () => {
+    const rejected: Reply = { calls: [discover, discover], partialText: "rejected-candidate" };
+    const run = await fixture([discover, rejected, rejected, "answer"]);
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    for (const raw of run.requests.slice(2)) {
+        const messages = JSON.parse(raw).messages;
+        const assistants = messages.filter((message: { role: string }) => message.role === "assistant");
+        assert.equal(assistants.length, 1);
+        assert.equal(assistants[0].reasoning_content, "opaque-1");
+        assert.equal(assistants[0].tool_calls[0].id, "probe-1-0");
+        assert.doesNotMatch(raw, /rejected-candidate|opaque-[23]/);
+    }
+});
 
 test("headless applies the selected effort and scopes a downgrade to the last repair", async () => {
     const run = await fixture([findRead, truncatedRead, truncatedRead, readA, "answer"],

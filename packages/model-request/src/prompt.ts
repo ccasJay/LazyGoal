@@ -386,7 +386,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     ];
     const latestSteer = stage === "decide" ? readLatestAppliedSteer(goal) : undefined;
     const isNativePath = stage === "decide" && nativeConversationIdentity !== undefined;
-    const baseView = new ModelInferenceProjector().project(
+    const projection = new ModelInferenceProjector().project(
         goal,
         visibleTools,
         workingMemory,
@@ -397,6 +397,17 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         goal.state.run.purpose === "spec" ? buildSpecWritingSection() : undefined,
         tools.length - visibleTools.length,
     );
+
+    // Chat 原生过程正文只能随已结算交换回放。公开记录仍保留原索引，供界面与恢复使用。
+    const baseView = isNativePath && nativeConversationIdentity.protocol === "openai-chat"
+        ? {
+            ...projection,
+            conversation: projection.conversation.filter(message => {
+                const source = goal.state.messages[message.sourceMessageIndex];
+                return !(source?.role === "assistant" && source.purpose === "process" && source.source.kind === "model_text");
+            }),
+        }
+        : projection;
 
     const executionBudget = stage === "decide" ? stageContext?.executionBudget : undefined;
     const progress = stage === "decide" ? stageContext?.progress : undefined;
