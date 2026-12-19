@@ -53,6 +53,7 @@ test("Decide 与 Think 固定指令测量真实 tokens 并检查最低覆盖，�
 
         if (stage === "decide") {
             assert.match(fixedText, /request_think/);
+            assert.match(fixedText, /If ask_user is available/);
             assert.match(fixedText, /batch independent actions/);
             assert.doesNotMatch(fixedText, /three consecutive observations|a quarter of the usable steps/);
             assert.match(fixedText, /committed Tool\/Observation evidence/);
