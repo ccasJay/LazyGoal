@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 提炼中止 | 提炼调用响应当前推进的中止信号；中止不写摘要、不推进 Epoch，也不按提炼失败处理。 | [Runtime](../README.md) | [提炼端口](../src/context-compaction.ts) |
 | Run 文本附件 | 创建 Goal 或直接续聊时，附件快照跟随本次用户消息，不并入 Goal 意图。 | [Goal Runtime](../README.md) | [源码](../src/goal-message.ts) |
 | Run 推理档位 | 当前 Run 的档位随快照恢复，新 Run 使用本次续接输入的档位。 | [Goal Runtime](../README.md) | [源码](../src/goal-coordinator.ts) |
 | Goal | 可恢复的会话聚合。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |

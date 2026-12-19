@@ -187,6 +187,46 @@ function createExecutor(adapter: LLMAdapter): LLMStepExecutor {
     });
 }
 
+test("Decide 每次组装都从宿主时钟取样，不将剩余时间带入 Think 或 Goal 状态", async () => {
+    const goal = createTestGoal("run-time-budget");
+    const original = JSON.stringify(goal);
+    const input = { goal, authorizedTools: [], workingMemory: currentWorkingMemory, thinkHistory: [] };
+    const adapter = new SequenceAdapter(["first", "thought", "corrected"]);
+    let now = 1_000;
+    let reads = 0;
+    const executor = new LLMStepExecutor({
+        adapter,
+        renderer,
+        contextCompactor,
+        trajectoryContextAssembler: createCurrentContextAssembler(),
+        readExecutionBudget: () => ({ remainingTimeMs: 4_000 - now, remainingModelRequests: 5 - ++reads }),
+    });
+
+    await executor.decide(input);
+    now = 1_550;
+    await executor.think({ ...input, thinkGoal: "Check the remaining task" });
+    now = 2_200;
+    await executor.decide({
+        ...input,
+        runtimeFeedback: {
+            goalId: goal.id, runId: goal.state.run.id, executionUnitId: "unit-1", stepOrdinal: 1,
+            stage: "decide", origin: "response_parse", code: "MODEL_OUTPUT_TRUNCATED",
+            attempt: 1, issues: [],
+        },
+    });
+
+    const contextTimes = adapter.requests.map(request => {
+        const control = request.messages.map(readModelMessageText)
+            .find(text => text.startsWith('{\n  "phase": "executing"'));
+        assert.ok(control);
+        const execution = JSON.parse(control).execution;
+        return [execution.remainingTimeMs, execution.remainingModelRequests];
+    });
+    assert.deepEqual(contextTimes, [[3_000, 4], [undefined, undefined], [1_800, 3]]);
+    assert.equal(reads, 2);
+    assert.equal(JSON.stringify(goal), original);
+});
+
 test("Epoch 容量不可确定时不调用 Adapter 并给出配置提示", async () => {
     let generateCalls = 0;
     const adapter: LLMAdapter = {

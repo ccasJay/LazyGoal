@@ -25,7 +25,7 @@ const MAX_ADAPTER_FAILURES = 24;
  *
  * @param adapter - 本进程正常执行使用的适配器。
  * @param budget - 流式与非流式调用共用的上限和本次运行的中止控制器。
- * @returns 受请求额度约束的适配器和限量统计读取口。
+ * @returns 受请求额度约束的适配器、限量统计、剩余额度和重发前置检查。
  */
 export function observeHeadlessAdapter(adapter: LLMAdapter, budget?: { limit: number; controller: AbortController }) {
     let attempts = 0;
@@ -33,11 +33,15 @@ export function observeHeadlessAdapter(adapter: LLMAdapter, budget?: { limit: nu
     let omittedFailures = 0;
     const failures: Array<{ attempt: number; code: string; usage?: NormalizedUsage }> = [];
 
-    function beginAttempt(): number {
-        if (budget && attempts >= budget.limit) {
+    function requireRemainingRequests(minimum: 1 | 2): void {
+        if (budget && budget.limit - attempts < minimum) {
             budget.controller.abort("request_limit");
             throw new DOMException("Model request budget exhausted", "AbortError");
         }
+    }
+
+    function beginAttempt(): number {
+        requireRemainingRequests(1);
         return ++attempts;
     }
 
@@ -88,7 +92,12 @@ export function observeHeadlessAdapter(adapter: LLMAdapter, budget?: { limit: nu
             },
         }),
     };
-    return { adapter: observed, snapshot: () => ({ attempts, completed, omittedFailures, failures: [...failures] }) };
+    return {
+        adapter: observed,
+        readRemainingRequests: () => budget === undefined ? undefined : budget.limit - attempts,
+        requireRemainingRequests,
+        snapshot: () => ({ attempts, completed, omittedFailures, failures: [...failures] }),
+    };
 }
 
 /** 单次 Headless 执行导出的逐调用用量文件名。 */

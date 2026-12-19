@@ -13,7 +13,7 @@ import {
     type Goal,
     type RunState,
 } from "../src/index";
-import { ContextWindowRejectedError, ModelRequestFailure } from "../../execution-control/src/index";
+import { ContextWindowRejectedError, ExecutionAbortedError, ModelRequestFailure } from "../../execution-control/src/index";
 import { JsonFileGoalStore, JsonFileTrajectoryStore } from "../../storage/src/index";
 import {
     currentProtocols,
@@ -122,6 +122,7 @@ test("供应商超窗拒绝后整理一次并只重试同一请求一次", async
     });
 
     assert.equal(outcome.compactionCalls.length, 1, "超窗只应整理一次");
+    assert.equal(outcome.compactionCalls[0]!.trigger, "context_window");
     assert.equal(outcome.decideCalls, 2, "拒绝后只应重试一次");
     assert.equal(outcome.occupancyReads, 1, "超窗恢复不得额外读取阈值占用");
     assert.match(outcome.compactionCalls[0]!.evictedTranscript, /first request/);
@@ -136,6 +137,59 @@ test("供应商超窗拒绝后整理一次并只重试同一请求一次", async
         "重试不得新建修复尝试身份");
     assert.equal(outcome.events.filter((event) => event === "tool_attempt_started").length, 0);
     assert.equal(outcome.events.includes("model_request_retry_recorded"), false);
+});
+
+test("超窗后的提炼被中止时不提交摘要、不重发 Decide", { timeout: 5_000 }, async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lazygoal-context-window-abort-"));
+    const controller = new AbortController();
+    let running: ReturnType<Runner["run"]> | undefined;
+    try {
+        const ref = { goalId: GOAL_ID, runId: RUN_ID };
+        const store = new JsonFileGoalStore(join(directory, "goals"));
+        const trajectoryStore = new JsonFileTrajectoryStore(join(directory, "goals"));
+        await store.save(goalWithHistory());
+        let resolveEntered!: (signal: AbortSignal | undefined) => void;
+        const entered = new Promise<AbortSignal | undefined>((resolve) => {
+            resolveEntered = resolve;
+        });
+        const diagnosticKinds: string[] = [];
+        let decideCalls = 0;
+        const runner = new Runner({
+            store,
+            trajectoryStore,
+            traceSink: { append: async (record) => { diagnosticKinds.push(record.kind); } },
+            executor: createStepExecutor(async (): Promise<AgentDecision> => {
+                decideCalls += 1;
+                throw new ContextWindowRejectedError({ status: 400, providerCode: "context_length_exceeded" });
+            }),
+            contextCompaction: {
+                readOccupancy: async () => null,
+                compact: async (_input, control) => {
+                    const signal = control?.signal;
+                    resolveEntered(signal);
+                    if (signal === undefined) return "Unexpected compaction without a signal.";
+                    return new Promise((_, reject) => {
+                        signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+                    });
+                },
+            },
+        });
+        running = runner.run(ref, {}, { signal: controller.signal });
+        const signal = await entered;
+        const aborted = assert.rejects(running, ExecutionAbortedError);
+        controller.abort("timeout");
+        await aborted;
+        assert.ok(signal?.aborted);
+        assert.equal(signal.reason, "timeout");
+        assert.equal(decideCalls, 1);
+        assert.equal((await store.restore(GOAL_ID))?.state.run.contextEpoch.number, 0);
+        assert.ok(!(await trajectoryStore.read(ref)).some(event => event.eventType === "context_epoch_advanced"));
+        assert.ok(!diagnosticKinds.includes("context_compaction_failed"));
+    } finally {
+        controller.abort();
+        await running?.catch(() => undefined);
+        await rm(directory, { recursive: true, force: true });
+    }
 });
 
 test("提炼无法完成时结束 Run 并报告整理失败", async () => {
