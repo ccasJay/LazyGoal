@@ -504,7 +504,8 @@ export class LLMStepExecutor implements StepExecutor {
         const { reasoningEfforts, reasoningEffort: selectedEffort } = selection;
         let reasoningEffort = selectedEffort;
         if (stage === "decide" && input.runtimeFeedback?.code === MODEL_OUTPUT_TRUNCATED
-            && input.runtimeFeedback.attempt === 2 && selectedEffort && reasoningEfforts) {
+            && input.runtimeFeedback.issues.some(issue => issue.code === "output_limit_reasoning_only")
+            && selectedEffort && reasoningEfforts) {
             const levels: readonly NonNullable<LLMRequest["reasoningEffort"]>[] = ["none", "low", "medium", "high", "xhigh", "max"];
             const lower = levels.slice(1, levels.indexOf(selectedEffort));
             reasoningEffort = lower.reverse().find(level => reasoningEfforts.includes(level)) ?? selectedEffort;
@@ -530,6 +531,7 @@ export class LLMStepExecutor implements StepExecutor {
                 },
             }, {
                 diagnosticReplacements,
+                ...(input.runtimeFeedback === undefined ? {} : { repairAttempt: input.runtimeFeedback.attempt }),
                 context: {
                     goalId: goal.id,
                     runId: goal.state.run.id,

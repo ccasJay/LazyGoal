@@ -186,6 +186,7 @@ export async function* streamChatCompletions(
 function requestHeaders(connection: ChatCompletionsConnection, request: LLMRequest): Record<string, string> {
     return {
         ...connection.headers,
+        ...(request.clientRequestId === undefined ? {} : { "X-Client-Request-Id": request.clientRequestId }),
         ...(connection.sessionHeader === undefined || request.sessionId === undefined
             ? {}
             : { [connection.sessionHeader]: request.sessionId }),

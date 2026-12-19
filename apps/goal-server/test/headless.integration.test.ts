@@ -33,12 +33,14 @@ async function fixture(replies: Reply[], options: {
     const output = join(root, "out");
     const marker = join(work, "marker");
     const requests: string[] = [];
+    const requestIds: unknown[] = [];
     let streamClosed = false;
     let timer: NodeJS.Timeout | undefined;
     const server = createServer(async (req, res) => {
         const chunks: Buffer[] = [];
         for await (const chunk of req) chunks.push(chunk);
         requests.push(Buffer.concat(chunks).toString());
+        requestIds.push(req.headers["x-client-request-id"]);
         const n = requests.length;
         const reply = replies[n - 1];
         if (reply === "rate_limited_backoff") {
@@ -178,7 +180,7 @@ async function fixture(replies: Reply[], options: {
         const files = await readdir(work);
         const dirs = await readdir(root);
         assert.ok(!dirs.some(dir => dir.startsWith(".lazygoal-trial-")));
-        return { code, result, trace, requests, files, dirs, streamClosed, diagnostics, stdout, stderr,
+        return { code, result, trace, requests, requestIds, files, dirs, streamClosed, diagnostics, stdout, stderr,
             marker: await readFile(marker, "utf8").catch(() => undefined) };
     } finally {
         clearTimeout(timer);
@@ -454,11 +456,18 @@ test("rejected batches never replay their text or reasoning as accepted history"
     }
 });
 
-test("headless applies the selected effort and scopes a downgrade to the last repair", async () => {
+test("headless retains effort for partial arguments and lowers only for interrupted reasoning", async () => {
     const run = await fixture([findRead, truncatedRead, truncatedRead, readA, "answer"],
         { effort: "max", readFixtures: true });
     assert.equal(run.result.reasoningEffort, "max");
-    assert.deepEqual(run.requests.map(line => JSON.parse(line).reasoning_effort), ["max", "max", "max", "high", "max"]);
+    assert.deepEqual(run.requests.map(line => JSON.parse(line).reasoning_effort), ["max", "max", "max", "max", "max"]);
+    assert.match(run.requests[2]!, /local edit/);
+    const reasoning = await fixture([{ calls: [], tail: "length" }, { calls: [], tail: "length" }, readA, "answer"],
+        { effort: "max", readFixtures: true });
+    assert.deepEqual(reasoning.requests.map(line => JSON.parse(line).reasoning_effort), ["max", "high", "high", "max"]);
+    assert.ok(!reasoning.requests[1]!.includes("opaque-1"));
+    const calls = diagnosticLines(reasoning.diagnostics["model-calls.jsonl"]);
+    assert.deepEqual(reasoning.requestIds, calls.map((call, i) => `${call.callId}.${[0, 1, 2, 0][i]}`));
     const invalid = await fixture([], { effort: "low" });
     assert.equal(invalid.code, 2);
     assert.equal(invalid.requests.length, 0);

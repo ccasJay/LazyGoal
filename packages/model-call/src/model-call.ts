@@ -222,6 +222,8 @@ export interface ModelCallDependencies {
  * ```
  */
 export interface ModelCallInput {
+    /** 本次纠错依据的反馈序号，普通调用缺省。仅用于关联宿主诊断。 */
+    readonly repairAttempt?: number;
     /** 按请求计划标记的消息位置对附件与 Skill 脱敏；不影响真正的模型请求。 */
     readonly diagnosticReplacements?: readonly { readonly index: number; readonly recorded: string }[];
     /** 可选的请求组装压缩与截断事实；省略时观察记录写入 null。 */
@@ -280,6 +282,7 @@ export async function callModel(
     };
     const providerRequest = {
         ...input.request,
+        ...(dependencies.contextObserver === undefined ? {} : { clientRequestId: `${callId}.${input.repairAttempt ?? 0}` }),
         sessionId: context.goalId,
         promptCacheAffinity: context.goalId,
         ...(input.maxOutputTokens === undefined ? {} : { maxOutputTokens: input.maxOutputTokens }),
@@ -400,7 +403,7 @@ export async function callModel(
         if (control?.signal?.aborted) throw new ExecutionAbortedError();
         const truncation = readModelOutputTruncation(error);
         if (truncation !== undefined) {
-            throw new ModelOutputTruncatedError(truncation.usage, callId, { cause: error });
+            throw new ModelOutputTruncatedError(truncation.usage, callId, { cause: error, outputKind: truncation.outputKind });
         }
         throw error;
     }

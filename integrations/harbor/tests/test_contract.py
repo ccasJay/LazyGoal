@@ -207,6 +207,23 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
                 (self.path / "settings.json").write_text(json.dumps({"providers": {"opencode-go": {"local": connection}}}))
                 self.assertEqual(resolve_upstream(spec).efforts, expected)
 
+    def test_explicit_and_environment_connections_obey_the_same_effort_limit(self):
+        spec, _ = parse_args(["--dataset", TB, "--model", MODEL, "--reasoning-effort", "max"])
+        spec = spec.model_copy(update={"provider": None})
+        with patch.dict(os.environ, {"OPENCODE_GO_API_KEY": "hidden-fixture"}):
+            self.assertEqual(resolve_upstream(spec).efforts, ("high", "max"))
+        with patch.dict(os.environ, {"OPENCODE_GO_API_KEY": "hidden-fixture"}), self.assertRaises(Blocked):
+            resolve_upstream(spec.model_copy(update={"reasoning_effort": "low"}))
+
+    def test_summary_reports_only_declared_verification_states_and_effort(self):
+        verification = {"lastCheck": "stale", "requestedTests": "unverified"}
+        summary = facts(reasoningEffort="max", verification=verification)
+        self.assertEqual(read_summary(json.dumps(summary), OFFLINE, 4, 300000, expected_effort="max"), summary)
+        with self.assertRaises(Blocked):
+            read_summary(json.dumps(summary), OFFLINE, 4, 300000, expected_effort="high")
+        with self.assertRaises(Blocked):
+            read_summary(json.dumps(facts(verification={**verification, "extra": "private"})), OFFLINE, 4, 300000)
+
     def test_summary_requires_the_exact_definition_from_the_archive(self):
         agent = {"id": "default", "promptSha256": "b" * 64, "toolIds": [
             "list_directory", "find_files", "search_code", "read_file", "write_file", "edit_file",

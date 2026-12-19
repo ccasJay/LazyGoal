@@ -25,7 +25,8 @@ const server = createServer(async (req, res) => {
         }
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         current.requestIndex = ++requestIndex;
-        process.stdout.write(JSON.stringify({ requestIndex, body }) + "\n");
+        const clientId = req.headers["x-client-request-id"] ?? null;
+        process.stdout.write(JSON.stringify({ requestIndex, body, clientId }) + "\n");
     } catch {
         if (!res.destroyed) res.writeHead(400).end();
         active = undefined;

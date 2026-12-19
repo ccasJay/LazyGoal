@@ -84,9 +84,11 @@ export function toChatCompletionsResponse(body: unknown, options: ChatCompletion
     const reasoningContent = readOptionalString(message?.reasoning_content);
     const thought = readOptionalString(message?.thought);
     const finishReason = readOptionalString(choice?.finish_reason) ?? null;
+    let hasArguments = false;
     const toolCalls = (readArray(message?.tool_calls) ?? []).map(raw => {
         const call = requireRecord(raw, "tool call");
         const func = asRecord(call.function);
+        hasArguments ||= Boolean(readOptionalString(func?.arguments));
         const id = readOptionalString(call.id) ?? "";
         return {
             callId: id.length > 0
@@ -100,7 +102,9 @@ export function toChatCompletionsResponse(body: unknown, options: ChatCompletion
         throw new ChatCompletionsIncompleteError("Chat Completions tool call ended without a provider call ID", "missing_tool_call_id");
     }
     const usage = extractUsage(root.usage);
-    assertAcceptedFinishReason(finishReason, options.request.acceptedFinishReasons, toolCalls.length, usage);
+    const reasoningOnly = Boolean(reasoningContent || thought) && !message?.content && toolCalls.length === 0;
+    assertAcceptedFinishReason(finishReason, options.request.acceptedFinishReasons, toolCalls.length, usage,
+        hasArguments ? "tool_arguments" : reasoningOnly ? "reasoning_only" : undefined);
     const blocks: LLMContentBlock[] = [];
     const content = new Map<ContentPart["kind"], string>();
     for (const part of readContent(message?.content, "message content", options.thinkingChunks)) {
@@ -294,7 +298,11 @@ export class ChatCompletionsStreamAssembler {
         if (this.finishReason === null) {
             throw new ChatCompletionsIncompleteError("Chat Completions stream ended without a valid finish reason", "missing_finish_reason");
         }
-        assertAcceptedFinishReason(this.finishReason, this.options.request.acceptedFinishReasons, this.toolBlocks.size, this.usage);
+        const hasArguments = [...this.toolBlocks.values()].some(block => block.argumentsJson.length > 0);
+        const reasoningOnly = Boolean(this.reasoningContent?.text || this.thought?.text)
+            && !this.text?.text && this.toolBlocks.size === 0;
+        assertAcceptedFinishReason(this.finishReason, this.options.request.acceptedFinishReasons, this.toolBlocks.size,
+            this.usage, hasArguments ? "tool_arguments" : reasoningOnly ? "reasoning_only" : undefined);
         if (this.options.request.acceptedFinishReasons !== undefined
             && [...this.toolBlocks.values()].some(block => block.callId.length === 0)) {
             throw new ChatCompletionsIncompleteError("Chat Completions tool call ended without a provider call ID", "missing_tool_call_id");
@@ -390,11 +398,12 @@ function assertAcceptedFinishReason(
     finishReason: string | null,
     acceptedFinishReasons: LLMRequest["acceptedFinishReasons"],
     toolCallCount: number,
-    usage?: NormalizedUsage,
+    usage: NormalizedUsage | undefined,
+    outputKind: ModelOutputTruncatedError["outputKind"],
 ): void {
     if (finishReason === "length") {
         throw new ChatCompletionsIncompleteError("Chat Completions response reached its output limit", "length",
-            { cause: new ModelOutputTruncatedError(usage) });
+            { cause: new ModelOutputTruncatedError(usage, undefined, { outputKind }) });
     }
     if (finishReason === "content_filter" || finishReason === "error") {
         throw new ChatCompletionsIncompleteError(

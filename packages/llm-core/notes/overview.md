@@ -8,6 +8,8 @@
 
 ## 职责
 
+- [输出截断](../src/output-truncation.ts) 只携带已核验的用量、可选调用身份及已观察的输出类型。没有类型时不能推断截断发生在哪一段。
+
 - [LLMAdapter](../src/adapter.ts) 定义供应商无关的最小调用边界；生成约束由单次请求表达，由 `LLMRequest` 提供 `structuredOutput`、`toolChoice`、结束原因和可选推理档位。省略档位沿用供应商默认值。显式档位由模型和连接能力校验。
 - [LLMRequest / LLMResponse / LLMStreamEvent](../src/types.ts) 以 `ModelConversationMessage` 表示请求历史，以共享 `ModelContentBlock` 表示响应正文、受限 reasoning 与工具调用；响应仍由有序 `blocks` 作为唯一权威并承载协议续接字段。
 - [content-blocks](../src/content-blocks.ts) 提供无 I/O 的纯读投影：按块顺序派生既有正文（不隐式 trim 或插入换行）、受限 reasoning 与工具调用列表，供阶段解码与原生历史使用；投影不是第二份可变状态，文本格式（`plain`／`json`）只来自请求的结构化输出契约。

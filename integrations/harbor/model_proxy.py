@@ -4,10 +4,12 @@ import asyncio
 import base64
 import json
 import os
+import re
 from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from socket import gaierror
 from ssl import SSLCertVerificationError
+from time import monotonic_ns
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -67,11 +69,24 @@ class Upstream:
     efforts: tuple[str, ...] = ()
 
 
+def authorized_efforts(spec: Experiment, family: str, declared=None) -> tuple[str, ...]:
+    selected = spec.reasoning_effort
+    if not selected:
+        return ()
+    if declared is None and family == "opencode-go" and spec.model == "deepseek-v4.1-flash":
+        declared = ["high", "max"]
+    if declared is None:
+        return (selected,)
+    require(isinstance(declared, list) and selected in declared, "Unsupported reasoning effort")
+    levels = ("low", "medium", "high", "xhigh", "max")
+    return tuple(level for level in levels[:levels.index(selected) + 1] if level in declared)
+
+
 def resolve_upstream(spec: Experiment) -> Upstream:
     if not spec.provider:
         key = os.environ.pop("OPENCODE_GO_API_KEY", None)
         require(key, "Select a settings connection or set OPENCODE_GO_API_KEY")
-        return Upstream(spec.model, key, effort=spec.reasoning_effort)
+        return Upstream(spec.model, key, effort=spec.reasoning_effort, efforts=authorized_efforts(spec, "opencode-go"))
     try:
         providers = json.loads((home() / "settings.json").read_text())["providers"]
         matches = [(family, providers[family][spec.provider]) for family in ("opencode-go", "openai-compatible")
@@ -82,9 +97,7 @@ def resolve_upstream(spec: Experiment) -> Upstream:
         require(isinstance(key, str) and key.strip(), "Missing model credential")
         models = [m for m in connection["models"] if m["id"] == spec.model]
         require(len(models) == 1 and models[0].get("tools", True) is True, "Select a configured tool-capable model")
-        efforts = models[0].get("reasoningEfforts")
-        require(not spec.reasoning_effort or efforts is None or spec.reasoning_effort in efforts,
-                "Unsupported reasoning effort")
+        allowed = authorized_efforts(spec, family, models[0].get("reasoningEfforts"))
         url = GO
         if family == "openai-compatible":
             base = connection["baseUrl"]
@@ -92,12 +105,6 @@ def resolve_upstream(spec: Experiment) -> Upstream:
             require(parts.scheme == "https" and parts.hostname and not parts.username and not parts.password
                     and not parts.query and not parts.fragment, "Expected an HTTPS model base URL")
             url = base.rstrip("/") + "/chat/completions"
-        # 连接未列出档位时，只采用该预设已验证的两个档位。
-        if efforts is None and family == "opencode-go" and spec.model == "deepseek-v4.1-flash":
-            efforts = ["high", "max"]
-        levels = ["low", "medium", "high", "xhigh", "max"]
-        allowed = tuple(level for level in levels[:levels.index(spec.reasoning_effort) + 1]
-                        if level in (efforts or [spec.reasoning_effort])) if spec.reasoning_effort else ()
         return Upstream(spec.model, key.strip(), url, family, spec.reasoning_effort, allowed)
     except (AttributeError, OSError, KeyError, TypeError, ValueError):
         raise LazyGoalEnvironmentError("Invalid model connection in settings.json") from None
@@ -110,8 +117,15 @@ class ModelRouteError(LazyGoalEnvironmentError):
 @dataclass
 class _Attempt:
     requestIndex: int
+    callId: str | None = None
+    repairAttempt: int | None = None
     httpStatus: int | None = None
     requestedEffort: str | None = None
+    stream: bool | None = None
+    firstOutputMs: int | None = None
+    firstTextMs: int | None = None
+    firstArgumentsMs: int | None = None
+    reasoningFieldSeen: bool = False
     reasoningChars: int = 0
     textChars: int = 0
     argumentChars: int = 0
@@ -126,6 +140,27 @@ class _Attempt:
     pipeFrames: int = 0
     delivery: str = "not_written"
     error: str | None = None
+
+    def __post_init__(self):
+        self._started = monotonic_ns()
+
+    def observe_output(self, delta):
+        elapsed = (monotonic_ns() - self._started) // 1_000_000
+        self.reasoningFieldSeen |= "reasoning_content" in delta
+        self.reasoningChars += text_length(delta.get("reasoning_content"))
+        self.textChars += text_length(delta.get("content"))
+        calls = delta.get("tool_calls")
+        if isinstance(calls, list):
+            for call in calls:
+                function = call.get("function") if isinstance(call, dict) else None
+                if isinstance(function, dict):
+                    self.argumentChars += text_length(function.get("arguments"))
+        if self.firstTextMs is None and self.textChars:
+            self.firstTextMs = elapsed
+        if self.firstArgumentsMs is None and self.argumentChars:
+            self.firstArgumentsMs = elapsed
+        if self.firstOutputMs is None and (self.reasoningChars or self.textChars or self.argumentChars):
+            self.firstOutputMs = elapsed
 
     def observe(self, event, model):
         self.upstreamFrames += 1
@@ -144,14 +179,7 @@ class _Attempt:
                     continue
                 delta = choice.get("delta", choice.get("message"))
                 if isinstance(delta, dict):
-                    self.reasoningChars += text_length(delta.get("reasoning_content"))
-                    self.textChars += text_length(delta.get("content"))
-                    calls = delta.get("tool_calls")
-                    if isinstance(calls, list):
-                        for call in calls:
-                            function = call.get("function") if isinstance(call, dict) else None
-                            if isinstance(function, dict):
-                                self.argumentChars += text_length(function.get("arguments"))
+                    self.observe_output(delta)
                 stop = choice.get("finish_reason")
                 if stop is None:
                     continue
@@ -234,8 +262,12 @@ class Gateway:
             require(type(max_tokens) is int and 0 < max_tokens <= self.max_output, "Invalid output budget")
         return body
 
-    async def respond(self, line, send):
+    async def respond(self, line, send, client_id=None):
         row = _Attempt(self.requests + 1)
+        if isinstance(client_id, str):
+            match = re.fullmatch(r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})[.]([0-9]{1,3})", client_id)
+            if match:
+                row.callId, row.repairAttempt = match[1], int(match[2])
         self.attempts.append(row)
         try:
             try:
@@ -280,7 +312,8 @@ class Gateway:
 
     async def _request(self, body, send, row):
         # 题目只能提供模型输入；上游地址、认证与传输设置由宿主独立控制。
-        if self.upstream.effort:
+        row.stream = body.get("stream") is True
+        if row.stream and self.upstream.effort:
             row.requestedEffort = body.setdefault("reasoning_effort", self.upstream.effort)
         headers = {"Authorization": f"Bearer {self.upstream.key}", "User-Agent": "LazyGoal"}
         if self.upstream.provider == "opencode-go":
@@ -407,11 +440,11 @@ async def relay(command: list[str], gateway: Gateway, timeout_ms: int):
                 while True:
                     packet = await _read_relay(proc)
                     request_index = gateway.requests + 1
-                    if (set(packet) != {"requestIndex", "body"} or type(packet["requestIndex"]) is not int
+                    if (set(packet) != {"requestIndex", "body", "clientId"} or type(packet["requestIndex"]) is not int
                             or packet["requestIndex"] != request_index):
                         raise ModelRouteError("RELAY_PROTOCOL_FAILED")
                     body = json.dumps(packet["body"], ensure_ascii=False, separators=(",", ":"))
-                    await gateway.respond(body.encode("utf-8", "backslashreplace"), send)
+                    await gateway.respond(body.encode("utf-8", "backslashreplace"), send, packet["clientId"])
                     row = gateway.attempts[-1]
                     try:
                         receipt = await _read_relay(proc)

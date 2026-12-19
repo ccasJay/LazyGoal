@@ -265,4 +265,3 @@ test("waiting for external input does not consume active execution time", async 
     assert.ok((completed?.state.run.executionBudgetUsage?.elapsedMs ?? 0) < 300);
     assert.ok((completed?.state.run.executionBudgetUsage?.elapsedMs ?? 0) >= elapsedAtWait);
 });
-

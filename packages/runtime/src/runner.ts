@@ -4330,6 +4330,7 @@ class RunExecutor {
                     ...error.feedback,
                     ...(correctingTruncation && truncated ? {
                         constraints: [
+                            ...(error.feedback.constraints ?? []),
                             "Both responses were cut off. Nothing from either was applied. Use only committed results.",
                             "Return one minimal complete action now. Omit explanations, plans and full file rewrites. If finished, give a concise verified result.",
                         ],

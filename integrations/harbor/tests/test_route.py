@@ -55,9 +55,11 @@ class RouteEvidence(unittest.IsolatedAsyncioTestCase):
 
     async def test_proxy_preserves_requested_effort_across_length_responses(self):
         sent = []
+        call_id = "04a09baa-0d55-4cdb-9ffc-638faf62a15c"
         reasons = iter(["length", "length", "stop", "stop"])
 
         def respond(req):
+            self.assertNotIn("x-client-request-id", req.headers)
             sent.append(json.loads(req.content)["reasoning_effort"])
             return mock_stream({"model": MODEL, "choices": [{
                 "index": 0, "finish_reason": next(reasons),
@@ -73,11 +75,17 @@ class RouteEvidence(unittest.IsolatedAsyncioTestCase):
                 async with client(trust_env=False, timeout=2) as local:
                     for effort in ["max", "max", "max", "high"]:
                         body = dict(request(), reasoning_effort=effort)
-                        response = await local.post(f"http://127.0.0.1:{port}/v1/chat/completions", json=body)
+                        response = await local.post(f"http://127.0.0.1:{port}/v1/chat/completions", json=body,
+                                                    headers={"X-Client-Request-Id": call_id + ".2"})
                         self.assertEqual(response.status_code, 200)
         row = gateway.evidence()[0]
         self.assertEqual((row["reasoningChars"], row["textChars"], row["argumentChars"], row["reasoningTokens"]),
                          (7, 2, 2, 3))
+        self.assertEqual((row["callId"], row["repairAttempt"]), (call_id, 2))
+        self.assertLessEqual(0, row["firstOutputMs"])
+        self.assertLessEqual(row["firstOutputMs"], row["firstTextMs"])
+        self.assertLessEqual(row["firstOutputMs"], row["firstArgumentsMs"])
+        self.assertTrue(row["reasoningFieldSeen"])
         self.assertNotIn("private", json.dumps(row))
         self.assertEqual(sent, ["max", "max", "max", "high"])
         self.assertEqual([row["requestedEffort"] for row in gateway.evidence()], sent)
@@ -105,7 +113,11 @@ class RouteEvidence(unittest.IsolatedAsyncioTestCase):
                                               "finish_reason": "stop"}]}
         body = {"model": MODEL, "messages": [{"role": "system", "content": "compact"},
                                              {"role": "user", "content": "summarize"}]}
-        transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
+        def summary(req):
+            self.assertNotIn("reasoning_effort", json.loads(req.content))
+            return httpx.Response(200, json=payload)
+
+        transport = httpx.MockTransport(summary)
         client = httpx.AsyncClient
         gateway = Gateway(MODEL, 2, FAKE_UPSTREAM)
         async with relay(["node", str(PATH)], gateway, 2000) as port:
@@ -114,7 +126,12 @@ class RouteEvidence(unittest.IsolatedAsyncioTestCase):
                     response = await local.post(f"http://127.0.0.1:{port}/v1/chat/completions", json=body)
         self.assertEqual(response.json(), payload)
         self.assertEqual(response.headers["Content-Type"], "application/json")
-        self.assertEqual(gateway.evidence()[0]["terminals"], ["stop"])
+        row, = gateway.evidence()
+        self.assertEqual(row["terminals"], ["stop"])
+        self.assertFalse(row["stream"])
+        self.assertFalse(row["reasoningFieldSeen"])
+        self.assertIsNone(row["requestedEffort"])
+        self.assertIsNone(row["firstArgumentsMs"])
         self.assertEqual(gateway.requests, 1)
 
     async def test_same_relative_file_passes_and_writer_reports_finished(self):

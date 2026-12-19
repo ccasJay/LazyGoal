@@ -30,12 +30,15 @@ export function toModelStageFeedback(
             code: MODEL_OUTPUT_TRUNCATED,
             attempt: 1,
             issues: [{
-                code: "output_limit",
+                code: error.outputKind === undefined ? "output_limit" : `output_limit_${error.outputKind}`,
                 path: [],
                 message: "The previous response reached the output limit before any decision or tool call from it was applied.",
             }],
             constraints: [
                 "Continue from the already committed results. Produce just one small, complete next decision or authorized tool call.",
+                ...(error.outputKind === "tool_arguments"
+                    ? ["Tool arguments were cut off. Make one local edit or send one independently usable part."]
+                    : []),
                 "Do not continue the unfinished response or repeat any earlier completed action. Split large work across later steps.",
             ],
         });

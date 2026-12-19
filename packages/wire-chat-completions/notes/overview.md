@@ -6,6 +6,8 @@
 
 把 OpenAI Chat Completions 协议转换为 `llm-core` 的中性请求与响应契约。本包不持有端点、凭据与供应商分支：适配器提供完整 URL与请求头，能力开关由模型事实决定。
 
+请求提供诊断标识时仅通过 `X-Client-Request-Id` 请求头发送。长度截断时，已收到非空工具参数的响应标记为参数截断，仅收到推理且未开始工具调用的响应标记为仅推理，其余位置未知。
+
 ## 数据流
 
 1. `buildChatCompletionsRequest` / `buildChatCompletionsStreamRequest` 把 `LLMRequest` 与历史消息编码为请求体；

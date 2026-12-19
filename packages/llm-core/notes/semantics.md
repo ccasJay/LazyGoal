@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 输出截断 | 报告可用计数及可确定的输出类型，不持有残片。 | [LLM 核心契约](../README.md) | [截断错误](../src/output-truncation.ts) |
 | LLMAdapter | 供应商无关调用接口；生成约束由单次请求表达。 | [LLM 核心契约](../README.md) | [模块说明](./overview.md) |
 | LLMRequest / LLMResponse / LLMStreamEvent | 请求历史复用对话消息契约，响应以有序完整块为权威，流事件按块索引交付。 | [LLM 核心契约](../README.md) | [请求与响应契约](../src/types.ts) |
 | LLMMessage | 语义文本与 OpenAI-compatible blocks-only assistant 历史共用的请求消息词表。 | [LLM 核心契约](../README.md) | [模型对话契约](../../model-contracts/src/model-conversation.ts) |

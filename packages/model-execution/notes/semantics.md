@@ -7,7 +7,7 @@
 | 阶段输入脱敏 | Decide 与 Think 传递请求计划中的诊断替换位置和摘要。 | [模型执行协调](../README.md) | [源码](../src/llm-step-executor.ts) |
 | Decide 预算快照 | 每次 Decide 及纠错重试消费 Runtime 传入的统一预算快照与进展；Think 不发送预算或进展。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | 请求准入与耗时计量 | 进入适配器前由 Runtime 端口准入并记账；成功、流式、失败与取消均记录耗时，准入拒绝不调用适配器。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
-| 阶段推理档位 | 连续两次截断后的 Decide 纠错可单次降低显式档位，不改 Run 选择。 | [模型执行协调](../README.md) | [源码](../src/llm-step-executor.ts) |
+| 阶段推理档位 | 只收到推理便截断时可为下一次 Decide 纠错降档。参数截断提示局部修改，Run 选择不变。 | [模型执行协调](../README.md) | [源码](../src/llm-step-executor.ts) |
 | LLMStepExecutor | Decide/Think 的阶段执行器；最终 `complete` 由 Runtime 按确定性门禁提交。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | ModelExecutionBinding | 单代固定 Adapter、预算与组装器的原子绑定。 | [模型执行协调](../README.md) | [绑定契约](../src/model-execution-binding.ts) |
 | MutableModelBinding | 提供当前绑定的可替换 provider。 | [模型执行协调](../README.md) | [绑定契约](../src/model-execution-binding.ts) |

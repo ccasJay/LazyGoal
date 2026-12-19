@@ -187,7 +187,7 @@ function createExecutor(adapter: LLMAdapter): LLMStepExecutor {
     });
 }
 
-test("Decide 仅对连续截断后的最后一次纠错降低到已声明的档位", async () => {
+test("Decide 对缺少生成位置的截断保持原档位", async () => {
     const original = createTestGoal("effort-recovery");
     const modelSelection = { ...original.state.modelSelection!, reasoningEffort: "max" as const,
         reasoningEfforts: ["low", "high", "max"] as const };
@@ -202,7 +202,7 @@ test("Decide 仅对连续截断后的最后一次纠错降低到已声明的档�
         } });
     }
     await executor.decide(input);
-    assert.deepEqual(adapter.requests.map(request => request.reasoningEffort), ["max", "high", "max"]);
+    assert.deepEqual(adapter.requests.map(request => request.reasoningEffort), ["max", "max", "max"]);
 });
 
 test("Decide 只使用本轮 Runtime 传入的预算快照，不将剩余时间带入 Think 或 Goal 状态", async () => {
