@@ -203,8 +203,8 @@ npm --prefix apps/desktop run tauri -- build --bundles app
 npm --prefix apps/desktop run verify-package
 ```
 
-- `prepare-package` 从 nodejs.org 下载 Node 22.22.2（darwin arm64），按官方 SHA-256 校验归档，复制为 `src-tauri/binaries/lazygoal-node-aarch64-apple-darwin` 供 `bundle.externalBin` 使用，并对 sidecar 的 `bin/rg` 做 ad-hoc 签名。Node 与应用的签名在 Tauri 打包时完成。
-- `bundle.resources` 把 `apps/goal-server/build/sidecar` 复制到 `Contents/Resources/sidecar`；`externalBin` 落到 `Contents/MacOS/lazygoal-node`。Tauri 用 `src-tauri/entitlements/desktop.plist` 中的 `com.apple.security.cs.allow-jit` 签名应用与 Node；资源目录里的 `rg` 不会被 Tauri 重签，因此提前签名。
+- `prepare-package` 从 nodejs.org 下载 Node 22.22.2（darwin arm64），按官方 SHA-256 校验归档，复制为 `src-tauri/binaries/lazygoal-node-aarch64-apple-darwin` 供 `bundle.externalBin` 使用，并对 sidecar 的 `bin/rg` 和 `bin/goal-file-metadata` 做 ad-hoc 签名。Node 与应用的签名在 Tauri 打包时完成。
+- `bundle.resources` 把 `apps/goal-server/build/sidecar` 复制到 `Contents/Resources/sidecar`；`externalBin` 落到 `Contents/MacOS/lazygoal-node`。Tauri 用 `src-tauri/entitlements/desktop.plist` 中的 `com.apple.security.cs.allow-jit` 签名应用与 Node；资源目录里的二进制不会被 Tauri 重签，因此提前签名。
 - `verify-package` 检查 bundle 布局、`codesign --verify --deep --strict`、Node 的 entitlement 与 JIT 执行、`rg` 签名，再以 `--packaged-app` 模式运行 sidecar 冒烟：READY、鉴权、打开项目、脚本化 Goal、关闭与无残留 Worker。
 
 产物位于 `src-tauri/target/release/bundle/macos/LazyGoal Desktop.app`。

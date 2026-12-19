@@ -49,6 +49,7 @@ async function verifyPackage() {
         join(sidecar, "worker-process-entry.mjs"),
         join(sidecar, "program-worker.cjs"),
         join(sidecar, "bin", "rg"),
+        join(sidecar, "bin", "goal-file-metadata"),
         join(sidecar, "prompting", "profile@1.njk"),
         join(sidecar, "assets", "spec-prompt.md"),
     ];
@@ -72,7 +73,9 @@ async function verifyPackage() {
     if (jit !== "1024") throw new Error("the bundled Node runtime could not execute JavaScript");
     process.stdout.write("ok - the bundled Node runtime executes JavaScript under the hardened runtime\n");
 
-    await execFileAsync("codesign", ["--verify", "--strict", join(sidecar, "bin", "rg")]);
+    for (const name of ["rg", "goal-file-metadata"]) {
+        await execFileAsync("codesign", ["--verify", "--strict", join(sidecar, "bin", name)]);
+    }
     const { stdout: ripgrep } = await execFileAsync(join(sidecar, "bin", "rg"), ["--version"], { encoding: "utf8" });
     if (!ripgrep.startsWith("ripgrep ")) throw new Error("the bundled rg did not report its version");
     process.stdout.write("ok - the bundled rg is signed and runnable\n");

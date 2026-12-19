@@ -22,7 +22,7 @@
 | 桌面操作 | 项目段后的实际请求 | 后端与验收证据 |
 | --- | --- | --- |
 | Goal 文件树、当前文本及 ArchViewer 函数 | `GET /api/projects/{projectId}/goals/{goalId}/files/{directory,text,function}` | [受鉴权项目路由](../src/desktop-project-read-routes.ts)每次复核仍挂载的冻结根。目录按相对路径/游标分层查询，正文上限 256 KiB；函数凭据失效不回退到当前文件。[真实 HTTP 验收](../test/desktop-project-routes.integration.test.ts) |
-| Goal 当前文件编辑 | `GET /api/projects/{projectId}/goals/{goalId}/files/editor?path=…`，`PUT` 同路径接收 `version` 与 `text`；`GET .../files/previous?path=…` | 只向鉴权的已打开项目提供。打开时预检父目录权限与文件标记，无法保留额外权限或元数据时返回 `415 file_metadata_unsupported`，只读正文另行授权。保存复核通过、版本匹配且冻结执行根仍授权时，才原子替换已有普通 UTF-8 文件；版本变更返回 `409`。上一版来自私有恢复副本，读取不自动恢复。 |
+| Goal 当前文件编辑 | `GET /api/projects/{projectId}/goals/{goalId}/files/editor?path=…`，`PUT` 同路径接收 `version` 与 `text`；`GET .../files/previous?path=…` | 只向鉴权的已打开项目提供。打开时预检父目录权限与文件元数据。macOS 随包辅助程序在 APFS 上可保留已支持的 Finder 标签和备注；不能安全保留时返回 `415 file_metadata_unsupported`，只读正文另行授权。保存复核通过、版本匹配且冻结执行根仍授权时，才原子替换已有普通 UTF-8 文件；版本变更返回 `409`。上一版来自私有恢复副本，读取不自动恢复。 |
 | 查看 Goal 测试验收 | `GET /api/goals/{goalId}/verification` | 只读已提交的受支持测试收据和仍挂载的执行根；明确要求、历史执行、当前覆盖分别给出。不触发测试或模型。见 [持久证据回归](../test/goal-verification.test.ts)。 |
 | 查找、打开 Goal 和读会话 | `GET /api/goals`、`GET /api/goals/{goalId}`、同一路径的 `?view=state`、`GET /api/goals/{goalId}/activity` | 已挂载。WDIO 覆盖新建后显示会话和切回后读取原 Goal。 |
 | 停止当前 Run | `POST /api/control` 的 `session_input.interrupt`；`GET /api/goals/:goalId/inputs/:inputId` 查询原收据 | 首次持久受理返回 202；同身份与同载荷返回当前收据（200），异载荷或过期的新请求拒绝。收据与 Run 是否结束分别观察。 |

@@ -1,7 +1,8 @@
 import { accessSync, constants, closeSync, fchmodSync, fchownSync, fstatSync, fsyncSync, lstatSync, openSync,
     readFileSync, readSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 // 独立进程的 cwd 固定到经父进程验证的节点。所有用户文件操作只使用单一叶名。
 const MAX_BYTES = 256 * 1024;
@@ -37,6 +38,22 @@ function ordinaryPermissions(leaf) {
     return /^-[rwxstST-]{9}\s/u.test(mode);
 }
 
+const macMetadataHelper = fileURLToPath(new URL("./bin/goal-file-metadata", import.meta.url));
+
+function supportedMetadata(leaf, operation, original, staged) {
+    if (process.platform === "darwin") {
+        const descriptors = ["ignore", "ignore", "ignore", original];
+        if (staged !== undefined) descriptors.push(staged);
+        const result = spawnSync(macMetadataHelper, [operation], {
+            env: {}, stdio: descriptors, timeout: 1_500, killSignal: "SIGKILL",
+        });
+        if (!result.error) return result.status === 0;
+        // 源码入口没有原生构建产物时，只保留原有普通文件许可。
+        if (result.error.code !== "ENOENT") return false;
+    }
+    return ordinaryPermissions(leaf);
+}
+
 function edit(request) {
     if (process.platform !== "darwin" && process.platform !== "linux") return { status: "unavailable" };
     if (!request.leaf || request.leaf === "." || request.leaf === ".." || /[\/\\:\x00-\x1f\x7f]/u.test(request.leaf)) return { status: "denied" };
@@ -56,22 +73,30 @@ function edit(request) {
         // 预检只读同一父目录和叶节点，不创建临时文件，也不能替代提交前的最后一次复核。
         if (request.operation === "preflight") {
             accessSync(".", constants.W_OK | constants.X_OK);
-            if (!ordinaryPermissions(request.leaf)) return { status: "metadata" };
+            if (!supportedMetadata(request.leaf, "inspect", original)) return { status: "metadata" };
             if (!equalStamp(request.stamp, lstatSync(request.leaf, { bigint: true }))) return { status: "conflict" };
             return { status: "writable" };
         }
         if (request.operation !== "save" || typeof request.text !== "string") return { status: "denied" };
         const bytes = Buffer.from(request.text, "utf-8");
         if (bytes.byteLength > MAX_BYTES) return { status: "denied" };
-        staged = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow, 0o600);
+        const writeFlag = process.platform === "darwin" ? constants.O_RDWR : constants.O_WRONLY;
+        staged = openSync(temporary, writeFlag | constants.O_CREAT | constants.O_EXCL | noFollow, 0o600);
         created = stamp(fstatSync(staged, { bigint: true }));
         if (fstatSync(staged, { bigint: true }).gid !== before.gid) fchownSync(staged, Number(before.uid), Number(before.gid));
         fchmodSync(staged, Number(before.mode & 0o777n));
         writeFileSync(staged, bytes);
+        if (process.platform === "darwin" && !supportedMetadata(request.leaf, "copy", original, staged)) {
+            if (!equalStamp(request.stamp, fstatSync(original, { bigint: true }))) return { status: "conflict" };
+            return { status: "metadata" };
+        }
         fsyncSync(staged);
         const installed = stamp(fstatSync(staged, { bigint: true }));
         if (!verifyDirectories(request)) return { status: "denied" };
-        if (!ordinaryPermissions(request.leaf)) return { status: "metadata" };
+        if (!supportedMetadata(request.leaf, "verify", original, staged)) {
+            if (!equalStamp(request.stamp, fstatSync(original, { bigint: true }))) return { status: "conflict" };
+            return { status: "metadata" };
+        }
         if (!equalStamp(installed, lstatSync(temporary, { bigint: true }))) return { status: "denied" };
         if (hash(boundedBytes(original)) !== request.digest || !equalStamp(request.stamp, fstatSync(original, { bigint: true }))
             || !equalStamp(request.stamp, lstatSync(request.leaf, { bigint: true }))) return { status: "conflict" };
