@@ -232,6 +232,7 @@ import {
     selectCompactionWindow,
     selectToolTrajectoryCompactionWindow,
     type ContextCompactionPort,
+    type ContextCompactionTrigger,
 } from "./context-compaction";
 import { withGoalMutationGate } from "./goal-mutation-gate";
 import { RunRecoveryReader } from "./run-recovery-reader";
@@ -342,9 +343,6 @@ class StageExecutionFailure extends Error {
         this.name = "StageExecutionFailure";
     }
 }
-
-/** 触发一轮上下文提炼的来源。 */
-type ContextCompactionTrigger = "threshold" | "context_window" | "command";
 
 /** 一轮提炼的内部结论；`goal` 只在确实提交新 Epoch 时携带。 */
 type ContextCompactionStep =
@@ -1248,6 +1246,8 @@ export interface RunnerDependencies {
         } | null>;
         readonly compact: ContextCompactionPort["compact"];
     };
+    /** 可选的模型自动重试许可检查；只在已记录失败且确实要退避重发时调用。 */
+    readonly assertCanRequestBeforeRetry?: () => void;
     /** structured@1 Patch 接受时使用的 Working Memory 限制。 */
     readonly workingMemoryLimits?: WorkingMemoryLimitsInput;
     /**
@@ -1329,6 +1329,7 @@ class RunExecutor {
     private readonly executionStream: ExecutionStreamPublisher | undefined;
     private readonly traceSink: DiagnosticTraceSink | undefined;
     private readonly contextCompaction: RunnerDependencies["contextCompaction"];
+    private readonly assertCanRequestBeforeRetry: RunnerDependencies["assertCanRequestBeforeRetry"];
     private readonly sandboxPlanResolver: SandboxPlanResolver | undefined;
     private readonly permissionProfileStore: ProjectPermissionProfileStore | undefined;
     private readonly verifyArchitectureApproval: RunnerDependencies["verifyArchitectureApproval"];
@@ -1372,6 +1373,7 @@ class RunExecutor {
         this.executionStream = dependencies.executionStream;
         this.traceSink = dependencies.traceSink;
         this.contextCompaction = dependencies.contextCompaction;
+        this.assertCanRequestBeforeRetry = dependencies.assertCanRequestBeforeRetry;
         this.checkpointCommitter = dependencies.checkpointCommitter
             ?? new TrajectoryCheckpointCommitter({
                 store: dependencies.store,
@@ -1408,6 +1410,7 @@ class RunExecutor {
         operation: () => Promise<T>,
         control?: ExecutionControl,
         onTransientFailure?: (attempt: number, error: TransientModelRequestFailure) => Promise<void>,
+        beforeRetry?: () => void,
     ): Promise<T> {
         const failures: ModelRequestAttemptFailure[] = [];
         for (let attempt = 1; attempt <= MAX_MODEL_REQUEST_ATTEMPTS; attempt += 1) {
@@ -1429,6 +1432,8 @@ class RunExecutor {
                 });
                 await onTransientFailure?.(attempt, error);
                 if (attempt === MAX_MODEL_REQUEST_ATTEMPTS) throw new ModelRequestRetriesExhaustedError(failures);
+                throwIfAborted(control);
+                beforeRetry?.();
                 const exponentialDelay = 250 * 2 ** (attempt - 1);
                 await waitForRetry(Math.min(30_000, Math.max(exponentialDelay, error.retryAfterMs ?? 0)), control);
             }
@@ -2251,6 +2256,7 @@ class RunExecutor {
         try {
             throwIfAborted(control);
             body = await scheduler.compact({
+                trigger,
                 intent: goal.definition.intent,
                 ...(candidates.previousSummary === undefined ? {} : { previousSummary: candidates.previousSummary }),
                 evictedTranscript: candidates.evictedTranscript,
@@ -4225,6 +4231,7 @@ class RunExecutor {
                         async (attempt, error) => {
                             currentGoal = await this.recordModelRequestFailure(currentGoal, input, stage, attempt, error, control);
                         },
+                        this.assertCanRequestBeforeRetry,
                     );
                 // 模型调用可能在用户中断已经落下后才返回；提交任何事实前必须再次观察取消。
                 throwIfAborted(control);

@@ -18,7 +18,7 @@ import type {
 } from "../../runtime/src/step-executor";
 import type { ContextCompactor } from "../../context-budget/src/index";
 import type { ModelConversationMessage } from "../../model-view/src/index";
-import { buildStepRequest, type RequestSkills } from "../../model-request/src/index";
+import { buildStepRequest, type RequestSkills, type StepPromptStageContext } from "../../model-request/src/index";
 import { LLMResponseProtocolError } from "../../model-response/src/index";
 import type { PromptBundleRenderer } from "../../prompt-renderer/src/index";
 import type { TrajectoryModelContextAssembler } from "../../model-context/src/index";
@@ -103,6 +103,8 @@ export interface LLMStepExecutorDependencies {
      * 调用副作用。
      */
     readonly assertEpochCapacity?: (goal: Goal) => void;
+    /** 读取可选宿主剩余额度；每次 Decide（包括纠错重试）重新读取一次。 */
+    readonly readExecutionBudget?: () => NonNullable<StepPromptStageContext["executionBudget"]>;
 }
 
 function resolveStageCompactor(
@@ -144,6 +146,7 @@ export class LLMStepExecutor implements StepExecutor {
     private readonly contextObserver: ModelCallContextObserver | undefined;
     private readonly trajectoryContextAssembler: TrajectoryModelContextAssembler | undefined;
     private readonly assertEpochCapacity: ((goal: Goal) => void) | undefined;
+    private readonly readExecutionBudget: LLMStepExecutorDependencies["readExecutionBudget"];
     /** @param dependencies - 阶段绑定或单 Adapter Decide 入口、共享 Renderer 与共享裁剪策略。 */
     constructor(dependencies: LLMStepExecutorDependencies) {
         this.readSkills = dependencies.readSkills;
@@ -154,6 +157,7 @@ export class LLMStepExecutor implements StepExecutor {
         this.metricsRecorder = dependencies.metricsRecorder;
         this.contextObserver = dependencies.contextObserver;
         this.assertEpochCapacity = dependencies.assertEpochCapacity;
+        this.readExecutionBudget = dependencies.readExecutionBudget;
         this.trajectoryContextAssembler = dependencies.trajectoryContextAssembler;
         if (dependencies.bindingProvider !== undefined) {
             this.bindingProvider = dependencies.bindingProvider;
@@ -350,6 +354,7 @@ export class LLMStepExecutor implements StepExecutor {
         const { goal, authorizedTools: tools, control } = input;
         const binding = this.bindingProvider.current();
         const adapter = binding.decideAdapter;
+        const executionBudget = this.readExecutionBudget?.();
         const plan = await buildStepRequest<DecideOutput>(
             goal,
             tools,
@@ -364,6 +369,7 @@ export class LLMStepExecutor implements StepExecutor {
             {
                 allowThink,
                 thinkHistory,
+                ...(executionBudget === undefined ? {} : { executionBudget }),
                 ...(input.toolDiscoveryResult === undefined ? {} : { toolDiscoveryResult: input.toolDiscoveryResult }),
                 ...(input.runtimeFeedback === undefined ? {} : { runtimeFeedback: input.runtimeFeedback }),
             },

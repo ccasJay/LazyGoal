@@ -122,6 +122,7 @@ test("供应商超窗拒绝后整理一次并只重试同一请求一次", async
     });
 
     assert.equal(outcome.compactionCalls.length, 1, "超窗只应整理一次");
+    assert.equal(outcome.compactionCalls[0]!.trigger, "context_window");
     assert.equal(outcome.decideCalls, 2, "拒绝后只应重试一次");
     assert.equal(outcome.occupancyReads, 1, "超窗恢复不得额外读取阈值占用");
     assert.match(outcome.compactionCalls[0]!.evictedTranscript, /first request/);

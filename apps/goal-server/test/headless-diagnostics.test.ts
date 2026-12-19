@@ -28,9 +28,30 @@ import type {
     ModelInputRecord,
 } from "../../../packages/runtime/src/index";
 import { SessionMetricsService } from "../../../packages/session-metrics/src/index";
-import { buildContextRows, buildModelCallRows, buildToolCallRows, writeTrialDiagnostics } from "../src/headless-diagnostics";
+import { buildContextRows, buildModelCallRows, buildToolCallRows, observeHeadlessAdapter, writeTrialDiagnostics } from "../src/headless-diagnostics";
 import { MAX_DIAGNOSTIC_FILE_BYTES } from "../src/headless-diagnostics";
 import type { TrajectoryEvent } from "../../../packages/runtime/src/index";
+
+test("headless reads a single remaining request count across streamed and non-streamed calls", async () => {
+    const controller = new AbortController();
+    let entered = 0;
+    const response = textResponse("done");
+    const adapter: LLMAdapter = {
+        async generate() { entered++; return response; },
+        async *stream() { entered++; yield { kind: "completed", response }; },
+    };
+    const scoped = observeHeadlessAdapter(adapter, { limit: 2, controller });
+    const request = { messages: [{ role: "user", content: "Check the count." }] } as const;
+    assert.equal(scoped.readRemainingRequests(), 2);
+    await scoped.adapter.generate(request);
+    assert.equal(scoped.readRemainingRequests(), 1);
+    for await (const event of scoped.adapter.stream!(request)) assert.equal(event.kind, "completed");
+    assert.equal(scoped.readRemainingRequests(), 0);
+    await assert.rejects(scoped.adapter.generate(request), { name: "AbortError" });
+    assert.equal(controller.signal.reason, "request_limit");
+    assert.equal(entered, 2);
+    assert.equal(observeHeadlessAdapter(adapter).readRemainingRequests(), undefined);
+});
 
 const protocol = {
     memoryProtocol: { kind: "structured" as const, version: 1 as const },

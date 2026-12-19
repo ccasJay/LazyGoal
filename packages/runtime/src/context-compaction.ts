@@ -2,8 +2,11 @@ import type { ExecutionControl } from "../../execution-control/src/index";
 import type { GoalMessage, Observation } from "./domain";
 import type { TrajectoryEvent } from "./trajectory";
 
+/** 发起提炼的既有 Runtime 边界；不写入模型提炼消息。 */
+export type ContextCompactionTrigger = "threshold" | "context_window" | "command";
+
 /**
- * 阈值提炼的输入。
+ * 上下文提炼的输入。
  *
  * @remarks
  * `evictedTranscript` 是将被移出工作窗口的完整历史，`recentTranscript` 是保留的近期
@@ -13,6 +16,7 @@ import type { TrajectoryEvent } from "./trajectory";
  * @example
  * ```ts
  * const input: ContextCompactionInput = {
+ *     trigger: "threshold",
  *     intent: "修复登录回归",
  *     evictedTranscript: "user: ...\nassistant: ...",
  *     recentTranscript: "user: ...",
@@ -21,6 +25,8 @@ import type { TrajectoryEvent } from "./trajectory";
  * ```
  */
 export interface ContextCompactionInput {
+    /** 仅供运行宿主判断当前提炼是否属于超窗恢复。 */
+    readonly trigger: ContextCompactionTrigger;
     /** Goal 的原始意图，作为接续依据。 */
     readonly intent: string;
     /** 已批准任务的目标；未批准时省略。 */

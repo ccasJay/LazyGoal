@@ -204,7 +204,9 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
     process.on("SIGTERM", stop);
     try {
         const options = parse(argv);
-        timer = setTimeout(() => controller.abort("timeout"), options.timeoutMs);
+        const deadline = performance.now() + options.timeoutMs;
+        const readRemainingTimeMs = () => Math.max(0, Math.ceil(deadline - performance.now()));
+        timer = setTimeout(() => controller.abort("timeout"), readRemainingTimeMs());
         const workspace = await realpath(options.workspace).catch(() => { throw new InvalidInput(); });
         const parent = await realpath(dirname(options.output)).catch(() => { throw new InvalidInput(); });
         if (!(await stat(workspace)).isDirectory() || contains(workspace, parent) || contains(workspace, options.output)) {
@@ -224,11 +226,20 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
             HOME: home, LAZYGOAL_HOME: home, TMPDIR: tmp, PATH: env.PATH ?? "/usr/bin:/bin",
             LANG: env.LANG ?? "C.UTF-8", ...(env.LAZYGOAL_RG_PATH ? { LAZYGOAL_RG_PATH: env.LAZYGOAL_RG_PATH } : {}),
         };
-        modelAdapter = observeHeadlessAdapter(model.adapter, options.maxRequests === undefined
+        const observed = observeHeadlessAdapter(model.adapter, options.maxRequests === undefined
             ? undefined : { limit: options.maxRequests, controller });
+        modelAdapter = observed;
         runtime = await createRuntimeComposition({
             cwd: workspace, dataDirectory: join(root, "data"), env: process.env,
             adapter: modelAdapter.adapter, agentScope: "headless", ...(model.context ? { contextConfig: model.context } : {}),
+            readHeadlessExecutionBudget: () => {
+                const remainingModelRequests = observed.readRemainingRequests();
+                return {
+                    remainingTimeMs: readRemainingTimeMs(),
+                    ...(remainingModelRequests === undefined ? {} : { remainingModelRequests }),
+                };
+            },
+            requireHeadlessRequestBudget: observed.requireRemainingRequests,
             onModelContextObservation: (observation) => { observations.push(observation); },
         });
         // 每次调用都使用新建的临时工作区状态。越界动作以失败观察返回，供模型选择其他操作。

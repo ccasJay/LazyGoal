@@ -158,7 +158,7 @@ Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓�
 - `model_repair_attempt_started` 也用于首次阶段请求。仅当已提交协议反馈匹配同一阶段的上一次尝试时，事件才带 `outputRetry`（反馈事件 ID 和有界原因码）。续写和中断恢复可能分别复用或增加序号，不据此推断再次纠错。
 - Tool 未授权、未注册、输入不合法或 Policy 拒绝时，不调用 Tool，并追加相应稳定结果。工作区权限档位拒绝越界 Action 时也不调用 Tool、不终结 Run：Runner 提交 `TOOL_NOT_AUTHORIZED` 失败 Observation 后让模型继续决策。
 - Snapshot、Trajectory 或协议校验失败时，不继续模型/Tool 调用；保存失败保留最近已成功快照。
-- 模型调用的限流、暂时性服务、连接与超时故障由 Runner 在同一阶段内最多调用六次（首次调用加五次自动重试）；每次类型化暂时失败先以 `model_request_retry_recorded` 提交到 Trajectory，再退避或结束。退避响应中止信号。鉴权、配置、协议、存储和未知错误不重试；耗尽时稳定原因写入 Run 终态，正文只含最后一次暂时故障的可读原因与脱敏细节，逐次尝试由事件保留。适配边界确认的 `ModelRequestFailure` 直接以 `MODEL_REQUEST_FAILED` 结束，不进入协议纠错或暂时故障重试。
+- 模型调用的限流、暂时性服务、连接与超时故障由 Runner 在同一阶段内最多调用六次（首次调用加五次自动重试）；每次类型化暂时失败先以 `model_request_retry_recorded` 提交到 Trajectory，再退避或结束。Headless 在实际模型请求退避前检查是否还有请求额度；额度已经用完就不开始等待。退避响应中止信号。鉴权、配置、协议、存储和未知错误不重试；耗尽时稳定原因写入 Run 终态，正文只含最后一次暂时故障的可读原因与脱敏细节，逐次尝试由事件保留。适配边界确认的 `ModelRequestFailure` 直接以 `MODEL_REQUEST_FAILED` 结束，不进入协议纠错或暂时故障重试。
 - 以 `MODEL_REQUEST_FAILED` 终结且没有待结算 Action 的 Run 可经 `retry` 会话输入手动重试：`GoalCoordinator.retryModelStage` 在 Goal mutation Gate 内把 Run 从 `failed` 恢复为 `running`、清除失败原因，并在同一次 Snapshot 提交中写入 `applied` 输入账本记录与 `run_retry_requested` 事实。重试沿用原 Run 身份、Step 计数与已提交的 Tool 结果，不重放已结算 Action，也不创建后继 Run；提交与重新派发分离，宿主按自己的队列状态把该 Goal 交回执行所有者继续原 Run。
 - Decide 首次输出明确到达长度上限时，隔离该调用的未完成过程正文，在同一阶段用固定反馈最多纠错一次。此前已提交的动作与结果保持不变，截断响应不产生工具调用。纠错阶段不叠加网络重试或窗口整理；再次失败、取消或预算不足按原边界结算。
 - 阶段化模型阶段的错误按类别结算，不把 Run 留在 `running`：类型化反馈回到原阶段纠错，模型请求失败写入 `MODEL_REQUEST_FAILED`；已提交 Trajectory 无法形成分层上下文来源时写入 `CONTEXT_ASSEMBLY_FAILED`，因为重新请求同一阶段不会改变该结果；其余无法归类的阶段错误写入 `INVALID_AGENT_DECISION`。已提交的 `pendingThink` 与 `pendingModelRepair` 只是仍在运行 Step 的恢复指针，不抑制结算；中止在结算前传播，保留它们供调用方继续。

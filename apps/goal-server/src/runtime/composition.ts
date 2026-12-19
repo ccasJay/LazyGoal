@@ -62,7 +62,7 @@ import {
     JsonFileProcessSessionStore,
 } from "../../../../packages/storage/src/index";
 import { SessionMetricsService } from "../../../../packages/session-metrics/src/index";
-import { createAgentExecutor } from "../../../../packages/agent/src/index";
+import { createAgentExecutor, type AgentExecutorOptions } from "../../../../packages/agent/src/index";
 import type { ModelCallContextObserver } from "../../../../packages/model-call/src/index";
 import {
     createDefaultModelContextBudgetPolicy,
@@ -451,6 +451,10 @@ export interface RuntimeCompositionOptions {
     }) => void;
     /** 每次实际模型请求交给适配器前观察上下文估算；回调失败不影响调用与恢复。 */
     readonly onModelContextObservation?: ModelCallContextObserver;
+    /** 仅 Headless 读取其现有截止时间与请求额度；不用于决定中止或授予权限。 */
+    readonly readHeadlessExecutionBudget?: AgentExecutorOptions["readExecutionBudget"];
+    /** 仅 Headless 检查现有额度：自动重试需一次，超窗提炼及重发需两次。 */
+    readonly requireHeadlessRequestBudget?: (minimum: 1 | 2) => void;
     readonly adapterFactory?: (
         selection: GoalModelSelection,
         stage: "think" | "decide",
@@ -1416,6 +1420,7 @@ async function assembleRuntimeComposition(
         createStageAdaptersForSelection(selection).thinkAdapter;
     const goalIdGenerator = options.goalIdGenerator ?? randomUUID;
     const runIdGenerator = options.runIdGenerator ?? randomUUID;
+    const requireHeadlessRequestBudget = scope === "headless" ? options.requireHeadlessRequestBudget : undefined;
     const contextCompaction: NonNullable<RunnerDependencies["contextCompaction"]> = {
         readOccupancy: async (goal) => {
             const occupancy = await sessionMetricsService.readSettledContextOccupancy(goal.id);
@@ -1427,6 +1432,7 @@ async function assembleRuntimeComposition(
             };
         },
         compact: async (input, control) => {
+            if (input.trigger === "context_window") requireHeadlessRequestBudget?.(2);
             const prompt = await renderContextCompactionPrompt(input);
             const binding = modelBinding.current();
             const request: LLMRequest = {
@@ -1458,6 +1464,9 @@ async function assembleRuntimeComposition(
             traceSink,
             modelInputStore,
             metricsRecorder,
+            ...(scope !== "headless" || options.readHeadlessExecutionBudget === undefined
+                ? {}
+                : { readExecutionBudget: options.readHeadlessExecutionBudget }),
             ...(options.onModelContextObservation === undefined
                 ? {}
                 : { contextObserver: options.onModelContextObservation }),
@@ -1482,6 +1491,9 @@ async function assembleRuntimeComposition(
             ? undefined
             : { actionId: action.actionId, workspaceRoot, scope: effectiveScope },
         contextCompaction,
+        ...(requireHeadlessRequestBudget === undefined ? {} : {
+            assertCanRequestBeforeRetry: () => requireHeadlessRequestBudget(1),
+        }),
         trajectoryStore,
         traceSink,
         workingMemoryLimits,
