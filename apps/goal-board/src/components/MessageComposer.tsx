@@ -225,6 +225,7 @@ export function MessageComposer({
   submitLabels,
   allowedCommands,
   composerMode = "default",
+  draftSupergoalAvailable = false,
   onComposerModeChange,
   textareaRef,
   skills,
@@ -258,6 +259,8 @@ export function MessageComposer({
   submitLabels?: { readonly idle: string; readonly busy: string };
   /** 当前上下文允许展示的斜杠命令名列表；省略时展示全部注册命令。 */
   allowedCommands?: readonly string[];
+  /** 新草稿可在没有可用模型时切换为 SuperGoal；不放宽创建或其他命令的提交条件。 */
+  draftSupergoalAvailable?: boolean;
   /** 输入框模式；为 `"spec"` 时展示可关闭的 Spec 徽标并隐藏斜杠菜单。 */
   composerMode?: ComposerMode;
   /** 切换或退出输入模式的回调；提供时选中 `/spec` 会进入 Spec 模式而非直接提交。 */
@@ -284,7 +287,8 @@ export function MessageComposer({
   const skillPickerId = useId();
   const blockedNoticeId = useId();
   const inputErrorId = useId();
-  const blockedNotice = submitBlocked && blockedAttempt ? submitBlockedReason : undefined;
+  const blocksSubmission = (text: string) => submitBlocked && !(draftSupergoalAvailable && text.trim() === "/supergoal");
+  const blockedNotice = blocksSubmission(draftValue) && blockedAttempt ? submitBlockedReason : undefined;
   const draftError = inputError?.draft === draftValue && inputError.mode === composerMode ? inputError.message : undefined;
   const textareaDescription = [describedBy, blockedNotice && blockedNoticeId, draftError && inputErrorId].filter(Boolean).join(" ") || undefined;
   useEffect(() => {
@@ -326,7 +330,7 @@ export function MessageComposer({
 
   async function submit(content = draftValue) {
     if (busy || !content.trim() || attachments?.loading || attachmentBlock) return;
-    if (submitBlocked) {
+    if (blocksSubmission(content)) {
       setBlockedAttempt(true);
       return;
     }
@@ -510,7 +514,7 @@ export function MessageComposer({
               onSelect={() => activateCandidate(candidate, "select")}
             >
               <span className="command-candidate-name">{candidate.usage}</span>
-              <span className="command-candidate-description">{candidate.description}</span>
+              <span className="command-candidate-description">{draftSupergoalAvailable && candidate.name === "supergoal" ? "Use SuperGoal for this draft" : candidate.description}</span>
             </CommandItem>
           ))}
           {menu.empty && (
@@ -627,8 +631,8 @@ export function MessageComposer({
                   type="button" onClick={() => void submit()}
                   className="send"
                   aria-label={submitLabel}
-                  title={submitBlocked ? submitBlockedReason ?? submitLabel : `${submitLabel} (${shortcutLabel})`}
-                  disabled={busy || submitBlocked || !hasDraft || attachments?.loading || Boolean(attachmentBlock)}
+                  title={blocksSubmission(draftValue) ? submitBlockedReason ?? submitLabel : `${submitLabel} (${shortcutLabel})`}
+                  disabled={busy || blocksSubmission(draftValue) || !hasDraft || attachments?.loading || Boolean(attachmentBlock)}
                 >
                   {busy ? <span className="loading-mark small" /> : <ArrowUp size={16} />}
                 </Button>

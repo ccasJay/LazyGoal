@@ -1,3 +1,4 @@
+export { DelegateGoalTool } from "./delegate-goal";
 export {
     SEARCH_CODE_TOOL_ID, SearchCodeTool, searchCodeInputBinding,
     type SearchCodeInput, type SearchCodeMatch, type SearchCodeOutput,

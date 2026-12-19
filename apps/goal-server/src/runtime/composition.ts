@@ -131,6 +131,7 @@ import {
 import { requestChatGPTPlanToken } from "../chatgpt-plan";
 import {
     createDefaultToolRegistrations,
+    DelegateGoalTool,
     BashTool,
     createExecuteProgramRegistration,
     EditFileTool,
@@ -961,7 +962,7 @@ async function assembleRuntimeComposition(
         readFileTool = undefined;
     } else {
         readFileTool = new ReadFileTool(workspaceRoot);
-        toolRegistry = new InMemoryToolRegistry(createDefaultToolRegistrations(workspaceRoot, {
+        toolRegistry = new InMemoryToolRegistry([...createDefaultToolRegistrations(workspaceRoot, {
             ...(desktopProject ? { beginFileChange: createRunChangeRecorder(goalsDirectory, workspaceRoot, resolveFileRoot) } : {}),
             processManager,
             processSessionStore,
@@ -976,7 +977,7 @@ async function assembleRuntimeComposition(
                 return !!goal && await skillAccess.available(goal, selection);
             },
             additionalRoots: options.additionalRoots,
-        }));
+        }), ...(scope === "workspace" ? [createToolRegistration(new DelegateGoalTool())] : [])]);
     }
 
     const missingToolId = agentDefinition.toolIds.find(
@@ -1587,8 +1588,8 @@ async function assembleRuntimeComposition(
             ),
         continue: (ref, content, control, continuation, queueBinding) =>
             runTrackedOperation("continue", () => rawCommands.continue(ref, content, control, continuation, queueBinding)),
-        commitContinuation: (ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection, textAttachments) =>
-            runTrackedOperation("commit_continuation", () => rawCommands.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection, textAttachments)),
+        commitContinuation: (ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection, textAttachments, supergoalResult) =>
+            runTrackedOperation("commit_continuation", () => rawCommands.commitContinuation(ref, content, inputId, control, reasoningEffort, purpose, queue, skillSelection, textAttachments, supergoalResult)),
         dismissArchitectureProposal: ref =>
             runTrackedOperation("dismiss_architecture_proposal", () => rawCommands.dismissArchitectureProposal(ref)),
         steer: (ref, messageId, content, ledger) =>

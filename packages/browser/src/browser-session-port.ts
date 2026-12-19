@@ -207,6 +207,7 @@ export function createBrowserGoalSessionPort(
     return {
         create: async (command) => {
             if (shuttingDown()) return { ok: false, error: "service_shutting_down" };
+            if (command.goalMode === "supergoal") return { ok: false, error: "create_failed" };
             if (command.skillSelection != null) return { ok: false, error: "skill_unavailable" };
             const resolved = await dependencies.resolveModelSelection(command);
             if (!resolved.ok) return { ok: false, error: resolved.error };

@@ -1,3 +1,4 @@
+import { resolveSuperGoalDefinition } from "./runtime/index";
 import { projectGenerationActivity } from "../../../packages/browser/src/index";
 import { classifySessionStreamEvent } from "../../../packages/runtime/src/session-output";
 import type { ExecutionStreamSubscription } from "../../../packages/execution-stream/src/index";
@@ -20,7 +21,7 @@ import type { Trigger } from "../../../packages/runtime/src/trigger";
 
 type ParentMessage =
     | { readonly kind: "probe"; readonly requestId: string }
-    | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly modelSelection?: GoalModelSelection; readonly textAttachments?: readonly GoalTextAttachment[] }
+    | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly goalMode?: "supergoal"; readonly modelSelection?: GoalModelSelection; readonly textAttachments?: readonly GoalTextAttachment[] }
     | { readonly kind: "advance"; readonly requestId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "cancel"; readonly requestId: string; readonly interruptId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "steer"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly messageId: string; readonly content: string }
@@ -381,6 +382,7 @@ async function executeGoalCreation(message: Extract<ParentMessage, { readonly ki
     try {
         const currentRuntime = await ensureRuntime();
         const selection = message.modelSelection ?? currentRuntime.defaultModelSelection;
+        if (message.goalMode === "supergoal" && selection === undefined) throw new Error("SuperGoal requires a worker model");
         const goal = createGoal({
             id: message.goalId,
             intent: message.intent,
@@ -389,11 +391,14 @@ async function executeGoalCreation(message: Extract<ParentMessage, { readonly ki
             memoryProtocol: { kind: "structured", version: 1 },
             modelContextProtocol: { kind: "trajectory-layered", version: 1 },
             contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
-            profile: currentRuntime.agentDefinition,
+            profile: message.goalMode === "supergoal" ? resolveSuperGoalDefinition() : currentRuntime.agentDefinition,
             runId: currentRuntime.runIdGenerator(),
             ...(selection === undefined ? {} : { modelSelection: selection }),
         });
-        send({ kind: "create-goal-result", requestId: message.requestId, ok: true, snapshot: goalSnapshotCodec.encode(goal) });
+        const created = message.goalMode === "supergoal" && selection !== undefined
+            ? { ...goal, definition: { ...goal.definition, supergoal: { workerModel: selection } } }
+            : goal;
+        send({ kind: "create-goal-result", requestId: message.requestId, ok: true, snapshot: goalSnapshotCodec.encode(created) });
     } catch {
         send({ kind: "create-goal-result", requestId: message.requestId, ok: false, reason: "creation-failed" });
     } finally {
@@ -809,18 +814,21 @@ function parseAttachRequest(value: unknown): { readonly workerId: string; readon
 function parseParentMessage(value: unknown): ParentMessage | undefined {
     if (typeof value !== "object" || value === null || !("kind" in value) || typeof value.kind !== "string") return undefined;
     if (value.kind === "probe" && "requestId" in value && typeof value.requestId === "string") return value as ParentMessage;
-    if (value.kind === "create-goal" && hasExactKeys(value, ["kind", "requestId", "goalId", "intent"], ["modelSelection", "textAttachments"])) {
+    if (value.kind === "create-goal" && hasExactKeys(value, ["kind", "requestId", "goalId", "intent"], ["modelSelection", "textAttachments", "goalMode"])) {
         const fields = value as Record<string, unknown>;
         const requestId = fields.requestId;
         const goalId = fields.goalId;
         const intent = fields.intent;
         const modelSelection = fields.modelSelection;
         const textAttachments = fields.textAttachments;
+        const goalMode = fields.goalMode;
         if (typeof requestId !== "string" || typeof goalId !== "string" || typeof intent !== "string"
             || (modelSelection !== undefined && !isGoalModelSelection(modelSelection))
-            || (textAttachments !== undefined && !isGoalTextAttachments(textAttachments))) return undefined;
+            || (textAttachments !== undefined && !isGoalTextAttachments(textAttachments))
+            || (goalMode !== undefined && goalMode !== "supergoal")) return undefined;
         return {
             kind: "create-goal", requestId, goalId, intent,
+            ...(goalMode === undefined ? {} : { goalMode }),
             ...(textAttachments === undefined ? {} : { textAttachments }),
             ...(modelSelection === undefined ? {} : { modelSelection: modelSelection as GoalModelSelection }),
         };

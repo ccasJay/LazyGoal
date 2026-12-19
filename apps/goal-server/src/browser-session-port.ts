@@ -1,3 +1,4 @@
+import { projectSuperGoalStatus } from "./runtime/index";
 import { createHash } from "node:crypto";
 import { resolveOpenAICompatibleReasoningEfforts } from "../../../packages/llm-adapters/src/index";
 import { canonicalJson, type JsonValue } from "../../../packages/contracts/src/index";
@@ -143,6 +144,9 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
     const executionOwner = (goalId: string): boolean => scheduler.assignments().some((assignment) => assignment.goalId === goalId);
     const executionState = (goalId: string) => projectGoalExecutionState(goalId, triggers, scheduler);
     const continuationState = (goal: Goal): BrowserGoalContinuation => {
+        if (goal.state.supergoalDelegation?.runId === goal.state.run.id) {
+            return { available: false, reason: "run_settling" };
+        }
         const triggerId = goal.definition.triggerContext?.triggerId;
         if (triggerId === undefined || triggers.goalOrigin(triggerId) !== "web-manual") {
             return { available: false, reason: "not_web_created" };
@@ -164,7 +168,10 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
             goalId,
             goals,
             () => executionOwner(goalId),
-            (goal) => ({ continuation: continuationState(goal) }),
+            (goal) => {
+                const supergoal = projectSuperGoalStatus(goal, triggers);
+                return { continuation: continuationState(goal), ...(supergoal === undefined ? {} : { supergoal }) };
+            },
         );
         if (snapshot === undefined) return undefined;
         return {
@@ -730,6 +737,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
     function createKey(command: BrowserCreateSessionCommand): string {
         const attachmentDigest = textAttachmentsDigest(command.textAttachments);
         return createHash("sha256").update(canonicalJson({ goalId: command.goalId, intent: command.intent,
+            ...(command.goalMode === "supergoal" ? { goalMode: command.goalMode } : {}),
             modelId: command.modelId ?? null, name: command.name ?? null, reasoningEffort: command.reasoningEffort ?? null,
             skillSelection: command.skillSelection ?? null,
             ...(attachmentDigest === undefined ? {} : { textAttachments: attachmentDigest }),
@@ -789,6 +797,7 @@ export function createTriggerBrowserSessionPort(dependencies: TriggerBrowserSess
                     requestKey: createKey(command),
                     inputId: command.inputId,
                     intent: command.intent,
+                    ...(command.goalMode === "supergoal" ? { goalMode: command.goalMode } : {}),
                     ...(attachments.attachments === undefined ? {} : { textAttachments: attachments.attachments }),
                     ...(command.skillSelection === undefined ? {} : { skillSelection: command.skillSelection }),
                     ...(modelSelection === undefined ? {} : { modelSelection }),

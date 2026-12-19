@@ -132,6 +132,8 @@ export function resolveAuthorizedToolDefinitions(
     const goalToolIds = goal.definition.triggerContext?.authorization.toolIds;
 
     for (const toolId of goal.definition.profile.toolIds) {
+        if (toolId === "delegate_goal"
+            && (goal.definition.supergoal === undefined || goal.state.supergoalDelegation !== undefined)) continue;
         if (goalToolIds !== undefined && !goalToolIds.includes(toolId)) continue;
         const registration = registry.get(toolId);
 

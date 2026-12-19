@@ -1,3 +1,4 @@
+import { recordSuperGoalRecoveryCancellation } from "./supergoal-collaboration";
 import { WorkerExecutionUnavailableError } from "./worker-execution-error";
 import { createHash, randomUUID } from "node:crypto";
 import { canonicalJson } from "../../../../packages/contracts/src/index";
@@ -228,6 +229,8 @@ export function committedAnswerPush(goal: Goal): CommittedAnswerPush | undefined
  */
 export class WorkerScheduler {
     private readonly workers = new Map<string, WorkerSlot>();
+    private readonly superGoalTerminalParents = new Set<string>();
+    private scanSuperGoals = true;
     private readonly liveActivityListeners = new Map<string, Set<(event: WorkerLiveActivity) => void>>();
     /** 每个 Goal 最近推送过的最终答复身份；只用于重复保存时的去重。 */
     private readonly notifiedAnswers = new Map<string, string>();
@@ -249,6 +252,8 @@ export class WorkerScheduler {
     constructor(private readonly options: {
         readonly owner: SupervisorOwnership;
         readonly triggers: TriggerStore;
+        /** 处理已提交的父子委派与结果，不等待 Worker 完成。 */
+        readonly processSuperGoalCollaborations?: (candidates?: readonly string[]) => Promise<void>;
         readonly goals: JsonFileGoalStore;
         readonly cwd: string;
         readonly dataDirectory: string;
@@ -350,7 +355,11 @@ export class WorkerScheduler {
      * const goal = await scheduler.createGoal({ goalId: "goal-1", intent: "检查测试" }, workspace);
      * ```
      */
-    async createGoal(request: WorkerGoalCreationRequest, workspace: GoalTriggerContext["authorization"]["workspace"]): Promise<Goal> {
+    async createGoal(
+        request: WorkerGoalCreationRequest,
+        workspace: GoalTriggerContext["authorization"]["workspace"],
+        additionalRoots = this.options.additionalRoots ?? [],
+    ): Promise<Goal> {
         if (!workspace.projectRoot.trim() || !workspace.executionRoot.trim()) throw new Error("Worker Goal creation requires an authorized workspace");
         const workerId = `worker-creation-${randomUUID()}`;
         const generation = randomUUID();
@@ -359,7 +368,7 @@ export class WorkerScheduler {
             workerId,
             generation,
             workspace,
-            this.options.additionalRoots ?? [],
+            additionalRoots,
         );
         let process: SupervisorWorkerProcess | undefined;
         try {
@@ -413,6 +422,16 @@ export class WorkerScheduler {
                 await this.settleExitedRecoveries();
                 if (this.detached) return;
                 await this.resumeUnroutedControlTriggers();
+                if (this.detached) return;
+                const candidates = this.scanSuperGoals ? undefined : [...this.superGoalTerminalParents];
+                this.scanSuperGoals = false;
+                this.superGoalTerminalParents.clear();
+                try {
+                    await this.options.processSuperGoalCollaborations?.(candidates);
+                } catch (error) {
+                    // 连接故障后保留原协作 Trigger，不能让一个子 Worker 阻塞其他已受理 Goal。
+                    if (!(error instanceof WorkerExecutionUnavailableError)) throw error;
+                }
                 if (this.detached) return;
                 if (this.options.desktopQueueAdmission !== undefined) await this.promoteDesktopQueues();
                 if (this.detached) return;
@@ -924,6 +943,9 @@ export class WorkerScheduler {
                 // 终态仍在结算：保留未路由，下一次 pump 重试。
                 throw new Error("Continuation target is not settled yet");
             }
+            if (goal.state.supergoalDelegation?.runId === goal.state.run.id) {
+                return this.rejectContinuation(trigger, "QUEUE_PAUSED", "This SuperGoal is waiting for its worker result.");
+            }
             this.assertTerminalReply(trigger);
             const approval = trigger.payload.textAttachments?.[0];
             if (approval?.architectureImplementation !== undefined
@@ -1308,7 +1330,7 @@ export class WorkerScheduler {
                 const generation = randomUUID();
                 try {
                     const registration = await createWorkerProcessRegistration(this.options.dataDirectory, workerId, generation,
-                        workspace, this.options.additionalRoots ?? []);
+                        workspace, goal.definition.parentGoalId === undefined ? this.options.additionalRoots ?? [] : []);
                     let process: SupervisorWorkerProcess;
                     try {
                         process = await SupervisorWorkerProcess.start(this.workerOptions(registration));
@@ -1355,7 +1377,8 @@ export class WorkerScheduler {
                     }
                     return;
                 }
-                if (!isRunEnded(run.status) || isArchitectureProposalActive(run)) return;
+                if (!isRunEnded(run.status) || isArchitectureProposalActive(run)
+                    || goal.state.supergoalDelegation?.runId === run.id) return;
                 const queue = goal.state.messageQueue;
                 const head = queue?.items[0];
                 if (queue === undefined || head === undefined || queue.pause !== undefined) return;
@@ -1576,14 +1599,20 @@ export class WorkerScheduler {
             const goal = await goals.restore(recovery.goalId);
             if (goal === undefined || goal.definition.triggerContext?.triggerId !== queue.triggerId) return false;
             const run = goal.state.run;
-            if (run.status === "cancelled") return true;
-            if (queue.status === "terminal") return false;
-            if (run.interruption?.status === "requested") {
-                if (settleExitedInterruptedRun === undefined || !this.canSettleExitedInterrupt(recovery)) return false;
-                return settleExitedInterruptedRun({ goalId: goal.id, runId: run.id, requestId: run.interruption.requestId });
+            if (run.status !== "cancelled") {
+                if (queue.status === "terminal") return false;
+                if (run.interruption?.status === "requested") {
+                    if (settleExitedInterruptedRun === undefined || !this.canSettleExitedInterrupt(recovery)
+                        || !await settleExitedInterruptedRun({ goalId: goal.id, runId: run.id, requestId: run.interruption.requestId })) return false;
+                } else if (run.status !== "waiting" || resolveWaitingFor(run) !== "blocked" || settleExitedBlockedRun === undefined
+                    || await settleExitedBlockedRun({ goalId: goal.id, runId: run.id }) !== "settled") return false;
             }
-            if (run.status !== "waiting" || resolveWaitingFor(run) !== "blocked" || settleExitedBlockedRun === undefined) return false;
-            return await settleExitedBlockedRun({ goalId: goal.id, runId: run.id }) === "settled";
+            if (goal.definition.parentGoalId !== undefined) {
+                const cancelled = await goals.restore(goal.id);
+                if (cancelled?.state.run.status !== "cancelled" || cancelled.state.run.id !== run.id) return false;
+                await recordSuperGoalRecoveryCancellation(cancelled, goals, triggers);
+            }
+            return true;
         });
         if (!settled) return;
         const slot = this.workers.get(recovery.workerId);
@@ -1828,6 +1857,8 @@ export class WorkerScheduler {
             this.options.triggers.markRouted(triggerId);
             this.safeClearModelCallMetrics(goalId);
             slot.process.confirmTerminal(goalId);
+            if (goal.definition.parentGoalId !== undefined) this.superGoalTerminalParents.add(goal.definition.parentGoalId);
+            else if (goal.state.supergoalDelegation !== undefined) this.superGoalTerminalParents.add(goalId);
             void this.pump();
         }
     }
@@ -1872,6 +1903,8 @@ export class WorkerScheduler {
             runId: goal.state.run.id,
             commitRevision: goal.state.commitRevision ?? 0,
             status,
+            // 恢复后真正验证的子终态使用当前代次收据；不得复用已断开连接的身份。
+            ...(goal.definition.parentGoalId === undefined || payload.action === "progress" ? {} : { workerId, generation }),
         };
         const digest = createHash("sha256").update(canonicalJson(identity)).digest("hex");
         const triggerId = `worker-run-response-${digest}`;

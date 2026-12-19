@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { DraftStartCommand } from "../src/control/draft-start";
+import type { BrowserGoalSessionState } from "../../../packages/web-contracts/src/index";
+import type { DraftGoalMode, DraftStartCommand } from "../src/control/draft-start";
 
 (globalThis as { React?: typeof React }).React = React;
 
@@ -44,12 +45,14 @@ test("首次发送丢失响应时只查原收据；明确未受理才原样重�
     if (query === "missing") return Response.json({ error: "GOAL_NOT_FOUND" }, { status: 404 });
     return Response.json({ ok: true, found: true, receipt: { ...bodyReceipt(starts.at(-1)!), status: query } });
   });
-  function board(model: string | null) {
+  let draftMode: DraftGoalMode = "harness";
+  function board(model: string | null, session: BrowserGoalSessionState | null = null) {
     let entry!: ReturnType<typeof useRunCommands>;
     function Entry() {
       const control = useControlIntents();
       entry = useRunCommands({
-        control, session: null, draftGoalId: React.useRef<string | null>(null), draftSessionOpen: true,
+        control, session, draftGoalId: React.useRef<string | null>(null), draftSessionOpen: true,
+        draftGoalMode: draftMode, onSelectDraftGoalMode: mode => { draftMode = mode; },
         draftModelId: model, draftModelConnectionName: "fixture-connection",
         onOpenModelPicker: () => {}, onDraftCatalogRejected: () => false, onDraftCreated: id => opened.push(id), onRefreshSession: async () => {}, onRefreshGoals: async () => {},
       });
@@ -63,6 +66,7 @@ test("首次发送丢失响应时只查原收据；明确未受理才原样重�
   await Promise.all([first.submitDraftMessage("private fixture text", "high", skill), first.submitDraftMessage("private fixture text", "high", skill)]);
   assert.equal(starts.length, 1);
   const [original] = starts;
+  assert.equal(original?.goalMode, undefined, "Harness 使用既有普通创建命令");
   assert.equal(reads.length, 1);
   assert.match(reads[0]!, new RegExp(original!.goalId + "/inputs/" + original!.inputId + "$"));
   assert.equal(journal.size, 1);
@@ -85,6 +89,11 @@ test("首次发送丢失响应时只查原收据；明确未受理才原样重�
   assert.deepEqual(opened, [original!.goalId]);
   assert.equal(journal.size, 0);
 
+  const empty = board(null);
+  assert.equal(await empty.submitDraftMessage("/supergoal"), true);
+  assert.equal(draftMode, "supergoal");
+  assert.equal(starts.length, 3, "草稿中的命令不进入控制端口，不创建 Goal 或发送正文");
+  assert.match((await empty.submitDraftMessage("/supergoal now") as { error: string }).error, /arguments/);
   const second = board("restored-model");
   post = "lost"; query = "offline";
   const attachments = [
@@ -93,9 +102,13 @@ test("首次发送丢失响应时只查原收据；明确未受理才原样重�
   ];
   await second.submitDraftMessage("another private fixture", "high", skill, attachments);
   assert.deepEqual(starts.at(-1)?.textAttachments, attachments);
+  assert.equal(starts.at(-1)?.goalMode, "supergoal");
   assert.doesNotMatch([...journal.values()][0]!, /another private fixture|secret sample|private\.txt|notes\.md|second sample/);
   const frozen = starts.at(-1)!;
+  draftMode = "harness";
   const reloaded = board(null);
+  assert.equal(reloaded.draftStartRecovery?.goalMode, "supergoal");
+  assert.equal(await reloaded.submitDraftMessage("/supergoal"), false);
   assert.equal(reloaded.draftStartRecovery?.modelId, "restored-model");
   assert.equal(await reloaded.submitDraftMessage("another private fixture", "low", null), false);
   await reloaded.recoverDraftStart();
@@ -140,6 +153,16 @@ test("首次发送丢失响应时只查原收据；明确未受理才原样重�
   await removed.recoverDraftStart();
   assert.equal(starts.length, removedCount, "已删除收据不重放");
   assert.equal(journal.size, 0);
+
+  const history = { included: false, source: "activity" } as const;
+  const parent = board("fixture-model", {
+    goalId: "parent", currentRunId: "parent-run", runStatus: "completed", intent: "Review",
+    currentRunStepCount: 0, earlierRunCount: 0, history: { messages: history, steps: history, stages: history },
+    continuation: { available: true }, supergoal: { status: "waiting", childGoalId: "child" },
+  });
+  assert.equal(await parent.onSubmitContinuation("A new request"), false);
+  assert.equal(await parent.submitSpec("A different task"), false);
+  assert.equal(starts.length, removedCount, "子任务结束前不启动新的父 Run");
 });
 
 test("确认没有 Worker 认领的启动才提供 Retry start、删除与缺失模型选择", async () => {

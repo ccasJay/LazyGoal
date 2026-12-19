@@ -1,3 +1,4 @@
+import { processSuperGoalCollaborations, SuperGoalWorkspaceUnavailableError } from "./runtime/index";
 import { existsSync } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -160,6 +161,8 @@ export interface CreateGoalRequest {
     /** 调用方持有的稳定输入标识，用于持久化 Trigger 身份。 */
     readonly inputId: string;
     readonly intent: string;
+    /** 显式选择内置父角色；普通 Harness 省略。 */
+    readonly goalMode?: "supergoal";
     /** 已验证并随首条用户消息冻结的文本附件。 */
     readonly textAttachments?: readonly GoalTextAttachment[];
     /** 已在宿主边界解析的模型选择；省略时使用实例默认选择。 */
@@ -725,6 +728,7 @@ export class ProjectInstance {
                         goalId: id,
                         intent,
                         modelSelection,
+                        ...(request.goalMode === undefined ? {} : { goalMode: request.goalMode }),
                         ...(request.textAttachments === undefined ? {} : { textAttachments: request.textAttachments }),
                         workspaceMode,
                         projectRoot: await resolveGoalProjectRoot({
@@ -1901,6 +1905,36 @@ export async function startProject(options: {
             owner,
             triggers,
             goals,
+            processSuperGoalCollaborations: candidates => processSuperGoalCollaborations({
+                owner, triggers: triggers!, goals,
+                createChild: async (parent, goalId, intent, workId) => {
+                    const workspaceParent = parent.definition.triggerContext?.authorization.workspace;
+                    if (workspaceParent === undefined || parent.definition.supergoal === undefined) {
+                        throw new SuperGoalWorkspaceUnavailableError("Parent has no project workspace or worker model");
+                    }
+                    const currentRoot = await resolveGoalProjectRoot({ registry, projectId, workspaceRoot: projectRuntime.workspaceRoot });
+                    if (currentRoot !== workspaceParent.projectRoot) {
+                        throw new SuperGoalWorkspaceUnavailableError("Parent project root changed before dispatch");
+                    }
+                    const created = await createGoalThroughWorker({
+                        runtime: projectRuntime, scheduler: workerScheduler,
+                        projectRoot: currentRoot, workspaceMode: "worktree", goalId, intent,
+                        parentGoalId: parent.id, modelSelection: parent.definition.supergoal.workerModel,
+                    });
+                    return { ...created.goal, definition: {
+                        ...created.goal.definition,
+                        triggerContext: { triggerId: workId, authorization: created.authorization },
+                    } };
+                },
+                commitResult: async (parent, result) => {
+                    const committed = await projectRuntime.commands.commitContinuation(
+                        { goalId: parent.id, runId: parent.state.run.id }, "SuperGoal worker result",
+                        result.id, undefined, undefined, undefined, undefined, undefined, undefined, result,
+                    );
+                    if (!committed.ok) throw new Error(committed.message);
+                    return committed.runId;
+                },
+            }, candidates),
             cwd: projectRuntime.workspaceRoot,
             dataDirectory,
             env,
@@ -2035,6 +2069,8 @@ async function createGoalThroughWorker(input: {
     readonly projectRoot: string;
     readonly goalId: string;
     readonly intent: string;
+    readonly goalMode?: "supergoal";
+    readonly parentGoalId?: string;
     readonly textAttachments?: readonly GoalTextAttachment[];
     readonly modelSelection: GoalModelSelection | undefined;
     readonly workspaceMode: "shared" | "worktree";
@@ -2044,15 +2080,32 @@ async function createGoalThroughWorker(input: {
         input.runtime.dataDirectory,
         input.goalId,
         input.workspaceMode,
-    );
+    ).catch((error: unknown) => {
+        if (input.parentGoalId === undefined) throw error;
+        throw new SuperGoalWorkspaceUnavailableError("Unable to allocate an isolated worker workspace", { cause: error });
+    });
     const goal = await input.scheduler.createGoal({
         goalId: input.goalId,
         intent: input.intent,
+        ...(input.goalMode === undefined ? {} : { goalMode: input.goalMode }),
         ...(input.textAttachments === undefined ? {} : { textAttachments: input.textAttachments }),
         ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
-    }, workspace);
+    }, workspace, input.parentGoalId === undefined ? undefined : []);
     return {
-        goal,
+        goal: input.parentGoalId === undefined ? goal : {
+            ...goal,
+            definition: {
+                ...goal.definition,
+                parentGoalId: input.parentGoalId,
+                profile: {
+                    ...goal.definition.profile,
+                    instructions: [
+                        ...goal.definition.profile.instructions,
+                        "To check your worktree's Git status, use git_status instead of bash. If the tool is not exposed, look it up with system_find_tools. If the query is unavailable, denied, or fails, report Git status as unknown, not clean.",
+                    ],
+                },
+            },
+        },
         authorization: {
             workspace,
             toolIds: goal.definition.profile.toolIds.filter(

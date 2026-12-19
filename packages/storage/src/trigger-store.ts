@@ -471,6 +471,40 @@ export class TriggerStore {
         }
     }
 
+    /**
+     * 在父级后继 Run 已提交后，原子收束结果收据和队列，避免已路由但未重新派发。
+     * @example
+     * store.completeSuperGoalContinuation("parent", "run-1", "result", "run-2");
+     */
+    completeSuperGoalContinuation(goalId: string, previousRunId: string, resultId: string, newRunId: string): void {
+        this.database.exec("BEGIN IMMEDIATE");
+        try {
+            const result = this.read(resultId);
+            const record = this.continuationRecord(goalId, previousRunId);
+            if (result?.type !== "collaboration" || result.payload.action !== "result"
+                || result.goalId !== goalId || record?.triggerId !== resultId
+                || record.appliedRunId !== undefined && record.appliedRunId !== newRunId) {
+                throw new Error("Supervisor result does not match parent continuation");
+            }
+            if (record.appliedRunId === undefined) {
+                if (this.queueRecord(goalId)?.status !== "terminal" || this.workerRecovery(goalId)?.status === "pending") {
+                    throw new Error("Parent continuation is not settled");
+                }
+                const nextSequence = (this.database.prepare("SELECT COALESCE(MAX(sequence), 0) + 1 AS next FROM trigger_goal_queue")
+                    .get() as { next: number }).next;
+                this.database.prepare("UPDATE trigger_goal_queue SET sequence = ?, status = 'queued', worker_id = NULL, generation = NULL WHERE goal_id = ?")
+                    .run(nextSequence, goalId);
+                this.database.prepare("UPDATE trigger_goal_continuations SET applied_run_id = ? WHERE goal_id = ? AND target_run_id = ?")
+                    .run(newRunId, goalId, previousRunId);
+            }
+            this.database.prepare("UPDATE trigger_events SET routed = 1 WHERE id = ?").run(resultId);
+            this.database.exec("COMMIT");
+        } catch (error) {
+            this.database.exec("ROLLBACK");
+            throw error;
+        }
+    }
+
     /** @returns 按 Trigger ID 读取已校验事件；不存在时返回 `undefined`，损坏时抛出。 */
     read(triggerId: string): Trigger | undefined {
         const row = this.database.prepare("SELECT id, content FROM trigger_events WHERE id = ?").get(triggerId) as { id: string; content: string } | undefined;

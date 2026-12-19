@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile, realpath } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { isSeatbeltSupported, resolveEffectiveSandboxScope } from "../../sandbox/src/index";
 
 import {
     GitBranchListTool,
@@ -19,6 +20,67 @@ import {
     type GitStatusOutput,
     type GitWorktreeListOutput,
 } from "../src/index";
+
+test("git_status reports only the bound worktree and preserves Git metadata", {
+    skip: process.platform === "darwin" && !isSeatbeltSupported(),
+}, async () => {
+    const root = await mkdtemp(join(tmpdir(), "lg-git-status-worktree-"));
+    const main = join(root, "main");
+    const worktree = join(root, "worker");
+    const runGit = (cwd: string, args: string[]) => execFileSync("git", args, {
+        cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    try {
+        runGit(root, ["init", "-b", "main", main]);
+        await writeFile(join(main, "tracked.txt"), "committed\n");
+        runGit(main, ["add", "tracked.txt"]);
+        runGit(main, ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "fixture"]);
+        runGit(main, ["worktree", "add", "-b", "worker", worktree]);
+        await writeFile(join(main, "main-only.txt"), "not in worktree\n");
+
+        const workspaceRoot = await realpath(worktree);
+        const tool = new GitStatusTool(workspaceRoot);
+        const access = await tool.resolveSandboxAccess({});
+        assert.ok(access);
+        const scope = await resolveEffectiveSandboxScope(workspaceRoot, access);
+        const query = (actionId: string) => tool.execute({ actionId, input: {}, plan: { actionId, workspaceRoot, scope } });
+
+        if (process.platform === "darwin") {
+            const denied = await tool.execute({ actionId: "status-not-approved", input: {} });
+            assert.equal(denied.kind, "failure");
+            assert.equal(denied.code, "SANDBOX_APPROVAL_REQUIRED");
+        }
+
+        const clean = await query("status-clean");
+        assert.equal(clean.kind, "success");
+        const cleanStatus = clean.output as unknown as GitStatusOutput;
+        assert.equal(cleanStatus.clean, true);
+        assert.equal(cleanStatus.branch, "worker");
+        assert.deepEqual(cleanStatus.entries, []);
+
+        await writeFile(join(worktree, "staged.txt"), "in the index\n");
+        runGit(worktree, ["add", "staged.txt"]);
+        await writeFile(join(worktree, "tracked.txt"), "modified\n");
+        await writeFile(join(worktree, "untracked.txt"), "not staged\n");
+
+        const indexPath = runGit(workspaceRoot, ["rev-parse", "--path-format=absolute", "--git-path", "index"]).trim();
+        const indexBefore = await readFile(indexPath);
+        const status = await query("status-dirty");
+        assert.equal(status.kind, "success");
+        assert.deepEqual(await readFile(indexPath), indexBefore);
+        const dirtyStatus = status.output as unknown as GitStatusOutput;
+        assert.equal(dirtyStatus.clean, false);
+        assert.deepEqual(dirtyStatus.entries.map(({ path, xy }) => [path, xy]), [
+            ["staged.txt", "A."],
+            ["tracked.txt", ".M"],
+            ["untracked.txt", "??"],
+        ]);
+        assert.equal(runGit(main, ["status", "--porcelain"]), "?? main-only.txt\n");
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
 
 test("Git 只读工具集：status, diff, log, show, branch_list, worktree_list 全功能验证", async () => {
     const tmpDir = await mkdtemp(join(tmpdir(), "lg-git-read-"));

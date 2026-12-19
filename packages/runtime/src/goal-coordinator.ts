@@ -9,6 +9,7 @@ import type {
     PendingInteractionAskUser,
     RunRef,
     GoalModelSelection,
+    SuperGoalResult,
     RunState,
     RunWaitingFor,
 } from "./domain";
@@ -601,6 +602,9 @@ export class GoalCoordinator {
             if (goal === undefined) return this.runNotFound(ref);
             this.validateGoalProtocol(goal);
 
+            if (goal.definition.supergoal !== undefined || goal.definition.parentGoalId !== undefined) {
+                return { ok: false, error: { code: "SUPERVISOR_UNAVAILABLE", message: "A SuperGoal or its worker cannot change roles." } };
+            }
             if (goal.definition.supervisor !== undefined) {
                 return { ok: true, kind: "terminal", phase: "executing", goal };
             }
@@ -835,6 +839,7 @@ export class GoalCoordinator {
         queueBinding?: ContinuationQueueBinding,
         purpose?: "spec" | "architecture-proposal",
         requireEmptyQueue = false,
+        supergoalResult?: SuperGoalResult,
     ): Promise<
         | { readonly progress: Extract<GoalProgressResult, { readonly ok: false }> }
         | { readonly nextRef: RunRef }
@@ -859,6 +864,11 @@ export class GoalCoordinator {
 
                     if (!isRunEnded(goal.state.run.status)) {
                         return { progress: this.goalNotCompleted(ref) };
+                    }
+                    const pendingDelegation = goal.state.supergoalDelegation?.runId === ref.runId;
+                    if (pendingDelegation && supergoalResult === undefined
+                        || supergoalResult !== undefined && (!pendingDelegation || goal.definition.supergoal === undefined)) {
+                        return { progress: this.invalidGoalInput("This SuperGoal can only resume from its worker result.") };
                     }
                     const proposalOnly = isArchitectureProposalActive(goal.state.run);
                     if (purpose === "architecture-proposal" && (!hasArchitectureProposalAuthorization(goal)
@@ -977,6 +987,7 @@ export class GoalCoordinator {
                     const nextRunBase = createRun(runId, runPurpose === undefined ? undefined : { purpose: runPurpose });
                     const nextRun: RunState = {
                         ...nextRunBase,
+                        ...(supergoalResult === undefined ? {} : { supergoalResult }),
                         exposedToolIds: inheritExposedToolIds(
                             goal.state.run.exposedToolIds,
                             this.resolveContinuationAuthorizedToolIds(goal, runPurpose),
@@ -986,7 +997,7 @@ export class GoalCoordinator {
                             goal.state.run.id,
                         ),
                     };
-                    const appended = appendGoalMessage(
+                    const appended = supergoalResult === undefined ? appendGoalMessage(
                         {
                             ...goal,
                             state: {
@@ -1004,11 +1015,12 @@ export class GoalCoordinator {
                                 inputId: queueState?.inputId ?? `continuation:${runId}`,
                             },
                         },
-                    );
+                    ) : undefined;
                     // 追加后的实际下标即该消息在对话中的位置；同源复用时保持原位置。
-                    const messageIndex = appended.reused
+                    const messageIndex = appended?.reused
                         ? priorMessages.findIndex((message) => message.messageId === appended.message.messageId)
-                        : appended.goal.state.messages.length - 1;
+                        : (appended?.goal ?? goal).state.messages.length - 1;
+                    const nextBase = appended?.goal ?? goal;
                     const modelSelection = carryModelSelection(
                         goal.state.modelSelection,
                         continuation?.reasoningEffort,
@@ -1016,9 +1028,9 @@ export class GoalCoordinator {
                     const clearedPause = requireEmptyQueue && goal.state.messageQueue?.pause !== undefined
                         ? withoutQueuePause(goal.state.messageQueue) : undefined;
                     const nextGoal: Goal = {
-                        ...appended.goal,
+                        ...nextBase,
                         state: {
-                            ...applyUserSkillSelection(appended.goal.state, selectedSkill),
+                            ...applyUserSkillSelection(nextBase.state, selectedSkill),
                             run: nextRun,
                             ...(modelSelection === undefined ? {} : { modelSelection }),
                             completedRuns: [...priorHistory, history],
@@ -1122,6 +1134,7 @@ export class GoalCoordinator {
      * @param purpose - 指定下一 Run 的写作目的；省略时按输入账本推导。
      * @param queue - 消费已受理队首，或要求直接续接之前清空已有队列。
      * @param textAttachments - 仅普通直接续聊可用，随本次用户消息提交，重试读同一版本。
+     * @param supergoalResult - 仅宿主编排可提供；提交后继 Run 的结果上下文，不追加用户消息。
      * @returns 新 Run 身份，或输入/状态非法时的稳定拒绝。
      * @throws GoalStore、Trajectory 或模型输入记录失败时传播原始异常。
      * @example
@@ -1139,6 +1152,7 @@ export class GoalCoordinator {
         queue?: { readonly binding?: ContinuationQueueBinding; readonly requireEmpty?: boolean },
         skillSelection?: SkillSelection | null,
         textAttachments?: readonly GoalTextAttachment[],
+        supergoalResult?: SuperGoalResult,
     ): Promise<
         | { readonly ok: true; readonly goalId: string; readonly runId: string }
         | { readonly ok: false; readonly code: string; readonly message: string }
@@ -1155,6 +1169,7 @@ export class GoalCoordinator {
             queue?.binding,
             purpose,
             queue?.requireEmpty,
+            supergoalResult,
         );
         if ("progress" in preparation) {
             return { ok: false, code: preparation.progress.error.code, message: preparation.progress.error.message };

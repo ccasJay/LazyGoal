@@ -44,6 +44,10 @@ export interface GoalSnapshotSupervisorV1 {
 
 /** Snapshot 中冻结的 Goal 协议组合与执行策略。 */
 export interface GoalSnapshotDefinitionV1 {
+    /** 内置父角色及创建时冻结的子任务模型。 */
+    readonly supergoal?: { readonly workerModel: GoalSnapshotModelSelectionV1 };
+    /** 同项目宿主核验后绑定的父 Goal ID。 */
+    readonly parentGoalId?: string;
     /** Snapshot 中创建 Goal 的 Trigger 关联与冻结的 Tool 暴露范围。 */
     readonly triggerContext?: {
         readonly triggerId: string;
@@ -576,6 +580,14 @@ export interface GoalSnapshotRunStageV1 {
  * ```
  */
 export interface GoalSnapshotRunStateV1 {
+    /** 仅结果汇总 Run 存在，不作为用户消息。 */
+    readonly supergoalResult?: {
+        readonly id: string;
+        readonly status: "completed" | "failed" | "cancelled" | "dispatch_failed";
+        readonly childGoalId?: string;
+        /** @maxLength 8000 */
+        readonly answer?: string;
+    };
     readonly id: string;
     readonly status:
         | "created"
@@ -859,6 +871,14 @@ export interface GoalSnapshotModelSelectionV1 {
  * ```
  */
 export interface GoalSnapshotStateV1 {
+    /** 父级提交的业务委派，不包含工具权限或可指定的工作区。 */
+    readonly supergoalDelegation?: {
+        readonly runId: string;
+        readonly actionId: string;
+        /** @minLength 1
+         * @maxLength 4000 */
+        readonly task: string;
+    };
     /** 只持久化模型请求可重新核验的引用，不保存正文。 */
     readonly activeSkill?: {
         /** @pattern ^(?:global|project):(?=[a-z0-9-]{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$ */

@@ -50,3 +50,6 @@ export type {
     GoalSessionState,
 } from "../../../../packages/runtime/src/index";
 export { SessionManager, SessionManagerCloseError } from "../../../../packages/runtime/src/index";
+
+export { resolveSuperGoalDefinition } from "./agent-definition";
+export { processSuperGoalCollaborations, projectSuperGoalStatus, SuperGoalWorkspaceUnavailableError } from "./supergoal-collaboration";

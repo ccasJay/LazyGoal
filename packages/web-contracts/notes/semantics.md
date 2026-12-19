@@ -79,3 +79,7 @@
 `BrowserGoalVerification` 是独立只读投影，区分要求、当前版本的核验证据与历史执行；其中 Run ID、提交水位和序号可定位源记录。它不改变 Run 状态或控制请求。
 
 | 文本附件 | 普通用户消息随附的外部 UTF-8 文本、编辑器选区快照或当前 Goal 文件引用。 | [Web Contracts](../README.md) | [命令字段与错误](../src/wire.ts) |
+
+## SuperGoal 投影
+
+创建参数 goalMode 省略时表示 Harness；同一输入身份不得换模式。父会话的 supergoal 投影反映已提交委派的等待与结算，不替换 runStatus。

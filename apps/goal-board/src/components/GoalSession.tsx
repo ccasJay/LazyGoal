@@ -226,6 +226,8 @@ export function GoalSession({
     dismissCompactNotice,
     commandError,
     draftGoalBusy,
+    draftGoalMode,
+    onSelectDraftGoalMode,
     draftStartRecovery,
     setCommandError,
     stoppingRunId,
@@ -332,7 +334,10 @@ export function GoalSession({
   const waitingArea = selectWaitingArea(session);
   const questionPopover = desktop && waitingArea.interaction && session?.interaction?.kind === "question";
   const waitingGuide = questionPopover ? undefined : waitingArea.guide;
-  const continuationAvailable = session?.continuation?.available === true;
+  const supergoal = session?.supergoal;
+  const waitingForChild = supergoal?.status === "waiting";
+  const childGoal = supergoal?.childGoalId ? goals.find(goal => goal.goalId === supergoal.childGoalId) : undefined;
+  const continuationAvailable = !waitingForChild && session?.continuation?.available === true;
   const recoveryRequired = session?.execution?.state === "recoverable";
   const authoritativeState = control.state.snapshot?.session;
   const startBlocked = session?.runStatus === "created" && recoveryRequired
@@ -373,8 +378,8 @@ export function GoalSession({
     </div>
   );
   const queue = useQueue({ session, control, onRefreshSession: refreshSelectedSession, onCommandError: setCommandError });
-  const queueDisabled = commandBusy || !connection.allowsNewDecisions || sessionError !== null || recoveryRequired;
-  const canEnqueue = session?.execution?.state === "active" && session.proposalOnly !== true && !stopPreventsDecisions
+  const queueDisabled = waitingForChild || commandBusy || !connection.allowsNewDecisions || sessionError !== null || recoveryRequired;
+  const canEnqueue = !waitingForChild && session?.execution?.state === "active" && session.proposalOnly !== true && !stopPreventsDecisions
     && (session.runStatus === "running" || waitingArea.processing || questionPopover);
   const pendingSteers = session?.pendingSteers ?? [];
   const currentRun = activityPage?.runs.find((run) => run.current);
@@ -434,8 +439,8 @@ export function GoalSession({
     ...(session?.proposalOnly === true ? [] : ["spec", "supergoal"]),
     "compact",
     ...(canSwitchCurrentModel ? ["model"] : []),
-  ].filter(command => command !== "supergoal" || session?.supervisor !== true),
-  [canSwitchCurrentModel, session?.supervisor, session?.proposalOnly]);
+  ].filter(command => command !== "supergoal" || (session?.supervisor !== true && supergoal === undefined)),
+  [canSwitchCurrentModel, session?.supervisor, session?.proposalOnly, supergoal]);
   const blocked = waitingArea.processing && !recoveryRequired;
   const running = session?.runStatus === "running" && !recoveryRequired;
   const canChooseDelivery = canEnqueue && (running || blocked);
@@ -670,9 +675,27 @@ export function GoalSession({
                 busy={commandBusy}
                 keepDraftEditable={desktop}
                 placeholder="Message LazyGoal…"
-                allowedCommands={["model"]}
+                allowedCommands={draftStartRecovery ? [] : ["model", "supergoal"]}
+                draftSupergoalAvailable={!draftStartRecovery && !commandBusy}
                 footerControls={
                   <>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="sm" type="button" className="composer-delivery-trigger"
+                          aria-label={`Goal mode: ${draftGoalMode === "supergoal" ? "SuperGoal" : "Harness"}`}
+                          disabled={commandBusy || Boolean(draftStartRecovery)}>
+                          {draftGoalMode === "supergoal" ? "SuperGoal" : "Harness"}<ChevronDown data-icon aria-hidden="true" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent side="top" align="start" aria-label="Goal mode">
+                        <DropdownMenuRadioGroup value={draftGoalMode} onValueChange={value => {
+                          if (value === "harness" || value === "supergoal") onSelectDraftGoalMode(value);
+                        }}>
+                          <DropdownMenuRadioItem value="harness">Harness</DropdownMenuRadioItem>
+                          <DropdownMenuRadioItem value="supergoal">SuperGoal</DropdownMenuRadioItem>
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                     {renderPermissionControl(false)}
                     {thinkingEffortControl}
                     {!desktop && <CurrentModelControl
@@ -841,6 +864,14 @@ export function GoalSession({
 
           <div className={desktop ? "composer-area desktop-composer-area" : "composer-area"}>
               {scopeNotice}
+              {supergoal && (
+                <div className="command-notice" role="status">
+                  <span>{waitingForChild ? "Waiting for child Goal" : "Delegation finished"}</span>
+                  {childGoal && <Button variant="ghost" size="sm" type="button" onClick={() => onSelectGoal(childGoal.goalId)}>
+                    Open child Goal
+                  </Button>}
+                </div>
+              )}
               {compacting && (
                 <div className="command-notice compact-status" role="status">
                   <span className="loading-mark small" aria-hidden="true" />
@@ -1112,8 +1143,8 @@ export function GoalSession({
                   <MessageComposer
                     busy={commandBusy || (delivery === "queue" && queue.busy)}
                     attachmentMode={delivery === "continue" ? "message" : "unavailable"}
-                    submitBlocked={desktopSubmitBlocked || scopeBlocked}
-                    submitBlockedReason={delivery === "steer" && !workbench.steer.available
+                    submitBlocked={waitingForChild || desktopSubmitBlocked || scopeBlocked}
+                    submitBlockedReason={waitingForChild ? "Waiting for child Goal." : delivery === "steer" && !workbench.steer.available
                       ? workbenchReasonText(workbench.steer.reason)
                       : delivery === "continue" && !workbench.send_message.available
                         ? workbenchReasonText(workbench.send_message.reason) : undefined}

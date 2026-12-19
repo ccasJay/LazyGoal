@@ -55,7 +55,7 @@ type WorkerMessage =
 
 type WorkerCommand =
     | { readonly kind: "probe"; readonly requestId: string }
-    | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly modelSelection?: GoalModelSelection; readonly textAttachments?: readonly GoalTextAttachment[] }
+    | { readonly kind: "create-goal"; readonly requestId: string; readonly goalId: string; readonly intent: string; readonly goalMode?: "supergoal"; readonly modelSelection?: GoalModelSelection; readonly textAttachments?: readonly GoalTextAttachment[] }
     | { readonly kind: "advance"; readonly requestId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "cancel"; readonly requestId: string; readonly interruptId: string; readonly goalId: string; readonly runId: string }
     | { readonly kind: "steer"; readonly requestId: string; readonly goalId: string; readonly runId: string; readonly messageId: string; readonly content: string }
@@ -129,6 +129,8 @@ export type WorkerModelSelectionOutcome =
 export interface WorkerGoalCreationRequest {
     readonly goalId: string;
     readonly intent: string;
+    /** 普通创建不提供；只有父角色创建可由宿主设置。 */
+    readonly goalMode?: "supergoal";
     /** 首条用户消息已校验的内容快照，不能作为宿主文件访问凭据。 */
     readonly textAttachments?: readonly GoalTextAttachment[];
     readonly modelSelection?: GoalModelSelection;

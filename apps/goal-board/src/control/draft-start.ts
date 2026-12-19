@@ -2,6 +2,8 @@ import { browserControlIntentCommandBinding, type BrowserControlIntentCommand } 
 
 /** 首次提交的命令；会话内重试必须复用同一身份及完整载荷。 */
 export type DraftStartCommand = Extract<BrowserControlIntentCommand, { kind: "create_session" }>;
+/** 手动草稿的启动模式；首次受理后冻结在原创建命令中。 */
+export type DraftGoalMode = NonNullable<DraftStartCommand["goalMode"]>;
 type Reference = Omit<DraftStartCommand, "intent" | "textAttachments">;
 /** 本标签页可恢复的收据索引；只有仍挂载的页面持有任务正文。 */
 export type DraftStartAttempt = Reference & { digest: string; command?: DraftStartCommand; retryable: boolean; reserved?: boolean; allowEdit?: boolean };

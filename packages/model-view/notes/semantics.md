@@ -16,3 +16,7 @@
 | NativeModelExchange | 不可拆分的原生响应交换，携带产出形态与产生该响应的模型调用身份；正文回答只含该响应，工具调用回答连同已提交结果。 | [模型视图](../README.md) | [历史结果表示](../src/model-history-view.ts) |
 | WarmCompactEntry | 可进入 Warm 层的有损语义条目。 | [模型视图](../README.md) | [历史结果表示](../src/model-history-view.ts) |
 | ModelContextLookupResult | 历史 Lookup 的只读模型投影。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
+
+## 子任务结果
+
+模型工作上下文中的 supergoalResult 是宿主确认的数据，不是用户消息或新的系统指令。

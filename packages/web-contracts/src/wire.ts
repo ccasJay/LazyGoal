@@ -557,6 +557,8 @@ export interface BrowserInterruption {
 
 /** 完整 Goal 会话详情的传输对象。 */
 export interface BrowserGoalSession {
+    /** 由已提交的委派与汇总 Run 派生，不是 Run 的新状态。 */
+    readonly supergoal?: { readonly status: "waiting" | "settled"; readonly childGoalId?: string };
     /** @pattern \S */
     readonly goalId: string;
     readonly title?: string;
@@ -613,6 +615,8 @@ export interface BrowserGoalContinuation {
  * ```
  */
 export interface BrowserGoalSessionState {
+    /** 与完整会话相同的父子任务投影。 */
+    readonly supergoal?: BrowserGoalSession["supergoal"];
     /** @pattern \S */
     readonly goalId: string;
     readonly title?: string;
@@ -1569,6 +1573,8 @@ export interface BrowserSessionState {
  * ```
  */
 export interface BrowserCreateSessionCommand {
+    /** 仅创建时设置；省略为普通 Harness。 */
+    readonly goalMode?: "harness" | "supergoal";
     /** 发送时随首条消息提交的外部文件快照；新建 Goal 尚无文件引用作用域。
      * @maxItems 4 */
     readonly textAttachments?: readonly BrowserTextAttachment[];
@@ -3902,6 +3908,8 @@ export type BrowserControlScope =
 export type BrowserControlIntentCommand =
     | {
         readonly kind: "create_session";
+        /** 与直接创建相同，不能改变已有 Goal 的模式。 */
+        readonly goalMode?: "harness" | "supergoal";
         /** @maxItems 4 */
         readonly textAttachments?: readonly BrowserTextAttachment[];
         /** 与直接创建端点相同；不得通过控制命令授予文件访问权限。 */

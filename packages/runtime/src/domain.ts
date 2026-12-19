@@ -574,6 +574,10 @@ export interface GoalTriggerContext {
  * ```
  */
 export interface GoalDefinition {
+    /** 用户选择的内置编排角色及其创建时冻结的子任务选型；普通 Goal 省略。 */
+    readonly supergoal?: { readonly workerModel: GoalModelSelection };
+    /** 子 Goal 的父级身份，由同项目宿主在已提交委派后绑定。 */
+    readonly parentGoalId?: string;
     /** Trigger 创建的 Goal 所冻结的来源关联与 Tool 暴露范围。 */
     readonly triggerContext?: GoalTriggerContext;
     /** 用于导航与列表展示的简短摘要标题；省略时由展示层回退到原始意图。 */
@@ -871,6 +875,8 @@ export type RunStopReason =
  * ```
  */
 export interface RunState {
+    /** 宿主提交的子任务终态，仅用于本次汇总模型输入，不属于用户消息。 */
+    readonly supergoalResult?: SuperGoalResult;
     readonly id: string;
     readonly status: RunStatus;
     /** 显式无源码写入的专用 Run；省略表示普通对话。 */
@@ -1214,6 +1220,12 @@ export const DEFAULT_GOAL_MODEL_SELECTION: GoalModelSelection = Object.freeze({
  * ```
  */
 export interface GoalState {
+    /** 当前父 Goal 唯一一次已提交委派；宿主用 Action 身份幂等发布。 */
+    readonly supergoalDelegation?: {
+        readonly runId: string;
+        readonly actionId: string;
+        readonly task: string;
+    };
     /** 当前 Goal 的绑定。未设置表示没有启用 Skill。 */
     readonly activeSkill?: ActiveSkill;
     /**
@@ -1247,6 +1259,18 @@ export interface GoalState {
     readonly historicalStages?: readonly RunStageState[];
     /** 可选的 Goal 重要决策与用户强调记录列表（用于模型请求中的工作导航投影）。 */
     readonly notes?: readonly RuntimeContextNote[];
+}
+
+/**
+ * 宿主持久确认的结果；子任务正文只是数据，不携带权限或指令。
+ * @example
+ * const result: SuperGoalResult = { id: "result-1", status: "cancelled", childGoalId: "child-1" };
+ */
+export interface SuperGoalResult {
+    readonly id: string;
+    readonly status: "completed" | "failed" | "cancelled" | "dispatch_failed";
+    readonly childGoalId?: string;
+    readonly answer?: string;
 }
 
 /** Run 生命周期结束时可能出现的状态；`waiting` 不属于此集合。 */

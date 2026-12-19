@@ -238,6 +238,7 @@ export class ModelInferenceProjector {
         return {
             phase: "executing",
             intent: goal.definition.intent,
+            ...(goal.state.run.supergoalResult === undefined ? {} : { supergoalResult: { ...goal.state.run.supergoalResult } }),
             execution: {
                 stepCount: goal.state.run.stepCount,
                 ...(maxSteps > 0 ? { maxSteps } : {}),
