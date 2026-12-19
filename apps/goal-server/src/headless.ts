@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { parseArgs } from "node:util";
 
 import { isSettingsReasoningEffort, readSettingsDocument, resolveSelectionConfig } from "../../../packages/config/src/index";
-import { acceptsEndpointOverride, createDefaultProviderRegistry } from "../../../packages/llm-adapters/src/index";
+import { acceptsEndpointOverride, createDefaultProviderRegistry, resolveOpenAICompatibleReasoningEfforts } from "../../../packages/llm-adapters/src/index";
 import { DEFAULT_PERMISSION_PROFILE } from "../../../packages/permission/src/index";
 import { latestCheckStatus, resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
 import { headlessAgentEvidence } from "./headless-agent";
@@ -69,12 +69,15 @@ async function settings(home: string | undefined, modelId: string, workspace: st
     const connection = doc.connections.find(c => c.name === selection.name && c.family === selection.family);
     const model = connection?.models.find(m => m.id === modelId);
     if (!connection || connection.chatGPTPlan || !model || model.tools === false) throw new InvalidInput();
-    if (effort !== undefined && !model.reasoningEfforts?.includes(effort)) throw new InvalidInput();
     const provider = providers.require(selection.family);
-    const adapter = provider.createAdapter({ ...resolveSelectionConfig(doc, selection), provider: provider.id });
+    const config = { ...resolveSelectionConfig(doc, selection), provider: provider.id };
+    const reasoningEfforts = provider.id === "openai-compatible"
+        ? resolveOpenAICompatibleReasoningEfforts(config) : config.reasoningEfforts;
+    if (effort !== undefined && !reasoningEfforts?.includes(effort)) throw new InvalidInput();
+    const adapter = provider.createAdapter(config);
     const modelSelection: GoalModelSelection = {
         provider: provider.id, name: connection.name, modelId,
-        ...(model.reasoningEfforts === undefined ? {} : { reasoningEfforts: model.reasoningEfforts }),
+        ...(reasoningEfforts === undefined ? {} : { reasoningEfforts }),
         ...(effort === undefined ? {} : { reasoningEffort: effort }),
         contextWindowTokens: model.contextWindowTokens, maxOutputTokens: model.maxOutputTokens,
         reasoning: model.reasoning, vision: model.vision, supportsRequiredToolChoice: model.supportsRequiredToolChoice,

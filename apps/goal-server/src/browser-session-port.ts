@@ -78,8 +78,9 @@ export function projectReasoningEfforts(
                 return undefined;
         }
     }
-    if (target.family !== "openai-compatible") return undefined;
+    if (target.family !== "openai-compatible" && target.family !== "deepseek") return undefined;
     try {
+        if (target.family === "deepseek") return root.resolveModelCatalogConnection(target).reasoningEfforts;
         return resolveOpenAICompatibleReasoningEfforts(root.resolveModelCatalogConnection(target));
     } catch {
         return undefined;

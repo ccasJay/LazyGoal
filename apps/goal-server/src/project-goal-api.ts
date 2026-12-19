@@ -247,6 +247,9 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             && usesPresetModelDiscovery(declaration.family, declaration.baseURL, declaration.protocol)
             && !declaration.models.some(declared => declared.id === model.id)
             && model.availabilitySource === "live";
+        const reasoningEfforts = target.family === "opencode-go" ? model.reasoningEfforts
+            : target.family === "deepseek" || target.family === "openai-compatible"
+                ? projectReasoningEfforts(runtime, { ...target, modelId: model.id }) : undefined;
         const recordedProtocol = target.family === "opencode-go" ? model.protocol
             : declaration?.protocol ?? (dynamicPreset ? model.protocol : undefined);
         return {
@@ -257,7 +260,7 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
             ...(model.contextWindowTokens === undefined ? {} : { contextWindowTokens: model.contextWindowTokens }),
             ...(model.maxOutputTokens === undefined ? {} : { maxOutputTokens: model.maxOutputTokens }),
             ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
-            ...(target.family === "opencode-go" && model.reasoningEfforts !== undefined ? { reasoningEfforts: model.reasoningEfforts } : {}),
+            ...(reasoningEfforts === undefined ? {} : { reasoningEfforts }),
             ...(model.vision === undefined ? {} : { vision: model.vision }),
             ...(model.supportsRequiredToolChoice === undefined
                 ? {}

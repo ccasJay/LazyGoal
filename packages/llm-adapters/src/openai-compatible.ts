@@ -36,12 +36,12 @@ export function createOpenAICompatibleCatalogSource(): CatalogSource {
 
 /** 返回该兼容连接已验证可显式请求的推理档位，供执行与模型目录共用。 */
 export function resolveOpenAICompatibleReasoningEfforts(
-    config: Pick<LLMConfig, "baseURL" | "model">,
+    config: Pick<LLMConfig, "baseURL" | "model" | "reasoningEfforts">,
 ): readonly NonNullable<LLMRequest["reasoningEffort"]>[] | undefined {
-    if (config.baseURL?.replace(/\/+$/, "") !== "https://api.mistral.ai/v1") return undefined;
+    if (config.baseURL?.replace(/\/+$/, "") !== "https://api.mistral.ai/v1") return config.reasoningEfforts;
     if (config.model === "mistral-small-2603") return ["none", "high"];
     if (config.model === "deepseek-v4-1-flash-1017") return ["none", "low", "high", "xhigh", "max"];
-    return undefined;
+    return config.reasoningEfforts;
 }
 
 /**
@@ -65,7 +65,7 @@ export function createOpenAICompatibleAdapter(config: LLMConfig): LLMAdapter {
     }
     const endpoint = config.baseURL.replace(/\/+$/, "");
     const isMistral = endpoint === "https://api.mistral.ai/v1";
-    const reasoningEfforts = resolveOpenAICompatibleReasoningEfforts(config) ?? config.reasoningEfforts;
+    const reasoningEfforts = resolveOpenAICompatibleReasoningEfforts(config);
     const identity: NativeConversationIdentity = {
         provider: "openai-compatible",
         endpoint,

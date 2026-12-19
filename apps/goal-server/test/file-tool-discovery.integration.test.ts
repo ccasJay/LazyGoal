@@ -11,8 +11,8 @@ import { createRuntimeComposition } from "../src/runtime";
 const intent = "帮我画一个骑着自行车的鹈鹕，html展示";
 const file = { path: "pelican.html", content: "<!doctype html><meta charset=utf-8><title>鹈鹕</title><p>🚲</p>\n" };
 
-for (const [preset, query] of [["ask", "帮我创建一个 HTML 文件"], ["full", "save file"]] as const) {
-    test(`${preset}: a scripted Responses session discovers a workspace writer before saving the requested file`, async t => {
+for (const preset of ["ask", "full"] as const) {
+    test(`${preset}: a Responses session can write immediately and discover additional tools`, async t => {
         const home = await realpath(await mkdtemp(join(tmpdir(), "lg-discover-write-")));
         const cwd = join(home, "project");
         await mkdir(cwd);
@@ -30,10 +30,10 @@ for (const [preset, query] of [["ask", "帮我创建一个 HTML 文件"], ["full
                 type: "function_call", id: "fc-" + sent.length, call_id: "call-" + sent.length,
                 name, arguments: JSON.stringify(args), status: "completed",
             });
-            const item = sent.length === 1 && names.includes("system_find_tools") && /0 exposed of [1-9]\d* authorized/.test(input)
-                ? call("system_find_tools", { query })
-                : sent.length === 2 && names.includes("write_file")
-                    ? call("write_file", file)
+            const item = sent.length === 1 && names.includes("write_file")
+                ? call("write_file", file)
+                : sent.length === 2 && names.includes("system_find_tools")
+                    ? call("system_find_tools", { query: "git_log" })
                     : { type: "message", id: "answer", role: "assistant", status: "completed",
                         content: [{ type: "output_text", text: "End of fixture." }] };
             const event = { type: "response.completed", response: { status: "completed", output: [item] } };
@@ -62,14 +62,15 @@ for (const [preset, query] of [["ask", "帮我创建一个 HTML 文件"], ["full
         const saved = await root.workspaceGoalStore.restore(goalId);
         assert.ok(saved);
         assert.equal(saved.state.run.status, "completed", JSON.stringify(saved.state.run.stopReason));
-        const count = resolveAuthorizedToolDefinitions(saved, root.toolRegistry).length;
+        const authorized = resolveAuthorizedToolDefinitions(saved, root.toolRegistry).map(tool => tool.id);
         assert.equal(sent.length, 3);
         assert.ok(sent[0]!.input.includes(intent));
-        assert.ok(sent[0]!.input.includes("0 exposed of " + count + " authorized"));
-        assert.ok(!sent[0]!.names.includes("write_file"));
-        assert.ok(sent[1]!.input.includes("1 exposed of " + count + " authorized"));
-        assert.ok(sent[1]!.names.includes("write_file"));
-        assert.deepEqual(saved.state.run.exposedToolIds, ["write_file"]);
+        const direct = sent[0]!.names.filter(name => authorized.includes(name));
+        assert.ok(direct.includes("write_file"));
+        assert.ok(!direct.includes("git_log"));
+        assert.ok(sent[0]!.input.includes(direct.length + " exposed of " + authorized.length + " authorized"));
+        assert.ok(sent[2]!.names.includes("git_log"));
+        assert.deepEqual(new Set(saved.state.run.exposedToolIds), new Set([...direct, "git_log"]));
         assert.equal(await readFile(join(cwd, file.path), "utf8"), file.content);
     });
 }

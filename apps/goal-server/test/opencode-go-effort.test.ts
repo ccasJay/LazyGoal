@@ -5,10 +5,24 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { projectReasoningEfforts } from "../src/browser-session-port";
 import { createCompositionRoot } from "../src/composition-root";
 import { createDesktopHttpServer } from "../src/desktop-http";
 import { classifySessionStreamEvent, MAX_LIVE_TEXT_LENGTH, type GoalModelSelection } from "../../../packages/runtime/src/index";
 import { createBrowserTrajectoryRoutes, projectGenerationActivity } from "../../../packages/browser/src/index";
+
+test("桌面目录按连接声明提供 DeepSeek 与兼容端点的推理档位", () => {
+    for (const family of ["deepseek", "openai-compatible"]) {
+        const target = { family, name: "custom", modelId: "flash" };
+        const connection = { provider: "custom", model: "flash", apiKey: "fixture" };
+        const root = { providerDeclarations: () => [], resolveModelCatalogConnection: () => connection };
+        assert.equal(projectReasoningEfforts(root, target), undefined);
+        assert.deepEqual(projectReasoningEfforts({
+            ...root,
+            resolveModelCatalogConnection: () => ({ ...connection, reasoningEfforts: ["high", "max"] }),
+        }, target), ["high", "max"]);
+    }
+});
 
 function model(id: string, protocol: string, effort: readonly string[], context: number, output: number) {
     return {
