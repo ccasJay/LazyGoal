@@ -62,6 +62,52 @@ test("snapshot roundtrips valid Skill identity without local paths and rejects i
     }
 });
 
+test("budget policy, persisted usage and budget stop reasons round-trip through the current snapshot", () => {
+    const created = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
+        ...currentProtocols,
+        id: "goal-budget-snapshot",
+        intent: "验证预算快照编解码",
+        promptBundleVersion: 1,
+        profile,
+        runId: "run-budget-snapshot",
+        maxSteps: 5,
+        maxModelRequests: 24,
+        timeoutMs: 900_000,
+    });
+    const started = transition(created.state.run, { kind: "start" });
+    assert.equal(started.ok, true);
+    if (!started.ok) return;
+    const failed = transition(started.state, { kind: "budget_exhausted", reason: "time_limit_exceeded" });
+    assert.equal(failed.ok, true);
+    if (!failed.ok) return;
+    const goal: Goal = {
+        ...created,
+        state: {
+            ...created.state,
+            run: {
+                ...failed.state,
+                executionBudgetUsage: { modelRequests: 3, elapsedMs: 900_001 },
+            },
+        },
+    };
+    const decoded = goalSnapshotCodec.decode(goalSnapshotCodec.encode(goal));
+    assert.deepEqual(decoded.definition.executionPolicy, {
+        maxSteps: 5,
+        maxModelRequests: 24,
+        timeoutMs: 900_000,
+    });
+    assert.deepEqual(decoded.state.run.executionBudgetUsage, { modelRequests: 3, elapsedMs: 900_001 });
+    assert.deepEqual(decoded.state.run.stopReason, { kind: "time_limit_exceeded" });
+
+    const encoded = goalSnapshotCodec.encode(goal);
+    const invalidPolicy = structuredClone(encoded) as unknown as {
+        definition: { executionPolicy: Record<string, unknown> };
+    };
+    invalidPolicy.definition.executionPolicy.maxModelRequests = 0;
+    assert.throws(() => goalSnapshotCodec.decode(invalidPolicy), assertProtocolError);
+});
+
 test("historical Goal Snapshot versions are rejected without mutation", () => {
     const encoded = goalSnapshotCodec.encode(createCurrentGoal());
 

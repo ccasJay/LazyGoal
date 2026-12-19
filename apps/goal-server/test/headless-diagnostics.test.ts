@@ -32,27 +32,20 @@ import { buildContextRows, buildModelCallRows, buildToolCallRows, observeHeadles
 import { MAX_DIAGNOSTIC_FILE_BYTES } from "../src/headless-diagnostics";
 import type { TrajectoryEvent } from "../../../packages/runtime/src/index";
 
-test("headless reads a single remaining request count across streamed and non-streamed calls", async () => {
-    const controller = new AbortController();
+test("headless diagnostics count streamed and non-streamed adapter calls without enforcing budgets", async () => {
     let entered = 0;
     const response = textResponse("done");
     const adapter: LLMAdapter = {
         async generate() { entered++; return response; },
         async *stream() { entered++; yield { kind: "completed", response }; },
     };
-    const scoped = observeHeadlessAdapter(adapter, { limit: 2, controller });
+    const observed = observeHeadlessAdapter(adapter);
     const request = { messages: [{ role: "user", content: "Check the count." }] } as const;
-    assert.equal(scoped.readAverageRequestMs(), undefined);
-    assert.equal(scoped.readRemainingRequests(), 2);
-    await scoped.adapter.generate(request);
-    assert.ok(scoped.readAverageRequestMs()! > 0);
-    assert.equal(scoped.readRemainingRequests(), 1);
-    for await (const event of scoped.adapter.stream!(request)) assert.equal(event.kind, "completed");
-    assert.equal(scoped.readRemainingRequests(), 0);
-    await assert.rejects(scoped.adapter.generate(request), { name: "AbortError" });
-    assert.equal(controller.signal.reason, "request_limit");
+    assert.deepEqual(observed.snapshot(), { attempts: 0, completed: 0, omittedFailures: 0, failures: [] });
+    await observed.adapter.generate(request);
+    for await (const event of observed.adapter.stream!(request)) assert.equal(event.kind, "completed");
     assert.equal(entered, 2);
-    assert.equal(observeHeadlessAdapter(adapter).readRemainingRequests(), undefined);
+    assert.deepEqual(observed.snapshot(), { attempts: 2, completed: 2, omittedFailures: 0, failures: [] });
 });
 
 const protocol = {

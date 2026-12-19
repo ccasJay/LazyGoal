@@ -464,7 +464,13 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
                     baseProfile: encodeProfile(goal.definition.supervisor.baseProfile),
                 },
             }),
-            executionPolicy: { maxSteps: goal.definition.executionPolicy.maxSteps },
+            executionPolicy: {
+                maxSteps: goal.definition.executionPolicy.maxSteps,
+                ...(goal.definition.executionPolicy.maxModelRequests === undefined
+                    ? {} : { maxModelRequests: goal.definition.executionPolicy.maxModelRequests }),
+                ...(goal.definition.executionPolicy.timeoutMs === undefined
+                    ? {} : { timeoutMs: goal.definition.executionPolicy.timeoutMs }),
+            },
         },
         state: {
             ...(goal.state.commitRevision === undefined ? {} : { commitRevision: goal.state.commitRevision }),
@@ -485,6 +491,9 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
                 ...(run.pendingSpecSubmission === undefined ? {} : { pendingSpecSubmission: structuredClone(run.pendingSpecSubmission) }),
                 ...(run.specArtifact === undefined ? {} : { specArtifact: structuredClone(run.specArtifact) }),
                 stepCount: run.stepCount,
+                ...(run.executionBudgetUsage === undefined
+                    ? {}
+                    : { executionBudgetUsage: { ...run.executionBudgetUsage } }),
                 exposedToolIds: [...run.exposedToolIds],
                 committedThroughSequence: run.committedThroughSequence,
                 ...(run.excludedFactSequences === undefined
@@ -966,7 +975,13 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
                     baseProfile: decodeProfile(snapshot.definition.supervisor.baseProfile),
                 },
             }),
-            executionPolicy: { maxSteps: snapshot.definition.executionPolicy.maxSteps },
+            executionPolicy: {
+                maxSteps: snapshot.definition.executionPolicy.maxSteps,
+                ...(snapshot.definition.executionPolicy.maxModelRequests === undefined
+                    ? {} : { maxModelRequests: snapshot.definition.executionPolicy.maxModelRequests }),
+                ...(snapshot.definition.executionPolicy.timeoutMs === undefined
+                    ? {} : { timeoutMs: snapshot.definition.executionPolicy.timeoutMs }),
+            },
         },
         state: {
             ...(snapshot.state.commitRevision === undefined ? {} : { commitRevision: snapshot.state.commitRevision }),
@@ -1008,6 +1023,9 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
                 ...(run.pendingSpecSubmission === undefined ? {} : { pendingSpecSubmission: structuredClone(run.pendingSpecSubmission) }),
                 ...(run.specArtifact === undefined ? {} : { specArtifact: structuredClone(run.specArtifact) }),
                 stepCount: run.stepCount,
+                ...(run.executionBudgetUsage === undefined
+                    ? {}
+                    : { executionBudgetUsage: { ...run.executionBudgetUsage } }),
                 exposedToolIds: [...run.exposedToolIds],
                 committedThroughSequence: run.committedThroughSequence,
                 ...(run.excludedFactSequences === undefined

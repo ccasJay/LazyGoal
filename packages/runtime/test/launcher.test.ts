@@ -313,6 +313,26 @@ test("launch validates intent and maxSteps before all dependencies", async () =>
             intent: "Valid",
             maxSteps: 1.5,
         },
+        {
+            goalId: "goal-zero-requests",
+            intent: "Valid",
+            maxModelRequests: 0,
+        },
+        {
+            goalId: "goal-fractional-requests",
+            intent: "Valid",
+            maxModelRequests: 1.5,
+        },
+        {
+            goalId: "goal-zero-timeout",
+            intent: "Valid",
+            timeoutMs: 0,
+        },
+        {
+            goalId: "goal-negative-timeout",
+            intent: "Valid",
+            timeoutMs: -10,
+        },
     ]) {
         const agentDefinition = createProfile();
         const store = new RecordingGoalStore();
@@ -538,4 +558,21 @@ test("launch propagates protocol validator failures before the initial checkpoin
     assert.equal(generatorCalls, 0);
     assert.deepEqual(store.savedGoals, []);
     assert.deepEqual(coordinator.receivedRefs, []);
+});
+
+
+test("launch freezes request and time budgets into the initial Goal definition", async () => {
+    const store = new RecordingGoalStore();
+    const coordinator = new FakeCoordinator(unusedResult);
+    const result = await launch(
+        { goalId: "goal-budget", intent: "Budgeted", maxSteps: 4, maxModelRequests: 12, timeoutMs: 5_000 },
+        { agentDefinition: createProfile(), runIdGenerator: () => "run-budget", store, coordinator },
+    );
+    assert.equal(result.ok, false);
+    const saved = store.savedGoals.at(-1);
+    assert.deepEqual(saved?.definition.executionPolicy, {
+        maxSteps: 4,
+        maxModelRequests: 12,
+        timeoutMs: 5_000,
+    });
 });

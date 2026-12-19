@@ -97,8 +97,6 @@ export interface ExecutionComponentDependencies {
     readonly contextCompaction?: RunnerDependencies["contextCompaction"];
     /** 仅无人值守宿主启用基于已提交工具事实的进展提示与完成检查。 */
     readonly verifyExecutionProgress?: boolean;
-    /** 可选的实际模型请求重发检查；由启动方限定适用场景。 */
-    readonly assertCanRequestBeforeRetry?: RunnerDependencies["assertCanRequestBeforeRetry"];
     /** 固定上游 Spec 草案校验器。 */
     readonly specDraftChecker?: RunnerDependencies["specDraftChecker"];
     /** Run 草案发布与读取边界。 */
@@ -318,9 +316,6 @@ function collectRunnerDependencies(
             ? {}
             : { contextCompaction: dependencies.contextCompaction }),
         verifyExecutionProgress: dependencies.verifyExecutionProgress === true,
-        ...(dependencies.assertCanRequestBeforeRetry === undefined
-            ? {}
-            : { assertCanRequestBeforeRetry: dependencies.assertCanRequestBeforeRetry }),
         ...(dependencies.specDraftChecker === undefined
             ? {}
             : { specDraftChecker: dependencies.specDraftChecker }),

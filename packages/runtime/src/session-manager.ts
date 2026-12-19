@@ -110,6 +110,10 @@ export interface SessionCreateRequest {
     readonly content: string;
     /** 非负 Step 上限；`0` 或省略表示无限。 */
     readonly maxSteps?: number | undefined;
+    /** 正整数累计模型请求上限；省略表示不限制。 */
+    readonly maxModelRequests?: number | undefined;
+    /** 正整数 Runtime 活跃执行时间上限（毫秒）；省略表示不限制。 */
+    readonly timeoutMs?: number | undefined;
     /**
      * 首个 Run 使用的模型选择。
      *
@@ -564,6 +568,8 @@ export class SessionManager implements SessionHandlePort {
                         goalId: request.goalId,
                         intent: request.content,
                         ...(request.maxSteps === undefined ? {} : { maxSteps: request.maxSteps }),
+                        ...(request.maxModelRequests === undefined ? {} : { maxModelRequests: request.maxModelRequests }),
+                        ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
                         ...(effectiveSelection === undefined
                             ? {}
                             : { modelSelection: effectiveSelection }),

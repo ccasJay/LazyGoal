@@ -121,6 +121,10 @@ Runtime 执行协议按 Goal 冻结的唯一 `structured@1 + trajectory-layered@
 
 原生续接的权威来源是已提交 Trajectory 中的 `model_response_received`，由 Runtime 当前协议校验后持久化；Gemini 签名作为不透明字符串原样保存，不单独建立模型会话存储。完整输入查看日志保留原生消息字段，重启读取验证消息形状与正文哈希，但不据此恢复 Goal。
 
+## 执行预算快照字段
+
+Goal 快照的 `definition.executionPolicy` 在 `maxSteps` 之外可选保存正整数 `maxModelRequests` 与 `timeoutMs`；Run 快照可选保存 `executionBudgetUsage`（`modelRequests`、`elapsedMs` 非负整数），并在 failed 终态的 `stopReason` 中接受 `max_model_requests_exceeded` 与 `time_limit_exceeded`。编码、解码与生成的 Snapshot Schema 同时校验这些字段；字段省略表示未配置对应预算或尚未持久化消耗。
+
 ## 批次进度与两级修复计数
 
 Run 快照新增 `pendingActionBatch`（`batchId` + 按模型返回顺序排列的剩余业务 Action），与 `pendingAction` 共同构成批次恢复点；编码与解码两侧都覆盖该字段。`pendingModelRepair` 新增 `continuationsStarted`（不推进类计数，上限 3）与 `latestFailureClass`（`non_advancing` / `protocol`），与既有 `attemptsStarted` 一起决定下一次调用计入哪个预算。

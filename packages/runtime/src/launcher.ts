@@ -49,6 +49,10 @@ export interface LaunchRequest {
     readonly intent: string;
     /** 非负 executing Step 上限；`0` 或省略表示无限。 */
     readonly maxSteps?: number;
+    /** 正整数累计模型请求上限；省略表示不限制。 */
+    readonly maxModelRequests?: number;
+    /** 正整数 Runtime 活跃执行时间上限（毫秒）；省略表示不限制。 */
+    readonly timeoutMs?: number;
     /** 可选的初始模型选择状态；省略时新建 Goal 不带选型，需在首次执行前由选模命令补上。 */
     readonly modelSelection?: GoalModelSelection | undefined;
 }
@@ -223,6 +227,13 @@ export async function createGoalCheckpoint(
     if (!Number.isInteger(maxSteps) || maxSteps < 0) {
         return invalidGoalInput("maxSteps must be a non-negative integer");
     }
+    if (request.maxModelRequests !== undefined
+        && (!Number.isInteger(request.maxModelRequests) || request.maxModelRequests <= 0)) {
+        return invalidGoalInput("maxModelRequests must be a positive integer");
+    }
+    if (request.timeoutMs !== undefined && (!Number.isInteger(request.timeoutMs) || request.timeoutMs <= 0)) {
+        return invalidGoalInput("timeoutMs must be a positive integer");
+    }
 
     dependencies.protocolValidator?.validate({
         promptBundleVersion: 1,
@@ -247,6 +258,8 @@ export async function createGoalCheckpoint(
         profile: dependencies.agentDefinition,
         runId,
         maxSteps,
+        ...(request.maxModelRequests === undefined ? {} : { maxModelRequests: request.maxModelRequests }),
+        ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
         ...(request.modelSelection !== undefined ? { modelSelection: request.modelSelection } : {}),
     });
     const ref = { goalId: goal.id, runId };

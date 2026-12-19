@@ -74,7 +74,11 @@ export interface GoalSnapshotDefinitionV1 {
     readonly profile: GoalSnapshotProfileV1;
     /** supervisor 身份绑定；存在即表示该 Goal 当前持有 workspace 的 supervisor 身份。 */
     readonly supervisor?: GoalSnapshotSupervisorV1;
-    readonly executionPolicy: { readonly maxSteps: number };
+    readonly executionPolicy: {
+        readonly maxSteps: number;
+        readonly maxModelRequests?: number;
+        readonly timeoutMs?: number;
+    };
 }
 
 /**
@@ -494,6 +498,8 @@ export interface GoalSnapshotPendingProgramV1 {
 /** Snapshot 中非 Step 自身导致的 Run 终止原因。 */
 export type GoalSnapshotStopReasonV1 =
     | { readonly kind: "max_steps_exceeded" }
+    | { readonly kind: "max_model_requests_exceeded" }
+    | { readonly kind: "time_limit_exceeded" }
     | {
         readonly kind: "execution_error";
         readonly code:
@@ -592,6 +598,11 @@ export interface GoalSnapshotRunStateV1 {
     /** 已提交的草案产物引用；仅在完成的 Spec Run 上存在。 */
     readonly specArtifact?: GoalSnapshotSpecArtifactV1 | undefined;
     readonly stepCount: number;
+    /** 当前 Run 已持久化的预算消耗；省略表示尚未消耗。 */
+    readonly executionBudgetUsage?: {
+        readonly modelRequests: number;
+        readonly elapsedMs: number;
+    } | undefined;
     /** 当前 Run 已向模型暴露完整 Schema 的工具 ID。 */
     readonly exposedToolIds: readonly string[];
     /** Trajectory 可见高水位；包含已提交的模型上下文 frame。 */
@@ -1027,6 +1038,8 @@ const snapshotRules: readonly SnapshotRule[] = [
     stringRule(["definition", "supervisor", "baseProfile", "description"], { minLength: 1 }),
     arrayRule(["definition", "supervisor", "baseProfile", "toolIds"], { items: "non-empty-string" }),
     integerRule(["definition", "executionPolicy", "maxSteps"], { min: 0 }),
+    integerRule(["definition", "executionPolicy", "maxModelRequests"], { min: 1 }),
+    integerRule(["definition", "executionPolicy", "timeoutMs"], { min: 1 }),
     stringRule(["state", "messages", "*", "messageId"], { minLength: 1 }),
     stringRule(["state", "messages", "*", "runId"], { minLength: 1 }),
     stringRule(["state", "messages", "*", "assistant", "profileId"], { minLength: 1 }),
@@ -1044,6 +1057,8 @@ const snapshotRules: readonly SnapshotRule[] = [
     stringRule(["state", "run", "id"], { minLength: 1 }),
     arrayRule(["state", "run", "exposedToolIds"], { items: "non-empty-string" }),
     integerRule(["state", "run", "stepCount"], { min: 0 }),
+    integerRule(["state", "run", "executionBudgetUsage", "modelRequests"], { min: 0 }),
+    integerRule(["state", "run", "executionBudgetUsage", "elapsedMs"], { min: 0 }),
     integerRule(["state", "run", "committedThroughSequence"], { min: 0 }),
     arrayRule(["state", "run", "excludedFactSequences"], { items: "positive-integer" }),
     stringRule(["state", "run", "memoryRevision", "eventId"], { minLength: 1 }),

@@ -67,6 +67,41 @@ function clearAllPending(
     return rest;
 }
 
+function failRun(
+    state: RunState,
+    stopReason: Exclude<RunState["stopReason"], undefined>,
+    pendingAction: RunState["pendingAction"],
+): RunState {
+    const cleared = clearPendingThink(clearPendingInteraction(state));
+    const {
+        pendingProgram: _pendingProgram,
+        pendingSpecSubmission: _pendingSpecSubmission,
+        ...failedState
+    } = cleared;
+    return {
+        ...failedState,
+        status: "failed",
+        ...(pendingAction === undefined
+            ? {}
+            : {
+                pendingAction: {
+                    action: pendingAction.action,
+                    status: "outcome_unknown" as const,
+                    ...(pendingAction.executionUnitId === undefined ? {} : { executionUnitId: pendingAction.executionUnitId }),
+                    ...(pendingAction.attemptsStarted === undefined ? {} : { attemptsStarted: pendingAction.attemptsStarted }),
+                    ...(pendingAction.approvalKind === undefined ? {} : { approvalKind: pendingAction.approvalKind }),
+                    ...(pendingAction.effectiveSandboxScope === undefined ? {} : { effectiveSandboxScope: pendingAction.effectiveSandboxScope }),
+                    ...(pendingAction.executionVersion === undefined ? {} : { executionVersion: pendingAction.executionVersion }),
+                    recoveryRef: computeActionRecoveryRef(
+                        pendingAction.action.actionId,
+                        pendingAction.attemptsStarted ?? 1,
+                    ),
+                },
+            }),
+        stopReason,
+    };
+}
+
 function invalidTransition(
     currentState: RunState,
     input: RunInput,
@@ -566,40 +601,28 @@ export function transition(
                     );
                 }
 
-                const interrupted = clearPendingThink(clearPendingInteraction(currentState));
-                const {
-                    pendingProgram: _pendingProgram,
-                    pendingSpecSubmission: _pendingSpecSubmission,
-                    ...failedState
-                } = interrupted;
                 return {
                     ok: true,
-                    state: {
-                        ...failedState,
-                        status: "failed",
-                        ...(pendingAction === undefined
-                            ? {}
-                            : {
-                                pendingAction: {
-                                    action: pendingAction.action,
-                                    status: "outcome_unknown" as const,
-                                    ...(pendingAction.executionUnitId === undefined ? {} : { executionUnitId: pendingAction.executionUnitId }),
-                                    ...(pendingAction.attemptsStarted === undefined ? {} : { attemptsStarted: pendingAction.attemptsStarted }),
-                                    ...(pendingAction.approvalKind === undefined ? {} : { approvalKind: pendingAction.approvalKind }),
-                                    ...(pendingAction.effectiveSandboxScope === undefined ? {} : { effectiveSandboxScope: pendingAction.effectiveSandboxScope }),
-                                    ...(pendingAction.executionVersion === undefined ? {} : { executionVersion: pendingAction.executionVersion }),
-                                    recoveryRef: computeActionRecoveryRef(
-                                        pendingAction.action.actionId,
-                                        pendingAction.attemptsStarted ?? 1,
-                                    ),
-                                },
-                            }),
-                        stopReason: {
-                            kind: "execution_error",
-                            code: input.code,
-                            message: input.message,
-                        },
-                    },
+                    state: failRun(currentState, {
+                        kind: "execution_error",
+                        code: input.code,
+                        message: input.message,
+                    }, pendingAction),
+                };
+            }
+
+            if (input.kind === "budget_exhausted") {
+                const pendingAction = currentState.pendingAction;
+                if (pendingAction !== undefined && pendingAction.status !== "approved") {
+                    return invalidTransition(
+                        currentState,
+                        input,
+                        "Only an approved pendingAction can become outcome_unknown",
+                    );
+                }
+                return {
+                    ok: true,
+                    state: failRun(currentState, { kind: input.reason }, pendingAction),
                 };
             }
 

@@ -103,3 +103,7 @@
 ## 明确的 Goal 测试要求
 
 [测试要求与直接命令规则](../src/goal-verification.ts)从用户原文识别测试指令，不从最后回复或 Run 状态推断通过。作为可核对凭据的命令限 `node --test` 与简单相对目标；其他测试指令可提示补全，不启动额外 Decide 或测试。
+| 执行预算策略 | `GoalDefinition.executionPolicy` 冻结 Step、模型请求与活跃时间上限；省略或 `0` 的维度不限制，随 Goal 创建与快照保存。 | [Runtime](../README.md) | [执行预算](../src/execution-budget.ts)、[Goal 定义](../src/domain.ts) |
+| 执行预算消耗 | Run 保存请求计数与活跃执行耗时；请求在适配器准入前记账，失败与重试计入，等待用户不计时，恢复不重置。 | [Runtime](../README.md) | [执行预算](../src/execution-budget.ts)、[Runner](../src/runner.ts) |
+| 预算快照与准入 | 按需派生剩余量、已用比例、最近请求均值、预计次数与验证优先提示；准入按同一快照拦截超限调用，快照不持久化。 | [Runtime](../README.md) | [执行预算](../src/execution-budget.ts)、[Runner](../src/runner.ts) |
+| 预算耗尽终态 | Step、请求或活跃时间耗尽均以 failed 及明确 stopReason 结束，不消费 Step；已接受请求的合法工具批次仍按 Step 与时间约束执行。 | [Runtime](../README.md) | [Runner](../src/runner.ts)、[领域契约](../src/domain.ts) |

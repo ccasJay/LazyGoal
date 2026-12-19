@@ -44,3 +44,4 @@
 | supervisor 快照字段 | 快照 `definition.supervisor` 保存提升时刻、触发身份与提升前 Profile；Run 终态不自动清除，删除 Goal 时随快照消失。 | [持久化实现](../README.md) | [Snapshot DTO](../src/goal-snapshot.ts)、[Codec](../src/goal-snapshot-codec.ts) |
 | Run 文件版本 | 每个 Run 的私有 file-versions 目录，仅供已提交的文件写入引用查阅。 | [持久化实现](../README.md) | [目录布局](../src/goal-workspace-layout.ts) |
 | Run 草案文件 | 每个 Run 的 `spec.md`；不覆盖发布，内容不一致时保留原文件；读取核对记录摘要。 | [持久化实现](../README.md) | [草案 Store](../src/run-spec-store.ts)、[布局](../src/goal-workspace-layout.ts) |
+| 执行预算快照 | `executionPolicy` 冻结可选请求与活跃时间上限，`run.executionBudgetUsage` 保存请求计数与活跃耗时；预算终止原因随 failed Run 持久化。 | [持久化实现](../README.md) | [Snapshot 契约](../src/goal-snapshot.ts)、[Codec](../src/goal-snapshot-codec.ts) |

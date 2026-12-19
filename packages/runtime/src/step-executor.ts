@@ -14,6 +14,7 @@ import type { ExecutionControl } from "../../execution-control/src/index";
 import type { ExecutionStreamPublisher } from "../../execution-stream/src/index";
 import type { ModelContextFramePayload, ModelResponseForm } from "./trajectory";
 import type { ExecutionProgress } from "./execution-progress";
+import type { ExecutionBudgetSnapshot, ModelRequestMeter } from "./execution-budget";
 import type { RuntimeFeedback } from "./runtime-feedback";
 import type { ToolDiscoveryResult } from "./tool-discovery";
 
@@ -223,6 +224,10 @@ export interface StepExecutionInput {
     }) => Promise<void>;
     /** 上一次被 Runtime 拒绝的模型输出之修复反馈；不属于真实 Goal Conversation。 */
     readonly runtimeFeedback?: RuntimeFeedback;
+    /** Runtime 派生的当前预算快照；仅 Decide 注入模型提示，不改变执行限制。 */
+    readonly executionBudget?: ExecutionBudgetSnapshot;
+    /** Runtime 提供的模型请求准入与耗时计量端口；省略时不计量。 */
+    readonly modelRequestMeter?: ModelRequestMeter;
 }
 
 /**

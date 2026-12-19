@@ -201,6 +201,47 @@ test("createGoal accepts zero or a positive maxSteps and rejects invalid values"
     }
 });
 
+test("createGoal freezes request and time budgets and rejects invalid optional limits", () => {
+    const goal = createGoal({
+        ...currentProtocols,
+        id: "goal-budget-policy",
+        intent: "多维预算",
+        promptBundleVersion: 1,
+        profile,
+        runId: "run-budget-policy",
+        maxSteps: 7,
+        maxModelRequests: 24,
+        timeoutMs: 900_000,
+    });
+    assert.deepEqual(goal.definition.executionPolicy, {
+        maxSteps: 7,
+        maxModelRequests: 24,
+        timeoutMs: 900_000,
+    });
+
+    for (const [input, pattern] of [
+        [{ maxModelRequests: 0 }, /maxModelRequests/i],
+        [{ maxModelRequests: -1 }, /maxModelRequests/i],
+        [{ maxModelRequests: 1.5 }, /maxModelRequests/i],
+        [{ timeoutMs: 0 }, /timeoutMs/i],
+        [{ timeoutMs: -5 }, /timeoutMs/i],
+        [{ timeoutMs: Number.POSITIVE_INFINITY }, /timeoutMs/i],
+    ] as const) {
+        assert.throws(
+            () => createGoal({
+                ...currentProtocols,
+                id: "goal-invalid-budget",
+                intent: "非法预算",
+                promptBundleVersion: 1,
+                profile,
+                runId: "run-invalid-budget",
+                ...input,
+            }),
+            pattern,
+        );
+    }
+});
+
 test("a complete Goal with a frozen Prompt Bundle version supports a JSON round-trip", () => {
     const goal = createGoal({
         ...currentProtocols,

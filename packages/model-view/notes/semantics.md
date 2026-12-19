@@ -5,7 +5,7 @@
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
 | ModelInferenceView | 一次模型推理的完整只读输入投影。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
-| Working Context 执行余量 | 本轮 Decide 的可选 Step、时间及请求余量、消耗比例、耗时估算与验证建议。独立的 progress 描述只读轮次、修改和检查时效。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
+| Working Context 执行余量 | 本轮 Decide 的可选 Step、时间及请求余量，Step／时间／请求消耗比例，耗时估算与验证优先提示。独立的 progress 描述只读轮次、修改和检查时效。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
 | PromptContext | 固定 system Prompt 渲染所需的冻结上下文。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
 | ModelDynamicContext | 动态 section 的当前运行状态；可见工具定义与未暴露授权数量分开表示。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
 | ModelConversationMessage | 保留 Goal 原始索引的真实会话消息投影，并携带该消息的真实来源。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |

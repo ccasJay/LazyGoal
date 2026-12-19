@@ -109,6 +109,8 @@ function outcome(run: RunState): { status: Status; reason: string } {
     if (run.status !== "failed") return { status: "environment_error", reason: "not_settled" };
     const stop = run.stopReason;
     if (stop?.kind === "max_steps_exceeded") return { status: "step_limit", reason: stop.kind };
+    if (stop?.kind === "max_model_requests_exceeded") return { status: "request_limit", reason: "request_limit" };
+    if (stop?.kind === "time_limit_exceeded") return { status: "timeout", reason: "timeout" };
     if (stop?.kind === "execution_error" && stop.code === "MODEL_REQUEST_FAILED") {
         return { status: /\bHTTP (401|403)\b/.test(stop.message) ? "authentication" : "model_error", reason: stop.code };
     }
@@ -116,10 +118,13 @@ function outcome(run: RunState): { status: Status; reason: string } {
 }
 
 async function execute(runtime: RuntimeComposition, task: string, model: GoalModelSelection,
-    maxSteps: number, signal: AbortSignal, output: string, observations: readonly ModelContextObservation[]) {
+    budget: { readonly maxSteps: number; readonly maxRequests?: number | undefined; readonly timeoutMs: number },
+    signal: AbortSignal, output: string, observations: readonly ModelContextObservation[]) {
     const goalId = randomUUID();
     const launch = await runtime.launcher.launch({
-        goalId, intent: task, modelSelection: model, maxSteps,
+        goalId, intent: task, modelSelection: model, maxSteps: budget.maxSteps,
+        ...(budget.maxRequests === undefined ? {} : { maxModelRequests: budget.maxRequests }),
+        timeoutMs: budget.timeoutMs,
     }, { signal }).catch(error => {
         if (!signal.aborted) throw error;
         return undefined;
@@ -226,41 +231,16 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
             HOME: home, LAZYGOAL_HOME: home, TMPDIR: tmp, PATH: env.PATH ?? "/usr/bin:/bin",
             LANG: env.LANG ?? "C.UTF-8", ...(env.LAZYGOAL_RG_PATH ? { LAZYGOAL_RG_PATH: env.LAZYGOAL_RG_PATH } : {}),
         };
-        const observed = observeHeadlessAdapter(model.adapter, options.maxRequests === undefined
-            ? undefined : { limit: options.maxRequests, controller });
+        const observed = observeHeadlessAdapter(model.adapter);
         modelAdapter = observed;
         runtime = await createRuntimeComposition({
             cwd: workspace, dataDirectory: join(root, "data"), env: process.env,
             adapter: modelAdapter.adapter, agentScope: "headless", ...(model.context ? { contextConfig: model.context } : {}),
-            readHeadlessExecutionBudget: goal => {
-                const { stepCount } = goal.state.run;
-                const remainingTimeMs = readRemainingTimeMs();
-                const remainingModelRequests = observed.readRemainingRequests();
-                const recentAverageRequestMs = observed.readAverageRequestMs();
-                const estimatedRemainingRequests = recentAverageRequestMs === undefined ? undefined
-                    : Math.min(Math.floor(remainingTimeMs / recentAverageRequestMs), remainingModelRequests ?? Infinity);
-                const remainingSteps = Math.max(0, options.maxSteps - stepCount);
-                const prioritizeVerification = remainingSteps <= 2
-                    || (estimatedRemainingRequests ?? remainingModelRequests ?? Infinity) <= 2;
-                return {
-                    remainingTimeMs,
-                    remainingSteps,
-                    timeUsedRatio: (options.timeoutMs - remainingTimeMs) / options.timeoutMs,
-                    ...(options.maxRequests === undefined || remainingModelRequests === undefined ? {} : {
-                        requestsUsedRatio: (options.maxRequests - remainingModelRequests) / options.maxRequests,
-                    }),
-                    prioritizeVerification,
-                    ...(recentAverageRequestMs === undefined ? {} : { recentAverageRequestMs }),
-                    ...(estimatedRemainingRequests === undefined ? {} : { estimatedRemainingRequests }),
-                    ...(remainingModelRequests === undefined ? {} : { remainingModelRequests }),
-                };
-            },
-            requireHeadlessRequestBudget: observed.requireRemainingRequests,
             onModelContextObservation: (observation) => { observations.push(observation); },
         });
         // 每次调用都使用新建的临时工作区状态。越界动作以失败观察返回，供模型选择其他操作。
         await runtime.commands.setPermissionProfile({ ...DEFAULT_PERMISSION_PROFILE, approvals: "never" }, 0);
-        const run = await execute(runtime, task, model.modelSelection, options.maxSteps, controller.signal, output, observations);
+        const run = await execute(runtime, task, model.modelSelection, options, controller.signal, output, observations);
         result = Object.assign(run, {
             model: options.model, provider: model.modelSelection.provider,
             reasoningEffort: model.modelSelection.reasoningEffort ?? "provider-default",

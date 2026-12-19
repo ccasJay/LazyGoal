@@ -593,6 +593,10 @@ export interface GoalDefinition {
     readonly executionPolicy: {
         /** 正整数表示上限，`0` 表示不以 Step 数量限制执行。 */
         readonly maxSteps: number;
+        /** 正整数表示累计模型请求上限；省略表示不限制。 */
+        readonly maxModelRequests?: number;
+        /** 正整数表示 Runtime 活跃执行时间上限（毫秒）；省略表示不限制。 */
+        readonly timeoutMs?: number;
     };
 }
 
@@ -851,6 +855,8 @@ export type ExecutionErrorCode =
 /** 非 Step 自身导致的 Run 终止原因。 */
 export type RunStopReason =
     | { readonly kind: "max_steps_exceeded" }
+    | { readonly kind: "max_model_requests_exceeded" }
+    | { readonly kind: "time_limit_exceeded" }
     | {
         readonly kind: "execution_error";
         readonly code: ExecutionErrorCode;
@@ -882,6 +888,17 @@ export interface RunState {
     /** 已提交的草案产物引用；仅完成的 Spec Run 存在。 */
     readonly specArtifact?: RunSpecArtifact;
     readonly stepCount: number;
+    /**
+     * 当前 Run 已持久化的预算消耗；省略表示尚未消耗。
+     *
+     * @remarks
+     * `modelRequests` 在进入模型适配器前记账，失败与重试均计入；恢复不重置。
+     * `elapsedMs` 只累计 Runtime 活跃执行时间，暂停等待用户不计入。
+     */
+    readonly executionBudgetUsage?: {
+        readonly modelRequests: number;
+        readonly elapsedMs: number;
+    };
     /** 当前 Run 已向模型暴露完整 Schema 的工具 ID；只由 Runtime 更新并持久化。 */
     readonly exposedToolIds: readonly string[];
     /**
@@ -1538,6 +1555,16 @@ export type RunInput =
         readonly code: ExecutionErrorCode;
         readonly message: string;
     }
+    | {
+        /**
+         * 执行预算耗尽：停止当前 Run 且不额外消费 Step。
+         *
+         * @remarks 与 `execution_error` 使用同一终态清理；已批准但未结算的 Action
+         * 转为 `outcome_unknown`。同一维度重复结算不重新开放预算。
+         */
+        readonly kind: "budget_exhausted";
+        readonly reason: "max_steps_exceeded" | "max_model_requests_exceeded" | "time_limit_exceeded";
+    }
     | { readonly kind: "resume" }
     | {
         /**
@@ -1630,6 +1657,8 @@ export interface GoalCreationInput {
     readonly profile: AgentProfile;
     readonly runId: string;
     readonly maxSteps?: number;
+    readonly maxModelRequests?: number;
+    readonly timeoutMs?: number;
     /**
      * 创建时随 Goal 一并提交的初始消息。
      *
@@ -1761,6 +1790,13 @@ export function createGoal(input: GoalCreationInput): Goal {
     if (!Number.isInteger(maxSteps) || maxSteps < 0) {
         throw new Error("maxSteps must be a non-negative integer");
     }
+    if (input.maxModelRequests !== undefined
+        && (!Number.isInteger(input.maxModelRequests) || input.maxModelRequests <= 0)) {
+        throw new Error("maxModelRequests must be a positive integer");
+    }
+    if (input.timeoutMs !== undefined && (!Number.isInteger(input.timeoutMs) || input.timeoutMs <= 0)) {
+        throw new Error("timeoutMs must be a positive integer");
+    }
 
     if (input.promptBundleVersion !== 1) {
         throw new Error("promptBundleVersion must be 1");
@@ -1783,7 +1819,11 @@ export function createGoal(input: GoalCreationInput): Goal {
             modelContextProtocol: { ...input.modelContextProtocol },
             contextRetrievalProtocol: { ...input.contextRetrievalProtocol },
             profile: cloneProfile(input.profile),
-            executionPolicy: { maxSteps },
+            executionPolicy: {
+                maxSteps,
+                ...(input.maxModelRequests === undefined ? {} : { maxModelRequests: input.maxModelRequests }),
+                ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+            },
         },
         state: {
             workflow: {

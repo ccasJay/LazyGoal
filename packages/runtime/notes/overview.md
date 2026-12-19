@@ -145,7 +145,7 @@ Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓�
 
 阈值压缩在完整交互与已结算执行单元边界上由 Runner 调度：占用严格超过 Epoch 容量阈值时执行一轮提炼，优先移出超出近期保留窗口的旧对话；若当前 Epoch 仅有 1–2 轮对话但已累积已提交工具观测，则以当前 Epoch 的工具观测摘要（及两轮中的较早一轮对话）作为提炼输入。提炼成功后在同一提交中写入 `context_epoch_advanced`（`threshold_compaction`）、推进带原点坐标的新 Epoch 并清空 `exposedToolIds`。压缩正文只存在该事件里，快照只保存新 Epoch、原点坐标与来源 Run；下一窗口按 Epoch 序号从已提交轨迹取回正文。正文无效、未缩减、容量或占用不可用时保持旧窗口并继续执行。提炼模型调用共享当前推进的中止信号；中止不记为提炼失败，也不提交摘要或推进 Epoch。
 
-同一提炼边界还服务两种强制触发：适配器从结构化状态或供应商错误代码识别出“请求超出上下文窗口”时，Runtime 忽略占用阈值整理一轮（`context_window_recovery`），成功后只重试一次同一逻辑请求，保留阶段与执行单元身份，不重放已结算 Action；重试再次被明确拒绝为超窗时以 `CONTEXT_WINDOW_EXCEEDED` 结束 Run，整理无法推进时以 `CONTEXT_WINDOW_RECOVERY_FAILED` 结束，其他请求错误仍走既有处理路径。用户触发的 `command_compaction` 依赖同一候选选择、有效性与提交规则。
+同一提炼边界还服务两种强制触发：适配器从结构化状态或供应商错误代码识别出“请求超出上下文窗口”时，Runtime 忽略占用阈值整理一轮（`context_window_recovery`），成功后只重试一次同一逻辑请求，保留阶段与执行单元身份，不重放已结算 Action；提炼调用与后续重试都先经过 Runtime 预算准入并计入请求消耗。重试再次被明确拒绝为超窗时以 `CONTEXT_WINDOW_EXCEEDED` 结束 Run，整理无法推进时以 `CONTEXT_WINDOW_RECOVERY_FAILED` 结束，其他请求错误仍走既有处理路径。用户触发的 `command_compaction` 依赖同一候选选择、有效性与提交规则。
 
 历史查询的结果形状与资源边界由[检索包](../../context-retrieval/notes/overview.md#目录与来源回读)统一校验；Runtime 另核验来源归属和提交水位。直接展开事件仅返回同一 Goal 已结算、可见的顶层 read_file 文本，不返回受保护路径、私钥正文、诊断、审批输入、Shell 或 PTC 内部结果。整理窗口不删除已留存观察；重启时从已提交的查询和结果恢复，不重复运行原工具或查询。Lookup 不证明当前外部状态，也不能代替原始证据。
 
@@ -158,13 +158,21 @@ Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓�
 
 `pendingProgram` 保存父 Action、代码和 worker 身份、固定计算输入、已提交子调用位置与结果字节数。程序开始检查点同时保存父程序状态和消费批次队首后的剩余 `pendingActionBatch`，因此恢复时程序身份、子调用位置与剩余 Action 顺序来自同一 Snapshot；审批等待检查点已经消费当前批次项，批准启动不会二次推进游标。子调用事实以 `programId/callIndex` 标记并留在 Trajectory 审计账本；原生模型历史、Hot/Warm 与检索索引跳过这些内部事实。每秒活动预算在 worker 运行前追加并同步持久化 `program_time_reserved`，恢复时连未提交 tail 中的预留也计入 120 秒总额；审批和关闭期间不继续预留。审批或宿主关闭后重新运行同一代码，只重放 Snapshot 边界内匹配的结果；未提交的写入结果不得视为完成，已经开始而结果未知的非只读调用必须人工确认，即使该 Tool 声明 safe。`pendingStop` 重执行始终从最终获批 Action 重新准备参数并解析沙箱计划；再次触发资源限制时保留原停止原因，刷新当前恢复身份。取消或资源失败遇到未结算写入时先保存 `pendingStop`，处理未知结果后再结算原停止原因。拒绝未知结果重试时按标准 PTC 信封计入修订元数据的字节，重启回放按该子调用最后提交的批准决定选择 revision，较早孤立修订不能覆盖后续原样批准。恢复时若程序身份或 Trajectory 不满足回放契约，Runner 将仍在执行的 Run 明确结算为 `failed`；真实宿主关闭或中断仍保留可恢复状态。程序本身不提供外部副作用的 exactly-once 保证。
 
+## 多维执行预算
+
+[执行预算模型](../src/execution-budget.ts) 是 Runtime 的原生执行能力。`GoalDefinition.executionPolicy` 冻结 `maxSteps`、可选的 `maxModelRequests` 和 `timeoutMs`（正整数）；Host 在创建 Goal 时配置，Step 配置 `0` 与省略请求／时间维度都不限制。当前 Run 在 `RunState.executionBudgetUsage` 持久化已消耗的 `modelRequests` 与 `elapsedMs`；配置请求或时间预算时，每次恢复继续使用已有消耗，不清零额度。预算快照不持久化，由 `deriveExecutionBudgetSnapshot` 按策略与用量即时派生剩余量、已用比例、最近三次请求平均耗时、预计可用请求数及 `prioritizeVerification`。
+
+模型请求在进入适配器前通过 `ModelRequestMeter.admit()` 先检查准入并提交 Snapshot 记账，`modelRequests` 包含失败、截断与自动重试；`recordDuration` 记录每次实际请求的成功、失败或取消耗时，仅保留最近三次样本。策略未限制请求或时间时不增加持久化字段与每请求记账。上下文提炼调用使用同一准入与耗时统计：普通提炼需剩余一次，超窗恢复的提炼与重发需剩余两次。请求耗尽时在发送前停止，终止 Run 并写入 `max_model_requests_exceeded`；最后一次已接受请求产生的合法工具批次仍可在 Step 与时间允许时执行完。Step 耗尽继续使用领域 Step 语义并以 `max_steps_exceeded` 结束。
+
+时间预算按单调时钟累计 Runtime 活跃执行时间：`runUntilBlocked` 的活动会话记录会话内耗时并写入 Snapshot，等待外部输入或审批期间不计入；恢复时按已保存 `elapsedMs` 仅剩差值。超时中止当前模型或工具调用，不再继续下一动作，并以 `time_limit_exceeded` 结算 failed。三种预算终止原因都写入 Run 终态与 `run_failed` 轨迹事实，不增加 Step；排队消息按既有终态规则暂停。Headless 仍保留覆盖初始化与整个进程的外部墙钟兜底计时器，并把 CLI 的 Step、请求与时间上限写入 Goal 定义；它不再自行计算预算或包装适配器执行请求上限。Decide 每次组装由 Runtime 传入同一预算快照，Think 不发送预算字段；完成检查继续使用 Runtime 进展与同一纠错、请求、Step 和时间限制。
+
 ## 关键错误边界
 
 - Agent 解析/输出契约与 Runner 的决策、Tool 选择/输入、Evidence 校验会生成类型化 `RuntimeFeedback`，只包含有界路径和安全提示，不包含原始模型输出；错误在 Action 副作用前被发现。Runner 提交反馈后在原阶段重试，单条纠错链最多三次阶段尝试（含首次）；失败耗尽后以稳定错误结束 Run。
 - `model_repair_attempt_started` 也用于首次阶段请求。仅当已提交协议反馈匹配同一阶段的上一次尝试时，事件才带 `outputRetry`（反馈事件 ID 和有界原因码）。续写和中断恢复可能分别复用或增加序号，不据此推断再次纠错。
 - Tool 未授权、未注册、输入不合法或 Policy 拒绝时，不调用 Tool，并追加相应稳定结果。工作区权限档位拒绝越界 Action 时也不调用 Tool、不终结 Run：Runner 提交 `TOOL_NOT_AUTHORIZED` 失败 Observation 后让模型继续决策。
 - Snapshot、Trajectory 或协议校验失败时，不继续模型/Tool 调用；保存失败保留最近已成功快照。
-- 模型调用的限流、暂时性服务、连接与超时故障由 Runner 在同一阶段内最多调用六次（首次调用加五次自动重试）；每次类型化暂时失败先以 `model_request_retry_recorded` 提交到 Trajectory，再退避或结束。Headless 在实际模型请求退避前检查是否还有请求额度；额度已经用完就不开始等待。退避响应中止信号。鉴权、配置、协议、存储和未知错误不重试；耗尽时稳定原因写入 Run 终态，正文只含最后一次暂时故障的可读原因与脱敏细节，逐次尝试由事件保留。适配边界确认的 `ModelRequestFailure` 直接以 `MODEL_REQUEST_FAILED` 结束，不进入协议纠错或暂时故障重试。
+- 模型调用的限流、暂时性服务、连接与超时故障由 Runner 在同一阶段内最多调用六次（首次调用加五次自动重试）；每次类型化暂时失败先以 `model_request_retry_recorded` 提交到 Trajectory，再退避或结束。Runtime 在实际模型请求退避前检查统一预算快照的请求与时间余量；额度已经用完就以预算终止原因结束且不开始等待。退避响应中止信号。鉴权、配置、协议、存储和未知错误不重试；耗尽时稳定原因写入 Run 终态，正文只含最后一次暂时故障的可读原因与脱敏细节，逐次尝试由事件保留。适配边界确认的 `ModelRequestFailure` 直接以 `MODEL_REQUEST_FAILED` 结束，不进入协议纠错或暂时故障重试。
 - 以 `MODEL_REQUEST_FAILED` 终结且没有待结算 Action 的 Run 可经 `retry` 会话输入手动重试：`GoalCoordinator.retryModelStage` 在 Goal mutation Gate 内把 Run 从 `failed` 恢复为 `running`、清除失败原因，并在同一次 Snapshot 提交中写入 `applied` 输入账本记录与 `run_retry_requested` 事实。重试沿用原 Run 身份、Step 计数与已提交的 Tool 结果，不重放已结算 Action，也不创建后继 Run；提交与重新派发分离，宿主按自己的队列状态把该 Goal 交回执行所有者继续原 Run。
 - Decide 首次输出明确到达长度上限时，隔离该调用的未完成过程正文，要求缩小下一步操作。若同一阶段第二次仍因长度截断，最后一次只请求一个最小完整动作或简短结论。每次隔离未完成的正文和工具调用，已提交结果保持不变。每次纠错只发一次请求，不叠加网络重试或窗口整理。其他纠错失败、第三次截断、取消或额度不足时结束。
 - 阶段化模型阶段的错误按类别结算，不把 Run 留在 `running`：类型化反馈回到原阶段纠错，模型请求失败写入 `MODEL_REQUEST_FAILED`；已提交 Trajectory 无法形成分层上下文来源时写入 `CONTEXT_ASSEMBLY_FAILED`，因为重新请求同一阶段不会改变该结果；其余无法归类的阶段错误写入 `INVALID_AGENT_DECISION`。已提交的 `pendingThink` 与 `pendingModelRepair` 只是仍在运行 Step 的恢复指针，不抑制结算；中止在结算前传播，保留它们供调用方继续。

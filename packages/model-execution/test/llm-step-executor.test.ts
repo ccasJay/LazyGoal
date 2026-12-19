@@ -205,7 +205,7 @@ test("Decide 仅对连续截断后的最后一次纠错降低到已声明的档�
     assert.deepEqual(adapter.requests.map(request => request.reasoningEffort), ["max", "high", "max"]);
 });
 
-test("Decide 每次组装都从宿主时钟取样，不将剩余时间带入 Think 或 Goal 状态", async () => {
+test("Decide 只使用本轮 Runtime 传入的预算快照，不将剩余时间带入 Think 或 Goal 状态", async () => {
     const goal = createTestGoal("run-time-budget");
     const original = JSON.stringify(goal);
     const input = { goal, authorizedTools: [], workingMemory: currentWorkingMemory, thinkHistory: [] };
@@ -217,15 +217,16 @@ test("Decide 每次组装都从宿主时钟取样，不将剩余时间带入 Thi
         renderer,
         contextCompactor,
         trajectoryContextAssembler: createCurrentContextAssembler(),
-        readExecutionBudget: () => ({ remainingTimeMs: 4_000 - now, remainingModelRequests: 5 - ++reads }),
     });
+    const budget = () => ({ remainingTimeMs: 4_000 - now, remainingModelRequests: 5 - ++reads, prioritizeVerification: false });
 
-    await executor.decide(input);
+    await executor.decide({ ...input, executionBudget: budget() });
     now = 1_550;
     await executor.think({ ...input, thinkGoal: "Check the remaining task" });
     now = 2_200;
     await executor.decide({
         ...input,
+        executionBudget: budget(),
         runtimeFeedback: {
             goalId: goal.id, runId: goal.state.run.id, executionUnitId: "unit-1", stepOrdinal: 1,
             stage: "decide", origin: "response_parse", code: "MODEL_OUTPUT_TRUNCATED",
@@ -1594,4 +1595,100 @@ test("Trajectory 记录多调用批次事实，可与单调用、零调用区分
     const messages = (await store.restore(goalId))!.state.messages;
     assert.equal(messages.some(message => message.role === "assistant" && message.content.includes("只有文本")), true,
         "零调用正文必须作为 Assistant 消息可见");
+});
+
+
+test("阶段请求在进入适配器前准入，并在成功、流式与失败时记录耗时", async () => {
+    const events: string[] = [];
+    const meter = {
+        admit: async () => { events.push("admit"); },
+        recordDuration: (durationMs: number) => { assert.ok(durationMs >= 0); events.push("duration"); },
+    };
+    const input = {
+        goal: createTestGoal("run-request-meter"),
+        authorizedTools: [],
+        workingMemory: currentWorkingMemory,
+        thinkHistory: [],
+        modelRequestMeter: meter,
+    };
+    const generateAdapter: LLMAdapter = {
+        async generate() {
+            events.push("generate");
+            return textResponse("generate done");
+        },
+    };
+    const generated = await createExecutor(generateAdapter).decide(input);
+    assert.equal(generated.kind, "decision");
+    assert.deepEqual(events, ["admit", "generate", "duration"]);
+
+    events.length = 0;
+    const streamEvents: string[] = [];
+    const streamingAdapter: LLMAdapter = {
+        async generate(): Promise<LLMResponse> {
+            throw new Error("stream adapter should not call generate");
+        },
+        async *stream() {
+            streamEvents.push("stream");
+            yield { kind: "started" as const };
+            yield { kind: "content_block_started" as const, index: 0, blockType: "text" as const, delivery: "incremental" as const, format: "plain" as const };
+            yield { kind: "content_block_delta" as const, index: 0, deltaKind: "text" as const, delta: "stream done" };
+            yield { kind: "content_block_completed" as const, delivery: "incremental" as const, block: { index: 0, type: "text" as const, format: "plain" as const, text: "stream done" } };
+            yield { kind: "completed" as const, response: blockResponse({ type: "text", format: "plain", text: "stream done" }) };
+        },
+    };
+    const streamed = await createExecutor(streamingAdapter).decide({
+        ...input,
+        modelRequestMeter: {
+            admit: async () => { events.push("admit"); },
+            recordDuration: meter.recordDuration,
+        },
+    });
+    assert.equal(streamed.kind, "decision");
+    assert.deepEqual(streamEvents, ["stream"]);
+    assert.deepEqual(events, ["admit", "duration"]);
+
+    events.length = 0;
+    const failingAdapter: LLMAdapter = {
+        async generate() {
+            events.push("generate-error");
+            throw new Error("adapter exploded");
+        },
+    };
+    await assert.rejects(
+        createExecutor(failingAdapter).decide({
+            ...input,
+            modelRequestMeter: {
+                admit: async () => { events.push("admit"); },
+                recordDuration: meter.recordDuration,
+            },
+        }),
+        /adapter exploded/,
+    );
+    assert.deepEqual(events, ["admit", "generate-error", "duration"]);
+});
+
+test("预算准入拒绝时不调用适配器且不记录请求耗时", async () => {
+    let adapterCalls = 0;
+    let durations = 0;
+    const adapter: LLMAdapter = {
+        async generate() {
+            adapterCalls += 1;
+            return textResponse("unexpected");
+        },
+    };
+    await assert.rejects(
+        createExecutor(adapter).decide({
+            goal: createTestGoal("run-meter-rejected"),
+            authorizedTools: [],
+            workingMemory: currentWorkingMemory,
+            thinkHistory: [],
+            modelRequestMeter: {
+                admit: async () => { throw new Error("budget exhausted"); },
+                recordDuration: () => { durations += 1; },
+            },
+        }),
+        /budget exhausted/,
+    );
+    assert.equal(adapterCalls, 0);
+    assert.equal(durations, 0);
 });

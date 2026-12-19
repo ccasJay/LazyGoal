@@ -16,39 +16,22 @@ import { projectModelCallDetails } from "../../../packages/session-metrics/src/i
 const MAX_ADAPTER_FAILURES = 24;
 
 /**
- * 记录 Headless 适配器调用和归一化完成数，超出请求额度时在发送前中止本次 Run。
+ * 记录 Headless 适配器调用序号、归一化完成数与最近失败分类。
  *
  * @remarks
+ * 只用于结果摘要与诊断；请求额度由 Runtime 持久化计量并在准入时检查。
  * 调用序号只在本 CLI 内有效，未必发出了 HTTP。失败仅保留最近 24 条本地枚举；
- * 截断且用量实报时附独立计数，不进入完成调用用量。不保存异常消息、模型响应、请求或凭据。
- * 完成表示适配器已产生完整响应，不等于决策已提交或工具已执行。
+ * 截断且用量实报时附独立计数，不进入完成调用用量。不保存异常消息、模型响应、
+ * 请求或凭据。完成表示适配器已产生完整响应，不等于决策已提交或工具已执行。
  *
  * @param adapter - 本进程正常执行使用的适配器。
- * @param budget - 流式与非流式调用共用的上限和本次运行的中止控制器。
- * @returns 受请求额度约束的适配器、限量统计、最近三次调用平均耗时、剩余额度和重发前置检查。
+ * @returns 带诊断计数的适配器包装与不可变快照读取函数。
  */
-export function observeHeadlessAdapter(adapter: LLMAdapter, budget?: { limit: number; controller: AbortController }) {
-    const durations: number[] = [];
-    function recordDuration(start: number) {
-        durations.push(performance.now() - start);
-        if (durations.length > 3) durations.shift();
-    }
+export function observeHeadlessAdapter(adapter: LLMAdapter) {
     let attempts = 0;
     let completed = 0;
     let omittedFailures = 0;
     const failures: Array<{ attempt: number; code: string; usage?: NormalizedUsage }> = [];
-
-    function requireRemainingRequests(minimum: 1 | 2): void {
-        if (budget && budget.limit - attempts < minimum) {
-            budget.controller.abort("request_limit");
-            throw new DOMException("Model request budget exhausted", "AbortError");
-        }
-    }
-
-    function beginAttempt(): number {
-        requireRemainingRequests(1);
-        return ++attempts;
-    }
 
     function record(attempt: number, error: unknown): void {
         if (failures.length === MAX_ADAPTER_FAILURES) {
@@ -70,8 +53,7 @@ export function observeHeadlessAdapter(adapter: LLMAdapter, budget?: { limit: nu
             nativeConversationIdentity: adapter.nativeConversationIdentity,
         }),
         async generate(request, control) {
-            const attempt = beginAttempt();
-            const start = performance.now();
+            const attempt = ++attempts;
             try {
                 const response = await adapter.generate(request, control);
                 completed += 1;
@@ -79,14 +61,11 @@ export function observeHeadlessAdapter(adapter: LLMAdapter, budget?: { limit: nu
             } catch (error) {
                 record(attempt, error);
                 throw error;
-            } finally {
-                recordDuration(start);
             }
         },
         ...(stream === undefined ? {} : {
             async *stream(request, control) {
-                const attempt = beginAttempt();
-                const start = performance.now();
+                const attempt = ++attempts;
                 try {
                     let finished = false;
                     for await (const event of stream.call(adapter, request, control)) {
@@ -97,18 +76,12 @@ export function observeHeadlessAdapter(adapter: LLMAdapter, budget?: { limit: nu
                 } catch (error) {
                     record(attempt, error);
                     throw error;
-                } finally {
-                    recordDuration(start);
                 }
             },
         }),
     };
     return {
         adapter: observed,
-        readAverageRequestMs: () => durations.length === 0 ? undefined
-            : Math.max(1, Math.ceil(durations.reduce((sum, ms) => sum + ms, 0) / durations.length)),
-        readRemainingRequests: () => budget === undefined ? undefined : budget.limit - attempts,
-        requireRemainingRequests,
         snapshot: () => ({ attempts, completed, omittedFailures, failures: [...failures] }),
     };
 }

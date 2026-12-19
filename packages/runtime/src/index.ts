@@ -74,6 +74,17 @@ export {
     createRuntimeFeedback,
     ModelStageFeedbackError,
 } from "./runtime-feedback";
+export {
+    deriveExecutionBudgetSnapshot,
+    ExecutionBudgetExhaustedError,
+} from "./execution-budget";
+export type {
+    ExecutionBudgetPolicy,
+    ExecutionBudgetUsage,
+    ExecutionBudgetSnapshot,
+    ExecutionBudgetStopReason,
+    ModelRequestMeter,
+} from "./execution-budget";
 export type {
     RuntimeFeedback,
     RuntimeFeedbackIssue,

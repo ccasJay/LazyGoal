@@ -83,9 +83,10 @@ export interface StepPromptStageContext {
     readonly toolDiscoveryResult?: ToolDiscoveryResult;
     /** 按提交顺序派生的进展，仅本轮 Decide 加入控制消息。 */
     readonly progress?: ModelWorkingContext["progress"];
-    /** 宿主根据本轮余量、近期调用和已提交动作提供的 Decide 提示，不修改 Goal。 */
+    /** Runtime 派生的统一预算快照提示，不修改 Goal 或执行限制。 */
     readonly executionBudget?: Pick<ModelWorkingContext["execution"], "remainingTimeMs" | "remainingModelRequests"
-        | "remainingSteps" | "timeUsedRatio" | "requestsUsedRatio" | "recentAverageRequestMs" | "estimatedRemainingRequests" | "prioritizeVerification">;
+        | "remainingSteps" | "stepsUsedRatio" | "timeUsedRatio" | "requestsUsedRatio" | "recentAverageRequestMs"
+        | "estimatedRemainingRequests" | "prioritizeVerification">;
 }
 
 /**

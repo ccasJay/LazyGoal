@@ -690,7 +690,7 @@ export interface ModelRunStageView {
     readonly latestReviewRejection?: { readonly feedback: string; readonly rejectedAtSequence?: number } | undefined;
 }
 
-/** 当前 Step 可见的工作上下文。宿主提供的运行余量只指导决策，不改变执行限制。 */
+/** 当前 Step 可见的工作上下文。Runtime 派生的运行余量只指导决策，不改变执行限制。 */
 export interface ModelWorkingContext {
     /** 单轮 Decide 进展。只读按批次计数，序号指向已提交的工具结果，检查通过只表示该次检查通过。 */
     readonly progress?: {
@@ -704,15 +704,17 @@ export interface ModelWorkingContext {
     readonly execution: {
         readonly stepCount: number;
         readonly maxSteps?: number;
-        /** Headless 在组装本轮 Decide 时采样的宿主截止时间余量（毫秒）；未知时省略。 */
+        /** Runtime 在组装本轮 Decide 时的活跃执行时间预算余量（毫秒）；未设上限时省略。 */
         readonly remainingTimeMs?: number;
-        /** 本轮调用前的 Headless 适配器余量，包含本轮在内；未设上限时省略。 */
+        /** Runtime 在本轮调用前的模型请求余量，包含本轮在内；未设上限时省略。 */
         readonly remainingModelRequests?: number;
-        /** 本次决策前剩余的 Step，批量操作按各自结算的 Step 计数。 */
+        /** 本次决策前剩余的 Step，批量操作按各自结算的 Step 计数；未设上限时省略。 */
         readonly remainingSteps?: number;
-        /** 单调时钟已用时长占本次截止时间预算的比例。 */
+        /** 已提交 Step 占 Step 预算的比例；未配置 Step 上限时省略。 */
+        readonly stepsUsedRatio?: number;
+        /** 活跃执行已用时长占时间预算的比例；未配置时间上限时省略。 */
         readonly timeUsedRatio?: number;
-        /** 已开始的适配器调用占额度的比例，未配置请求上限时省略。 */
+        /** 已记录的模型请求占请求预算的比例；未配置请求上限时省略。 */
         readonly requestsUsedRatio?: number;
         /** 最近至多三次适配器调用的平均毫秒数，含截断；尚无样本时省略。 */
         readonly recentAverageRequestMs?: number;
@@ -748,7 +750,7 @@ export interface StepDynamicPayload {
     /** 仅 Decide 可见，历史裁剪不改变这些事实。 */
     readonly progress?: ModelWorkingContext["progress"];
     readonly phase: "executing";
-    /** 复用当前执行进展与可选宿主预算提示，写作目的单独投影。 */
+    /** 复用当前执行进展与 Runtime 预算快照提示，写作目的单独投影。 */
     readonly execution: Omit<ModelWorkingContext["execution"], "runPurpose">;
     readonly trajectoryContext?: {
         readonly hot: readonly ModelExecutionUnitProjection[];

@@ -240,7 +240,7 @@ test("headless does not wait to retry after spending its last request", async ()
     assert.equal(run.code, 7, JSON.stringify(run.result));
     assert.equal(run.result.status, "request_limit");
     assert.equal(run.result.reason, "request_limit");
-    assert.equal(run.result.runStatus, "cancelled");
+    assert.equal(run.result.runStatus, "failed");
     assert.equal(run.requests.length, 1);
     assert.deepEqual(run.result.modelAdapter.failures, [{ attempt: 1, code: "REQUEST_RATE_LIMITED" }]);
     assert.match(run.trace, /"type":"model_request_retry_recorded","stage":"decide","attempt":1,"reason":"rate_limited","status":429/);
