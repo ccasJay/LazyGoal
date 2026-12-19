@@ -95,7 +95,7 @@ export interface ExecutionComponentDependencies {
     readonly runIdGenerator?: () => string;
     /** 阈值压缩调度；省略时不调度压缩。 */
     readonly contextCompaction?: RunnerDependencies["contextCompaction"];
-    /** 仅无人值守宿主启用基于已提交工具事实的进展提示与完成检查。 */
+    /** 无人值守模式下提示已提交进展，保留失败和等待出口。 */
     readonly unattended?: boolean;
     /** 普通 Run 在每次组装时直接暴露其中已授权的工具，省略时仅使用已发现目录。 */
     readonly coreToolIds?: readonly string[];

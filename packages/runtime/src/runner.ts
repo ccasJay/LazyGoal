@@ -205,7 +205,7 @@ import {
     type WorkingMemoryLimitsInput,
     validateMemoryPatchPhase,
 } from "../../working-memory/src/index";
-import { executionProgress, verificationFeedback } from "./execution-progress";
+import { executionProgress } from "./execution-progress";
 import {
     deriveExecutionBudgetSnapshot,
     ExecutionBudgetExhaustedError,
@@ -1216,7 +1216,7 @@ export type SettleExitedBlockedRunResult =
     | { readonly ok: false; readonly error: "RUN_NOT_FOUND" | "RUN_NOT_WAITING" | "RUN_NOT_BLOCKED" };
 
 export interface RunnerDependencies {
-    /** 宿主为无人值守任务启用进展投影与完成检查。未启用时保留原有证据引用检查。 */
+    /** 无人值守时投影执行进展并省略问卷。始终检查显式证据引用。 */
     readonly unattended?: boolean;
     /** 普通 Run 在每次组装时直接暴露其中已授权的工具，省略时仅使用已发现目录。 */
     readonly coreToolIds?: readonly string[];
@@ -3196,7 +3196,6 @@ class RunExecutor {
         decision: AgentDecision,
         session: WorkingMemorySession,
         executionUnitId: string,
-        progress: StepExecutionInput["progress"],
     ): void {
         try {
             this.validateCompletionEvidence(goal, decision, session);
@@ -3215,15 +3214,6 @@ class RunExecutor {
                 "decide",
                 "completion_evidence",
                 [`Valid committed evidence sequences: ${validSequences.join(", ") || "none"}.`],
-            );
-        }
-        if (!progress || (decision.kind !== "complete" && decision.kind !== "run_stage_complete")) return;
-        const feedback = verificationFeedback(progress);
-        if (feedback) {
-            throw createRunnerFeedbackError(
-                new RunnerExecutionError("INVALID_AGENT_DECISION", feedback),
-                goal, executionUnitId, "decide", "completion_evidence",
-                [feedback, "Use a direct test command with a test summary. If verification is blocked and recovery is exhausted, report the limitation with system_fail_goal."],
             );
         }
     }
@@ -5891,7 +5881,6 @@ class RunExecutor {
                                         normalizedDecision.decision,
                                         session,
                                         executionUnitId,
-                                        stepInput.progress,
                                     );
                                     this.validateDecisionPatchForStage(
                                         activeGoal, normalizedDecision.decision, session, executionUnitId,

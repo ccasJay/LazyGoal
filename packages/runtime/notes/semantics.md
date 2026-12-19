@@ -20,7 +20,7 @@
 | Run 内消息位置 | `afterSequence` 指消息所锚定的已提交事实；模型公开正文以同一次调用先行提交的响应或上下文帧锚定，其余消息以提交边界内最后一条已提交事实锚定，首事实前为 0。同锚点 `order` 按 Snapshot 顺序从 0 连续编号，同一 Run 内位置单调。 | [Goal Runtime](../README.md) | [统一提交边界](../src/trajectory-checkpoint-committer.ts) |
 | 终态事实认领 | 终态提交按提交身份复用未提交 tail 中的同一事实并纳入边界；本次追加新终态事实时边界照常推进，读取视图只保留该 Run 最后一种终态类型，水位内被取代的旧终态事实不出现在已提交视图或 tail 中。 | [Goal Runtime](../README.md) | [统一提交边界](../src/trajectory-checkpoint-committer.ts)、[轨迹契约](../src/trajectory.ts) |
 | 消息来源 | 描述消息为什么存在的判别式来源：基础输入、交互回复、模型正文块、被接受的完成候选、宿主执行或 Runtime 通知；参与提交重试核对与原生历史去重。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |
-| 助手消息用途 | `process` 是模型公开过程正文，`answer` 是通过完成门禁并随 Run 终态提交的最终答复，`notice` 是等待、失败等 Runtime 通知。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |
+| 助手消息用途 | `process` 是模型公开过程正文，`answer` 是经证据引用校验后随 Run 终态提交的最终答复，`notice` 是等待、失败等 Runtime 通知。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |
 | 同源幂等提交 | 同一来源重试返回已提交的原消息身份，不追加第二条；同一来源正文不一致时明确失败，不覆盖已提交正文。 | [Goal Runtime](../README.md) | [消息身份与来源](../src/goal-message.ts) |
 | 会话输入受理 | 在短提交边界内保存一条带稳定身份的输入并返回收据；受理不等于应用。 | [Goal Runtime](../README.md) | [输入受理边界](../src/session-admission.ts) |
 | 长期 Session | 稳定 Goal 句柄与只读状态投影；创建、连接与输入受理复用同一 Runtime 执行规则。创建身份是 Goal ID、首个 inputId 与规范化正文摘要；同身份重试返回原收据且不隐式推进。 | [Goal Runtime](../README.md) | [会话所有者](../src/session-manager.ts) |
@@ -86,7 +86,7 @@
 | 未知结果重执行决定 | 明确允许或拒绝结果未知的操作按获批版本再次执行；绑定本次恢复身份，旧决定不能授权新一轮。 | [Goal Runtime](../README.md) | [审批修订规则](../src/action-approval.ts) |
 | 批准决定身份 | 批准决定的稳定身份；持续授权按该身份暂存与激活，同一决定重试复用同一条记录。 | [Goal Runtime](../README.md) | [GoalCoordinator](../src/goal-coordinator.ts) |
 | 模型公开进度 | 从模型开始来源保留白名单调用阶段、调用身份与执行单元，不推断缺失元数据。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
-| Headless 执行进展 | 提交边界内的连续只读轮次、最新修改和验证时效。阶段和最终完成共用检查结果。 | [Goal Runtime](../README.md) | [进展派生](../src/execution-progress.ts)、[完成检查](../src/runner.ts) |
+| Headless 执行进展 | 提交边界内的连续只读轮次、最新修改和验证时效。这些事实用于决策提示，测试验收独立于执行终态。 | [Goal Runtime](../README.md) | [进展派生](../src/execution-progress.ts)、[完成检查](../src/runner.ts) |
 | Decide 输出截断 | 首次明确达到输出上限时，隔离该次过程正文，复用同一阶段的恢复检查点，连续截断时最多纠错两次，不重放此前动作。 | [Goal Runtime](../README.md) | [阶段反馈](../src/runtime-feedback.ts)、[执行器](../src/runner.ts) |
 | 模型请求失败 | 适配边界确认的请求错误以 `MODEL_REQUEST_FAILED` 结算，不进入协议纠错。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts) |
 | 上下文组装失败 | 已提交 Trajectory 无法形成分层上下文来源时以 `CONTEXT_ASSEMBLY_FAILED` 结算，不重试同一阶段。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts) |

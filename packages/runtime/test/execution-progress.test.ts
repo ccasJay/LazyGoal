@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildCommittedEvidenceIndex } from "../src/evidence-gate";
 import { allocateImmutableEvent, type TrajectoryEventDraft } from "../src/trajectory";
-import { executionProgress, verificationFeedback } from "../src/execution-progress";
+import { executionProgress, latestCheckStatus } from "../src/execution-progress";
 
 const ref = { goalId: "g", runId: "r", phase: "executing" } as const;
 const success = { kind: "success", output: {}, summary: "ok" } as const;
@@ -74,12 +74,11 @@ test("一个决定下的混合批次不算只读，已提交的纯读取批次�
     assert.equal(progress([...events, decide, read], 5).consecutiveReadOnlyTurns, 2);
 });
 
-test("只读完成、明确失败、缺失验证和过期验证得到不同处理", () => {
-    assert.equal(verificationFeedback(progress([decide, read])), undefined);
-    assert.match(verificationFeedback(progress([edit]))!, /without a confirmed/);
-    assert.match(verificationFeedback(progress(shell("pytest", true)))!, /failed/);
-    assert.match(verificationFeedback(progress([...shell("pytest"), edit]))!, /changed after/);
-    assert.equal(verificationFeedback(progress([edit, ...shell("pytest")])), undefined);
+test("单任务摘要与同一提交边界的模型进展共享检查时效", () => {
+    for (const events of [[decide, read], [edit], shell("pytest", true), [...shell("pytest"), edit], [edit, ...shell("pytest")]]) {
+        const committed = events.map((event, index) => allocateImmutableEvent(event, index + 1));
+        assert.equal(latestCheckStatus(committed), progress(events).verification);
+    }
 });
 
 test("测试终报须匹配实际命令并包含已通过的测试", () => {

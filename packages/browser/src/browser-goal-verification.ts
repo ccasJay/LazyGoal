@@ -195,48 +195,72 @@ export function createBrowserGoalVerificationRoutes(
         try {
             const goal = await goals.restore(goalId);
             if (goal === undefined) return context.json({ error: "goal_not_found" }, 404);
-            const currentRunId = goal.state.run.id;
-            const runIds = [...(goal.state.completedRuns ?? []).map(run => run.runId), currentRunId];
-            const runOrder = new Map(runIds.map((runId, i) => [runId, i + 1]));
-            const requested = activeRequirements(goal, runOrder);
-            if (requested.length === 0) {
-                return context.json({ goalId, currentRunId, historyPartial: false, requirements: [], evidence: [] } satisfies Report);
-            }
-
-            const specified = requested.filter(request => request.scopes.length > 0);
-            const firstRun = specified.length > 0 ? Math.min(...specified.map(request => request.requestedRunNumber)) : runIds.length + 1;
-            const start = Math.max(firstRun - 1, runIds.length - MAX_RUNS);
-            let missingThroughRun = start > firstRun - 1 ? start : 0;
-            const attempts: Attempt[] = [];
-            for (const runId of runIds.slice(start)) {
-                if (context.req.raw.signal.aborted) break;
-                const { committedThroughSequence, excludedSequences } = trajectoryVisibility(goal, runId);
-                if (committedThroughSequence === 0) continue;
-                try {
-                    const { committed } = await trajectory.readWithBoundary({ goalId, runId, excludedSequences }, committedThroughSequence);
-                    if (committed.length === 0 && committedThroughSequence > 0) {
-                        missingThroughRun = runOrder.get(runId)!;
-                    } else {
-                        attempts.push(...readAttempts(committed, runId, runOrder.get(runId)!, committedThroughSequence));
-                    }
-                } catch {
-                    missingThroughRun = runOrder.get(runId)!;
-                }
-            }
-            const relevant = attempts.filter(attempt => specified.some(request => afterRequest(attempt, request)
-                && request.scopes.some(scope => relates(attempt, scope))));
-            const root = relevant.some(attempt => attempt.stamp !== null) ? await resolveRoot(goalId) : undefined;
-            const workspace = root?.ok ? await readVerificationWorkspace(root.root, [], context.req.raw.signal) : undefined;
-            const stillMounted = root?.ok && workspace !== undefined ? await resolveRoot(goalId) : undefined;
-            const currentWorkspace = stillMounted?.ok && root?.ok && stillMounted.root === root.root ? workspace : undefined;
-            const requirements = requested.map(requirement => evaluate(requirement, relevant, currentWorkspace, missingThroughRun));
-            const evidence: Evidence[] = relevant.slice(-MAX_HISTORY).reverse().map(({ stamp, startedAt: _anchor, ...attempt }) => ({
-                ...attempt, current: stamp !== null && stamp === currentWorkspace?.stamp,
-            }));
-            return context.json({ goalId, currentRunId, historyPartial: missingThroughRun > 0, requirements, evidence } satisfies Report);
+            const report = await readGoalVerification(goal, trajectory, resolveRoot, context.req.raw.signal);
+            return context.json(report);
         } catch {
             return context.json({ error: "goal_verification_unavailable" }, 503);
         }
     });
     return routes;
+}
+
+/**
+ * 只读核对 Goal 中明确提出的测试要求。HTTP 与单任务 CLI 使用相同的执行证据和工作区时效规则。
+ *
+ * @param goal - 已恢复的快照，限定各 Run 可读取的提交边界。
+ * @param trajectory - 同一工作区的轨迹读取端口。
+ * @param resolveRoot - 重新核对执行根，无法确认时不得宣称通过。
+ * @param signal - 取消后不继续扫描工作区。
+ * @returns 当前可核对的要求及对应证据，不执行命令或改变 Run。
+ * @example
+ * ```ts
+ * const report = await readGoalVerification(goal, trajectory, resolveRoot, signal);
+ * ```
+ */
+export async function readGoalVerification(
+    goal: Goal,
+    trajectory: Pick<TrajectoryStore, "readWithBoundary">,
+    resolveRoot: (goalId: string) => Promise<GoalFileRoot>,
+    signal: AbortSignal,
+): Promise<Report> {
+    const goalId = goal.id;
+    const currentRunId = goal.state.run.id;
+    const runIds = [...(goal.state.completedRuns ?? []).map(run => run.runId), currentRunId];
+    const runOrder = new Map(runIds.map((runId, i) => [runId, i + 1]));
+    const requested = activeRequirements(goal, runOrder);
+    if (requested.length === 0) {
+        return { goalId, currentRunId, historyPartial: false, requirements: [], evidence: [] };
+    }
+
+    const specified = requested.filter(request => request.scopes.length > 0);
+    const firstRun = specified.length > 0 ? Math.min(...specified.map(request => request.requestedRunNumber)) : runIds.length + 1;
+    const start = Math.max(firstRun - 1, runIds.length - MAX_RUNS);
+    let missingThroughRun = start > firstRun - 1 ? start : 0;
+    const attempts: Attempt[] = [];
+    for (const runId of runIds.slice(start)) {
+        if (signal.aborted) break;
+        const { committedThroughSequence, excludedSequences } = trajectoryVisibility(goal, runId);
+        if (committedThroughSequence === 0) continue;
+        try {
+            const { committed } = await trajectory.readWithBoundary({ goalId, runId, excludedSequences }, committedThroughSequence);
+            if (committed.length === 0 && committedThroughSequence > 0) {
+                missingThroughRun = runOrder.get(runId)!;
+            } else {
+                attempts.push(...readAttempts(committed, runId, runOrder.get(runId)!, committedThroughSequence));
+            }
+        } catch {
+            missingThroughRun = runOrder.get(runId)!;
+        }
+    }
+    const relevant = attempts.filter(attempt => specified.some(request => afterRequest(attempt, request)
+        && request.scopes.some(scope => relates(attempt, scope))));
+    const root = relevant.some(attempt => attempt.stamp !== null) ? await resolveRoot(goalId) : undefined;
+    const workspace = root?.ok ? await readVerificationWorkspace(root.root, [], signal) : undefined;
+    const stillMounted = root?.ok && workspace !== undefined ? await resolveRoot(goalId) : undefined;
+    const currentWorkspace = stillMounted?.ok && root?.ok && stillMounted.root === root.root ? workspace : undefined;
+    const requirements = requested.map(requirement => evaluate(requirement, relevant, currentWorkspace, missingThroughRun));
+    const evidence: Evidence[] = relevant.slice(-MAX_HISTORY).reverse().map(({ stamp, startedAt: _anchor, ...attempt }) => ({
+        ...attempt, current: stamp !== null && stamp === currentWorkspace?.stamp,
+    }));
+    return { goalId, currentRunId, historyPartial: missingThroughRun > 0, requirements, evidence };
 }

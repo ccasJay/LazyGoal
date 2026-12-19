@@ -170,6 +170,8 @@ uv run --frozen python run.py --dataset terminal-bench@2.0 --task fix-git \
 
 ## 轨迹与预算收束
 
+CLI 的 `verification.lastCheck` 记录最近可识别的检查，`requestedTests` 核对用户明确要求的测试。两项都不决定 Harbor 的 Reward。
+
 新归档在本地 `agent/trajectory.jsonl` 逐行保留完整已提交事件，含模型响应、工具参数及工具实际返回的 Observation。[ATIF 导出](atif.py)生成 `agent/trajectory.json` 供原生 Trajectory 页查看对话和关联工具结果。工具自身截断前的内容与未提交的模型片段无法从事件还原。两份轨迹可能包含任务和工作区中的敏感内容，保存在私有实验目录，避免公开共享。下文的脱敏规则仅适用于摘要和专用诊断。
 
 Headless 在下一次模型请求超出额度时中止本次 Run，导出 `request_limit`、轨迹和已有工具结果，退出码为 7。最后一次允许的响应可正常结束。宿主代理继续独立限制请求数和字节数；最终只采纳符合 Harbor 有效性规则且具备完整执行证据的成绩。

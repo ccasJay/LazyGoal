@@ -113,6 +113,13 @@ def read_summary(text: str, model: str, max_steps: int, timeout_ms: int, *, expe
                     and all(natural(usage[k]) for k in counters)
                     and all(usage[k] is None or natural(usage[k]) for k in values), "Invalid CLI usage")
             result["usage"] = {k: usage[k] for k in ("coverage", *counters, *values)}
+        verification = raw.get("verification")
+        if verification is not None:
+            require(isinstance(verification, dict) and set(verification) == {"lastCheck", "requestedTests"}
+                    and verification["lastCheck"] in ("passed", "failed", "unknown", "stale")
+                    and verification["requestedTests"] in ("passed", "failed", "unverified", "not_requested"),
+                    "Invalid verification facts")
+            result["verification"] = verification
         adapter = model_adapter_evidence(raw.get("modelAdapter"))
         if adapter is not None:
             result["modelAdapter"] = adapter

@@ -24,7 +24,7 @@ const begin: Reply = ["system_start_run_stage", { target: "Inspect workspace", a
 const discover: Reply = ["system_find_tools", { query: "bash" }];
 
 async function fixture(replies: Reply[], options: {
-    effort?: string; maxRequests?: string; budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
+    task?: string; effort?: string; maxRequests?: string; budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
     answerText?: string; readFixtures?: boolean; damageModelInputOnAnswer?: boolean;
 } = {}) {
     const root = await mkdtemp(join(tmpdir(), "lazygoal-headless-test-"));
@@ -150,7 +150,7 @@ async function fixture(replies: Reply[], options: {
         child.stdout.setEncoding("utf8").on("data", data => { stdout += data; });
         child.stderr.setEncoding("utf8").on("data", data => { stderr += data; });
         child.stdin.on("error", () => { /* 输入校验在模型前关闭可能使 stdin 提前关闭。 */ });
-        child.stdin.end(instruction);
+        child.stdin.end(options.task ?? instruction);
         const maxWait = setTimeout(() => child.kill("SIGTERM"), 30_000);
         if (options.signalMarker) {
             const check = async () => {
@@ -515,47 +515,46 @@ test("headless counts read-only decisions across batches without limiting furthe
     assert.equal(workingContext(run.requests[6]!).progress.verification, "unknown");
 });
 
-test("headless asks for verification before accepting a stage or a plain final answer", async () => {
-    const run = await fixture([begin, ["system_find_tools", { query: "write_file" }],
-        ["write_file", { path: "marker", content: "first" }],
-        ["system_complete_run_stage", { summary: "ready", evidenceSequences: [] }], "answer",
-        ["system_fail_goal", { error: "Cannot verify the result in this environment." }]]);
-    assert.equal(run.requests.length, 6);
-    assert.match(run.requests[0]!, /Explore to resolve specific uncertainties/);
-    assert.match(run.requests[4]!, /completion_evidence/);
-    assert.match(run.requests[5]!, /completion_evidence/);
-    assert.equal(run.result.runStatus, "failed");
+test("stage and final answers do not require a test for an ordinary write", async () => {
+    const run = await fixture([begin, ["write_file", { path: "marker", content: "first" }],
+        ["system_complete_run_stage", { summary: "ready", evidenceSequences: [] }], "answer"],
+        { task: "Write first into marker." });
+    assert.equal(run.requests.length, 4);
+    assert.equal(run.code, 0);
+    assert.equal(run.result.decisionEvidence.repairFeedback, 0);
     assert.equal(run.marker, "first");
-    assert.equal(workingContext(run.requests[0]!).execution.recentAverageRequestMs, undefined);
     assert.equal(workingContext(run.requests[0]!).progress.lastChangeSequence, undefined);
-    const progress = workingContext(run.requests[3]!).progress;
-    assert.ok(progress.lastChangeSequence > 0);
-    assert.equal(progress.consecutiveReadOnlyTurns, 0);
-    assert.equal(progress.verification, "unknown");
+    assert.ok(workingContext(run.requests[2]!).progress.lastChangeSequence > 0);
+    assert.deepEqual(run.result.verification, { lastCheck: "unknown", requestedTests: "not_requested" });
+    const shell = await fixture([["bash", { command: "printf first > marker" }], "answer"],
+        { task: "Write first into marker." });
+    assert.equal(shell.marker, run.marker);
+    assert.equal(shell.code, 0);
+    assert.deepEqual(shell.result.verification, run.result.verification);
 });
 
-test("headless bounds missing verification feedback and preserves the request limit", async () => {
-    const replies: Reply[] = [begin, ["system_find_tools", { query: "write_file" }],
-        ["write_file", { path: "marker", content: "first" }], "answer", "answer", "answer"];
-    const exhausted = await fixture(replies);
-    assert.equal(exhausted.requests.length, 6);
-    assert.equal(exhausted.result.status, "failed");
-    assert.equal(exhausted.result.toolCalls, 1);
-    const limited = await fixture(replies, { maxRequests: "4" });
-    assert.equal(limited.result.status, "request_limit");
-    assert.equal(limited.requests.length, 4);
+test("plain answers cannot certify an explicit test request", async () => {
+    const run = await fixture(["answer"], { task: "Run node --test ok.test.js.", answerText: "Tests passed." });
+    assert.equal(run.code, 0);
+    assert.deepEqual(run.result.verification, { lastCheck: "unknown", requestedTests: "unverified" });
 });
 
-test("headless accepts a fresh test and asks to recheck after a subsequent edit", async () => {
+test("test acceptance follows the requested scope and current workspace version", async () => {
+    const task = "Run node --test ok.test.js.";
     const write: ToolReply = ["write_file", { path: "ok.test.js", content: "require('node:test')('ok', () => {});" }];
     const check: ToolReply = ["bash", { command: "node --test ok.test.js" }];
-    const run = await fixture([begin, ["system_find_tools", { query: "write_file" }], write, findBash, check,
-        ["write_file", { path: "marker", content: "first" }], "answer", check, "answer"]);
-    assert.equal(workingContext(run.requests[5]!).progress.verification, "passed");
-    assert.equal(workingContext(run.requests[6]!).progress.verification, "stale");
-    assert.match(run.requests[7]!, /completion_evidence/);
+    const run = await fixture([write, check, "answer"], { task });
     assert.equal(run.code, 0);
-    assert.equal(run.result.toolCalls, 4);
+    assert.equal(workingContext(run.requests[2]!).progress.verification, "passed");
+    assert.deepEqual(run.result.verification, { lastCheck: "passed", requestedTests: "passed" });
+    const changed = await fixture([write, check, ["write_file", { path: "marker", content: "first" }], "answer"], { task });
+    assert.equal(changed.code, 0);
+    assert.equal(workingContext(changed.requests[3]!).progress.verification, "stale");
+    assert.deepEqual(changed.result.verification, { lastCheck: "stale", requestedTests: "unverified" });
+    const failed = await fixture([["write_file", { path: "ok.test.js",
+        content: "require('node:test')('bad', () => {throw Error()});" }], check, "answer"], { task });
+    assert.equal(failed.code, 0);
+    assert.deepEqual(failed.result.verification, { lastCheck: "failed", requestedTests: "failed" });
 });
 
 test("headless does not retry a failed transport or exceed the request cap during correction", async () => {

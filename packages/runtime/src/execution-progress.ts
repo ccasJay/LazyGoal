@@ -123,12 +123,13 @@ export function executionProgress(index: CommittedEvidenceIndex): ExecutionProgr
     return { ...history, consecutiveReadOnlyTurns: readOnlyTurns(events.reverse()) };
 }
 
-/** 只约束已确认的修改或未解决的失败。无验证义务的只读任务仍可正常结束。 */
-export function verificationFeedback(progress: ExecutionProgress): string | undefined {
-    if (progress.verification === "failed") return "The latest test failed. Investigate the failure and rerun the relevant check.";
-    if (progress.verification === "stale") return "Files changed after the last test. Rerun the relevant check.";
-    if (progress.lastChangeSequence !== undefined && progress.verification === "unknown") {
-        return "A file changed without a confirmed test result. Run a relevant check on the current work.";
-    }
-    return undefined;
+/**
+ * 读取按序提交的最近一次可识别检查。结果仅说明工具观察，不能作为用户要求已满足的证明。
+ * @example
+ * ```ts
+ * const status = latestCheckStatus(committed);
+ * ```
+ */
+export function latestCheckStatus(committed: readonly TrajectoryEvent[]): ExecutionProgress["verification"] {
+    return verificationHistory(committed).verification;
 }

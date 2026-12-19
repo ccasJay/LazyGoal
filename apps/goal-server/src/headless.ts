@@ -1,3 +1,4 @@
+import { readGoalVerification } from "../../../packages/browser/src/index";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -6,7 +7,7 @@ import { parseArgs } from "node:util";
 import { isSettingsReasoningEffort, readSettingsDocument, resolveSelectionConfig } from "../../../packages/config/src/index";
 import { acceptsEndpointOverride, createDefaultProviderRegistry } from "../../../packages/llm-adapters/src/index";
 import { DEFAULT_PERMISSION_PROFILE } from "../../../packages/permission/src/index";
-import { resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
+import { latestCheckStatus, resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
 import { headlessAgentEvidence } from "./headless-agent";
 import { observeHeadlessAdapter, writeTrialDiagnostics } from "./headless-diagnostics";
 import type { ModelContextObservation } from "../../../packages/model-call/src/index";
@@ -123,7 +124,7 @@ function outcome(run: RunState): { status: Status; reason: string } {
 }
 
 async function execute(runtime: RuntimeComposition, task: string, model: GoalModelSelection,
-    budget: { readonly maxSteps: number; readonly maxRequests?: number | undefined; readonly timeoutMs: number },
+    budget: { readonly workspace: string; readonly maxSteps: number; readonly maxRequests?: number | undefined; readonly timeoutMs: number },
     signal: AbortSignal, output: string, observations: readonly ModelContextObservation[]) {
     const goalId = randomUUID();
     const launch = await runtime.launcher.launch({
@@ -166,7 +167,14 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
                 ...(modelInputs.status === "fulfilled" ? { modelInputs: modelInputs.value } : {}),
             },
     });
+    const report = await readGoalVerification(goal, runtime.workspaceTrajectoryStore,
+        async () => ({ ok: true, root: budget.workspace }), signal);
+    const checks = report.requirements.map(requirement => requirement.status);
+    const requestedTests = checks.length === 0 ? "not_requested"
+        : checks.includes("failed") ? "failed"
+        : checks.includes("unverified") ? "unverified" : "passed";
     return {
+        verification: { lastCheck: latestCheckStatus(events), requestedTests },
         ...result, ...ref, runStatus: run.status, steps: run.stepCount,
         decisionEvidence: {
             committed: events.filter(event => event.eventType === "decision_received").length,
@@ -245,7 +253,7 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
         });
         // 每次调用都使用新建的临时工作区状态。越界动作以失败观察返回，供模型选择其他操作。
         await runtime.commands.setPermissionProfile({ ...DEFAULT_PERMISSION_PROFILE, approvals: "never" }, 0);
-        const run = await execute(runtime, task, model.modelSelection, options, controller.signal, output, observations);
+        const run = await execute(runtime, task, model.modelSelection, { ...options, workspace }, controller.signal, output, observations);
         result = Object.assign(run, {
             model: options.model, provider: model.modelSelection.provider,
             reasoningEffort: model.modelSelection.reasoningEffort ?? "provider-default",
