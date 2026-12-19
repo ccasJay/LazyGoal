@@ -84,14 +84,14 @@ def model_adapter_evidence(value):
     return value
 
 
-def read_summary(text: str, model: str, max_steps: int, timeout_ms: int, *, expected_agent=None) -> dict:
+def read_summary(text: str, model: str, max_steps: int, timeout_ms: int, *, expected_agent=None, expected_effort=None) -> dict:
     try:
         raw = json.loads(text)
         fields = ("model", "provider", "reasoningEffort", "profile", "maxSteps", "timeoutMs", "runId", "runStatus",
                   "status", "reason", "elapsedMs", "steps", "toolCalls")
         result = {name: raw[name] for name in fields}
         require(result["model"] == model and result["provider"] == "openai-compatible"
-                and result["reasoningEffort"] == "provider-default"
+                and result["reasoningEffort"] == (expected_effort or "provider-default")
                 and result["maxSteps"] == max_steps and result["timeoutMs"] == timeout_ms
                 and re.fullmatch(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", result["runId"])
                 and result["status"] in CODES.values() and re.fullmatch("[A-Za-z_]{1,64}", result["reason"])
@@ -250,6 +250,8 @@ class LazyGoalAgent(BaseInstalledAgent):
             async with relay(bridge, gateway, self.timeout) as port:
                 model = {"id": self.model_name, "contextWindow": 128000,
                          "tools": True, "nativeStructuredOutput": False}
+                if self.effort:
+                    model["reasoningEfforts"] = list(upstream.efforts or (self.effort,))
                 if self.max_output:
                     model["maxOutputTokens"] = self.max_output
                 settings = {"providers": {"openai-compatible": {"trial": {
@@ -262,6 +264,7 @@ class LazyGoalAgent(BaseInstalledAgent):
                 command = shlex.join([f"{INSTALL}/lazygoal", "run", "--headless", "--model", self.model_name,
                                       "--workspace", self.workspace, "--max-steps", str(self.steps),
                                       "--max-requests", str(self.max_requests),
+                                      *(["--reasoning-effort", self.effort] if self.effort else []),
                                       "--timeout-ms", str(self.timeout), "--output-dir", trial + "/out"])
                 result = await env.exec(command=f'exec env -i PATH="$PATH" HOME={trial} LAZYGOAL_HOME={trial} '
                                         f'LANG=C.UTF-8 {command} < {trial}/task 2> {trial}/stderr',
@@ -298,7 +301,7 @@ class LazyGoalAgent(BaseInstalledAgent):
             lines = [line for line in (result.stdout or "").splitlines() if line.startswith("{")]
             require(len(lines) == 1, "Expected exactly one CLI summary")
             summary = read_summary(lines[0], self.model_name, self.steps, self.timeout,
-                                   expected_agent=self.artifact.manifest.get("headlessAgent"))
+                                   expected_effort=self.effort, expected_agent=self.artifact.manifest.get("headlessAgent"))
             require(summary["status"] == CODES[result.return_code], "Inconsistent CLI exit")
             if self.model_name == CANCEL:
                 await run_checked(environment, "test -f .lg-cancel-start; test ! -e .lg-cancel-late; rm -- .lg-cancel-start",
@@ -334,7 +337,7 @@ class LazyGoalAgent(BaseInstalledAgent):
         require(file.is_file() and not file.is_symlink(), "Missing synchronized CLI result")
         text = file.read_text()
         result = read_summary(text, self.model_name, self.steps, self.timeout,
-                              expected_agent=self.artifact.manifest.get("headlessAgent"))
+                              expected_effort=self.effort, expected_agent=self.artifact.manifest.get("headlessAgent"))
         require(result == self.summary, "Synchronized CLI result mismatch")
         raw = json.loads(text)
         expected = {"runId": result["runId"]}

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 
-import { readSettingsDocument, resolveSelectionConfig } from "../../../packages/config/src/index";
+import { isSettingsReasoningEffort, readSettingsDocument, resolveSelectionConfig } from "../../../packages/config/src/index";
 import { acceptsEndpointOverride, createDefaultProviderRegistry } from "../../../packages/llm-adapters/src/index";
 import { DEFAULT_PERMISSION_PROFILE } from "../../../packages/permission/src/index";
 import { resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
@@ -30,7 +30,7 @@ function parse(argv: readonly string[]) {
         try {
             return parseArgs({
                 args: [...argv], tokens: true, options: {
-                    headless: { type: "boolean" }, workspace: { type: "string" }, model: { type: "string" },
+                    headless: { type: "boolean" }, "reasoning-effort": { type: "string" }, workspace: { type: "string" }, model: { type: "string" },
                     "max-requests": { type: "string" }, "max-steps": { type: "string" }, "timeout-ms": { type: "string" }, "output-dir": { type: "string" },
                 },
             });
@@ -40,9 +40,11 @@ function parse(argv: readonly string[]) {
     })();
     const { values, tokens } = parsed;
     const { workspace, model, "output-dir": output } = values;
-    if (!values.headless || tokens.length !== (values["max-requests"] === undefined ? 6 : 7) || !workspace || !isAbsolute(workspace)
+    const effort = values["reasoning-effort"];
+    if (effort !== undefined && !isSettingsReasoningEffort(effort)) throw new InvalidInput();
+    if (!values.headless || tokens.length !== Object.keys(values).length || !workspace || !isAbsolute(workspace)
         || !output || !isAbsolute(output) || !model || !/^[\w][\w./:+-]{0,190}$/.test(model)) throw new InvalidInput();
-    return { workspace: resolve(workspace), model, output: resolve(output),
+    return { workspace: resolve(workspace), model, effort, output: resolve(output),
         maxRequests: values["max-requests"] === undefined ? undefined : budget(values["max-requests"]),
         maxSteps: budget(values["max-steps"]), timeoutMs: budget(values["timeout-ms"]) };
 }
@@ -52,7 +54,7 @@ function contains(root: string, path: string): boolean {
     return delta !== ".." && !delta.startsWith(".." + sep) && !isAbsolute(delta);
 }
 
-async function settings(home: string | undefined, modelId: string, workspace: string) {
+async function settings(home: string | undefined, modelId: string, workspace: string, effort: GoalModelSelection["reasoningEffort"]) {
     if (!home || !isAbsolute(home)) throw new InvalidInput();
     const file = await realpath(join(home, "settings.json")).catch(() => { throw new InvalidInput(); });
     if (contains(workspace, file)) throw new InvalidInput();
@@ -66,10 +68,13 @@ async function settings(home: string | undefined, modelId: string, workspace: st
     const connection = doc.connections.find(c => c.name === selection.name && c.family === selection.family);
     const model = connection?.models.find(m => m.id === modelId);
     if (!connection || connection.chatGPTPlan || !model || model.tools === false) throw new InvalidInput();
+    if (effort !== undefined && !model.reasoningEfforts?.includes(effort)) throw new InvalidInput();
     const provider = providers.require(selection.family);
     const adapter = provider.createAdapter({ ...resolveSelectionConfig(doc, selection), provider: provider.id });
     const modelSelection: GoalModelSelection = {
         provider: provider.id, name: connection.name, modelId,
+        ...(model.reasoningEfforts === undefined ? {} : { reasoningEfforts: model.reasoningEfforts }),
+        ...(effort === undefined ? {} : { reasoningEffort: effort }),
         contextWindowTokens: model.contextWindowTokens, maxOutputTokens: model.maxOutputTokens,
         reasoning: model.reasoning, vision: model.vision, supportsRequiredToolChoice: model.supportsRequiredToolChoice,
         inputEstimator: { kind: "character-v1" },
@@ -217,7 +222,7 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
         if (!(await stat(workspace)).isDirectory() || contains(workspace, parent) || contains(workspace, options.output)) {
             throw new InvalidInput();
         }
-        const model = await settings(env.LAZYGOAL_HOME, options.model, workspace);
+        const model = await settings(env.LAZYGOAL_HOME, options.model, workspace, options.effort);
         const task = await readTask(controller.signal);
         const directory = join(parent, basename(options.output));
         await mkdir(directory, { mode: 0o700 });

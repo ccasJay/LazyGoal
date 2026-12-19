@@ -14,7 +14,7 @@
 - [OpenAI 适配器](../src/openai.ts)：声明官方端点、Bearer 认证、目录来源与执行工厂。OpenAI 连接默认使用 Chat Completions，连接声明 `protocol: "responses"` 时使用 [Responses](../../wire-openai-responses/notes/overview.md)。套餐推理工厂接收宿主提供的令牌读取函数。
 - [Anthropic 适配器](../src/anthropic.ts)：声明官方端点、`x-api-key` 认证与 Messages 执行工厂；thinking 签名续接与事件映射归 [wire-anthropic-messages](../../wire-anthropic-messages/notes/overview.md)。
 - [Google 适配器](../src/google.ts)：声明官方端点前缀与 GenerateContent 执行工厂，委托 [llm-google](../../llm-google/notes/overview.md) 的原生适配器；Schema 投影与哨兵归 [wire-google-generate-content](../../wire-google-generate-content/notes/overview.md)。
-- [DeepSeek 适配器](../src/deepseek.ts) 与 [OpenRouter 适配器](../src/openrouter.ts)：复用同一 Chat Completions 线格式，差异只在固定端点、认证头与是否发送原生结构约束。
+- [DeepSeek 适配器](../src/deepseek.ts) 与 [OpenRouter 适配器](../src/openrouter.ts)：复用同一 Chat Completions 线格式，DeepSeek 直连沿用连接声明的档位，未选择时使用供应商默认值。通用兼容连接优先使用已验证的端点约束，其余使用连接声明。
 - [OpenCode Go 适配器](../src/opencode-go.ts)：固定端点、LazyGoal User-Agent 与稳定会话头；模型不支持时把 `required` 工具选择降级为 `auto`，在线目录为模型记录线格式和可选推理强度。Chat Completions 与 Responses 使用各自的请求字段；其他已知文本协议继续使用 Go 网关的 Chat Completions 翻译。对供应商声明超大输出容量的模型，执行容量留足固定输入预算。
 - [Chat Completions 适配器](../src/chat-completions-adapter.ts)：把线格式连接接入 `LLMAdapter`，供应商差异只体现在连接事实。
 

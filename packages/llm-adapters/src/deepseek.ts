@@ -66,6 +66,7 @@ export function createDeepSeekAdapter(config: LLMConfig): LLMAdapter {
         model: config.model,
         ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.maxOutputTokens }),
         identity,
+        ...(config.reasoningEfforts === undefined ? {} : { reasoningEfforts: config.reasoningEfforts }),
         nativeStructuredOutput: false,
         supportsRequiredToolChoice: true,
     });

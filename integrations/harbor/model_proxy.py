@@ -27,7 +27,7 @@ TERMINALS = frozenset({"stop", "tool_calls", "length", "content_filter", "functi
 DEFAULT_OUTPUT = 4096
 DEFAULT_STREAM_BYTES = 2 * 1024 * 1024
 FIELDS = {"model", "messages", "stream", "stream_options", "max_tokens",
-          "tools", "tool_choice", "parallel_tool_calls"}
+          "tools", "tool_choice", "parallel_tool_calls", "reasoning_effort"}
 
 
 def offline_response(model, n, body):
@@ -64,7 +64,7 @@ class Upstream:
     url: str = GO
     provider: str = "opencode-go"
     effort: str | None = None
-    recovery_effort: str | None = None
+    efforts: tuple[str, ...] = ()
 
 
 def resolve_upstream(spec: Experiment) -> Upstream:
@@ -95,12 +95,10 @@ def resolve_upstream(spec: Experiment) -> Upstream:
         # 连接未列出档位时，只采用该预设已验证的两个档位。
         if efforts is None and family == "opencode-go" and spec.model == "deepseek-v4.1-flash":
             efforts = ["high", "max"]
-        recovery = None
-        if spec.reasoning_effort and efforts:
-            levels = ["low", "medium", "high", "xhigh", "max"]
-            lower = levels[:levels.index(spec.reasoning_effort)]
-            recovery = next((level for level in reversed(lower) if level in efforts), None)
-        return Upstream(spec.model, key.strip(), url, family, spec.reasoning_effort, recovery)
+        levels = ["low", "medium", "high", "xhigh", "max"]
+        allowed = tuple(level for level in levels[:levels.index(spec.reasoning_effort) + 1]
+                        if level in (efforts or [spec.reasoning_effort])) if spec.reasoning_effort else ()
+        return Upstream(spec.model, key.strip(), url, family, spec.reasoning_effort, allowed)
     except (AttributeError, OSError, KeyError, TypeError, ValueError):
         raise LazyGoalEnvironmentError("Invalid model connection in settings.json") from None
 
@@ -114,6 +112,10 @@ class _Attempt:
     requestIndex: int
     httpStatus: int | None = None
     requestedEffort: str | None = None
+    reasoningChars: int = 0
+    textChars: int = 0
+    argumentChars: int = 0
+    reasoningTokens: int | None = None
     upstreamFrames: int = 0
     upstreamComplete: bool = False
     modelConfirmed: bool = False
@@ -131,16 +133,36 @@ class _Attempt:
         usage = event.get("usage")
         self.usageReported |= isinstance(usage, dict) and all(
             type(usage.get(key)) is int and usage[key] >= 0 for key in ("prompt_tokens", "completion_tokens"))
+        details = usage.get("completion_tokens_details") if isinstance(usage, dict) else None
+        tokens = details.get("reasoning_tokens") if isinstance(details, dict) else None
+        if type(tokens) is int and tokens >= 0:
+            self.reasoningTokens = tokens
         choices = event.get("choices")
         if isinstance(choices, list):
             for choice in choices:
-                stop = choice.get("finish_reason") if isinstance(choice, dict) else None
+                if not isinstance(choice, dict):
+                    continue
+                delta = choice.get("delta", choice.get("message"))
+                if isinstance(delta, dict):
+                    self.reasoningChars += text_length(delta.get("reasoning_content"))
+                    self.textChars += text_length(delta.get("content"))
+                    calls = delta.get("tool_calls")
+                    if isinstance(calls, list):
+                        for call in calls:
+                            function = call.get("function") if isinstance(call, dict) else None
+                            if isinstance(function, dict):
+                                self.argumentChars += text_length(function.get("arguments"))
+                stop = choice.get("finish_reason")
                 if stop is None:
                     continue
                 if len(self.terminals) == 24:
                     self.omittedTerminals += 1
                 else:
                     self.terminals.append(stop if isinstance(stop, str) and stop in TERMINALS else "unsupported")
+
+
+def text_length(value):
+    return len(value) if isinstance(value, str) else 0
 
 
 def connection_failure(error):
@@ -193,6 +215,10 @@ class Gateway:
                 and isinstance(body.get("messages"), list) and body["messages"] and all(
                     isinstance(m, dict) and isinstance(m.get("content"), (str, type(None))) for m in body["messages"])
                 and body.get("stream_options", {}) in ({}, {"include_usage": True}), "Invalid model request")
+        if "reasoning_effort" in body:
+            require(self.upstream is not None and self.upstream.effort is not None
+                    and body["reasoning_effort"] in (self.upstream.efforts or (self.upstream.effort,)),
+                    "Unauthorized reasoning effort")
         if body.get("stream") is not True:
             # 运行时压缩上下文时只发两条纯文本消息，且不带工具或流式选项。
             messages = body["messages"]
@@ -255,13 +281,7 @@ class Gateway:
     async def _request(self, body, send, row):
         # 题目只能提供模型输入；上游地址、认证与传输设置由宿主独立控制。
         if self.upstream.effort:
-            row.requestedEffort = self.upstream.effort
-            previous = self.attempts[-3:-1]
-            if (self.upstream.recovery_effort and body.get("stream") is True and len(previous) == 2
-                    and all(item.upstreamComplete and item.terminals == ["length"] and not item.error
-                            for item in previous)):
-                row.requestedEffort = self.upstream.recovery_effort
-            body["reasoning_effort"] = row.requestedEffort
+            row.requestedEffort = body.setdefault("reasoning_effort", self.upstream.effort)
         headers = {"Authorization": f"Bearer {self.upstream.key}", "User-Agent": "LazyGoal"}
         if self.upstream.provider == "opencode-go":
             headers["x-opencode-session"] = self.session

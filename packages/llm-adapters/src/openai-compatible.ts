@@ -65,7 +65,7 @@ export function createOpenAICompatibleAdapter(config: LLMConfig): LLMAdapter {
     }
     const endpoint = config.baseURL.replace(/\/+$/, "");
     const isMistral = endpoint === "https://api.mistral.ai/v1";
-    const reasoningEfforts = resolveOpenAICompatibleReasoningEfforts(config);
+    const reasoningEfforts = resolveOpenAICompatibleReasoningEfforts(config) ?? config.reasoningEfforts;
     const identity: NativeConversationIdentity = {
         provider: "openai-compatible",
         endpoint,

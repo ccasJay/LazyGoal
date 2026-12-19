@@ -40,7 +40,8 @@ test("DeepSeek 请求发往官方端点并只带 Bearer 认证", async () => {
         });
     }) as typeof fetch;
     try {
-        await createDeepSeekAdapter(CONFIG).generate({
+        await createDeepSeekAdapter({ ...CONFIG, model: "deepseek-flash", reasoningEfforts: ["high", "max"] }).generate({
+            reasoningEffort: "high",
             messages: [{ role: "user", content: "hi" }],
             structuredOutput: { name: "answer", schema: { type: "object" } },
         });
@@ -52,4 +53,5 @@ test("DeepSeek 请求发往官方端点并只带 Bearer 认证", async () => {
     assert.equal(captured.headers.Authorization, "Bearer deepseek-key");
     assert.equal(captured.headers["User-Agent"], undefined);
     assert.equal(captured.body.response_format, undefined);
+    assert.equal(captured.body.reasoning_effort, "high");
 });

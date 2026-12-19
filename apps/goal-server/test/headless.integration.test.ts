@@ -24,7 +24,7 @@ const begin: Reply = ["system_start_run_stage", { target: "Inspect workspace", a
 const discover: Reply = ["system_find_tools", { query: "bash" }];
 
 async function fixture(replies: Reply[], options: {
-    maxRequests?: string; budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
+    effort?: string; maxRequests?: string; budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
     answerText?: string; readFixtures?: boolean; damageModelInputOnAnswer?: boolean;
 } = {}) {
     const root = await mkdtemp(join(tmpdir(), "lazygoal-headless-test-"));
@@ -133,12 +133,13 @@ async function fixture(replies: Reply[], options: {
             providers: { "openai-compatible": { local: {
                 baseUrl: "http://127.0.0.1:" + addr.port + "/v1", apiKey: "loopback-placeholder",
                 models: [{ id: model, contextWindow: 128000, maxOutputTokens: 4096,
-                    tools: true, nativeStructuredOutput: false }],
+                    tools: true, nativeStructuredOutput: false, reasoningEfforts: ["high", "max"] }],
             } } },
             selection: { family: "openai-compatible", name: "local", model },
         }));
         const child = spawn(process.execPath, [cli, "run", "--headless", "--workspace", work,
             "--model", options.differentModel ? "not-selected" : model, "--max-steps", options.budget ?? "12",
+            ...(options.effort ? ["--reasoning-effort", options.effort] : []),
             ...(options.maxRequests ? ["--max-requests", options.maxRequests] : []),
             "--timeout-ms", String(options.timeoutMs ?? 20_000), "--output-dir", output], {
             env: { PATH: process.env.PATH, HOME: home, LAZYGOAL_HOME: home, SCRATCH_SECRET: "env-canary" },
@@ -421,6 +422,16 @@ test("headless retries a truncated decision once, keeps committed actions and di
         assert.doesNotMatch(run.stdout + run.stderr + run.trace + Object.values(run.diagnostics).join(""),
             /truncated-plan-canary|must-not-run/);
     });
+
+test("headless applies the selected effort and scopes a downgrade to the last repair", async () => {
+    const run = await fixture([findRead, truncatedRead, truncatedRead, readA, "answer"],
+        { effort: "max", readFixtures: true });
+    assert.equal(run.result.reasoningEffort, "max");
+    assert.deepEqual(run.requests.map(line => JSON.parse(line).reasoning_effort), ["max", "max", "max", "high", "max"]);
+    const invalid = await fixture([], { effort: "low" });
+    assert.equal(invalid.code, 2);
+    assert.equal(invalid.requests.length, 0);
+});
 
 test("headless uses a minimal decision after two truncations without replaying partial actions", async () => {
     const run = await fixture([begin, findRead, truncatedRead, { ...truncatedRead, missingUsage: true }, readA, "answer"],
