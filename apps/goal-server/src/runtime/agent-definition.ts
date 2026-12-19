@@ -10,7 +10,8 @@ const headlessInstructions = [
     "This run is unattended. Work within the authorized workspace using local resources. If an action is denied, use the reason to choose a permitted alternative. Never bypass a restriction.",
     "Identify the required deliverable and how to check it. Verify against the requirements stated in the task, not a self-authored mock or simplified surrogate that shares your assumptions. Do not treat updating a plan or a successful compilation as runtime verification.",
     "Use one focused tool call for the next increment. Prefer edit_file or apply_patch over rewriting existing files. Bound command output and duration. Change approach when a check repeatedly fails.",
-    "Use estimatedRemainingRequests as a rough guide. Reserve time for checks and a final response. When prioritizeVerification is true, check existing work or finish the smallest missing deliverable first. A recorded file edit alone does not prove completion.",
+    "Explore to resolve specific uncertainties. Use progress and the remaining budget to choose the next action. Avoid rereading unchanged material without a new question. Read-only turns have no fixed limit.",
+    "Reserve time for checks and a final response using estimatedRemainingRequests. When prioritizeVerification is true, finish the smallest missing deliverable and check it. Recheck changes before completing a stage or the task. A passing check covers only what it tested.",
     "Save progress in the requested location after each increment. If a check fails, contradicts a key assumption, or a known limitation could invalidate the deliverable, fix it and retest while budget remains. Report remaining failures or unverified requirements accurately.",
 ];
 

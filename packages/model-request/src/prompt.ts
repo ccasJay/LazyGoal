@@ -81,9 +81,11 @@ export interface StepPromptStageContext {
     readonly runtimeFeedback?: RuntimeFeedback;
     /** Runtime 上一轮目录搜索的短结果；只反馈给 Decide。 */
     readonly toolDiscoveryResult?: ToolDiscoveryResult;
+    /** 按提交顺序派生的进展，仅本轮 Decide 加入控制消息。 */
+    readonly progress?: ModelWorkingContext["progress"];
     /** 宿主根据本轮余量、近期调用和已提交动作提供的 Decide 提示，不修改 Goal。 */
     readonly executionBudget?: Pick<ModelWorkingContext["execution"], "remainingTimeMs" | "remainingModelRequests"
-        | "remainingSteps" | "timeUsedRatio" | "requestsUsedRatio" | "recentAverageRequestMs" | "estimatedRemainingRequests" | "fileEditObserved" | "prioritizeVerification">;
+        | "remainingSteps" | "timeUsedRatio" | "requestsUsedRatio" | "recentAverageRequestMs" | "estimatedRemainingRequests" | "prioritizeVerification">;
 }
 
 /**
@@ -396,10 +398,12 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     );
 
     const executionBudget = stage === "decide" ? stageContext?.executionBudget : undefined;
-    const projected = executionBudget === undefined ? baseView : {
+    const progress = stage === "decide" ? stageContext?.progress : undefined;
+    const projected = executionBudget === undefined && progress === undefined ? baseView : {
         ...baseView,
         workingContext: {
             ...baseView.workingContext,
+            ...(progress === undefined ? {} : { progress }),
             execution: { ...baseView.workingContext.execution, ...executionBudget },
         },
     };

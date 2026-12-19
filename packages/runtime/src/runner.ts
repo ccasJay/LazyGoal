@@ -205,6 +205,7 @@ import {
     type WorkingMemoryLimitsInput,
     validateMemoryPatchPhase,
 } from "../../working-memory/src/index";
+import { executionProgress, verificationFeedback } from "./execution-progress";
 import { WorkingMemorySession } from "./working-memory-session";
 import { resolveEvidenceObservation, EvidenceGateError } from "./evidence-gate";
 import {
@@ -1204,6 +1205,8 @@ export type SettleExitedBlockedRunResult =
     | { readonly ok: false; readonly error: "RUN_NOT_FOUND" | "RUN_NOT_WAITING" | "RUN_NOT_BLOCKED" };
 
 export interface RunnerDependencies {
+    /** 宿主为无人值守任务启用进展投影与完成检查。未启用时保留原有证据引用检查。 */
+    readonly verifyExecutionProgress?: boolean;
     /** 完整 Goal 的最新快照存储。 */
     readonly store: GoalStore;
     /** 返回 AgentDecision 的单步执行器。 */
@@ -1329,6 +1332,7 @@ class RunExecutor {
     private readonly executionStream: ExecutionStreamPublisher | undefined;
     private readonly traceSink: DiagnosticTraceSink | undefined;
     private readonly contextCompaction: RunnerDependencies["contextCompaction"];
+    private readonly verifyExecutionProgress: boolean;
     private readonly assertCanRequestBeforeRetry: RunnerDependencies["assertCanRequestBeforeRetry"];
     private readonly sandboxPlanResolver: SandboxPlanResolver | undefined;
     private readonly permissionProfileStore: ProjectPermissionProfileStore | undefined;
@@ -1373,6 +1377,7 @@ class RunExecutor {
         this.executionStream = dependencies.executionStream;
         this.traceSink = dependencies.traceSink;
         this.contextCompaction = dependencies.contextCompaction;
+        this.verifyExecutionProgress = dependencies.verifyExecutionProgress === true;
         this.assertCanRequestBeforeRetry = dependencies.assertCanRequestBeforeRetry;
         this.checkpointCommitter = dependencies.checkpointCommitter
             ?? new TrajectoryCheckpointCommitter({
@@ -3156,6 +3161,7 @@ class RunExecutor {
         decision: AgentDecision,
         session: WorkingMemorySession,
         executionUnitId: string,
+        progress: StepExecutionInput["progress"],
     ): void {
         try {
             this.validateCompletionEvidence(goal, decision, session);
@@ -3174,6 +3180,15 @@ class RunExecutor {
                 "decide",
                 "completion_evidence",
                 [`Valid committed evidence sequences: ${validSequences.join(", ") || "none"}.`],
+            );
+        }
+        if (!progress || (decision.kind !== "complete" && decision.kind !== "run_stage_complete")) return;
+        const feedback = verificationFeedback(progress);
+        if (feedback) {
+            throw createRunnerFeedbackError(
+                new RunnerExecutionError("INVALID_AGENT_DECISION", feedback),
+                goal, executionUnitId, "decide", "completion_evidence",
+                [feedback, "Use a direct test command with a test summary. If verification is blocked and recovery is exhausted, report the limitation with system_fail_goal."],
             );
         }
     }
@@ -5608,6 +5623,8 @@ class RunExecutor {
                         : undefined;
                     stepInput = {
                         goal,
+                        ...(this.verifyExecutionProgress && !goal.state.run.pendingActionBatch
+                            ? { progress: executionProgress(session.evidenceIndex) } : {}),
                         authorizedTools: tools,
                         exposedToolIds: goal.state.run.exposedToolIds,
                         ...(stageFeedback === undefined ? {} : { runtimeFeedback: stageFeedback }),
@@ -5779,6 +5796,7 @@ class RunExecutor {
                                         normalizedDecision.decision,
                                         session,
                                         executionUnitId,
+                                        stepInput.progress,
                                     );
                                     this.validateDecisionPatchForStage(
                                         activeGoal, normalizedDecision.decision, session, executionUnitId,

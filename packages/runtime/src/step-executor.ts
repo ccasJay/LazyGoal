@@ -13,6 +13,7 @@ import type { AnyBoundToolDefinition } from "../../tool-core/src/index";
 import type { ExecutionControl } from "../../execution-control/src/index";
 import type { ExecutionStreamPublisher } from "../../execution-stream/src/index";
 import type { ModelContextFramePayload, ModelResponseForm } from "./trajectory";
+import type { ExecutionProgress } from "./execution-progress";
 import type { RuntimeFeedback } from "./runtime-feedback";
 import type { ToolDiscoveryResult } from "./tool-discovery";
 
@@ -186,6 +187,8 @@ export interface ThinkStageResult {
  * ```
  */
 export interface StepExecutionInput {
+    /** 当前 Decide 开始前已提交的进展，来自本 Run 的完整证据索引，不作为下一次请求的状态。 */
+    readonly progress?: ExecutionProgress;
     /** 当前处于 executing 的完整 Goal 快照。 */
     readonly goal: Goal;
     /** 当前 Profile 白名单与 Registry 的交集 Tool 描述与输入绑定。 */

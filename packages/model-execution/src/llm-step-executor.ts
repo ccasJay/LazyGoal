@@ -371,6 +371,7 @@ export class LLMStepExecutor implements StepExecutor {
                 allowThink,
                 thinkHistory,
                 ...(executionBudget === undefined ? {} : { executionBudget }),
+                ...(input.progress === undefined ? {} : { progress: input.progress }),
                 ...(input.toolDiscoveryResult === undefined ? {} : { toolDiscoveryResult: input.toolDiscoveryResult }),
                 ...(input.runtimeFeedback === undefined ? {} : { runtimeFeedback: input.runtimeFeedback }),
             },

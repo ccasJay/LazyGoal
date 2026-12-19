@@ -277,7 +277,7 @@ Check that the public behavior described in the notes matches the change.
 
 ## 单任务执行
 
-[Headless CLI](../src/headless.ts)从标准输入读取单一任务，直接以已显式选定的配置装配生产 Runtime，保存并读取同一个 Run 的收束快照。交互式 Goal、浏览器会话和项目宿主不参与该入口。每次执行使用新的 Home 和状态目录；先中止模型请求（包括上下文提炼）与受管工具，再提交取消事实、导出结果并关闭 Runtime。外部进程仍须提供兜底时限和系统隔离。Headless 从同一个单调截止时间计算中止计时器与每次 Decide 的剩余毫秒（包括纠错重试）。Headless 分开计算剩余 Step、请求额度、时间消耗比例和请求消耗比例。未配置请求上限时省略请求余量与比例。[适配器](../src/headless-diagnostics.ts)统计最近至多三次调用的平均耗时，含截断和失败。宿主用剩余毫秒除以均值向下取整，再按请求余量封顶。无样本时省略估算。步骤余量、请求余量或估算次数有一项不超过两次时建议优先验证。每次 Decide 查看上个已提交步骤，若观察到 write_file、edit_file 或 apply_patch 成功，本轮运行后续请求会保留该提示。它不能证明交付物正确，也不推断 Bash 的写入。所有提示均不改变中止、请求与步骤限制。
+[Headless CLI](../src/headless.ts)从标准输入读取单一任务，直接以已显式选定的配置装配生产 Runtime，保存并读取同一个 Run 的收束快照。交互式 Goal、浏览器会话和项目宿主不参与该入口。每次执行使用新的 Home 和状态目录；先中止模型请求（包括上下文提炼）与受管工具，再提交取消事实、导出结果并关闭 Runtime。外部进程仍须提供兜底时限和系统隔离。Headless 从同一个单调截止时间计算中止计时器与每次 Decide 的剩余毫秒（包括纠错重试）。Headless 分开计算剩余 Step、请求额度、时间消耗比例和请求消耗比例。未配置请求上限时省略请求余量与比例。[适配器](../src/headless-diagnostics.ts)统计最近至多三次调用的平均耗时，含截断和失败。宿主用剩余毫秒除以均值向下取整，再按请求余量封顶。无样本时省略估算。步骤余量、请求余量或估算次数有一项不超过两次时建议优先验证。预算提示不改变中止、请求与步骤限制。仅 Headless 启用 [Runtime 的进展和完成检查](../../../packages/runtime/notes/overview.md)。模型按事实自主选择是否继续探索。只读轮次没有上限。
 
 单任务 CLI 启动前在临时状态目录设置 `workspace-write` 和 `approvals: never`。越界操作由[权限边界](../../../packages/permission/src/permission-boundary.ts)拒绝，Runner 将 `TOOL_NOT_AUTHORIZED` 和原因交给模型继续处理。模型主动请求用户输入仍可结束为 `waiting`。[默认 Agent](../src/runtime/agent-definition.ts)在工作区和 Headless 实现任务时，确认接口后先做能独立验证的小改动，检查通过后再扩展。证据已定位缺陷时先局部修复并复测。Headless 还要求按实际交付条件验证，不能用更新计划、编译成功或自造替身代替运行验证。这些指令计入归档的 Prompt 指纹。
 

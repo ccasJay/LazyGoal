@@ -4,7 +4,7 @@
 
 ## 阶段协调
 
-[`LLMStepExecutor`](../src/llm-step-executor.ts) 实现 `StepExecutor`：`decide`、`think` 与兼容的 `execute`。每个阶段开始时从 [`ModelExecutionBindingProvider`](../src/model-execution-binding.ts) 读取一次当前绑定，并在整个异步调用中固定使用该 generation 的 Adapter、预算策略与组装器；进行中发布的新 generation 不影响本阶段。宿主提供额度读取入口时，每次 Decide 及其纠错重试按当前 Goal 重新读取宿主预算和验证提示；只供本次请求。Think 不读取这个入口。
+[`LLMStepExecutor`](../src/llm-step-executor.ts) 实现 `StepExecutor`：`decide`、`think` 与兼容的 `execute`。每个阶段开始时从 [`ModelExecutionBindingProvider`](../src/model-execution-binding.ts) 读取一次当前绑定，并在整个异步调用中固定使用该 generation 的 Adapter、预算策略与组装器；进行中发布的新 generation 不影响本阶段。宿主提供额度读取入口时，每次 Decide 及其纠错重试按当前 Goal 重新读取宿主预算和验证提示；只供本次请求。Decide 同时传递 Runtime 在该轮开始时派生的进展。Think 不读取预算入口，也不发送进展。
 
 阶段流程为：构造请求（`buildStepRequest`）→ 单次调用与记录（`callModel`，成功响应必须来自唯一完成且已通过块序列核验）→ 使用同一请求契约解码（`classifyDecideResponse`/`decodeThinkResponse`，读视图由完整块派生）→ 组装阶段结果与 frame。解码失败复用同一 `callId` 记录最小诊断；请求与响应契约始终来自同一次调用，不在解码端重建 Schema。Decide 工具调用剥离未知字段的诊断写入 `model_output_diagnostic` Trace，只记录契约身份、脱敏路径与截断标记。
 

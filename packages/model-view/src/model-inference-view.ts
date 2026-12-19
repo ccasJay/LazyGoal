@@ -692,6 +692,13 @@ export interface ModelRunStageView {
 
 /** 当前 Step 可见的工作上下文。宿主提供的运行余量只指导决策，不改变执行限制。 */
 export interface ModelWorkingContext {
+    /** 单轮 Decide 进展。只读按批次计数，序号指向已提交的工具结果，检查通过只表示该次检查通过。 */
+    readonly progress?: {
+        readonly consecutiveReadOnlyTurns: number;
+        readonly lastChangeSequence?: number;
+        readonly lastVerificationSequence?: number;
+        readonly verification: "unknown" | "passed" | "failed" | "stale";
+    };
     readonly phase: "executing";
     readonly intent: string;
     readonly execution: {
@@ -711,8 +718,6 @@ export interface ModelWorkingContext {
         readonly recentAverageRequestMs?: number;
         /** 按平均耗时及请求余量估算的可用次数，含本次，不扣除工具时间。 */
         readonly estimatedRemainingRequests?: number;
-        /** 本次运行在决策前已观察到成功的文件修改工具。未知时省略，不能据此认定验收通过。 */
-        readonly fileEditObserved?: true;
         /** 请求、时间估算或步骤余量紧张，建议优先验证和收尾。 */
         readonly prioritizeVerification?: boolean;
         /** 当前 Run 的写作目的；省略表示普通对话 Run。 */
@@ -740,6 +745,8 @@ export interface ModelWorkingContext {
  * ```
  */
 export interface StepDynamicPayload {
+    /** 仅 Decide 可见，历史裁剪不改变这些事实。 */
+    readonly progress?: ModelWorkingContext["progress"];
     readonly phase: "executing";
     /** 复用当前执行进展与可选宿主预算提示，写作目的单独投影。 */
     readonly execution: Omit<ModelWorkingContext["execution"], "runPurpose">;

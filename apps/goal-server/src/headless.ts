@@ -229,16 +229,11 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
         const observed = observeHeadlessAdapter(model.adapter, options.maxRequests === undefined
             ? undefined : { limit: options.maxRequests, controller });
         modelAdapter = observed;
-        let fileEditObserved = false;
         runtime = await createRuntimeComposition({
             cwd: workspace, dataDirectory: join(root, "data"), env: process.env,
             adapter: modelAdapter.adapter, agentScope: "headless", ...(model.context ? { contextConfig: model.context } : {}),
             readHeadlessExecutionBudget: goal => {
-                const { lastStep, stepCount } = goal.state.run;
-                if (lastStep?.kind === "action" && lastStep.observation.kind === "success"
-                    && ["write_file", "edit_file", "apply_patch"].includes(lastStep.action.toolId)) {
-                    fileEditObserved = true;
-                }
+                const { stepCount } = goal.state.run;
                 const remainingTimeMs = readRemainingTimeMs();
                 const remainingModelRequests = observed.readRemainingRequests();
                 const recentAverageRequestMs = observed.readAverageRequestMs();
@@ -255,7 +250,6 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
                         requestsUsedRatio: (options.maxRequests - remainingModelRequests) / options.maxRequests,
                     }),
                     prioritizeVerification,
-                    ...(fileEditObserved ? { fileEditObserved: true as const } : {}),
                     ...(recentAverageRequestMs === undefined ? {} : { recentAverageRequestMs }),
                     ...(estimatedRemainingRequests === undefined ? {} : { estimatedRemainingRequests }),
                     ...(remainingModelRequests === undefined ? {} : { remainingModelRequests }),

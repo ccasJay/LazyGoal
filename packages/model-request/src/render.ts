@@ -62,6 +62,7 @@ function createWorkingContextPayload(
     const payload: Record<string, unknown> = {
         phase: "executing",
         execution: context.execution,
+        ...(context.progress === undefined ? {} : { progress: context.progress }),
     };
 
     if (trajectoryContext !== undefined) {

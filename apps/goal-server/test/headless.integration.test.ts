@@ -435,7 +435,7 @@ test("headless uses a minimal decision after two truncations without replaying p
     assert.ok(budget.recentAverageRequestMs > 0);
     assert.equal(budget.estimatedRemainingRequests, 2);
     assert.equal(budget.prioritizeVerification, true);
-    assert.equal(budget.fileEditObserved, undefined);
+    assert.equal(workingContext(run.requests[4]!).progress.lastChangeSequence, undefined);
     assert.deepEqual(run.result.modelAdapter.failures, [
         { attempt: 3, code: "CHAT_STREAM_LENGTH", usage: expectedFailureUsage },
         { attempt: 4, code: "CHAT_STREAM_LENGTH" },
@@ -463,12 +463,57 @@ test("headless accounts for five batched reads independently from request and ti
     assert.equal(workingContext(run.requests[0]!).execution.requestsUsedRatio, 0);
 });
 
-test("headless distinguishes an observed edit from a verified deliverable", async () => {
+test("headless counts read-only decisions across batches without limiting further exploration", async () => {
+    const list: ToolReply = ["list_directory", { path: "." }];
+    const run = await fixture([begin, ["system_find_tools", { query: "list_directory" }],
+        { calls: [list, list] }, list, list, list, "answer"]);
+    assert.equal(run.code, 0);
+    assert.deepEqual(run.requests.slice(3).map(request => workingContext(request).progress.consecutiveReadOnlyTurns),
+        [1, 2, 3, 4]);
+    assert.equal(workingContext(run.requests[6]!).progress.verification, "unknown");
+});
+
+test("headless asks for verification before accepting a stage or a plain final answer", async () => {
     const run = await fixture([begin, ["system_find_tools", { query: "write_file" }],
-        ["write_file", { path: "marker", content: "first" }], "answer"]);
+        ["write_file", { path: "marker", content: "first" }],
+        ["system_complete_run_stage", { summary: "ready", evidenceSequences: [] }], "answer",
+        ["system_fail_goal", { error: "Cannot verify the result in this environment." }]]);
+    assert.equal(run.requests.length, 6);
+    assert.match(run.requests[0]!, /Explore to resolve specific uncertainties/);
+    assert.match(run.requests[4]!, /completion_evidence/);
+    assert.match(run.requests[5]!, /completion_evidence/);
+    assert.equal(run.result.runStatus, "failed");
     assert.equal(run.marker, "first");
-    assert.doesNotMatch(run.requests[0]!, /recentAverageRequestMs|fileEditObserved/);
-    assert.match(run.requests[3]!, /fileEditObserved/);
+    assert.equal(workingContext(run.requests[0]!).execution.recentAverageRequestMs, undefined);
+    assert.equal(workingContext(run.requests[0]!).progress.lastChangeSequence, undefined);
+    const progress = workingContext(run.requests[3]!).progress;
+    assert.ok(progress.lastChangeSequence > 0);
+    assert.equal(progress.consecutiveReadOnlyTurns, 0);
+    assert.equal(progress.verification, "unknown");
+});
+
+test("headless bounds missing verification feedback and preserves the request limit", async () => {
+    const replies: Reply[] = [begin, ["system_find_tools", { query: "write_file" }],
+        ["write_file", { path: "marker", content: "first" }], "answer", "answer", "answer"];
+    const exhausted = await fixture(replies);
+    assert.equal(exhausted.requests.length, 6);
+    assert.equal(exhausted.result.status, "failed");
+    assert.equal(exhausted.result.toolCalls, 1);
+    const limited = await fixture(replies, { maxRequests: "4" });
+    assert.equal(limited.result.status, "request_limit");
+    assert.equal(limited.requests.length, 4);
+});
+
+test("headless accepts a fresh test and asks to recheck after a subsequent edit", async () => {
+    const write: ToolReply = ["write_file", { path: "ok.test.js", content: "require('node:test')('ok', () => {});" }];
+    const check: ToolReply = ["bash", { command: "node --test ok.test.js" }];
+    const run = await fixture([begin, ["system_find_tools", { query: "write_file" }], write, findBash, check,
+        ["write_file", { path: "marker", content: "first" }], "answer", check, "answer"]);
+    assert.equal(workingContext(run.requests[5]!).progress.verification, "passed");
+    assert.equal(workingContext(run.requests[6]!).progress.verification, "stale");
+    assert.match(run.requests[7]!, /completion_evidence/);
+    assert.equal(run.code, 0);
+    assert.equal(run.result.toolCalls, 4);
 });
 
 test("headless does not retry a failed transport or exceed the request cap during correction", async () => {
@@ -614,6 +659,8 @@ test("headless accounts for compaction before deciding whether the same step may
     const before = JSON.parse(controls[3].content).execution;
     const after = JSON.parse(controls[5].content).execution;
     assert.equal(after.stepCount, before.stepCount);
+    assert.equal(workingContext(run.requests[3]!).progress.consecutiveReadOnlyTurns, 2);
+    assert.deepEqual(workingContext(run.requests[5]!).progress, workingContext(run.requests[3]!).progress);
     assert.ok(after.remainingTimeMs <= before.remainingTimeMs);
     assert.equal([...run.trace.matchAll(/"eventType":"context_epoch_advanced"/g)].length, 1);
     assert.match(run.trace, /"reason":"context_window_recovery"/);

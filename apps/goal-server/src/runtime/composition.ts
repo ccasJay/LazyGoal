@@ -1455,6 +1455,7 @@ async function assembleRuntimeComposition(
     };
     const metricsRecorder = wrapModelCallMetricsRecorder(sessionMetricsService, options.onModelCallMetric);
     const executionComponents = createExecutionComponents({
+        verifyExecutionProgress: scope === "headless",
         store: checkpointStore,
         executor: await createAgentExecutor({
             bindingProvider: modelBinding,
