@@ -48,6 +48,26 @@ class RouteEvidence(unittest.IsolatedAsyncioTestCase):
                     response = await local.post(f"http://127.0.0.1:{port}/v1/chat/completions", json=request())
         return response, gateway.evidence()
 
+    async def test_only_final_length_correction_uses_lower_effort(self):
+        sent = []
+        reasons = iter(["length", "length", "stop", "stop"])
+
+        def respond(req):
+            sent.append(json.loads(req.content)["reasoning_effort"])
+            return mock_stream({"model": MODEL, "choices": [{"index": 0, "finish_reason": next(reasons)}]})
+
+        client = httpx.AsyncClient
+        gateway = Gateway(MODEL, 4, Upstream(MODEL, TOKEN, effort="max", recovery_effort="high"))
+        transport = httpx.MockTransport(respond)
+        async with relay(["node", str(PATH)], gateway, 5000) as port:
+            with patch("model_proxy.httpx.AsyncClient", side_effect=lambda **kw: client(transport=transport, **kw)):
+                async with client(trust_env=False, timeout=2) as local:
+                    for _ in range(4):
+                        response = await local.post(f"http://127.0.0.1:{port}/v1/chat/completions", json=request())
+                        self.assertEqual(response.status_code, 200)
+        self.assertEqual(sent, ["max", "max", "high", "max"])
+        self.assertEqual([row["requestedEffort"] for row in gateway.evidence()], sent)
+
     async def test_transient_status_preserves_remaining_budget_and_retry_delay(self):
         replies = iter([httpx.Response(429, headers={"Retry-After": "3"}), httpx.Response(503),
                         mock_stream(chunk("read_file", "probe.txt"))])

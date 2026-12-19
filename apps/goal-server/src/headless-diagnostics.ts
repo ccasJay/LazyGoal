@@ -25,9 +25,14 @@ const MAX_ADAPTER_FAILURES = 24;
  *
  * @param adapter - 本进程正常执行使用的适配器。
  * @param budget - 流式与非流式调用共用的上限和本次运行的中止控制器。
- * @returns 受请求额度约束的适配器、限量统计、剩余额度和重发前置检查。
+ * @returns 受请求额度约束的适配器、限量统计、最近三次调用平均耗时、剩余额度和重发前置检查。
  */
 export function observeHeadlessAdapter(adapter: LLMAdapter, budget?: { limit: number; controller: AbortController }) {
+    const durations: number[] = [];
+    function recordDuration(start: number) {
+        durations.push(performance.now() - start);
+        if (durations.length > 3) durations.shift();
+    }
     let attempts = 0;
     let completed = 0;
     let omittedFailures = 0;
@@ -66,6 +71,7 @@ export function observeHeadlessAdapter(adapter: LLMAdapter, budget?: { limit: nu
         }),
         async generate(request, control) {
             const attempt = beginAttempt();
+            const start = performance.now();
             try {
                 const response = await adapter.generate(request, control);
                 completed += 1;
@@ -73,11 +79,14 @@ export function observeHeadlessAdapter(adapter: LLMAdapter, budget?: { limit: nu
             } catch (error) {
                 record(attempt, error);
                 throw error;
+            } finally {
+                recordDuration(start);
             }
         },
         ...(stream === undefined ? {} : {
             async *stream(request, control) {
                 const attempt = beginAttempt();
+                const start = performance.now();
                 try {
                     let finished = false;
                     for await (const event of stream.call(adapter, request, control)) {
@@ -88,12 +97,16 @@ export function observeHeadlessAdapter(adapter: LLMAdapter, budget?: { limit: nu
                 } catch (error) {
                     record(attempt, error);
                     throw error;
+                } finally {
+                    recordDuration(start);
                 }
             },
         }),
     };
     return {
         adapter: observed,
+        readAverageRequestMs: () => durations.length === 0 ? undefined
+            : Math.max(1, Math.ceil(durations.reduce((sum, ms) => sum + ms, 0) / durations.length)),
         readRemainingRequests: () => budget === undefined ? undefined : budget.limit - attempts,
         requireRemainingRequests,
         snapshot: () => ({ attempts, completed, omittedFailures, failures: [...failures] }),

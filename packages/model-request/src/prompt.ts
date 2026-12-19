@@ -81,8 +81,9 @@ export interface StepPromptStageContext {
     readonly runtimeFeedback?: RuntimeFeedback;
     /** Runtime 上一轮目录搜索的短结果；只反馈给 Decide。 */
     readonly toolDiscoveryResult?: ToolDiscoveryResult;
-    /** 宿主为本轮 Decide 采样的剩余额度；不来自 Goal、历史或模型输出。 */
-    readonly executionBudget?: Pick<ModelWorkingContext["execution"], "remainingTimeMs" | "remainingModelRequests">;
+    /** 宿主根据本轮余量、近期调用和已提交动作提供的 Decide 提示，不修改 Goal。 */
+    readonly executionBudget?: Pick<ModelWorkingContext["execution"], "remainingTimeMs" | "remainingModelRequests"
+        | "recentAverageRequestMs" | "estimatedRemainingRequests" | "fileEditObserved" | "prioritizeVerification">;
 }
 
 /**

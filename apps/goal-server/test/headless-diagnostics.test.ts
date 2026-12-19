@@ -42,8 +42,10 @@ test("headless reads a single remaining request count across streamed and non-st
     };
     const scoped = observeHeadlessAdapter(adapter, { limit: 2, controller });
     const request = { messages: [{ role: "user", content: "Check the count." }] } as const;
+    assert.equal(scoped.readAverageRequestMs(), undefined);
     assert.equal(scoped.readRemainingRequests(), 2);
     await scoped.adapter.generate(request);
+    assert.ok(scoped.readAverageRequestMs()! > 0);
     assert.equal(scoped.readRemainingRequests(), 1);
     for await (const event of scoped.adapter.stream!(request)) assert.equal(event.kind, "completed");
     assert.equal(scoped.readRemainingRequests(), 0);

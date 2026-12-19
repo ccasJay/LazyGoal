@@ -196,6 +196,17 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Blocked):
                 resolve_upstream(spec.model_copy(update={"model": "missing"}))
 
+    def test_recovery_effort_respects_the_selected_connections_available_levels(self):
+        spec, _ = parse_args(["--dataset", TB, "--provider", "local", "--reasoning-effort", "max"])
+        model = {"id": MODEL, "tools": True}
+        connection = {"apiKey": "hidden-fixture", "models": [model]}
+        with patch.dict(os.environ, {"LAZYGOAL_HOME": str(self.path)}):
+            for levels, expected in [(None, "high"), (["max"], None), (["medium", "max", "low"], "medium")]:
+                if levels is not None:
+                    model["reasoningEfforts"] = levels
+                (self.path / "settings.json").write_text(json.dumps({"providers": {"opencode-go": {"local": connection}}}))
+                self.assertEqual(resolve_upstream(spec).recovery_effort, expected)
+
     def test_summary_requires_the_exact_definition_from_the_archive(self):
         agent = {"id": "default", "promptSha256": "b" * 64, "toolIds": [
             "list_directory", "find_files", "search_code", "read_file", "write_file", "edit_file",

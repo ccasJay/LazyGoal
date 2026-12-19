@@ -187,6 +187,24 @@ function createExecutor(adapter: LLMAdapter): LLMStepExecutor {
     });
 }
 
+test("Decide 仅对连续截断后的最后一次纠错降低到已声明的档位", async () => {
+    const original = createTestGoal("effort-recovery");
+    const modelSelection = { ...original.state.modelSelection!, reasoningEffort: "max" as const,
+        reasoningEfforts: ["low", "high", "max"] as const };
+    const goal = { ...original, state: { ...original.state, modelSelection } };
+    const input = { goal, authorizedTools: [], workingMemory: currentWorkingMemory, thinkHistory: [] };
+    const adapter = new SequenceAdapter(["first", "second", "normal"]);
+    const executor = createExecutor(adapter);
+    for (const attempt of [1, 2]) {
+        await executor.decide({ ...input, runtimeFeedback: {
+            goalId: goal.id, runId: goal.state.run.id, executionUnitId: "unit-1", stepOrdinal: 1,
+            stage: "decide", origin: "response_parse", code: "MODEL_OUTPUT_TRUNCATED", attempt, issues: [],
+        } });
+    }
+    await executor.decide(input);
+    assert.deepEqual(adapter.requests.map(request => request.reasoningEffort), ["max", "high", "max"]);
+});
+
 test("Decide 每次组装都从宿主时钟取样，不将剩余时间带入 Think 或 Goal 状态", async () => {
     const goal = createTestGoal("run-time-budget");
     const original = JSON.stringify(goal);

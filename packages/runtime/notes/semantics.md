@@ -86,7 +86,7 @@
 | 未知结果重执行决定 | 明确允许或拒绝结果未知的操作按获批版本再次执行；绑定本次恢复身份，旧决定不能授权新一轮。 | [Goal Runtime](../README.md) | [审批修订规则](../src/action-approval.ts) |
 | 批准决定身份 | 批准决定的稳定身份；持续授权按该身份暂存与激活，同一决定重试复用同一条记录。 | [Goal Runtime](../README.md) | [GoalCoordinator](../src/goal-coordinator.ts) |
 | 模型公开进度 | 从模型开始来源保留白名单调用阶段、调用身份与执行单元，不推断缺失元数据。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
-| Decide 输出截断 | 首次明确达到输出上限时，隔离该次过程正文，复用同一阶段的恢复检查点最多纠错一次，不重放此前动作。 | [Goal Runtime](../README.md) | [阶段反馈](../src/runtime-feedback.ts)、[执行器](../src/runner.ts) |
+| Decide 输出截断 | 首次明确达到输出上限时，隔离该次过程正文，复用同一阶段的恢复检查点，连续截断时最多纠错两次，不重放此前动作。 | [Goal Runtime](../README.md) | [阶段反馈](../src/runtime-feedback.ts)、[执行器](../src/runner.ts) |
 | 模型请求失败 | 适配边界确认的请求错误以 `MODEL_REQUEST_FAILED` 结算，不进入协议纠错。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts) |
 | 上下文组装失败 | 已提交 Trajectory 无法形成分层上下文来源时以 `CONTEXT_ASSEMBLY_FAILED` 结算，不重试同一阶段。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts) |
 | 阶段失败结算 | 除阶段反馈与模型请求失败外，模型阶段错误都结算为 Run 终态；只有中止保留运行中的 Step 与恢复指针。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts)、[转换](../src/transition.ts) |

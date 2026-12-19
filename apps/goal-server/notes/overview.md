@@ -277,9 +277,9 @@ Check that the public behavior described in the notes matches the change.
 
 ## 单任务执行
 
-[Headless CLI](../src/headless.ts)从标准输入读取单一任务，直接以已显式选定的配置装配生产 Runtime，保存并读取同一个 Run 的收束快照。交互式 Goal、浏览器会话和项目宿主不参与该入口。每次执行使用新的 Home 和状态目录；先中止模型请求（包括上下文提炼）与受管工具，再提交取消事实、导出结果并关闭 Runtime。外部进程仍须提供兜底时限和系统隔离。Headless 从同一个单调截止时间计算中止计时器与每次 Decide 的剩余毫秒（包括纠错重试）。余量只帮助模型选择下一步，不改变中止、请求与步骤限制。
+[Headless CLI](../src/headless.ts)从标准输入读取单一任务，直接以已显式选定的配置装配生产 Runtime，保存并读取同一个 Run 的收束快照。交互式 Goal、浏览器会话和项目宿主不参与该入口。每次执行使用新的 Home 和状态目录；先中止模型请求（包括上下文提炼）与受管工具，再提交取消事实、导出结果并关闭 Runtime。外部进程仍须提供兜底时限和系统隔离。Headless 从同一个单调截止时间计算中止计时器与每次 Decide 的剩余毫秒（包括纠错重试）。[适配器](../src/headless-diagnostics.ts)统计最近至多三次调用的平均耗时，含截断和失败。宿主用剩余毫秒除以均值向下取整，再按请求余量封顶。无样本时省略估算。步骤余量、请求余量或估算次数有一项不超过两次时建议优先验证。每次 Decide 查看上个已提交步骤，若观察到 write_file、edit_file 或 apply_patch 成功，本轮运行后续请求会保留该提示。它不能证明交付物正确，也不推断 Bash 的写入。所有提示均不改变中止、请求与步骤限制。
 
-单任务 CLI 启动前在临时状态目录设置 `workspace-write` 和 `approvals: never`。越界操作由[权限边界](../../../packages/permission/src/permission-boundary.ts)拒绝，Runner 将 `TOOL_NOT_AUTHORIZED` 和原因交给模型继续处理。模型主动请求用户输入仍可结束为 `waiting`。[Headless 指令](../src/runtime/agent-definition.ts)要求先识别交付物及检查方式；对明确交付可运行代码的任务，在接口确认后先完成能独立验证的小改动，优先运行相关且已授权的检查并在读取结果后再扩展，对照任务实际要求验证而非依赖共享假设的自造替身，不把更新计划或编译成功当作运行验证；检查失败、关键假设被推翻或已知限制可能影响交付物时，在预算内修复并复测。这些指令计入归档的 Prompt 指纹。
+单任务 CLI 启动前在临时状态目录设置 `workspace-write` 和 `approvals: never`。越界操作由[权限边界](../../../packages/permission/src/permission-boundary.ts)拒绝，Runner 将 `TOOL_NOT_AUTHORIZED` 和原因交给模型继续处理。模型主动请求用户输入仍可结束为 `waiting`。[默认 Agent](../src/runtime/agent-definition.ts)在工作区和 Headless 实现任务时，确认接口后先做能独立验证的小改动，检查通过后再扩展。证据已定位缺陷时先局部修复并复测。Headless 还要求按实际交付条件验证，不能用更新计划、编译成功或自造替身代替运行验证。这些指令计入归档的 Prompt 指纹。
 
 `result.json` 与 stdout 的结构化摘要包含实际模型、推理强度、状态、原因、Run ID、耗时、步骤、工具次数和用量覆盖。若已创建 Goal，`headlessAgent` 从冻结快照与工具注册表记录 Agent ID、静态 System Prompt 和 Instructions 的 SHA-256、实际候选 Tool ID 顺序。Linux 归档记录构建时的对应值，供 Harbor 核对；摘要不包含 Prompt 原文，摘要中的候选工具也不等于模型已发现或已调用的工具。本地 `trajectory.jsonl` 按提交顺序逐行保留完整 TrajectoryEvent，包括模型响应、动作输入和工具实际返回的 Observation。工具自身的截断与未提交的流片段无法从轨迹还原。轨迹可能包含任务、文件内容及工具返回的敏感数据，按私有结果保管。可选 `--max-requests` 对流式和非流式调用联合计数，达到上限后若需要再次调用则先中止 Run 并导出已提交结果，最后一次允许的响应仍可正常完成。 自动重试前已无额度时不等待退避；超窗后的提炼和重发需剩两次，额度不足时不发提炼，保留已提交结果。设置上限时，每次 Decide 在发送前读取剩余适配器调用次数（包含本次），与真实计数共享来源；未设置时不发送该字段。退出 0 只代表完成；1 失败，2 无效输入，3 等待，4 耗尽步骤，5 认证失败，6 模型故障，7 请求额度耗尽（request_limit），70 环境/输出错误，124 超时，130 主动取消。未结算、隔离不成立或产物丢失不能转换为能力分数。
 

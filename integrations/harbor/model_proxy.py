@@ -64,6 +64,7 @@ class Upstream:
     url: str = GO
     provider: str = "opencode-go"
     effort: str | None = None
+    recovery_effort: str | None = None
 
 
 def resolve_upstream(spec: Experiment) -> Upstream:
@@ -91,7 +92,15 @@ def resolve_upstream(spec: Experiment) -> Upstream:
             require(parts.scheme == "https" and parts.hostname and not parts.username and not parts.password
                     and not parts.query and not parts.fragment, "Expected an HTTPS model base URL")
             url = base.rstrip("/") + "/chat/completions"
-        return Upstream(spec.model, key.strip(), url, family, spec.reasoning_effort)
+        # 连接未列出档位时，只采用该预设已验证的两个档位。
+        if efforts is None and family == "opencode-go" and spec.model == "deepseek-v4.1-flash":
+            efforts = ["high", "max"]
+        recovery = None
+        if spec.reasoning_effort and efforts:
+            levels = ["low", "medium", "high", "xhigh", "max"]
+            lower = levels[:levels.index(spec.reasoning_effort)]
+            recovery = next((level for level in reversed(lower) if level in efforts), None)
+        return Upstream(spec.model, key.strip(), url, family, spec.reasoning_effort, recovery)
     except (AttributeError, OSError, KeyError, TypeError, ValueError):
         raise LazyGoalEnvironmentError("Invalid model connection in settings.json") from None
 
@@ -104,6 +113,7 @@ class ModelRouteError(LazyGoalEnvironmentError):
 class _Attempt:
     requestIndex: int
     httpStatus: int | None = None
+    requestedEffort: str | None = None
     upstreamFrames: int = 0
     upstreamComplete: bool = False
     modelConfirmed: bool = False
@@ -155,10 +165,12 @@ class Gateway:
             require(upstream and upstream.model == model and upstream.key, "Invalid model authorization")
         self.model = model
         self.upstream = upstream
-        require(0 < max_output <= MAX_OUTPUT, "Invalid output budget")
+        require(max_output == 0 or 0 < max_output <= MAX_OUTPUT, "Invalid output budget")
         self.max_output = max_output
         # SSE 分片会重复携带标识和字段名，按输出预算为长响应预留相同比例的传输空间。
-        self.stream_limit = DEFAULT_STREAM_BYTES * max(DEFAULT_OUTPUT, max_output) // DEFAULT_OUTPUT
+        # 0 表示不发送单次输出 Token 上限；仍保留 32 MiB 的传输边界。
+        self.stream_limit = (DEFAULT_STREAM_BYTES * 16 if max_output == 0
+                             else DEFAULT_STREAM_BYTES * max(DEFAULT_OUTPUT, max_output) // DEFAULT_OUTPUT)
         self.session = "ses_" + uuid4().hex
         self.limit = min(budget, MAX_REQUESTS)
         self.total_limit = DEFAULT_TOTAL if self.limit <= 24 else self.limit * MAX_REQUEST
@@ -189,8 +201,11 @@ class Gateway:
                     and [m.get("role") for m in messages] == ["system", "user"]
                     and all(set(m) == {"role", "content"} and isinstance(m["content"], str) for m in messages),
                     "Invalid summary request")
-        max_tokens = body.setdefault("max_tokens", self.max_output)
-        require(type(max_tokens) is int and 0 < max_tokens <= self.max_output, "Invalid output budget")
+        if self.max_output == 0:
+            require("max_tokens" not in body, "Output token limit is disabled")
+        else:
+            max_tokens = body.setdefault("max_tokens", self.max_output)
+            require(type(max_tokens) is int and 0 < max_tokens <= self.max_output, "Invalid output budget")
         return body
 
     async def respond(self, line, send):
@@ -240,11 +255,17 @@ class Gateway:
     async def _request(self, body, send, row):
         # 题目只能提供模型输入；上游地址、认证与传输设置由宿主独立控制。
         if self.upstream.effort:
-            body["reasoning_effort"] = self.upstream.effort
+            row.requestedEffort = self.upstream.effort
+            previous = self.attempts[-3:-1]
+            if (self.upstream.recovery_effort and body.get("stream") is True and len(previous) == 2
+                    and all(item.upstreamComplete and item.terminals == ["length"] and not item.error
+                            for item in previous)):
+                row.requestedEffort = self.upstream.recovery_effort
+            body["reasoning_effort"] = row.requestedEffort
         headers = {"Authorization": f"Bearer {self.upstream.key}", "User-Agent": "LazyGoal"}
         if self.upstream.provider == "opencode-go":
             headers["x-opencode-session"] = self.session
-        timeout = httpx.Timeout(60, read=180 if self.max_output > DEFAULT_OUTPUT else 60)
+        timeout = httpx.Timeout(60, read=180 if self.max_output == 0 or self.max_output > DEFAULT_OUTPUT else 60)
         async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout) as client:
             async with client.stream("POST", self.upstream.url, json=body, headers=headers) as response:
                 row.httpStatus = response.status_code

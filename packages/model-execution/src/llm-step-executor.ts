@@ -1,5 +1,6 @@
 import { isModelAssistantMessage, sameNativeIdentity } from "../../model-contracts/src/index";
 import type { ModelInputStore, ModelInputRecord } from "../../runtime/src/model-input";
+import { MODEL_OUTPUT_TRUNCATED } from "../../runtime/src/runtime-feedback";
 import { randomUUID } from "node:crypto";
 
 import type { LLMAdapter } from "../../llm-core/src/index";
@@ -103,8 +104,8 @@ export interface LLMStepExecutorDependencies {
      * 调用副作用。
      */
     readonly assertEpochCapacity?: (goal: Goal) => void;
-    /** 读取可选宿主剩余额度；每次 Decide（包括纠错重试）重新读取一次。 */
-    readonly readExecutionBudget?: () => NonNullable<StepPromptStageContext["executionBudget"]>;
+    /** 按当前 Goal 的已提交进展读取宿主预算提示；每次 Decide（包括纠错重试）重新读取一次。 */
+    readonly readExecutionBudget?: (goal: Goal) => NonNullable<StepPromptStageContext["executionBudget"]>;
 }
 
 function resolveStageCompactor(
@@ -354,7 +355,7 @@ export class LLMStepExecutor implements StepExecutor {
         const { goal, authorizedTools: tools, control } = input;
         const binding = this.bindingProvider.current();
         const adapter = binding.decideAdapter;
-        const executionBudget = this.readExecutionBudget?.();
+        const executionBudget = this.readExecutionBudget?.(goal);
         const plan = await buildStepRequest<DecideOutput>(
             goal,
             tools,
@@ -502,7 +503,14 @@ export class LLMStepExecutor implements StepExecutor {
         if (selection === undefined) {
             throw new ModelBindingNotEstablishedError();
         }
-        const { reasoningEffort } = selection;
+        const { reasoningEfforts, reasoningEffort: selectedEffort } = selection;
+        let reasoningEffort = selectedEffort;
+        if (stage === "decide" && input.runtimeFeedback?.code === MODEL_OUTPUT_TRUNCATED
+            && input.runtimeFeedback.attempt === 2 && selectedEffort && reasoningEfforts) {
+            const levels: readonly NonNullable<LLMRequest["reasoningEffort"]>[] = ["none", "low", "medium", "high", "xhigh", "max"];
+            const lower = levels.slice(1, levels.indexOf(selectedEffort));
+            reasoningEffort = lower.findLast(level => reasoningEfforts.includes(level)) ?? selectedEffort;
+        }
         this.assertEpochCapacity?.(goal);
         return callModel({
             adapter,

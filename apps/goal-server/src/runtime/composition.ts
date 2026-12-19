@@ -451,7 +451,7 @@ export interface RuntimeCompositionOptions {
     }) => void;
     /** 每次实际模型请求交给适配器前观察上下文估算；回调失败不影响调用与恢复。 */
     readonly onModelContextObservation?: ModelCallContextObserver;
-    /** 仅 Headless 读取其现有截止时间与请求额度；不用于决定中止或授予权限。 */
+    /** 仅 Headless 按当前 Goal 提供预算和验证提示，不用于决定中止或授予权限。 */
     readonly readHeadlessExecutionBudget?: AgentExecutorOptions["readExecutionBudget"];
     /** 仅 Headless 检查现有额度：自动重试需一次，超窗提炼及重发需两次。 */
     readonly requireHeadlessRequestBudget?: (minimum: 1 | 2) => void;

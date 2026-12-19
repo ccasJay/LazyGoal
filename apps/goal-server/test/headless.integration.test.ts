@@ -422,17 +422,43 @@ test("headless retries a truncated decision once, keeps committed actions and di
             /truncated-plan-canary|must-not-run/);
     });
 
-test("headless does not add a third call after consecutive truncation or a failed correction", async () => {
-    for (const reply of [{ ...truncatedRead, missingUsage: true }, 503] as const) {
-        const run = await fixture([begin, findRead, truncatedRead, reply], { readFixtures: true });
-        assert.equal(run.requests.length, 4);
-        assert.equal(run.result.toolCalls, 0);
-        assert.equal(run.result.runStatus, "failed");
-        assert.deepEqual(run.result.modelAdapter.failures, [
-            { attempt: 3, code: "CHAT_STREAM_LENGTH", usage: expectedFailureUsage },
-            reply === 503 ? { attempt: 4, code: "REQUEST_SERVICE_UNAVAILABLE" } : { attempt: 4, code: "CHAT_STREAM_LENGTH" },
-        ]);
-    }
+test("headless uses a minimal decision after two truncations without replaying partial actions", async () => {
+    const run = await fixture([begin, findRead, truncatedRead, { ...truncatedRead, missingUsage: true }, readA, "answer"],
+        { readFixtures: true, maxRequests: "6" });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(run.result.toolCalls, 1);
+    assert.equal(run.result.decisionEvidence.repairFeedback, 2);
+    assert.match(run.requests[4]!, /one minimal complete action/);
+    const control = JSON.parse(run.requests[4]!).messages.find((message: { content?: string }) =>
+        message.content?.startsWith('{\n  "phase": "executing"'));
+    const budget = JSON.parse(control.content).execution;
+    assert.ok(budget.recentAverageRequestMs > 0);
+    assert.equal(budget.estimatedRemainingRequests, 2);
+    assert.equal(budget.prioritizeVerification, true);
+    assert.equal(budget.fileEditObserved, undefined);
+    assert.deepEqual(run.result.modelAdapter.failures, [
+        { attempt: 3, code: "CHAT_STREAM_LENGTH", usage: expectedFailureUsage },
+        { attempt: 4, code: "CHAT_STREAM_LENGTH" },
+    ]);
+});
+
+test("headless distinguishes an observed edit from a verified deliverable", async () => {
+    const run = await fixture([begin, ["system_find_tools", { query: "write_file" }],
+        ["write_file", { path: "marker", content: "first" }], "answer"]);
+    assert.equal(run.marker, "first");
+    assert.doesNotMatch(run.requests[0]!, /recentAverageRequestMs|fileEditObserved/);
+    assert.match(run.requests[3]!, /fileEditObserved/);
+});
+
+test("headless does not retry a failed transport or exceed the request cap during correction", async () => {
+    const failed = await fixture([begin, findRead, truncatedRead, 503], { readFixtures: true });
+    assert.equal(failed.requests.length, 4);
+    assert.equal(failed.result.runStatus, "failed");
+    assert.equal(failed.result.toolCalls, 0);
+    assert.equal(failed.result.modelAdapter.failures[1].code, "REQUEST_SERVICE_UNAVAILABLE");
+    const limited = await fixture(["length", "length", "answer"], { maxRequests: "2" });
+    assert.equal(limited.requests.length, 2);
+    assert.equal(limited.result.status, "request_limit");
 });
 
 test("headless stops a truncation correction at the existing step or time budget", async () => {
@@ -486,7 +512,7 @@ test("headless discards truncated actions and bounds correction attempts", async
     assert.equal(recovered.result.toolCalls, 0);
     const exhausted = await fixture(["length", "length", "length"]);
     assert.equal(exhausted.result.status, "failed");
-    assert.equal(exhausted.requests.length, 2);
+    assert.equal(exhausted.requests.length, 3);
     assert.equal(exhausted.result.toolCalls, 0);
 });
 
@@ -506,6 +532,8 @@ test("headless denies an outside action and continues with an authorized alterna
     }], ["system_find_tools", { query: "list_directory" }], ["list_directory", { path: "." }], "answer"]);
     assert.equal(run.code, 0, JSON.stringify(run.result));
     assert.match(run.requests[0]!, /This run is unattended/);
+    assert.match(run.requests[0]!, /smallest independently testable change/);
+    assert.match(run.requests[0]!, /repeat the failing check/);
     assert.match(run.requests[0]!, /Verify against the requirements stated in the task/);
     assert.match(run.requests[0]!, /Do not treat updating a plan or a successful compilation as runtime verification/);
     assert.match(run.requests[0]!, /fix it and retest while budget remains/);

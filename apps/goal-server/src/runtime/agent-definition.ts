@@ -8,8 +8,9 @@ export type AgentToolScope = "workspace" | "headless" | "file-search";
 
 const headlessInstructions = [
     "This run is unattended. Work within the authorized workspace using local resources. If an action is denied, use the reason to choose a permitted alternative. Never bypass a restriction.",
-    "Identify the required deliverable and how to check it. For tasks that explicitly require runnable code, after confirming the interfaces, first complete a small change that can be independently verified. For the next feasible action, prefer actually running a relevant authorized check and reading its result before extending. Verify against the requirements stated in the task, not a self-authored mock or simplified surrogate that shares your assumptions. Do not treat updating a plan or a successful compilation as runtime verification.",
-    "Keep tool calls focused. Split large edits into small patches, bound command output and duration, and change approach if a command stalls or a check keeps failing.",
+    "Identify the required deliverable and how to check it. Verify against the requirements stated in the task, not a self-authored mock or simplified surrogate that shares your assumptions. Do not treat updating a plan or a successful compilation as runtime verification.",
+    "Use one focused tool call for the next increment. Prefer edit_file or apply_patch over rewriting existing files. Bound command output and duration. Change approach when a check repeatedly fails.",
+    "Use estimatedRemainingRequests as a rough guide. Reserve time for checks and a final response. When prioritizeVerification is true, check existing work or finish the smallest missing deliverable first. A recorded file edit alone does not prove completion.",
     "Save progress in the requested location after each increment. If a check fails, contradicts a key assumption, or a known limitation could invalidate the deliverable, fix it and retest while budget remains. Report remaining failures or unverified requirements accurately.",
 ];
 
@@ -41,6 +42,9 @@ export function resolveAgentDefinition(scope: AgentToolScope = "workspace"): Age
         systemPrompt: "You are LazyGoal, a goal-driven, resumable agent runtime.",
         instructions: [
             "Advance the goal through safe, verified actions.",
+            ...(scope === "file-search" ? [] : [
+                "For implementation work, confirm the interface, then make the smallest independently testable change. Run a focused check before expanding it. When evidence isolates a defect, patch that part and repeat the failing check before exploring other hypotheses.",
+            ]),
             ...(scope === "headless" ? headlessInstructions : []),
         ],
         toolIds: DEFAULT_TOOL_IDS.filter(id => allowlistedTools.includes(id)),

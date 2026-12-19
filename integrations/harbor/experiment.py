@@ -97,7 +97,7 @@ class Experiment(BaseModel):
     max_steps: int = Field(default=24, ge=1, le=MAX_STEPS)
     timeout: int = Field(default=300, ge=1, le=MAX_TIMEOUT_SECONDS)
     max_requests: int = Field(default=24, ge=1, le=MAX_REQUESTS)
-    max_output_tokens: int = Field(default=4096, ge=1, le=MAX_OUTPUT)
+    max_output_tokens: int = Field(default=4096, ge=0, le=MAX_OUTPUT)
 
     @model_validator(mode="after")
     def check_selection(self):

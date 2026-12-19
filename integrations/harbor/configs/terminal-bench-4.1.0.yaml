@@ -12,7 +12,7 @@ tasks:
   - cargo-flight-dispatch
 provider: opencode-go-default
 model: deepseek-v4.1-flash
-reasoning_effort: high
+reasoning_effort: max
 max_steps: 24
 timeout: 300
 max_requests: 24

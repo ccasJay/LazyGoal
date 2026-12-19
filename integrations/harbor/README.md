@@ -165,7 +165,7 @@ uv run --frozen python run.py --dataset terminal-bench@2.0 --task fix-git \
 ```
 
 - `--provider` 是宿主 `settings.json` 中唯一的连接名。支持 OpenCode Go 与 HTTPS OpenAI Compatible 的 Chat Completions 工具模型，模型必须在该连接下配置。正式请求收到 HTTP 408、429 或 5xx 时，代理保留剩余请求额度，转发秒数形式的 Retry-After，重试由 Runtime 决定且逐次计入预算。上游需支持流式 SSE 并返回相同模型 ID。上下文压缩通过相同连接发送仅含 system 和 user 文本的无工具请求，接收有界 JSON 响应并计入请求预算。未指定连接时，原 SWE-bench 预设从宿主环境读取 `OPENCODE_GO_API_KEY`。不要把凭据写入命令或 YAML。
-- `--reasoning-effort` 由[宿主代理](model_proxy.py)写入上游请求，传入 `default` 可取消预设的强度。CLI 摘要保留本地适配器看到的 `provider-default`，Harbor 元数据的 `requestedEffort` 记录代理请求的强度。选择模型时需确认上游支持该值。
+- `--reasoning-effort` 由[宿主代理](model_proxy.py)写入上游请求，传入 `default` 可取消预设的强度。CLI 摘要保留本地适配器看到的 `provider-default`，Harbor 元数据的 `requestedEffort` 记录实验基准档位。连续两次流响应均以 `length` 完整结束后，代理对下一次流请求使用连接声明的最近较低推理档位。OpenCode Go 的 `deepseek-v4.1-flash` 未列出档位时仅允许从 `max` 降为 `high`。没有可用低档时保持原设置。逐次实际请求档位见 `modelRoute` 中的 `requestedEffort`。选择模型时需确认上游支持该值。
 - 上例采用默认预算。单题最多 128 步、900 秒、48 次请求，每次最多输出 16384 Token。Harbor 为正式 Agent 额外预留 30 秒用于启动和清理。单次 SSE 响应在 4096 Token 以内限 2 MiB，超过后按输出预算同比例扩大，最高 8 MiB。单次输出上限超过 4096 Token 时，上游读取空闲超时从 60 秒延长到 180 秒，整题仍受执行时限约束。请求单次最多 512 KiB。请求预算不超过 24 次时合计最多 4 MiB，超过 24 次时按每次 512 KiB 计算总上限，最多 24 MiB，不承诺金额上限。对照使用独立固定预算。新运行包使用正式 `default` Agent，保留 Headless 原有候选工具限制。宿主核对归档、CLI stdout 和同步的 `result.json` 中 Agent ID、Prompt 指纹与每个工具 ID；候选工具不等于实际调用。旧归档仍按 `headless-coding` 校验，不宣称其提供新证据；旧 HTML 报告无需转换。新归档需使用支持上述契约的宿主适配器。
 
 ## 轨迹与预算收束

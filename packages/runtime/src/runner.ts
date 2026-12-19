@@ -3827,8 +3827,8 @@ class RunExecutor {
         const isContinuation = previous?.latestFailureClass === "non_advancing";
         const attempt = isContinuation ? (previous?.attemptsStarted ?? 0) : (previous?.attemptsStarted ?? 0) + 1;
         const continuationAttempt = isContinuation ? (previous?.continuationsStarted ?? 0) + 1 : (previous?.continuationsStarted ?? 0);
-        if (feedback?.code === MODEL_OUTPUT_TRUNCATED && (attempt !== 2 || continuationAttempt !== 0)) {
-            throw new RunnerExecutionError("INVALID_AGENT_DECISION", "The model output limit correction has already been attempted");
+        if (feedback?.code === MODEL_OUTPUT_TRUNCATED && (attempt !== feedback.attempt + 1 || continuationAttempt !== 0)) {
+            throw new RunnerExecutionError("INVALID_AGENT_DECISION", "Cannot replay a model output limit correction");
         }
         if (attempt > 3 || continuationAttempt > 3) {
             throw new RunnerExecutionError("INVALID_AGENT_DECISION",
@@ -4279,6 +4279,12 @@ class RunExecutor {
                 }
                 feedback = createRuntimeFeedback({
                     ...error.feedback,
+                    ...(correctingTruncation && truncated ? {
+                        constraints: [
+                            "Both responses were cut off. Nothing from either was applied. Use only committed results.",
+                            "Return one minimal complete action now. Omit explanations, plans and full file rewrites. If finished, give a concise verified result.",
+                        ],
+                    } : {}),
                     attempt: isContinuationFailure
                         ? (pending.continuationsStarted ?? 0) + 1
                         : pending.attemptsStarted,
@@ -4301,8 +4307,10 @@ class RunExecutor {
                 const startedBudget = isContinuationFailure
                     ? (pending.continuationsStarted ?? 0) + 1
                     : pending.attemptsStarted;
-                if (correctingTruncation || truncated && (error.modelCallId === undefined
-                    || pending.attemptsStarted !== 1 || (pending.continuationsStarted ?? 0) !== 0)) {
+                const canRetryTruncation = truncated && error.modelCallId !== undefined
+                    && (pending.continuationsStarted ?? 0) === 0
+                    && (pending.attemptsStarted === 1 || (correctingTruncation && pending.attemptsStarted === 2));
+                if ((correctingTruncation || truncated) && !canRetryTruncation) {
                     throw new RunnerExecutionError("INVALID_AGENT_DECISION",
                         "Model output limit correction did not produce a usable decision", undefined, currentGoal);
                 }

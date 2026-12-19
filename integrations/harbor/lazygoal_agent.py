@@ -160,7 +160,7 @@ class LazyGoalAgent(BaseInstalledAgent):
         self.workspace, self.checkout = workspace, checkout
         self.steps, self.timeout = max_steps, timeout_ms
         require(natural(max_requests) and 0 < max_requests <= MAX_REQUESTS
-                and natural(max_output_tokens) and 0 < max_output_tokens <= MAX_OUTPUT, "Invalid model budget")
+                and natural(max_output_tokens) and 0 <= max_output_tokens <= MAX_OUTPUT, "Invalid model budget")
         self.max_requests = max_requests
         self.max_output = max_output_tokens
         self.home = "/run/lg-" + uuid4().hex
@@ -248,10 +248,13 @@ class LazyGoalAgent(BaseInstalledAgent):
         trial = self.home + "/trial"
         try:
             async with relay(bridge, gateway, self.timeout) as port:
+                model = {"id": self.model_name, "contextWindow": 128000,
+                         "tools": True, "nativeStructuredOutput": False}
+                if self.max_output:
+                    model["maxOutputTokens"] = self.max_output
                 settings = {"providers": {"openai-compatible": {"trial": {
                     "baseUrl": f"http://127.0.0.1:{port}/v1", "apiKey": "loopback-only",
-                    "models": [{"id": self.model_name, "contextWindow": 128000, "maxOutputTokens": self.max_output,
-                                "tools": True, "nativeStructuredOutput": False}],
+                    "models": [model],
                 }}}, "selection": {"family": "openai-compatible", "name": "trial", "model": self.model_name}}
                 await upload_text(env, trial + "/settings.json", json.dumps(settings))
                 await upload_text(env, trial + "/task", instruction)
