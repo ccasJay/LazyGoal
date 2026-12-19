@@ -5,6 +5,7 @@
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
 | 阶段输入脱敏 | Decide 与 Think 传递请求计划中的诊断替换位置和摘要。 | [模型执行协调](../README.md) | [源码](../src/llm-step-executor.ts) |
+| Decide 时限采样 | 每个 Decide 及纠错重试读取可选宿主余量；Think 不读取。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | 阶段推理档位 | 阶段请求携带当前 Run 的显式档位。 | [模型执行协调](../README.md) | [源码](../src/llm-step-executor.ts) |
 | LLMStepExecutor | Decide/Think 的阶段执行器；最终 `complete` 由 Runtime 按确定性门禁提交。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | ModelExecutionBinding | 单代固定 Adapter、预算与组装器的原子绑定。 | [模型执行协调](../README.md) | [绑定契约](../src/model-execution-binding.ts) |

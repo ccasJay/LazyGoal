@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmod, copyFile, mkdir, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
@@ -35,6 +36,13 @@ export async function buildSidecar(options: {
 } = {}): Promise<string> {
     const outputDir = resolve(options.outputDir ?? SIDECAR_OUTPUT_DIR);
     await buildRuntimeBundles(outputDir, SIDECAR_ENTRIES);
+    if (process.platform === "darwin") {
+        execFileSync("/usr/bin/cc", [
+            "-std=c11", "-D_DARWIN_C_SOURCE", "-O2", "-Wall", "-Wextra", "-Werror",
+            join(REPOSITORY_ROOT, "packages/browser/src/goal-file-metadata.c"),
+            "-o", join(outputDir, "bin/goal-file-metadata"),
+        ], { stdio: "inherit" });
+    }
     await verifySidecarBuild(outputDir);
     return outputDir;
 }
@@ -134,6 +142,7 @@ export async function verifySidecarBuild(outputDir: string = SIDECAR_OUTPUT_DIR)
         ...SIDECAR_ENTRIES.map((entry) => entry.outfile),
         ...SIDECAR_ASSETS.map((asset) => asset.specifier),
         PACKAGED_RIPGREP,
+        ...(process.platform === "darwin" ? ["bin/goal-file-metadata"] : []),
     ];
     if (new Set(expected).size !== expected.length) {
         throw new Error("Sidecar output paths must be unique");

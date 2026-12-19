@@ -19,7 +19,7 @@ type Reply = ToolReply | {
     completeArguments?: boolean;
     partialText?: string;
     missingUsage?: boolean;
-} | "answer" | "stall" | "invalid_stream" | "length" | "batch" | 401 | 400 | 503;
+} | "answer" | "stall" | "invalid_stream" | "length" | "batch" | "context_overflow" | "compacted" | "rate_limited_backoff" | 401 | 400 | 503;
 const begin: Reply = ["system_start_run_stage", { target: "Inspect workspace", acceptanceCriteria: ["Report result"] }];
 const discover: Reply = ["system_find_tools", { query: "bash" }];
 
@@ -41,8 +41,26 @@ async function fixture(replies: Reply[], options: {
         requests.push(Buffer.concat(chunks).toString());
         const n = requests.length;
         const reply = replies[n - 1];
+        if (reply === "rate_limited_backoff") {
+            res.writeHead(429, { "Content-Type": "application/json", "Retry-After": "60" }).end("{}");
+            return;
+        }
         if (!reply || typeof reply === "number") {
             res.writeHead(reply || 500, { "Content-Type": "application/json" }).end("{}");
+            return;
+        }
+        if (reply === "context_overflow") {
+            res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({
+                error: { code: "context_length_exceeded", message: "Context window exceeded" },
+            }));
+            return;
+        }
+        if (reply === "compacted") {
+            res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+                id: "summary-" + n, model, choices: [{ index: 0,
+                    message: { role: "assistant", content: "Inspected both workspace files." }, finish_reason: "stop",
+                }],
+            }));
             return;
         }
         res.writeHead(200, { "Content-Type": "text/event-stream" });
@@ -217,6 +235,35 @@ test("headless separates human intervention, exhausted budgets and provider erro
     }
 });
 
+test("headless does not wait to retry after spending its last request", async () => {
+    const run = await fixture(["rate_limited_backoff"], { maxRequests: "1", timeoutMs: 6000 });
+    assert.equal(run.code, 7, JSON.stringify(run.result));
+    assert.equal(run.result.status, "request_limit");
+    assert.equal(run.result.reason, "request_limit");
+    assert.equal(run.result.runStatus, "cancelled");
+    assert.equal(run.requests.length, 1);
+    assert.deepEqual(run.result.modelAdapter.failures, [{ attempt: 1, code: "REQUEST_RATE_LIMITED" }]);
+    assert.match(run.trace, /"type":"model_request_retry_recorded","stage":"decide","attempt":1,"reason":"rate_limited","status":429/);
+});
+
+test("headless keeps deadline cancellation during a retry that was affordable", async () => {
+    const run = await fixture(["rate_limited_backoff"], { maxRequests: "2", timeoutMs: 6000 });
+    assert.equal(run.code, 124, JSON.stringify(run.result));
+    assert.equal(run.result.status, "timeout");
+    assert.equal(run.result.reason, "timeout");
+    assert.equal(run.result.runStatus, "cancelled");
+    assert.equal(run.requests.length, 1);
+    assert.deepEqual(run.result.modelAdapter.failures, [{ attempt: 1, code: "REQUEST_RATE_LIMITED" }]);
+});
+
+test("headless retries an affordable transient request and still completes the task", async () => {
+    const run = await fixture([503, begin, "answer"], { maxRequests: "3" });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(run.result.runStatus, "completed");
+    assert.equal(run.requests.length, 3);
+    assert.deepEqual(run.result.modelAdapter.failures, [{ attempt: 1, code: "REQUEST_SERVICE_UNAVAILABLE" }]);
+});
+
 test("headless deadline cancels the model stream and records the Run cancellation", async () => {
     const run = await fixture(["stall"], { timeoutMs: 5000 });
     assert.equal(run.code, 124, JSON.stringify(run.result));
@@ -295,6 +342,7 @@ test("headless diagnostics stay projected and do not enter requests or outputs",
     const outputs = [run.stdout, run.stderr, ...Object.values(run.diagnostics).map(value => value ?? "")].join("");
     assert.doesNotMatch(outputs, /task-text-canary|env-canary|loopback-placeholder|model-text-canary|stage-canary|not-a-json-frame-canary/);
     for (const request of run.requests) {
+        assert.ok(!request.includes("remainingModelRequests"));
         assert.ok(!request.includes("model-calls.jsonl"));
         assert.ok(!request.includes("context.jsonl"));
         assert.ok(!request.includes("tool-calls.jsonl"));
@@ -341,7 +389,7 @@ test("headless retries a truncated decision once, keeps committed actions and di
         const next: ToolReply = ["bash", { command: "printf second >> marker" }];
         const run = await fixture([begin, findBash, first, {
             calls: [rejected], tail: "length", completeArguments: true, partialText: "truncated-plan-canary",
-        }, next, "answer"]);
+        }, next, "answer"], { maxRequests: "6" });
         assert.equal(run.code, 0, JSON.stringify(run.result));
         assert.equal(run.marker, "firstsecond");
         assert.equal(run.requests.length, 6);
@@ -355,6 +403,17 @@ test("headless retries a truncated decision once, keeps committed actions and di
         assert.equal(run.result.usage.outputTokens, 75);
         assert.equal(run.result.usage.missingCalls, 1);
         assert.match(run.requests[4]!, /MODEL_OUTPUT_TRUNCATED/);
+        const budgets = run.requests.map(request => {
+            const { messages } = JSON.parse(request);
+            const control = messages.find((message: { content?: string }) =>
+                message.content?.startsWith('{\n  "phase": "executing"'));
+            assert.ok(control);
+            const { remainingTimeMs, remainingModelRequests } = JSON.parse(control.content).execution;
+            assert.ok(Number.isInteger(remainingTimeMs) && remainingTimeMs > 0 && remainingTimeMs <= 20_000);
+            return { remainingTimeMs, remainingModelRequests };
+        });
+        assert.ok(budgets[4]!.remainingTimeMs <= budgets[3]!.remainingTimeMs);
+        assert.deepEqual(budgets.map(budget => budget.remainingModelRequests), [6, 5, 4, 3, 2, 1]);
         assert.match(run.requests[4]!, /first-result/);
         assert.doesNotMatch(run.requests.slice(4).join(""), /truncated-plan-canary|must-not-run/);
         assert.deepEqual(diagnosticLines(run.diagnostics["model-calls.jsonl"]).map(row => row.stepIndex),
@@ -468,5 +527,58 @@ test("headless stops before exceeding the request budget and retains committed e
     assert.equal(events.find(event => event.eventType === "tool_started").payload.input.path, ".");
     assert.equal(events.find(event => event.eventType === "tool_finished").payload.observation.kind, "success");
     assert.equal(run.result.modelAdapter.attempts, 3);
+    for (const [index, request] of run.requests.entries()) {
+        const { messages } = JSON.parse(request);
+        const control = messages.find((message: { content?: string }) =>
+            message.content?.startsWith('{\n  "phase": "executing"'));
+        assert.equal(JSON.parse(control.content).execution.remainingModelRequests, 3 - index);
+    }
     assert.equal((await fixture(["answer"], { maxRequests: "1" })).code, 0);
+});
+
+test("headless deadline cancels in-flight context compaction without advancing the epoch", async () => {
+    const run = await fixture([findRead, readA, ["read_file", { path: "b.txt" }], "context_overflow", "stall"],
+        { timeoutMs: 6_000, readFixtures: true });
+    assert.equal(run.code, 124, JSON.stringify(run.result));
+    assert.equal(run.result.runStatus, "cancelled");
+    assert.equal(run.requests.length, 5);
+    assert.equal(run.result.toolCalls, 2);
+    const compact = JSON.parse(run.requests[4]!);
+    assert.notEqual(compact.stream, true);
+    assert.match(run.requests[4]!, /Produce the compacted summary now/);
+    assert.equal(run.streamClosed, true);
+    assert.doesNotMatch(run.trace, /"eventType":"context_epoch_advanced"/);
+});
+
+test("headless accounts for compaction before deciding whether the same step may resume", async () => {
+    const replies: Reply[] = [findRead, readA, ["read_file", { path: "b.txt" }], "context_overflow", "compacted", "answer"];
+    const shared = { readFixtures: true };
+    const run = await fixture(replies, { ...shared, maxRequests: "6" });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(run.result.runStatus, "completed");
+    assert.equal(run.result.toolCalls, 2);
+    assert.equal(run.requests.length, 6);
+    const controls = run.requests.map(request => JSON.parse(request).messages.find((message: { content?: string }) =>
+        message.content?.startsWith('{\n  "phase": "executing"')));
+    assert.deepEqual(controls.map(control => control && JSON.parse(control.content).execution.remainingModelRequests),
+        [6, 5, 4, 3, undefined, 1]);
+    const before = JSON.parse(controls[3].content).execution;
+    const after = JSON.parse(controls[5].content).execution;
+    assert.equal(after.stepCount, before.stepCount);
+    assert.ok(after.remainingTimeMs <= before.remainingTimeMs);
+    assert.equal([...run.trace.matchAll(/"eventType":"context_epoch_advanced"/g)].length, 1);
+    assert.match(run.trace, /"reason":"context_window_recovery"/);
+    assert.match(run.requests[5]!, /Inspected both workspace files/);
+
+    const limited = await fixture(replies, { ...shared, maxRequests: "5" });
+    assert.equal(limited.code, 7, JSON.stringify(limited.result));
+    assert.equal(limited.result.reason, "request_limit");
+    assert.equal(limited.result.modelAdapter.attempts, 4);
+    assert.equal(limited.requests.length, 4);
+    assert.equal(limited.result.toolCalls, 2);
+    assert.doesNotMatch(limited.trace, /"eventType":"context_epoch_advanced"/);
+    const unlimited = await fixture(replies, shared);
+    assert.equal(unlimited.code, 0, JSON.stringify(unlimited.result));
+    assert.equal(unlimited.requests.length, 6);
+    assert.ok(unlimited.requests.every(request => !request.includes("remainingModelRequests")));
 });

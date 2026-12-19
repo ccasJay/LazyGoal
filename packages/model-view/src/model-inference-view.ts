@@ -696,6 +696,10 @@ export interface ModelWorkingContext {
     readonly execution: {
         readonly stepCount: number;
         readonly maxSteps?: number;
+        /** Headless 在组装本轮 Decide 时采样的宿主截止时间余量（毫秒）；未知时省略。 */
+        readonly remainingTimeMs?: number;
+        /** 本轮调用前的 Headless 适配器余量，包含本轮在内；未设上限时省略。 */
+        readonly remainingModelRequests?: number;
         /** 当前 Run 的写作目的；省略表示普通对话 Run。 */
         readonly runPurpose?: "spec";
         readonly previousStep?: ModelStepRecord;
@@ -725,6 +729,10 @@ export interface StepDynamicPayload {
     readonly execution: {
         readonly stepCount: number;
         readonly maxSteps?: number;
+        /** 本轮 Decide 的可选 Headless 截止时间余量（毫秒）。 */
+        readonly remainingTimeMs?: number;
+        /** 本轮调用前的可选适配器余量，包含本轮。 */
+        readonly remainingModelRequests?: number;
         readonly previousStep?: ModelStepRecord;
         readonly pendingAction?: ModelPendingAction;
         readonly currentStage?: ModelRunStageView;

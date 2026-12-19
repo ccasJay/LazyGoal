@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -229,6 +229,8 @@ async function run(): Promise<void> {
         const goals = `/api/projects/${projectId}/goals`;
         await completeQuestionGoal(origin, goals, projectId);
         ok("a scripted Goal completes through the bundled sidecar and Worker");
+        await verifyMacEditorMetadata(origin, goals, project);
+        ok("editor preserves supported metadata and rejects unsafe replacements");
 
         await startHangingGoal(origin, goals, projectId, hangMarker);
         ok("a second Goal is running when shutdown begins");
@@ -251,6 +253,81 @@ async function run(): Promise<void> {
             child.kill("SIGKILL");
         }
     }
+}
+
+async function verifyMacEditorMetadata(origin: string, goals: string, project: string): Promise<void> {
+    const filename = "editor-metadata.html";
+    const file = join(project, filename);
+    const directory = `${goals}/${QUESTION_GOAL_ID}/files`;
+    const query = `?path=${encodeURIComponent(filename)}`;
+    const editor = directory + "/editor" + query;
+    const openEditor = () => api(origin, editor);
+    const save = (version: string, text: string) => api(origin, editor, { method: "PUT", body: { version, text } });
+    const attr = "com.apple.metadata:_kMDItemUserTags";
+    const setAttribute = (name: string, bytes: string) => execFileAsync("/usr/bin/xattr", ["-wx", name, bytes, file]);
+    const attributeHex = async (name: string) => (await execFileAsync("/usr/bin/xattr", ["-px", name, file])).stdout
+        .replace(/\s+/gu, "").toUpperCase();
+
+    const original = "<!doctype html>\n<p>Before</p>\n";
+    const edited = "<!doctype html>\n<p>After</p>\n";
+    const tag = "62706C6973743030";
+    await writeFile(file, original, { mode: 0o640 });
+    assert.equal((await openEditor()).status, 200);
+    await setAttribute(attr, tag);
+
+    const tagged = await openEditor();
+    assert.equal(tagged.status, 200, JSON.stringify(tagged.body));
+    assert.equal(tagged.body.text, original);
+    const before = await stat(file);
+    const saved = await save(readString(tagged.body, "version"), edited);
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    const after = await stat(file);
+    assert.notEqual(after.ino, before.ino);
+    assert.deepEqual([after.uid, after.gid, after.mode], [before.uid, before.gid, before.mode]);
+    assert.equal(await attributeHex(attr), tag);
+    const reopened = await openEditor();
+    assert.equal(reopened.status, 200);
+    assert.equal(reopened.body.text, edited);
+
+    // 只有属性发生变化时，旧编辑授权同样不能覆盖新版本。
+    const newTag = "62706C697374303001";
+    await setAttribute(attr, newTag);
+    const conflict = await save(readString(reopened.body, "version"), original);
+    assert.equal(conflict.status, 409, JSON.stringify(conflict.body));
+    assert.equal(await readFile(file, "utf8"), edited);
+    assert.equal(await attributeHex(attr), newTag);
+
+    // macOS 的 ls 只打印一个后缀。含有受支持属性的文件也不得掩盖 ACL。
+    await execFileAsync("/bin/chmod", ["+a", "everyone allow readattr", file]);
+    const acl = await openEditor();
+    assert.equal(acl.status, 415, JSON.stringify(acl.body));
+    assert.equal(acl.body.error, "file_metadata_unsupported");
+    await execFileAsync("/bin/chmod", ["-N", file]);
+    const afterAcl = await openEditor();
+    assert.equal(afterAcl.status, 200, JSON.stringify(afterAcl.body));
+
+    // 临时文件若继承了一条原文件没有的 ACL，不能拿它替换原文件。
+    await execFileAsync("/bin/chmod", ["+a", "everyone allow readattr,file_inherit", project]);
+    try {
+        const beforeFailedSave = await stat(file);
+        const refused = await save(readString(afterAcl.body, "version"), original);
+        assert.equal(refused.status, 415, JSON.stringify(refused.body));
+        assert.equal((await stat(file)).ino, beforeFailedSave.ino);
+        assert.equal(await readFile(file, "utf8"), edited);
+        assert.equal(await attributeHex(attr), newTag);
+    } finally {
+        await execFileAsync("/bin/chmod", ["-N", project]);
+    }
+
+    const unknown = "com.lazygoal.smoke-unknown";
+    await setAttribute(unknown, "CAFE");
+    const isolated = await openEditor();
+    assert.equal(isolated.status, 415, JSON.stringify(isolated.body));
+    assert.equal(isolated.body.error, "file_metadata_unsupported");
+    assert.equal((await api(origin, directory + "/text" + query)).body.text, edited);
+    assert.equal((await save(readString(afterAcl.body, "version"), original)).status, 409);
+    assert.equal(await attributeHex(unknown), "CAFE");
+    assert.equal(await readFile(file, "utf8"), edited);
 }
 
 async function completeQuestionGoal(origin: string, goals: string, projectId: string): Promise<void> {

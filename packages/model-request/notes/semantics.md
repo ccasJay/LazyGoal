@@ -12,7 +12,7 @@
 | 原生块请求历史 | 已筛选的 compatible assistant blocks 原样进入 LLMRequest；正文与调用不在请求组装层复制。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
 | Section 更新计划 | 按已提交 frame 判断完整注入、替换与失效；授权总数变化也更新工具提示。 | [模型请求准备](../README.md) | [差异算法](../src/dynamic-section-diff.ts) |
 | 请求检查 | 只读判断最终控制消息是否要求检查点。 | [模型请求准备](../README.md) | [请求检查](../src/request-inspection.ts) |
-| Working Context | 本轮控制消息的动态负载。Decide 重申当前 Run 最近一条已应用的 Steer。 | [模型请求准备](../README.md) | [消息渲染](../src/render.ts) |
+| Working Context | 本轮控制消息的动态负载。Decide 重申当前 Run 最近一条已应用的 Steer，并携带已知的宿主截止时间余量。 | [模型请求准备](../README.md) | [消息渲染](../src/render.ts) |
 | 阶段请求绑定 | 使用该次 Run 快照生成工具与对应解码闭包。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
 | Responses Decide 请求 | 业务工具可在同一回复中批量提出，系统控制调用独立提交。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
 | OpenAI-compatible Decide 请求 | 发出当前可见工具 Schema、`toolChoice: auto` 与允许的结束原因；省略 strict、顶层 Schema、并行及用量尾部选项。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |

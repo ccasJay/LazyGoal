@@ -4,7 +4,7 @@
 
 ## 表示边界
 
-所有类型都由 Runtime State 单向投影得到，不导入 Runtime 领域类型、Projector、Reducer、模板或执行实现；从 Runtime State 到本表示的转换由 [模型上下文](../../model-context/README.md) 完成。View 与历史结果不承载 Goal/Run 控制权：模型不能提交 Goal、Snapshot、Step、Epoch、Todo ID、Action ID 或内部计数。
+所有类型都由 Runtime State 单向投影得到，不导入 Runtime 领域类型、Projector、Reducer、模板或执行实现；从 Runtime State 到本表示的转换由 [模型上下文](../../model-context/README.md) 完成。宿主截止时间余量是单轮请求事实，由 [模型请求](../../model-request/README.md) 补入 Working Context，不从 Goal 历史恢复。View 与历史结果不承载 Goal/Run 控制权：模型不能提交 Goal、Snapshot、Step、Epoch、Todo ID、Action ID 或内部计数。
 
 `ModelInferenceView` 由四部分组成：冻结版本与 Profile 的 [`PromptContext`](../src/model-inference-view.ts)、只由动态 section 消费的 `ModelDynamicContext`、保留 `sourceMessageIndex` 的真实 `conversation`，以及 `workingContext`、`workingMemory`、可选 `trajectoryContext`、可选 `contextLookupResult` 与 `contextEpoch`。`trajectoryContext.hot` 只包含连续完整的执行单元投影，`warm` 是可丢弃的有损条目；预算报告 `budget` 引用 [上下文预算](../../context-budget/README.md) 的契约。
 
