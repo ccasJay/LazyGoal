@@ -19,7 +19,7 @@ type Reply = ToolReply | {
     completeArguments?: boolean;
     partialText?: string;
     missingUsage?: boolean;
-} | "answer" | "stall" | "invalid_stream" | "length" | "batch" | 401 | 400 | 503;
+} | "answer" | "stall" | "invalid_stream" | "length" | "batch" | "context_overflow" | 401 | 400 | 503;
 const begin: Reply = ["system_start_run_stage", { target: "Inspect workspace", acceptanceCriteria: ["Report result"] }];
 const discover: Reply = ["system_find_tools", { query: "bash" }];
 
@@ -43,6 +43,12 @@ async function fixture(replies: Reply[], options: {
         const reply = replies[n - 1];
         if (!reply || typeof reply === "number") {
             res.writeHead(reply || 500, { "Content-Type": "application/json" }).end("{}");
+            return;
+        }
+        if (reply === "context_overflow") {
+            res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({
+                error: { code: "context_length_exceeded", message: "Context window exceeded" },
+            }));
             return;
         }
         res.writeHead(200, { "Content-Type": "text/event-stream" });
@@ -389,6 +395,20 @@ test("headless stops a truncation correction at the existing step or time budget
     assert.equal(timedOut.requests.length, 4);
     assert.equal(timedOut.result.toolCalls, 0);
     assert.equal(timedOut.streamClosed, true);
+});
+
+test("headless deadline cancels in-flight context compaction without advancing the epoch", async () => {
+    const run = await fixture([findRead, readA, ["read_file", { path: "b.txt" }], "context_overflow", "stall"],
+        { timeoutMs: 6_000, readFixtures: true });
+    assert.equal(run.code, 124, JSON.stringify(run.result));
+    assert.equal(run.result.runStatus, "cancelled");
+    assert.equal(run.requests.length, 5);
+    assert.equal(run.result.toolCalls, 2);
+    const compact = JSON.parse(run.requests[4]!);
+    assert.notEqual(compact.stream, true);
+    assert.match(run.requests[4]!, /Produce the compacted summary now/);
+    assert.equal(run.streamClosed, true);
+    assert.doesNotMatch(run.trace, /"eventType":"context_epoch_advanced"/);
 });
 
 test("headless keeps independent diagnostics when model input readback fails", async () => {

@@ -1426,7 +1426,7 @@ async function assembleRuntimeComposition(
                 thresholdPercent: occupancy.thresholdPercent,
             };
         },
-        compact: async (input) => {
+        compact: async (input, control) => {
             const prompt = await renderContextCompactionPrompt(input);
             const binding = modelBinding.current();
             const request: LLMRequest = {
@@ -1442,7 +1442,7 @@ async function assembleRuntimeComposition(
                 ? policy.estimator.estimate(JSON.stringify(request)) > policy.modelInputBudget - policy.responseReserve
                 : new TokenBudgetPlanner(binding.modelCapabilities).measure(request).hardOverflow;
             if (overflow) throw new ModelContextHardOverflowError();
-            const response = await binding.decideAdapter.generate(request);
+            const response = await binding.decideAdapter.generate(request, control);
             const text = readAssistantText(response).trim();
             return text.length === 0 ? undefined : text;
         },

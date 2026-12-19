@@ -231,7 +231,7 @@ import {
     renderToolObservationCompactionTranscript,
     selectCompactionWindow,
     selectToolTrajectoryCompactionWindow,
-    type ContextCompactionInput,
+    type ContextCompactionPort,
 } from "./context-compaction";
 import { withGoalMutationGate } from "./goal-mutation-gate";
 import { RunRecoveryReader } from "./run-recovery-reader";
@@ -1246,7 +1246,7 @@ export interface RunnerDependencies {
             readonly capacityTokens: number;
             readonly thresholdPercent: number;
         } | null>;
-        readonly compact: (input: ContextCompactionInput) => Promise<string | undefined>;
+        readonly compact: ContextCompactionPort["compact"];
     };
     /** structured@1 Patch 接受时使用的 Working Memory 限制。 */
     readonly workingMemoryLimits?: WorkingMemoryLimitsInput;
@@ -2249,15 +2249,17 @@ class RunExecutor {
 
         let body: string | undefined;
         try {
+            throwIfAborted(control);
             body = await scheduler.compact({
                 intent: goal.definition.intent,
                 ...(candidates.previousSummary === undefined ? {} : { previousSummary: candidates.previousSummary }),
                 evictedTranscript: candidates.evictedTranscript,
                 recentTranscript: candidates.recentTranscript,
                 evictedCharacters: candidates.evictedCharacters,
-            });
+            }, control);
         } catch (error) {
             if (isExecutionAbortedError(error)) throw error;
+            throwIfAborted(control);
             await this.recordCompactionFailure(goal, error);
             return { kind: "skipped", reason: "failed" };
         }

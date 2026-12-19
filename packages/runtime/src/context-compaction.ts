@@ -1,3 +1,4 @@
+import type { ExecutionControl } from "../../execution-control/src/index";
 import type { GoalMessage, Observation } from "./domain";
 import type { TrajectoryEvent } from "./trajectory";
 
@@ -42,15 +43,17 @@ export interface ContextCompactionInput {
  *
  * @example
  * ```ts
- * const port: ContextCompactionPort = { compact: async (input) => model(input) };
+ * const port: ContextCompactionPort = { compact: async (input, control) => model(input, control) };
  * ```
  */
 export interface ContextCompactionPort {
     /**
      * @param input - 待提炼历史与接续线索。
+     * @param control - 当前推进或整理命令共享的中止信号；模型调用应透传该信号。
      * @returns 压缩正文；无法产出有效结果时返回 `undefined`。
+     * @throws 中止时传播 `ExecutionAbortedError`，不返回可提交摘要。
      */
-    compact(input: ContextCompactionInput): Promise<string | undefined>;
+    compact(input: ContextCompactionInput, control?: ExecutionControl): Promise<string | undefined>;
 }
 
 /**
