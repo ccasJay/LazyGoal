@@ -71,3 +71,7 @@
 | 单任务诊断明细 | 摘要附适配器尝试及完成数和有界枚举失败；清理前按固定文件名导出逐调用用量、请求上下文估算与工具动作；按 `callId`/`actionId` 关联并限制为安全字段。输入不可读只省略缺失的步序，指标不可读只跳过调用明细，不影响其余文件或执行结果。 | [Goal Server](../README.md) | [诊断导出](../src/headless-diagnostics.ts)、[模块说明](./overview.md#单任务执行) |
 
 架构工具由宿主按当前 Goal 与 Run 装配，经正常工具发现和授权使用，不依赖打开 Architecture 页面。它复用 Browser 扫描器，但不会向工作区执行测试、采集指标或授予读写范围；Headless 和 File Search 的工具边界不变。
+
+## SuperGoal 协作
+
+新建 SuperGoal 与旧会话的工作区 Supervisor 升任相互独立。父 Run 已提交的委派由项目宿主发布到现有 Work 队列，子 Goal 只在独立 worktree 执行。只有匹配已保存子 Run 与 Worker 代次的终态回执可以解除等待；进度不会触发父模型。

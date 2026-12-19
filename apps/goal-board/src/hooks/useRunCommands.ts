@@ -16,7 +16,7 @@ import {
 import { BrowserApiError } from "../api";
 import { readSelectedWorkspaceId } from "../api-connection";
 import { verifyCreateSession } from "../control/verify";
-import { draftTextDigest, readDraftStart, rememberDraftStart, type DraftStartAttempt, type DraftStartCommand } from "../control/draft-start";
+import { draftTextDigest, readDraftStart, rememberDraftStart, type DraftStartAttempt, type DraftStartCommand, type DraftGoalMode } from "../control/draft-start";
 import type { ControlIntents } from "./useControlIntents";
 import { hasBlockingStopIntent, selectCurrentStopIntent } from "../workbench-actions";
 import { isStopIntent, readStopAttempt, rememberStopAttempt, forgetStopAttempt, STOP_CHECK_TIMEOUT_MS, type StopIntent } from "../control/stop-intent";
@@ -36,6 +36,8 @@ export function useRunCommands({
   draftSessionOpen,
   draftModelId,
   draftModelConnectionName,
+  draftGoalMode,
+  onSelectDraftGoalMode,
   onOpenModelPicker,
   onDraftCatalogRejected,
   onDraftCreated,
@@ -50,6 +52,8 @@ export function useRunCommands({
   draftSessionOpen: boolean;
   draftModelId: string | null;
   draftModelConnectionName: string | undefined;
+  draftGoalMode: DraftGoalMode;
+  onSelectDraftGoalMode: (mode: DraftGoalMode) => void;
   onOpenModelPicker: (target: ModelPickerTarget) => void;
   onDraftCatalogRejected: (name: string | undefined, error: string) => boolean;
   onDraftCreated: (goalId: string) => void;
@@ -239,11 +243,12 @@ export function useRunCommands({
   const editDraftStart = useCallback(() => {
     if (!pendingStart.current?.allowEdit || !pendingStart.current.retryable || pendingStart.current.reserved || startOperation.current) return;
     reusableIds.current = pendingStart.current;
+    onSelectDraftGoalMode(pendingStart.current.goalMode ?? "harness");
     control.discard(pendingStart.current.inputId);
     publishStart(null);
     draftGoalId.current = null;
     setCommandError(null);
-  }, [publishStart, draftGoalId, setCommandError, control.discard]);
+  }, [publishStart, draftGoalId, onSelectDraftGoalMode, setCommandError, control.discard]);
 
   const submitDraftMessage = useCallback(
     async (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null, textAttachments?: readonly BrowserTextAttachment[]): Promise<boolean | { readonly error: string }> => {
@@ -258,7 +263,12 @@ export function useRunCommands({
       }
       if (dispatched.kind === "compact") return { error: "Open a Goal to compact context." };
       if (dispatched.kind === "spec") return { error: "Open a Goal to start a Spec Run." };
-      if (dispatched.kind === "supervisor") return { error: "Open a Goal to make it the supervisor." };
+      if (dispatched.kind === "supervisor") {
+        if (commandBusy || startOperation.current || pendingStart.current) return false;
+        onSelectDraftGoalMode("supergoal");
+        setCommandError(null);
+        return true;
+      }
       const intent = dispatched.content.trim();
       if (!intent || commandBusy) return false;
       if (startOperation.current) return false;
@@ -287,6 +297,7 @@ export function useRunCommands({
       try {
         return await postStart({
           kind: "create_session", intentId: inputId, goalId, inputId, intent, modelId: draftModelId,
+          ...(draftGoalMode === "supergoal" ? { goalMode: draftGoalMode } : {}),
           ...(textAttachments?.length ? { textAttachments } : {}),
           ...(draftModelConnectionName === undefined ? {} : { name: draftModelConnectionName }),
           ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
@@ -295,7 +306,7 @@ export function useRunCommands({
       } finally { startOperation.current = false; }
     },
     [
-      commandBusy, draftModelId, draftModelConnectionName, draftGoalId, postStart,
+      commandBusy, draftModelId, draftModelConnectionName, draftGoalMode, onSelectDraftGoalMode, draftGoalId, postStart,
       onOpenModelPicker,
       setCommandError,
     ]
@@ -512,7 +523,7 @@ export function useRunCommands({
    */
   const submitContinuation = useCallback(async (content: string, reasoningEffort?: BrowserReasoningEffort, skillSelection?: BrowserSkillSelection | null, textAttachments?: readonly BrowserTextAttachment[]): Promise<boolean> => {
     if (!session || commandBusy) return false;
-    if (!session.continuation?.available) return false;
+    if (!session.continuation?.available || session.supergoal?.status === "waiting") return false;
     const text = content.trim();
     if (text.length === 0) return false;
     setCommandError(null);
@@ -546,7 +557,7 @@ export function useRunCommands({
    */
   const submitSpec = useCallback(async (requirement: string): Promise<boolean> => {
     if (!session || commandBusy) return false;
-    if (!session.continuation?.available) {
+    if (!session.continuation?.available || session.supergoal?.status === "waiting") {
       setCommandError("Finish the current Run before starting a Spec Run.");
       return false;
     }
@@ -646,6 +657,7 @@ export function useRunCommands({
     commandError,
     draftGoalBusy,
     draftStartRecovery: draftStart && {
+      goalMode: draftStart.goalMode ?? "harness",
       retryable: draftStart.retryable, allowEdit: draftStart.allowEdit === true, reserved: draftStart.reserved === true, modelId: draftStart.modelId, needsOriginalText: draftStart.retryable && !draftStart.command,
     },
     recoverDraftStart, editDraftStart,

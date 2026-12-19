@@ -131,3 +131,7 @@ Run 快照新增 `pendingActionBatch`（`batchId` + 按模型返回顺序排列�
 `runFileVersionsDirectory` 在当前 Run 的 `file-versions/` 下隔离存放只读审阅正文，与模型输入、跨 Run 的 Blob 分离。宿主复用不覆盖文本写入原语，仅承认[已提交的文件引用](../../../apps/goal-server/src/run-change-recorder.ts)；目录本身不是改动清单。
 
 `runSpecPath` 固定 `<goal>/runs/<runId>/spec.md`。`JsonFileRunSpecStore` 复用共享的不覆盖文本写入原语：目标已存在时只接受内容一致的认领，否则保留原文件并报告冲突。读取必须核对 Snapshot 记录中的摘要。
+
+## 持久委派
+
+持久 Trigger 同时记录协作关系与实际子 Work；父结果续接复用既有续接占用，不因重试重新创建子 Goal。

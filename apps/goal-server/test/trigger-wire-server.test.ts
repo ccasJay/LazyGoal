@@ -57,14 +57,14 @@ test("process ingress authenticates generation, target and credential revocation
             source: { role: "worker" as const, workerId: "worker", generation: "generation-2" },
             target: "worker" as const,
             goalId: "goal-1",
-            payload: { action: "requested" as const },
+            payload: { action: "requested" as const, parentRunId: "parent-run", childGoalId: "other-goal" },
             sentAt: trigger.sentAt,
         };
-        assert.equal((await send(workerToWorker)).ok, true);
-        assert.equal(triggers.read(workerToWorker.id)?.target, "worker");
+        assert.equal((await send(workerToWorker)).ok, false);
+        assert.equal(triggers.read(workerToWorker.id), undefined);
         credentials.revoke(secret);
         assert.equal((await send(trigger)).ok, false);
-        assert.deepEqual(triggers.unroutedTriggers().map((item) => item.id), ["waiting-1", "worker-relay"]);
+        assert.deepEqual(triggers.unroutedTriggers().map((item) => item.id), ["waiting-1"]);
     } finally {
         if (server?.listening) await new Promise<void>((resolve, reject) => server!.close((error) => error ? reject(error) : resolve()));
         await owner?.close();

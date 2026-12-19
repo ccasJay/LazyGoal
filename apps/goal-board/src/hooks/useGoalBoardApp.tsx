@@ -23,6 +23,7 @@ import { usePermissionExemptions } from "./usePermissionExemptions";
 import { useRunCommands } from "./useRunCommands";
 import { useRunStream } from "./useRunStream";
 import { useWorkspaceContext } from "./useWorkspaceContext";
+import type { DraftGoalMode } from "../control/draft-start";
 import type { GoalView } from "../control/types";
 import type { SessionTab } from "../types";
 import type { TrajectoryTarget } from "../trajectory-page-request";
@@ -34,6 +35,7 @@ export function useGoalBoardApp(projectAvailable: boolean) {
   const [goalInfoOpen, setGoalInfoOpen] = useState(false);
   const [trajectoryTarget, setTrajectoryTarget] = useState<TrajectoryTarget | null>(null);
   const [sessionTab, setSessionTab] = useState<SessionTab>("Activity");
+  const [draftGoalMode, setDraftGoalMode] = useState<DraftGoalMode>("harness");
   const [draftText, setDraftText] = useState("");
   const [draftSkill, setDraftSkill] = useState<BrowserSkillSelection | null>();
   const [draftAttachments, setDraftAttachments] = useState<readonly DraftAttachment[]>([]);
@@ -64,6 +66,23 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     onRefreshSession: sessionManager.refreshSelectedSession,
     accessToken,
   });
+
+  const delegation = sessionManager.session?.supergoal;
+  const missingChildId = delegation?.childGoalId && !goalsManager.goals.some(goal => goal.goalId === delegation.childGoalId)
+    ? delegation.childGoalId : undefined;
+  const waitingForChild = delegation?.status === "waiting";
+  useEffect(() => {
+    if (!missingChildId) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    // 子 Goal 的发布不增加父 Run 的提交修订；只在本项目列表尚未确认该目标时重读。
+    const refresh = async () => {
+      await goalsManager.refreshGoals(controller.signal);
+      if (waitingForChild && !controller.signal.aborted) timer = window.setTimeout(() => void refresh(), 1_000);
+    };
+    void refresh();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [missingChildId, waitingForChild, goalsManager.refreshGoals]);
 
   const activeGoal = goalsManager.goals.find((goal) => goal.goalId === sessionManager.selectedGoalId);
   const sessionVisible = activeGoal !== undefined || sessionManager.draftSessionOpen;
@@ -115,9 +134,12 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     draftGoalId: sessionManager.draftGoalId,
     draftModelId: modelSelectionManager.draftModelId,
     draftModelConnectionName: modelSelectionManager.draftModelConnectionName,
+    draftGoalMode,
+    onSelectDraftGoalMode: setDraftGoalMode,
     onOpenModelPicker: modelSelectionManager.setModelPickerTarget,
     onDraftCatalogRejected: modelSelectionManager.rejectDraftCatalog,
     onDraftCreated: (goalId) => {
+      setDraftGoalMode("harness");
       const sent = sentDraft.current;
       if (sent) {
         setDraftAttachments(current => current === sent.attachments ? [] : current);
@@ -294,6 +316,8 @@ export function useGoalBoardApp(projectAvailable: boolean) {
     dismissCompactNotice: commandsManager.dismissCompactNotice,
     commandError: commandsManager.commandError,
     draftGoalBusy: commandsManager.draftGoalBusy,
+    draftGoalMode: commandsManager.draftStartRecovery?.goalMode ?? draftGoalMode,
+    onSelectDraftGoalMode: setDraftGoalMode,
     draftStartRecovery: commandsManager.draftStartRecovery && {
       ...commandsManager.draftStartRecovery,
       onAction: commandsManager.recoverDraftStart, onEdit: commandsManager.editDraftStart,

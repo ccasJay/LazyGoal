@@ -41,6 +41,10 @@ export function validateAuthorizedTrigger(input: unknown, principal: TriggerIngr
     const goalId = "goalId" in trigger ? trigger.goalId : undefined;
     const expectedRole = principal.role === "user" ? "external" : principal.role;
     if (trigger.source.role !== expectedRole) throw new Error("Trigger source role does not match the authenticated principal");
+    if ((trigger.type === "collaboration" || trigger.type === "work" && trigger.payload.delegationId !== undefined)
+        && principal.role !== "supervisor") {
+        throw new Error("Delegation events require the local Supervisor");
+    }
     if ("skillSelection" in trigger.payload && principal.role !== "user") {
         throw new Error("Explicit Skill selection requires an authenticated user");
     }

@@ -50,8 +50,11 @@ const acceptedTriggers: readonly Trigger[] = [
     { ...base, type: "instruction", payload: { action: "resume", runId: "run-1", acknowledgeUnknownEffects: true }, goalId: "goal-1", replyTo: "exit-1" },
     { ...base, type: "lifecycle", payload: { action: "started" } },
     { ...base, type: "lifecycle", payload: { action: "exited", outcome: "unexpected" } },
-    { ...base, type: "collaboration", payload: { action: "requested" } },
-    { ...base, type: "collaboration", payload: { action: "result" }, replyTo: "collaboration-1" },
+    { ...base, source: { role: "supervisor" }, type: "collaboration", goalId: "parent-1",
+        payload: { action: "requested", childGoalId: "child-1", parentRunId: "parent-run" } },
+    { ...base, source: { role: "supervisor" }, type: "collaboration", goalId: "parent-1",
+        payload: { action: "result", status: "cancelled", childGoalId: "child-1", childRunId: "child-run", responseId: "response-1" },
+        replyTo: "collaboration-1" },
     ...interactionTriggers,
 ];
 
@@ -158,6 +161,8 @@ test("generated Trigger binding requires all common and branch-specific fields",
             assert.equal(triggerBinding.read(value, "reject").ok, false, `missing ${key}: ${trigger.type}.${trigger.payload.action}`);
         }
         for (const key of Object.keys(trigger.payload)) {
+            if (trigger.type === "collaboration" && trigger.payload.action === "result"
+                && ["childGoalId", "childRunId", "responseId", "answer"].includes(key)) continue;
             const payload = structuredClone(trigger.payload) as unknown as Record<string, unknown>;
             delete payload[key];
             assert.equal(triggerBinding.read({ ...trigger, payload }, "reject").ok, false,

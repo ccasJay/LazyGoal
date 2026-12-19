@@ -1,3 +1,4 @@
+import type { DraftGoalMode } from "../control/draft-start";
 import { createContext, useContext } from "react";
 import type { ReactNode } from "react";
 import type { BrowserReasoningEffort, BrowserSkillSelection, BrowserTextAttachment } from "../../../../packages/web-contracts/src/index";
@@ -30,6 +31,10 @@ export interface RunControlContextValue {
   readonly commandError: string | null;
   /** 新 Goal 的创建被正在执行的其他 Goal 阻塞。 */
   readonly draftGoalBusy: boolean;
+  /** 尚未提交时可选；首次投递结果不明时显示已冻结的原模式。 */
+  readonly draftGoalMode: DraftGoalMode;
+  /** 只修改草稿，不创建 Goal，也不升任现有 Goal。 */
+  readonly onSelectDraftGoalMode: (mode: DraftGoalMode) => void;
   /** 首次提交待核验时只开放查询；明确未创建后才允许按原载荷重试或编辑。 */
   readonly draftStartRecovery?: {
     readonly retryable: boolean; readonly allowEdit: boolean; readonly reserved: boolean; readonly modelId?: string; readonly needsOriginalText: boolean;

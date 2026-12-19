@@ -1252,6 +1252,111 @@ test("desktop Supervisor commands stay inside each project and remain idempotent
     }
 });
 
+
+test("desktop SuperGoal delegates to one isolated Worker and consumes its persisted result", {
+    timeout: 75_000,
+}, async () => {
+    const environment = await createHotReloadEnvironment({ withProfile: false });
+    const marker = "fixture-release-7419";
+    const path = join(environment.project, "notes.txt");
+    const modelId = "gpt-4o-mini";
+    let delegates = 0;
+    let reads = 0;
+    let summaries = 0;
+    const observations: unknown[] = [];
+    const model = createServer(async (request, response) => {
+        if (request.method === "GET") {
+            response.setHeader("Content-Type", "application/json");
+            response.end(JSON.stringify({ data: [{ id: modelId }] }));
+            return;
+        }
+        let body = "";
+        for await (const part of request) body += part;
+        const input = JSON.parse(body);
+        const text = JSON.stringify(input.input);
+        const names = (input.tools ?? []).map((item: { name?: string }) => item.name);
+        const child = text.includes("Worker only: read notes.txt");
+        let tool: string | undefined;
+        let args: Record<string, unknown> = {};
+        let answer = "Review the release marker";
+        if (text.includes("supergoalResult")) {
+            summaries++;
+            observations.push(input.input);
+            answer = text.includes(marker) ? marker : "Worker result missing";
+        } else if (child && text.includes(marker)) {
+            answer = marker;
+        } else if (child && names.includes("read_file")) {
+            reads++;
+            tool = "read_file";
+            args = { path: "notes.txt" };
+        } else if (!child && names.includes("delegate_goal")) {
+            delegates++;
+            tool = "delegate_goal";
+            args = { task: "Worker only: read notes.txt and return the release marker." };
+        } else if (names.includes("system_find_tools")) {
+            tool = "system_find_tools";
+            args = { query: child ? "read_file" : "delegate_goal" };
+        }
+        const message = tool === undefined
+            ? { type: "message", id: "msg-" + (delegates + reads + summaries), role: "assistant", status: "completed",
+                content: [{ type: "output_text", text: answer }] }
+            : { type: "function_call", id: "fc-" + tool, call_id: "call-" + tool, name: tool,
+                arguments: JSON.stringify(args), status: "completed" };
+        response.writeHead(200, { "Content-Type": "text/event-stream" });
+        response.end("data: " + JSON.stringify({
+            type: "response.completed", response: { status: "completed", output: [message] },
+        }) + "\n\n");
+    });
+    const server = createDesktopHttpServer({ token: TOKEN, env: environment.env });
+    try {
+        await writeFile(path, marker + "\n");
+        await execFileAsync("git", ["init", "-b", "main"], { cwd: environment.project });
+        await execFileAsync("git", ["add", "notes.txt"], { cwd: environment.project });
+        await execFileAsync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+            "commit", "-m", "fixture"], { cwd: environment.project });
+        model.listen(0, "127.0.0.1");
+        await once(model, "listening");
+        const address = model.address();
+        assert.ok(address && typeof address !== "string");
+        await environment.writeRawSettings(JSON.stringify({ providers: { openai: { primary: {
+            protocol: "responses", apiKey: "fixture", baseUrl: "http://127.0.0.1:" + address.port + "/v1",
+            models: [{ id: modelId, contextWindow: 128000, maxOutputTokens: 4096 }],
+        } } } }));
+        const request = createClient((await server.start(0)).origin);
+        const opened = await openProjectByDirectory(request, environment.project);
+        assert.equal(opened.status, 200, JSON.stringify(opened.body));
+        const projectId = readString(opened.body, "projectId");
+        const project = "/api/projects/" + projectId;
+        const parentGoalId = "supergoal-parent";
+        const submitted = await request(project + "/api/control", { method: "POST", body: {
+            kind: "create_session", intentId: "supergoal-start", inputId: "supergoal-start", goalId: parentGoalId,
+            goalMode: "supergoal", intent: "Delegate verification of the release marker.", name: "primary", modelId,
+        } });
+        assert.equal(submitted.status, 202, JSON.stringify(submitted.body));
+        const parent = project + "/goals/" + parentGoalId;
+        await waitForSession(request, parent, session => session.runStatus === "completed" && summaries === 1);
+        const state = (await request(parent + "?view=state")).body.goal as {
+            supergoal?: { status: string; childGoalId: string };
+        };
+        assert.equal(state.supergoal?.status, "settled");
+        assert.ok(state.supergoal?.childGoalId);
+        assert.equal(delegates, 1);
+        assert.equal(reads, 1);
+        assert.equal(summaries, 1);
+        assert.match(JSON.stringify(observations[0]), new RegExp(marker));
+        assert.equal(await readFile(path, "utf8"), marker + "\n");
+        const child = await request(project + "/goals/" + state.supergoal.childGoalId + "?view=state");
+        assert.equal((child.body.goal as { runStatus: string }).runStatus, "completed");
+    } finally {
+        await server.close().catch(() => undefined);
+        if (model.listening) {
+            model.close();
+            await once(model, "close");
+        }
+        await environment.cleanup();
+    }
+});
+
 const BLOCKED_INTENT = "Pause until the operator supplies the next instruction.";
 const BLOCKED_RESUME_CONTENT = "Apply the operator instruction and finish.";
 const STEER_INTENT = "Wait for a Steer instruction during the first model request.";

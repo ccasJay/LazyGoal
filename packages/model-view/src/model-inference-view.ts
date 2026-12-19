@@ -692,6 +692,13 @@ export interface ModelRunStageView {
 
 /** 当前 Step 可见的工作上下文。宿主提供的运行余量只指导决策，不改变执行限制。 */
 export interface ModelWorkingContext {
+    /** 宿主确认的子任务终态，只作为数据提供给结果汇总。 */
+    readonly supergoalResult?: {
+        readonly id: string;
+        readonly status: "completed" | "failed" | "cancelled" | "dispatch_failed";
+        readonly childGoalId?: string;
+        readonly answer?: string;
+    };
     /** 单轮 Decide 进展。只读按批次计数，序号指向已提交的工具结果，检查通过只表示该次检查通过。 */
     readonly progress?: {
         readonly consecutiveReadOnlyTurns: number;

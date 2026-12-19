@@ -832,6 +832,10 @@ function prepareToolAction(
 ): PreparedToolAction {
     throwIfAborted(control);
 
+    if (action.toolId === "delegate_goal"
+        && (goal.definition.supergoal === undefined || goal.state.supergoalDelegation !== undefined)) {
+        throw new RunnerExecutionError("TOOL_NOT_AUTHORIZED", "Only a SuperGoal without a prior delegation can delegate.");
+    }
     if (!goal.definition.profile.toolIds.includes(action.toolId)) {
         throw new RunnerExecutionError(
             "TOOL_NOT_AUTHORIZED",
@@ -5255,6 +5259,11 @@ class RunExecutor {
         const failureKey = attempted && prepared.prewriteFailureVersion !== undefined
             ? await prewriteFailureKey(prepared, observation, binding, control)
             : undefined;
+        const delegatedTask = program === undefined && prepared.action.toolId === "delegate_goal"
+            && goal.definition.supergoal !== undefined && goal.state.supergoalDelegation === undefined
+            && observation.kind === "success" && isRecord(observation.output)
+            && typeof observation.output.task === "string" ? observation.output.task : undefined;
+        const handoffSummary = "Waiting for the worker result.";
         const observationFact: TrajectoryEventDraft = {
             goalId: goal.id,
             runId: goal.state.run.id,
@@ -5266,7 +5275,14 @@ class RunExecutor {
             payload: { type: "observation_recorded", actionId: prepared.action.actionId, observation },
         };
         const committed = await this.checkpointCommitter.commit(goal, {
-            facts: [observationFact],
+            facts: [observationFact, ...(delegatedTask === undefined ? [] : [{
+                goalId: goal.id, runId: goal.state.run.id, phase: "executing" as const, executionUnitId,
+                eventType: "run_completed" as const,
+                payload: { type: "run_completed" as const, summary: handoffSummary },
+            }, ...(() => {
+                const closed = this.contextEpochClosedFact(goal, "run_completed");
+                return closed === undefined ? [] : [closed];
+            })()])],
             prepare: async (latest) => {
                 if (latest === undefined || latest.state.run.id !== goal.state.run.id) {
                     throw new RunnerExecutionError("TOOL_EXECUTION_ERROR", "Run disappeared before Observation commit");
@@ -5307,6 +5323,32 @@ class RunExecutor {
                         };
                     })();
                 const observed = this.withRun(latest, observedRun);
+                if (delegatedTask !== undefined) {
+                    if (latest.state.supergoalDelegation !== undefined) {
+                        throw new RunnerExecutionError("TOOL_EXECUTION_ERROR", "This SuperGoal already delegated a task.");
+                    }
+                    // 成功 Observation 与委派共用提交点。宿主不会路由半提交的 Tool 调用。
+                    const { pendingActionBatch: _remainingDelegations, ...settledRun } = observedRun;
+                    const terminalRun = this.applyTransition(settledRun, {
+                        kind: "decision",
+                        decision: { kind: "complete", summary: handoffSummary, evidenceSequences: [] },
+                    });
+                    return this.appendAssistantContent({
+                        ...observed,
+                        state: {
+                            ...observed.state,
+                            run: terminalRun,
+                            supergoalDelegation: {
+                                runId: latest.state.run.id,
+                                actionId: prepared.action.actionId,
+                                task: delegatedTask,
+                            },
+                        },
+                    }, handoffSummary, {
+                        purpose: "answer",
+                        source: { kind: "host_execution", actionId: prepared.action.actionId },
+                    });
+                }
                 if (prepared.action.toolId === "load_skill" && observation.kind === "success") {
                     const ref = observation.output;
                     const input = prepared.action.input;

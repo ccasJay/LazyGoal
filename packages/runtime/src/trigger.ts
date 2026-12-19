@@ -209,7 +209,7 @@ export type Trigger =
         readonly type: "work";
         readonly source: TriggerActor;
         readonly target: TriggerTarget;
-        readonly payload: { readonly action: "submitted"; readonly material: { readonly kind: "text"; readonly text: string }; readonly skillSelection?: SkillSelection | null };
+        readonly payload: { readonly action: "submitted"; readonly material: { readonly kind: "text"; readonly text: string }; readonly skillSelection?: SkillSelection | null; readonly delegationId?: string };
         readonly sentAt: string;
     }
     | {
@@ -393,9 +393,13 @@ export type Trigger =
         readonly type: "collaboration";
         readonly source: TriggerActor;
         readonly target: TriggerTarget;
-        readonly payload: { readonly action: "requested" };
+        readonly payload: {
+            readonly action: "requested";
+            readonly parentRunId: string;
+            readonly childGoalId: string;
+        };
         readonly sentAt: string;
-        readonly goalId?: string;
+        readonly goalId: string;
     }
     | {
         readonly id: string;
@@ -403,8 +407,16 @@ export type Trigger =
         readonly type: "collaboration";
         readonly source: TriggerActor;
         readonly target: TriggerTarget;
-        readonly payload: { readonly action: "result" };
+        readonly payload: {
+            readonly action: "result";
+            readonly status: "completed" | "failed" | "cancelled" | "dispatch_failed";
+            readonly childGoalId?: string;
+            readonly childRunId?: string;
+            readonly responseId?: string;
+            /** @maxLength 8000 */
+            readonly answer?: string;
+        };
         readonly sentAt: string;
-        readonly goalId?: string;
+        readonly goalId: string;
         readonly replyTo: string;
     };

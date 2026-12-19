@@ -443,6 +443,10 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
         id: goal.id,
         metadata: { schemaVersion: 1 as const },
         definition: {
+            ...(goal.definition.supergoal === undefined ? {} : {
+                supergoal: { workerModel: encodeModelSelection(goal.definition.supergoal.workerModel) },
+            }),
+            ...(goal.definition.parentGoalId === undefined ? {} : { parentGoalId: goal.definition.parentGoalId }),
             ...(goal.definition.triggerContext === undefined ? {} : { triggerContext: structuredClone(goal.definition.triggerContext) }),
             ...(goal.definition.title === undefined ? {} : { title: goal.definition.title }),
             intent: goal.definition.intent,
@@ -467,6 +471,7 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
             executionPolicy: { maxSteps: goal.definition.executionPolicy.maxSteps },
         },
         state: {
+            ...(goal.state.supergoalDelegation === undefined ? {} : { supergoalDelegation: goal.state.supergoalDelegation }),
             ...(goal.state.commitRevision === undefined ? {} : { commitRevision: goal.state.commitRevision }),
             ...(goal.state.inputLedger === undefined
                 ? {}
@@ -482,6 +487,7 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
                 status: run.status,
                 ...(run.purpose === undefined ? {} : { purpose: run.purpose }),
                 ...(run.architectureProposalDismissed === true ? { architectureProposalDismissed: true as const } : {}),
+                ...(run.supergoalResult === undefined ? {} : { supergoalResult: run.supergoalResult }),
                 ...(run.pendingSpecSubmission === undefined ? {} : { pendingSpecSubmission: structuredClone(run.pendingSpecSubmission) }),
                 ...(run.specArtifact === undefined ? {} : { specArtifact: structuredClone(run.specArtifact) }),
                 stepCount: run.stepCount,
@@ -951,6 +957,10 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
     return {
         id: snapshot.id,
         definition: {
+            ...(snapshot.definition.supergoal === undefined ? {} : {
+                supergoal: { workerModel: decodeModelSelection(snapshot.definition.supergoal.workerModel) },
+            }),
+            ...(snapshot.definition.parentGoalId === undefined ? {} : { parentGoalId: snapshot.definition.parentGoalId }),
             ...(snapshot.definition.triggerContext === undefined ? {} : { triggerContext: structuredClone(snapshot.definition.triggerContext) }),
             ...(snapshot.definition.title === undefined ? {} : { title: snapshot.definition.title }),
             intent: snapshot.definition.intent,
@@ -969,6 +979,7 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
             executionPolicy: { maxSteps: snapshot.definition.executionPolicy.maxSteps },
         },
         state: {
+            ...(snapshot.state.supergoalDelegation === undefined ? {} : { supergoalDelegation: snapshot.state.supergoalDelegation }),
             ...(snapshot.state.commitRevision === undefined ? {} : { commitRevision: snapshot.state.commitRevision }),
             ...(snapshot.state.inputLedger === undefined
                 ? {}
@@ -1005,6 +1016,7 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
                 status: run.status,
                 ...(run.purpose === undefined ? {} : { purpose: run.purpose }),
                 ...(run.architectureProposalDismissed === true ? { architectureProposalDismissed: true as const } : {}),
+                ...(run.supergoalResult === undefined ? {} : { supergoalResult: run.supergoalResult }),
                 ...(run.pendingSpecSubmission === undefined ? {} : { pendingSpecSubmission: structuredClone(run.pendingSpecSubmission) }),
                 ...(run.specArtifact === undefined ? {} : { specArtifact: structuredClone(run.specArtifact) }),
                 stepCount: run.stepCount,

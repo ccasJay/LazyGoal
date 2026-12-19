@@ -144,7 +144,7 @@ export async function resumeUnroutedWorkTriggers(
         }
     }
     for (const trigger of triggers.unroutedTriggers()) {
-        if (trigger.type !== "work" || trigger.target !== "supervisor" || "goalId" in trigger) continue;
+        if (trigger.type !== "work" || trigger.payload.delegationId !== undefined || trigger.target !== "supervisor" || "goalId" in trigger) continue;
         // 旧版手动启动可能只保存了文本，没有原 Goal 身份或模型；不能用当前默认模型重新生成。
         if (triggers.goalOrigin(trigger.id) === "web-manual" && !triggers.frozenGoal(trigger.id)) continue;
         await resumeUnroutedWorkTrigger(owner, triggers, goals, adapter, trigger.id, createGoal);

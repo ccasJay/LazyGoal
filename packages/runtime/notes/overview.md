@@ -225,3 +225,7 @@ work Trigger payload 中的 material 只承载原始文本，不配置 GoalDefin
 - 模型通过 `system_submit_spec` 提交完整正文。Runtime 先用宿主注入的计划规则校验器校验；正文问题作为 Decide 反馈返回，依赖不可用或持久化冲突以明确执行错误结束。
 - 正文与摘要先写入 `pendingSpecSubmission`，再以不覆盖方式发布到当前 Run 的 `spec.md`；成功后在同一次终态提交写入完成状态、产物引用与 Runtime 最终答复，失败不产生已提交引用。
 - 重启后按记录身份和摘要重放发布，不再次调用模型；取消与终态提交竞争时沿用 Goal 提交门禁，未提交文件不会进入可查看列表。
+
+## SuperGoal 生命周期
+
+编排父角色只记录任务和汇总结果；普通子 Goal 继续使用 Runner 的现有执行契约。不增加 Run 状态，宿主从已提交委派和当前 Run 派生等待。

@@ -1,3 +1,4 @@
+import { projectSuperGoalStatus } from "./runtime/index";
 import {
     BrowserGoalCommandService,
     projectBrowserModelCatalog,
@@ -364,6 +365,13 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
     > => {
         let outcome: GoalManagementOutcome = "ok";
         const guard = await commandService.manageTerminalGoal(goalId, async () => {
+            const snapshot = await goals.restore(goalId);
+            const parent = snapshot?.definition.parentGoalId === undefined ? snapshot
+                : await goals.restore(snapshot.definition.parentGoalId);
+            if (parent !== undefined && projectSuperGoalStatus(parent, triggers)?.status === "waiting") {
+                outcome = "goal_not_terminal";
+                return;
+            }
             outcome = await operation();
         });
         if (guard !== "ok") return { ok: false, error: guard };
@@ -404,8 +412,11 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
         read: async (goalId) => {
             const goal = await readBrowserGoalSession(goalId, goals, runtime.readWorkspaceTrajectory);
             if (goal === undefined) return undefined;
+            const snapshot = await goals.restore(goalId);
+            const supergoal = snapshot === undefined ? undefined : projectSuperGoalStatus(snapshot, triggers);
             return {
                 ...goal,
+                ...(supergoal === undefined ? {} : { supergoal }),
                 execution: {
                     state: projectGoalExecutionState(goalId, triggers, scheduler),
                     committedThroughSequence: goal.execution?.committedThroughSequence ?? 0,
