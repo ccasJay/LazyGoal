@@ -188,6 +188,8 @@ export interface ThinkStageResult {
  * ```
  */
 export interface StepExecutionInput {
+    /** 无人值守时省略问卷和额外思考工具，保留明确的阻塞与失败出口。 */
+    readonly unattended?: boolean;
     /** 当前 Decide 开始前已提交的进展，来自本 Run 的完整证据索引，不作为下一次请求的状态。 */
     readonly progress?: ExecutionProgress;
     /** 当前处于 executing 的完整 Goal 快照。 */

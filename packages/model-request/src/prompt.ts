@@ -71,6 +71,8 @@ export type { ModelInferenceView } from "../../model-view/src/index";
  * ```
  */
 export interface StepPromptStageContext {
+    /** 无人值守时省略问卷和额外思考工具，保留明确的阻塞与失败出口。 */
+    readonly unattended?: boolean;
     /** Decide 阶段是否可返回 request_think 控制分支。 */
     readonly allowThink?: boolean;
     /** 当前 Step 已提交的 Think 目标与输出。 */
@@ -463,7 +465,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
             ...(goal.state.run.purpose === undefined ? {} : { runPurpose: goal.state.run.purpose }),
         }, modelOutputBindings);
 
-    const toolDeclarations = isInitialCheckpoint
+    const declarations = isInitialCheckpoint
         ? createBoundCheckpointToolDeclarations(modelOutputBindings)
         : stage === "think"
             ? []
@@ -484,6 +486,10 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
                     ...(goal.state.run.currentStage === undefined ? {} : { currentStage: goal.state.run.currentStage }),
                 },
             );
+
+    const toolDeclarations = stageContext?.unattended
+        ? declarations.filter(declaration => declaration.id !== "ask_user")
+        : declarations;
 
     // Runner 在每次普通调用前也会登记一次尝试；只有已提交失败反馈才表示纠错重试。
     const correction = goal.state.run.pendingModelRepair?.latestFeedbackEventId !== undefined;
@@ -565,14 +571,12 @@ function renderFinalRequest<Result = AgentDecision>(
             renderer.renderDynamicSections(targetView),
             baselineFrames,
         );
-        const requiresToolCall = stage === "decide" && currentToolDeclarations.length > 0;
-        const shapeGuide = requiresToolCall
-            ? (nativeIdentity?.protocol === "openai-responses"
-                ? "Call declared tools using arguments matching each schema. Call a system control tool on its own. Do not return a text JSON decision or an enclosing result object."
-                : "Call exactly one declared tool using arguments matching its schema. Do not return a text JSON decision or an enclosing result object.")
-            : stage === "decide" && nativeIdentity === undefined
-                ? bundle.shapeGuide
-                : undefined;
+        const declaresTools = stage === "decide" && currentToolDeclarations.length > 0;
+        const shapeGuide = declaresTools
+            ? targetView.contextEpoch.control.status === "checkpoint_required"
+                ? "Call the declared checkpoint tool on its own."
+                : "Answer in plain text or call declared tools. Batch independent actions only. Call a system control tool on its own. Use each tool's argument schema without an enclosing decision object."
+            : stage === "decide" && nativeIdentity === undefined ? bundle.shapeGuide : undefined;
         const request = renderRequest(
             targetView,
             renderer,
@@ -587,7 +591,7 @@ function renderFinalRequest<Result = AgentDecision>(
             ...(nativeIdentity?.provider === "openai-compatible"
                 ? { acceptedFinishReasons: ["stop", "tool_calls"] as const }
                 : {}),
-            ...(requiresToolCall
+            ...(declaresTools
                 ? {
                     tools: currentToolDeclarations.map((declaration) => ({
                         id: declaration.id,
@@ -597,7 +601,7 @@ function renderFinalRequest<Result = AgentDecision>(
                     toolChoice: "auto" as const,
                 }
                 : {}),
-            ...(stage === "decide" && !requiresToolCall && nativeIdentity === undefined
+            ...(stage === "decide" && !declaresTools && nativeIdentity === undefined
                 ? {
                     structuredOutput: {
                         name: bundle.name,

@@ -20,7 +20,7 @@ Chat Completions 的原生 Decide 只随已结算的原生交换回放模型过�
 
 Decide 挂载工具时沿用同一组授权声明和参数 Schema；常规 OpenAI-compatible Goal 设置 `toolChoice: "auto"` 并允许 `stop` 或 `tool_calls` 结束，不发送顶层结构化 Schema、工具 `strict`、`parallel_tool_calls` 或 `stream_options.include_usage`。Responses Decide 允许业务工具批次，系统控制调用独立提交；Responses 和其它原生调用路径使用 `required` 策略。`prompt_only` 非原生路径在请求内提供 `responseShapeGuide`。Think 不挂载工具与结构化输出。原生路径（`nativeConversationIdentity`）由执行器传入，动态授权 Section 的 Schema 去重规则由 Renderer/默认 Bundle 决定。
 
-当提供 `modelCapabilities` 时，候选请求把原生工具声明与单调用指令计入硬预算；按 Warm → 前序 Run 原生交换 → 旧 Conversation → 当前 Run Hot 顺序回退，必要时把契约切换为 `context_checkpoint_result` 并在请求中标记 `checkpointRequired`；必需输入仍超限时在调用模型前抛出 `MODEL_CONTEXT_HARD_OVERFLOW`。
+当提供 `modelCapabilities` 时，候选请求把原生工具声明与响应形式指引计入硬预算；按 Warm → 前序 Run 原生交换 → 旧 Conversation → 当前 Run Hot 顺序回退，必要时把契约切换为 `context_checkpoint_result` 并在请求中标记 `checkpointRequired`；必需输入仍超限时在调用模型前抛出 `MODEL_CONTEXT_HARD_OVERFLOW`。
 
 ## Section 更新计划
 

@@ -329,7 +329,7 @@ test("LLMStepExecutor 只调用一次 Adapter 并返回解析后的 AgentDecisio
     assert.match(systemContent, /Global Overview:/);
     assert.match(systemContent, /Profile System Prompt:\n你是一个执行代理。/);
     assert.match(systemContent, /Profile Instructions:\n1\. 检查当前上下文/);
-    assert.match(systemContent, /For an action or control operation, call exactly one declared Tool/);
+    assert.match(systemContent, /call a declared tool or batch independent actions/);
     const dynamicContent = adapter.requests[0]?.messages.slice(3, -1).map(readModelMessageText).join("\n") ?? "";
     assert.match(dynamicContent, /0 exposed of 0 authorized/);
     assert.match(dynamicContent, /Dynamic section: goal_plan/);

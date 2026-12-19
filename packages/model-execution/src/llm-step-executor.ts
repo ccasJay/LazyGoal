@@ -364,7 +364,8 @@ export class LLMStepExecutor implements StepExecutor {
             binding.modelCapabilities,
             "decide",
             {
-                allowThink,
+                allowThink: allowThink && !input.unattended,
+                unattended: input.unattended === true,
                 thinkHistory,
                 ...(executionBudget === undefined ? {} : { executionBudget }),
                 ...(input.progress === undefined ? {} : { progress: input.progress }),

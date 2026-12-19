@@ -254,13 +254,13 @@ test("strict 多轮 Think 与 prompt-only 直接 Decide 都携带当前分层状
         const workingContext = JSON.parse(readModelMessageText(firstDecide.messages.at(-1)!)) as Record<string, unknown>;
         if (scenario.provider === "openai") {
             assert.equal(firstDecide.structuredOutput, undefined);
-            assert.match(String(workingContext.responseShapeGuide), /Call exactly one declared tool/);
+            assert.match(String(workingContext.responseShapeGuide), /Batch independent actions/);
             assert.equal(decideAdapter.requests[1]?.messages.some((message) =>
                 message.role === "assistant" && readModelMessageText(message) === thought,
             ), true);
         } else {
             assert.equal(firstDecide.structuredOutput, undefined);
-            assert.match(String(workingContext.responseShapeGuide), /Call exactly one declared tool/);
+            assert.match(String(workingContext.responseShapeGuide), /Batch independent actions/);
         }
 
         if (scenario.expectsThink) {

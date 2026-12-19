@@ -179,7 +179,7 @@ test("prompt_only Decide 在请求内携带响应形状指导", async () => {
     };
 
     assert.equal(typeof last.responseShapeGuide, "string");
-    assert.match(last.responseShapeGuide!, /Call exactly one declared tool/);
+    assert.match(last.responseShapeGuide!, /Batch independent actions/);
     assert.equal(plan.request.structuredOutput, undefined);
 });
 

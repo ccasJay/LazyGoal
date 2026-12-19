@@ -423,6 +423,23 @@ test("headless retries a truncated decision once, keeps committed actions and di
             /truncated-plan-canary|must-not-run/);
     });
 
+test("headless starts with core tools and accepts an independent batch without discovery", async () => {
+    const run = await fixture([{ calls: [readA, ["read_file", { path: "b.txt" }]] }, "answer"], { readFixtures: true });
+    const first = JSON.parse(run.requests[0]!);
+    const ids = first.tools.map((tool: { function: { name: string } }) => tool.function.name);
+    for (const name of ["read_file", "search_code", "list_directory", "bash", "edit_file", "apply_patch",
+        "write_file", "system_find_tools", "system_fail_goal"]) assert.ok(ids.includes(name), name);
+    for (const name of ["ask_user", "system_request_think", "git_log"]) assert.ok(!ids.includes(name), name);
+    assert.equal(first.tool_choice, "auto");
+    assert.match(workingContext(run.requests[0]!).responseShapeGuide, /independent/);
+    assert.equal(run.code, 0);
+    assert.equal(run.result.toolCalls, 2);
+    assert.equal(run.requests.length, 2);
+    const next = JSON.parse(run.requests[1]!).messages;
+    assert.deepEqual(next.filter((m: { role: string }) => m.role === "tool")
+        .map((m: { tool_call_id: string }) => m.tool_call_id), ["probe-1-0", "probe-1-1"]);
+});
+
 test("rejected batches never replay their text or reasoning as accepted history", async () => {
     const rejected: Reply = { calls: [discover, discover], partialText: "rejected-candidate" };
     const run = await fixture([discover, rejected, rejected, "answer"]);

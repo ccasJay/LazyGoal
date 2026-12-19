@@ -96,7 +96,9 @@ export interface ExecutionComponentDependencies {
     /** 阈值压缩调度；省略时不调度压缩。 */
     readonly contextCompaction?: RunnerDependencies["contextCompaction"];
     /** 仅无人值守宿主启用基于已提交工具事实的进展提示与完成检查。 */
-    readonly verifyExecutionProgress?: boolean;
+    readonly unattended?: boolean;
+    /** 普通 Run 在每次组装时直接暴露其中已授权的工具，省略时仅使用已发现目录。 */
+    readonly coreToolIds?: readonly string[];
     /** 固定上游 Spec 草案校验器。 */
     readonly specDraftChecker?: RunnerDependencies["specDraftChecker"];
     /** Run 草案发布与读取边界。 */
@@ -315,7 +317,8 @@ function collectRunnerDependencies(
         ...(dependencies.contextCompaction === undefined
             ? {}
             : { contextCompaction: dependencies.contextCompaction }),
-        verifyExecutionProgress: dependencies.verifyExecutionProgress === true,
+        unattended: dependencies.unattended === true,
+        coreToolIds: dependencies.coreToolIds ?? [],
         ...(dependencies.specDraftChecker === undefined
             ? {}
             : { specDraftChecker: dependencies.specDraftChecker }),

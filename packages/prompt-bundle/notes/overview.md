@@ -32,3 +32,5 @@ Decide 与 Think 共用的 [Global Overview](../src/global-system-prompt/global-
 ## Spec 写作片段
 
 Spec Run 的 system message 追加固定上游提交的写作规则、决策探针与模板；普通 Run 不加载。`run_mode` 动态 section 同时投影 `runPurpose` 与受限系统工具列表。
+
+[自主决策](../src/step-prompt/agent-decision@1.njk)。普通 Decide 可直接回答、调用工具或提交独立业务动作批次。控制工具单独调用，不为探索设轮次和进度比例门槛。

@@ -1449,7 +1449,10 @@ async function assembleRuntimeComposition(
     };
     const metricsRecorder = wrapModelCallMetricsRecorder(sessionMetricsService, options.onModelCallMetric);
     const executionComponents = createExecutionComponents({
-        verifyExecutionProgress: scope === "headless",
+        unattended: scope === "headless",
+        coreToolIds: scope === "file-search" ? [] : [
+            "list_directory", "find_files", "search_code", "read_file", "write_file", "edit_file", "apply_patch", "bash",
+        ],
         store: checkpointStore,
         executor: await createAgentExecutor({
             bindingProvider: modelBinding,

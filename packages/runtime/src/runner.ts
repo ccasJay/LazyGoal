@@ -1217,7 +1217,9 @@ export type SettleExitedBlockedRunResult =
 
 export interface RunnerDependencies {
     /** 宿主为无人值守任务启用进展投影与完成检查。未启用时保留原有证据引用检查。 */
-    readonly verifyExecutionProgress?: boolean;
+    readonly unattended?: boolean;
+    /** 普通 Run 在每次组装时直接暴露其中已授权的工具，省略时仅使用已发现目录。 */
+    readonly coreToolIds?: readonly string[];
     /** 完整 Goal 的最新快照存储。 */
     readonly store: GoalStore;
     /** 返回 AgentDecision 的单步执行器。 */
@@ -1341,7 +1343,8 @@ class RunExecutor {
     private readonly executionStream: ExecutionStreamPublisher | undefined;
     private readonly traceSink: DiagnosticTraceSink | undefined;
     private readonly contextCompaction: RunnerDependencies["contextCompaction"];
-    private readonly verifyExecutionProgress: boolean;
+    private readonly unattended: boolean;
+    private readonly coreToolIds: ReadonlySet<string>;
     private readonly budgetSessions = new Map<string, {
         baseElapsedMs?: number;
         sessionElapsedMs: number;
@@ -1391,7 +1394,8 @@ class RunExecutor {
         this.executionStream = dependencies.executionStream;
         this.traceSink = dependencies.traceSink;
         this.contextCompaction = dependencies.contextCompaction;
-        this.verifyExecutionProgress = dependencies.verifyExecutionProgress === true;
+        this.unattended = dependencies.unattended === true;
+        this.coreToolIds = new Set(dependencies.coreToolIds);
         this.checkpointCommitter = dependencies.checkpointCommitter
             ?? new TrajectoryCheckpointCommitter({
                 store: dependencies.store,
@@ -5680,6 +5684,14 @@ class RunExecutor {
                 try {
                     throwIfAborted(control);
                     const tools = this.getAuthorizedToolDefinitions(goal, control);
+                    if (goal.state.run.purpose === undefined && this.coreToolIds.size > 0) {
+                        const run = goal.state.run;
+                        const missing = tools.map(tool => tool.id).filter(id =>
+                            this.coreToolIds.has(id) && !run.exposedToolIds.includes(id));
+                        if (missing.length) {
+                            goal = this.withRun(goal, { ...run, exposedToolIds: [...run.exposedToolIds, ...missing] });
+                        }
+                    }
                     const stageFeedback = goal.state.run.currentStage?.latestReviewRejection !== undefined
                         ? createRuntimeFeedback({
                             goalId: goal.id,
@@ -5702,7 +5714,8 @@ class RunExecutor {
                         : undefined;
                     stepInput = {
                         goal,
-                        ...(this.verifyExecutionProgress && !goal.state.run.pendingActionBatch
+                        unattended: this.unattended,
+                        ...(this.unattended && !goal.state.run.pendingActionBatch
                             ? { progress: executionProgress(session.evidenceIndex) } : {}),
                         authorizedTools: tools,
                         exposedToolIds: goal.state.run.exposedToolIds,

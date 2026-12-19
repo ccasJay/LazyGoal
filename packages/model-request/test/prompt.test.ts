@@ -706,7 +706,7 @@ test("Decide 两种输出模式均只注入单工具调用指令", async () => {
         undefined,
     );
     const strictLast = JSON.parse(readModelMessageText(strictPlan.request.messages.at(-1)!));
-    assert.match(strictLast.responseShapeGuide, /Call exactly one declared tool/);
+    assert.match(strictLast.responseShapeGuide, /Batch independent actions/);
 
     // prompt_only 模式
     const promptOnlyPlan = await buildStepRequest(
@@ -722,7 +722,7 @@ test("Decide 两种输出模式均只注入单工具调用指令", async () => {
     );
     const promptOnlyLast = JSON.parse(readModelMessageText(promptOnlyPlan.request.messages.at(-1)!));
     assert.equal(typeof promptOnlyLast.responseShapeGuide, "string");
-    assert.match(promptOnlyLast.responseShapeGuide, /Call exactly one declared tool/);
+    assert.match(promptOnlyLast.responseShapeGuide, /Batch independent actions/);
     assert.doesNotMatch(promptOnlyLast.responseShapeGuide, /Respond with a JSON object|"result"/);
 });
 
@@ -777,7 +777,7 @@ test("会话历史被预算裁剪时，请求计划单向切换为 checkpoint Bu
     // 验证注入的 Shape Guide 也切换为 checkpoint
     const lastPayload = JSON.parse(readModelMessageText(prunedPlan.request.messages.at(-1)!));
     assert.equal(typeof lastPayload.responseShapeGuide, "string");
-    assert.match(lastPayload.responseShapeGuide, /Call exactly one declared tool/);
+    assert.match(lastPayload.responseShapeGuide, /checkpoint tool on its own/);
 });
 
 test("buildStepRequest uses tool parameter schemas without top-level structuredOutput in both modes", async () => {
