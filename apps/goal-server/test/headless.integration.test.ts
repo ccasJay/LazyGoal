@@ -24,7 +24,7 @@ const begin: Reply = ["system_start_run_stage", { target: "Inspect workspace", a
 const discover: Reply = ["system_find_tools", { query: "bash" }];
 
 async function fixture(replies: Reply[], options: {
-    task?: string; effort?: string; maxRequests?: string; budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
+    task?: string; effort?: string; policy?: string; maxRequests?: string; budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
     answerText?: string; readFixtures?: boolean; damageModelInputOnAnswer?: boolean;
 } = {}) {
     const root = await mkdtemp(join(tmpdir(), "lazygoal-headless-test-"));
@@ -142,6 +142,7 @@ async function fixture(replies: Reply[], options: {
         const child = spawn(process.execPath, [cli, "run", "--headless", "--workspace", work,
             "--model", options.differentModel ? "not-selected" : model, "--max-steps", options.budget ?? "12",
             ...(options.effort ? ["--reasoning-effort", options.effort] : []),
+            ...(options.policy ? ["--reasoning-policy", options.policy] : []),
             ...(options.maxRequests ? ["--max-requests", options.maxRequests] : []),
             "--timeout-ms", String(options.timeoutMs ?? 20_000), "--output-dir", output], {
             env: { PATH: process.env.PATH, HOME: home, LAZYGOAL_HOME: home, SCRATCH_SECRET: "env-canary" },
@@ -402,16 +403,12 @@ test("headless retries a truncated decision once, keeps committed actions and di
         assert.deepEqual(run.result.modelAdapter.failures, [
             { attempt: 4, code: "CHAT_STREAM_LENGTH", usage: expectedFailureUsage },
         ]);
-        assert.equal(run.result.usage.reportedCalls, 5);
-        assert.equal(run.result.usage.outputTokens, 75);
-        assert.equal(run.result.usage.missingCalls, 1);
+        assert.equal(run.result.usage.reportedCalls, 6);
+        assert.equal(run.result.usage.outputTokens, 90);
+        assert.equal(run.result.usage.missingCalls, 0);
         assert.match(run.requests[4]!, /MODEL_OUTPUT_TRUNCATED/);
         const budgets = run.requests.map(request => {
-            const { messages } = JSON.parse(request);
-            const control = messages.find((message: { content?: string }) =>
-                message.content?.startsWith('{\n  "phase": "executing"'));
-            assert.ok(control);
-            const { remainingTimeMs, remainingModelRequests } = JSON.parse(control.content).execution;
+            const { remainingTimeMs, remainingModelRequests } = workingContext(request).execution;
             assert.ok(Number.isInteger(remainingTimeMs) && remainingTimeMs > 0 && remainingTimeMs <= 20_000);
             return { remainingTimeMs, remainingModelRequests };
         });
@@ -464,10 +461,13 @@ test("headless retains effort for partial arguments and lowers only for interrup
     assert.match(run.requests[2]!, /local edit/);
     const reasoning = await fixture([{ calls: [], tail: "length" }, { calls: [], tail: "length" }, readA, "answer"],
         { effort: "max", readFixtures: true });
-    assert.deepEqual(reasoning.requests.map(line => JSON.parse(line).reasoning_effort), ["max", "high", "high", "max"]);
+    assert.deepEqual(reasoning.requests.map(line => JSON.parse(line).reasoning_effort), ["max", "high", "high", "high"]);
     assert.ok(!reasoning.requests[1]!.includes("opaque-1"));
     const calls = diagnosticLines(reasoning.diagnostics["model-calls.jsonl"]);
     assert.deepEqual(reasoning.requestIds, calls.map((call, i) => `${call.callId}.${[0, 1, 2, 0][i]}`));
+    const fixed = await fixture([{ calls: [], tail: "length" }, readA, "answer"],
+        { effort: "max", policy: "fixed", readFixtures: true });
+    assert.deepEqual(fixed.requests.map(line => JSON.parse(line).reasoning_effort), ["max", "max", "max"]);
     const invalid = await fixture([], { effort: "low" });
     assert.equal(invalid.code, 2);
     assert.equal(invalid.requests.length, 0);
@@ -480,9 +480,10 @@ test("headless uses a minimal decision after two truncations without replaying p
     assert.equal(run.result.toolCalls, 1);
     assert.equal(run.result.decisionEvidence.repairFeedback, 2);
     assert.match(run.requests[4]!, /one minimal complete action/);
-    const control = JSON.parse(run.requests[4]!).messages.find((message: { content?: string }) =>
-        message.content?.startsWith('{\n  "phase": "executing"'));
-    const budget = JSON.parse(control.content).execution;
+    assert.equal(run.result.usage.reportedCalls, 5);
+    assert.equal(run.result.usage.outputTokens, 75);
+    assert.equal(run.result.usage.missingCalls, 1);
+    const budget = workingContext(run.requests[4]!).execution;
     assert.ok(budget.recentAverageRequestMs > 0);
     assert.equal(budget.estimatedRemainingRequests, 2);
     assert.equal(budget.prioritizeVerification, true);
@@ -495,8 +496,8 @@ test("headless uses a minimal decision after two truncations without replaying p
 
 function workingContext(request: string) {
     const control = JSON.parse(request).messages.find((message: { content?: string }) =>
-        message.content?.startsWith('{\n  "phase": "executing"'));
-    return JSON.parse(control.content);
+        message.content?.startsWith('{"phase":"executing"'));
+    return control && JSON.parse(control.content);
 }
 
 test("headless accounts for five batched reads independently from request and time budgets", async () => {
@@ -545,6 +546,7 @@ test("stage and final answers do not require a test for an ordinary write", asyn
 test("plain answers cannot certify an explicit test request", async () => {
     const run = await fixture(["answer"], { task: "Run node --test ok.test.js.", answerText: "Tests passed." });
     assert.equal(run.code, 0);
+    assert.equal(workingContext(run.requests[0]!).progress.requestedChecks[0].reason, "not_run");
     assert.deepEqual(run.result.verification, { lastCheck: "unknown", requestedTests: "unverified" });
 });
 
@@ -555,14 +557,17 @@ test("test acceptance follows the requested scope and current workspace version"
     const run = await fixture([write, check, "answer"], { task });
     assert.equal(run.code, 0);
     assert.equal(workingContext(run.requests[2]!).progress.verification, "passed");
+    assert.equal(workingContext(run.requests[2]!).progress.requestedChecks[0].status, "passed");
     assert.deepEqual(run.result.verification, { lastCheck: "passed", requestedTests: "passed" });
     const changed = await fixture([write, check, ["write_file", { path: "marker", content: "first" }], "answer"], { task });
     assert.equal(changed.code, 0);
     assert.equal(workingContext(changed.requests[3]!).progress.verification, "stale");
+    assert.equal(workingContext(changed.requests[3]!).progress.requestedChecks[0].status, "stale");
     assert.deepEqual(changed.result.verification, { lastCheck: "stale", requestedTests: "unverified" });
     const failed = await fixture([["write_file", { path: "ok.test.js",
         content: "require('node:test')('bad', () => {throw Error()});" }], check, "answer"], { task });
     assert.equal(failed.code, 0);
+    assert.equal(workingContext(failed.requests[2]!).progress.requestedChecks[0].status, "failed");
     assert.deepEqual(failed.result.verification, { lastCheck: "failed", requestedTests: "failed" });
 });
 
@@ -672,10 +677,7 @@ test("headless stops before exceeding the request budget and retains committed e
     assert.equal(events.find(event => event.eventType === "tool_finished").payload.observation.kind, "success");
     assert.equal(run.result.modelAdapter.attempts, 3);
     for (const [index, request] of run.requests.entries()) {
-        const { messages } = JSON.parse(request);
-        const control = messages.find((message: { content?: string }) =>
-            message.content?.startsWith('{\n  "phase": "executing"'));
-        assert.equal(JSON.parse(control.content).execution.remainingModelRequests, 3 - index);
+        assert.equal(workingContext(request).execution.remainingModelRequests, 3 - index);
     }
     assert.equal((await fixture(["answer"], { maxRequests: "1" })).code, 0);
 });
@@ -702,12 +704,10 @@ test("headless accounts for compaction before deciding whether the same step may
     assert.equal(run.result.runStatus, "completed");
     assert.equal(run.result.toolCalls, 2);
     assert.equal(run.requests.length, 6);
-    const controls = run.requests.map(request => JSON.parse(request).messages.find((message: { content?: string }) =>
-        message.content?.startsWith('{\n  "phase": "executing"')));
-    assert.deepEqual(controls.map(control => control && JSON.parse(control.content).execution.remainingModelRequests),
-        [6, 5, 4, 3, undefined, 1]);
-    const before = JSON.parse(controls[3].content).execution;
-    const after = JSON.parse(controls[5].content).execution;
+    const controls = run.requests.map(workingContext);
+    assert.deepEqual(controls.map(control => control?.execution.remainingModelRequests), [6, 5, 4, 3, undefined, 1]);
+    const before = controls[3].execution;
+    const after = controls[5].execution;
     assert.equal(after.stepCount, before.stepCount);
     assert.equal(workingContext(run.requests[3]!).progress.consecutiveReadOnlyTurns, 2);
     assert.deepEqual(workingContext(run.requests[5]!).progress, workingContext(run.requests[3]!).progress);

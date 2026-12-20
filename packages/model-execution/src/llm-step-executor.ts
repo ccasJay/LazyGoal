@@ -1,6 +1,6 @@
 import { isModelAssistantMessage, sameNativeIdentity } from "../../model-contracts/src/index";
 import type { ModelInputStore, ModelInputRecord } from "../../runtime/src/model-input";
-import { MODEL_OUTPUT_TRUNCATED } from "../../runtime/src/runtime-feedback";
+import { lowerReasoningEfforts, reasoningReductionAfterFeedback } from "../../runtime/src/reasoning-policy";
 import { randomUUID } from "node:crypto";
 
 import type { LLMAdapter } from "../../llm-core/src/index";
@@ -501,14 +501,14 @@ export class LLMStepExecutor implements StepExecutor {
         if (selection === undefined) {
             throw new ModelBindingNotEstablishedError();
         }
-        const { reasoningEfforts, reasoningEffort: selectedEffort } = selection;
-        let reasoningEffort = selectedEffort;
-        if (stage === "decide" && input.runtimeFeedback?.code === MODEL_OUTPUT_TRUNCATED
-            && input.runtimeFeedback.issues.some(issue => issue.code === "output_limit_reasoning_only")
-            && selectedEffort && reasoningEfforts) {
-            const levels: readonly NonNullable<LLMRequest["reasoningEffort"]>[] = ["none", "low", "medium", "high", "xhigh", "max"];
-            const lower = levels.slice(1, levels.indexOf(selectedEffort));
-            reasoningEffort = lower.reverse().find(level => reasoningEfforts.includes(level)) ?? selectedEffort;
+        let reasoningEffort = selection.reasoningEffort;
+        if (stage === "decide") {
+            const supported = lowerReasoningEfforts(selection);
+            const reduction = input.reasoningReduction
+                ?? (input.runtimeFeedback === undefined ? 0 : reasoningReductionAfterFeedback(0, input.runtimeFeedback));
+            if (reduction > 0 && supported.length > 0) {
+                reasoningEffort = supported[Math.min(reduction, supported.length) - 1];
+            }
         }
         this.assertEpochCapacity?.(goal);
         await input.modelRequestMeter?.admit();

@@ -1692,3 +1692,19 @@ test("预算准入拒绝时不调用适配器且不记录请求耗时", async ()
     assert.equal(adapterCalls, 0);
     assert.equal(durations, 0);
 });
+
+test("跨决定保留推理降档，固定策略始终使用所选档位", async () => {
+    const original = createTestGoal("session-effort");
+    for (const policy of ["adaptive", "fixed"] as const) {
+        const goal = { ...original, state: { ...original.state, modelSelection: {
+            ...original.state.modelSelection!, reasoningEffort: "max" as const,
+            reasoningEfforts: ["low", "high", "max"] as const, reasoningPolicy: policy,
+        } } };
+        const adapter = new SequenceAdapter(["done"]);
+        await createExecutor(adapter).decide({
+            goal, authorizedTools: [], workingMemory: currentWorkingMemory, thinkHistory: [],
+            reasoningReduction: 1,
+        });
+        assert.equal(adapter.requests[0]?.reasoningEffort, policy === "fixed" ? "max" : "high");
+    }
+});

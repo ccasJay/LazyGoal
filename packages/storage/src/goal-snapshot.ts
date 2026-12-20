@@ -836,6 +836,8 @@ export type GoalSnapshotWorkflowV1 = {
 export interface GoalSnapshotModelSelectionV1 {
     /** 随快照恢复当前 Run 的显式推理档位。 */
     readonly reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
+    /** 当前 Run 是否固定所选档位；省略时允许按截断反馈自适应降档。 */
+    readonly reasoningPolicy?: "fixed" | "adaptive";
     /** 已确认可写入请求的模型档位能力。 */
     readonly reasoningEfforts?: readonly ("none" | "low" | "medium" | "high" | "xhigh" | "max")[];
     readonly provider: string;

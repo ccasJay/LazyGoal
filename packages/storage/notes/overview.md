@@ -9,7 +9,7 @@ Snapshot、Trajectory、Profile 和调用事实的文件 Schema 与 Store。本�
 
 用户中断的 Snapshot Schema 只保存 `requested`／`finished` 状态、未知效果及 Action 身份，不再包含模型收尾预算。执行语义见 [Runtime](../../runtime/notes/overview.md)。
 
-Goal Snapshot 的模型选择保存当前 Run 的显式推理档位及已选 OpenCode Go 模型的档位能力，恢复时交还 Runtime；不保存目录端点或凭据。
+Goal Snapshot 的模型选择保存当前 Run 的显式推理档位、推理策略及已选 OpenCode Go 模型的档位能力，恢复时交还 Runtime；不保存目录端点或凭据。
 
 等待问答的 Snapshot 保存问题顺序和稳定身份，支持四个问题与没有预设选项的自由回答题。
 

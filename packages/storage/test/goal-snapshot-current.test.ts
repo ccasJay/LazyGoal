@@ -158,6 +158,7 @@ test("GoalSnapshotCodec: 编码与解码严格保持 GoalModelSelection 描述�
         protocol: "chat-completions" as const,
         contextWindowTokens: 128_000,
         maxOutputTokens: 8192,
+        reasoningPolicy: "fixed" as const,
         inputEstimator: { kind: "token-encoding" as const, encoding: "cl100k_base" as const },
     };
 

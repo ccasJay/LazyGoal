@@ -1193,6 +1193,8 @@ export interface GoalModelSelection {
     readonly reasoning?: boolean | undefined;
     /** 当前 Run 的推理档位，省略时采用供应商默认值。 */
     readonly reasoningEffort?: "none" | "low" | "medium" | "high" | "xhigh" | "max";
+    /** 固定使用所选档位，或允许截断后临时降档。省略时采用自适应策略。 */
+    readonly reasoningPolicy?: "fixed" | "adaptive";
     /** 已选模型的档位能力，供 Worker 恢复连接时校验。 */
     readonly reasoningEfforts?: readonly NonNullable<GoalModelSelection["reasoningEffort"]>[];
     /** 模型是否接受图像等视觉输入，用于进程重启后重建模型适配器。 */
@@ -1686,6 +1688,7 @@ function cloneModelSelection(selection: GoalModelSelection): GoalModelSelection 
         ...(selection.maxOutputTokens !== undefined ? { maxOutputTokens: selection.maxOutputTokens } : {}),
         ...(selection.reasoning !== undefined ? { reasoning: selection.reasoning } : {}),
         ...(selection.reasoningEffort !== undefined ? { reasoningEffort: selection.reasoningEffort } : {}),
+        ...(selection.reasoningPolicy !== undefined ? { reasoningPolicy: selection.reasoningPolicy } : {}),
         ...(selection.reasoningEfforts !== undefined ? { reasoningEfforts: [...selection.reasoningEfforts] } : {}),
         ...(selection.vision !== undefined ? { vision: selection.vision } : {}),
         ...(selection.supportsRequiredToolChoice !== undefined

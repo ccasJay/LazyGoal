@@ -4,6 +4,8 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 测试验收 | 按用户范围、已提交证据与工作区版本核实指定检查。 | [Runtime](../README.md) | [验证归约](../src/verification-report.ts) |
+| 推理降档 | 纯推理截断与有效工具单元共同决定自适应降幅。 | [Runtime](../README.md) | [会话策略](../src/reasoning-policy.ts) |
 | 提炼中止 | 提炼调用响应当前推进的中止信号；中止不写摘要、不推进 Epoch，也不按提炼失败处理。 | [Runtime](../README.md) | [提炼端口](../src/context-compaction.ts) |
 | Run 文本附件 | 创建 Goal 或直接续聊时，附件快照跟随本次用户消息，不并入 Goal 意图。 | [Goal Runtime](../README.md) | [源码](../src/goal-message.ts) |
 | Run 推理档位 | 当前 Run 的档位随快照恢复，新 Run 使用本次续接输入的档位。 | [Goal Runtime](../README.md) | [源码](../src/goal-coordinator.ts) |
@@ -87,7 +89,7 @@
 | 未知结果重执行决定 | 明确允许或拒绝结果未知的操作按获批版本再次执行；绑定本次恢复身份，旧决定不能授权新一轮。 | [Goal Runtime](../README.md) | [审批修订规则](../src/action-approval.ts) |
 | 批准决定身份 | 批准决定的稳定身份；持续授权按该身份暂存与激活，同一决定重试复用同一条记录。 | [Goal Runtime](../README.md) | [GoalCoordinator](../src/goal-coordinator.ts) |
 | 模型公开进度 | 从模型开始来源保留白名单调用阶段、调用身份与执行单元，不推断缺失元数据。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
-| Headless 执行进展 | 提交边界内的连续只读轮次、最新修改和验证时效。这些事实用于决策提示，测试验收独立于执行终态。 | [Goal Runtime](../README.md) | [进展派生](../src/execution-progress.ts)、[完成检查](../src/runner.ts) |
+| 执行进展 | 提交边界内的连续只读轮次、最新修改和验证时效。这些事实用于决策提示，测试验收独立于执行终态。 | [Goal Runtime](../README.md) | [进展派生](../src/execution-progress.ts)、[完成检查](../src/runner.ts) |
 | Decide 输出截断 | 首次明确达到输出上限时，隔离该次过程正文，复用同一阶段的恢复检查点，连续截断时最多纠错两次，不重放此前动作。 | [Goal Runtime](../README.md) | [阶段反馈](../src/runtime-feedback.ts)、[执行器](../src/runner.ts) |
 | 模型请求失败 | 适配边界确认的请求错误以 `MODEL_REQUEST_FAILED` 结算，不进入协议纠错。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts) |
 | 上下文组装失败 | 已提交 Trajectory 无法形成分层上下文来源时以 `CONTEXT_ASSEMBLY_FAILED` 结算，不重试同一阶段。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts) |

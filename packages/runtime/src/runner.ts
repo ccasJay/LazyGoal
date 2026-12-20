@@ -208,7 +208,8 @@ import {
     type WorkingMemoryLimitsInput,
     validateMemoryPatchPhase,
 } from "../../working-memory/src/index";
-import { executionProgress } from "./execution-progress";
+import { decisionProgress } from "./execution-progress";
+import { createDecisionSession, stageReviewFeedback } from "./model-session";
 import {
     deriveExecutionBudgetSnapshot,
     ExecutionBudgetExhaustedError,
@@ -5627,7 +5628,6 @@ class RunExecutor {
             try {
                 let normalized: NormalizedExecution;
                 let answerFromModelText: GoalMessageSource | undefined;
-                let stepInput!: StepExecutionInput;
                 /** 本次 Decide 新建的批次剩余项；来自队列时为 undefined。 */
                 let decidedBatch: PendingActionBatch | undefined;
                 /** 队首是否取自既有队列。 */
@@ -5643,37 +5643,17 @@ class RunExecutor {
                             goal = this.withRun(goal, { ...run, exposedToolIds: [...run.exposedToolIds, ...missing] });
                         }
                     }
-                    const stageFeedback = goal.state.run.currentStage?.latestReviewRejection !== undefined
-                        ? createRuntimeFeedback({
-                            goalId: goal.id,
-                            runId: goal.state.run.id,
-                            executionUnitId,
-                            stepOrdinal: goal.state.run.stepCount + 1,
-                            stage: "decide",
-                            origin: "decision_semantics",
-                            code: "INCOMPLETE_COMPLETION",
-                            attempt: 1,
-                            issues: [{
-                                code: "incomplete_completion",
-                                path: ["summary"],
-                                message: goal.state.run.currentStage.latestReviewRejection.feedback,
-                            }],
-                            constraints: [
-                                "Continue the original task. Obtain missing evidence or provide the requested deliverable before submitting another completion candidate.",
-                            ],
-                        })
-                        : undefined;
-                    stepInput = {
+                    const stageFeedback = stageReviewFeedback(goal, executionUnitId);
+                    const stepInput: StepExecutionInput = {
                         goal,
                         unattended: this.unattended,
-                        ...(this.unattended && !goal.state.run.pendingActionBatch
-                            ? { progress: executionProgress(session.evidenceIndex) } : {}),
+                        ...(!goal.state.run.pendingActionBatch ? {
+                            progress: await decisionProgress(goal, session.evidenceIndex, this.trajectoryStore, this.workspaceRoot, control?.signal),
+                        } : {}),
                         authorizedTools: tools,
                         exposedToolIds: goal.state.run.exposedToolIds,
                         ...(stageFeedback === undefined ? {} : { runtimeFeedback: stageFeedback }),
-                        ...(session === undefined
-                            ? {}
-                            : { workingMemory: session.workingMemory }),
+                        workingMemory: session.workingMemory,
                         ...(control === undefined ? {} : { control }),
                         ...(contextLookupResult === undefined
                             ? {}
@@ -5689,12 +5669,15 @@ class RunExecutor {
                     const stepOrdinal = goal.state.run.stepCount + 1;
                     const thinkInputBoundary = createThinkInputBoundary(stepInput, stepOrdinal);
                     const thinkHistory = await this.restoreThinkHistory(
-                            goal,
-                            stepOrdinal,
-                            executionUnitId,
-                            thinkInputBoundary,
-                            control,
-                        );
+                        goal, stepOrdinal, executionUnitId, thinkInputBoundary, control,
+                    );
+                    const decide = createDecisionSession({
+                        executor: this.executor,
+                        input: stepInput,
+                        evidence: session.evidenceIndex,
+                        thinkHistory,
+                        budget: active => this.hasExecutionBudgetPolicy(active) ? this.executionBudgetSnapshot(active) : undefined,
+                    });
                         const pendingRepair = goal.state.run.pendingModelRepair;
                         if (pendingRepair?.stage === "think") {
                             const request = await this.restoreThinkRequest(
@@ -5728,26 +5711,7 @@ class RunExecutor {
                                 "decide",
                                 decideBoundary,
                                 undefined,
-                                (activeGoal, runtimeFeedback, persistStreamedText, meter) => {
-                                    const queued = activeGoal.state.run.pendingAction === undefined
-                                        ? activeGoal.state.run.pendingActionBatch?.remaining[0]
-                                        : undefined;
-                                    if (queued !== undefined) {
-                                        // 批次顺序执行：队列中尚未暂存的决策直接作为本次 Decide 结果，不重新请求模型。
-                                        const fromQueue: DecideStageResult = { kind: "decision", decision: { kind: "tool_call", action: queued } };
-                                        return Promise.resolve({ result: fromQueue, fromBatch: true });
-                                    }
-                                    return this.executor.decide({
-                                        ...stepInput,
-                                        goal: activeGoal,
-                                        thinkHistory,
-                                        persistStreamedText,
-                                        ...(this.hasExecutionBudgetPolicy(activeGoal)
-                                            ? { executionBudget: this.executionBudgetSnapshot(activeGoal) } : {}),
-                                        modelRequestMeter: meter,
-                                        ...(runtimeFeedback === undefined ? {} : { runtimeFeedback }),
-                                    }).then(result => ({ result }));
-                                },
+                                decide,
                                 async (activeGoal, operationResult: { readonly result: DecideStageResult; readonly fromBatch?: boolean }) => {
                                     const result = operationResult.result;
                                     if (result.kind === "decision" && (result.decision.kind === "run_stage_update" || result.decision.kind === "run_stage_complete")) {

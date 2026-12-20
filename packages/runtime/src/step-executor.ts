@@ -192,6 +192,8 @@ export interface StepExecutionInput {
     readonly unattended?: boolean;
     /** 当前 Decide 开始前已提交的进展，来自本 Run 的完整证据索引，不作为下一次请求的状态。 */
     readonly progress?: ExecutionProgress;
+    /** Runtime 从已提交轨迹及当前纠错反馈推导的推理降档幅度。 */
+    readonly reasoningReduction?: number;
     /** 当前处于 executing 的完整 Goal 快照。 */
     readonly goal: Goal;
     /** 当前 Profile 白名单与 Registry 的交集 Tool 描述与输入绑定。 */
