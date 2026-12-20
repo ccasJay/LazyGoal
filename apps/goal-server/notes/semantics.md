@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 单任务验收摘要 | 从共享报告投影来源、状态和可选观察序号。 | [Goal Server](../README.md) | [源码](../src/headless.ts) |
 | 手动 Goal 首启 | 构造前失败不登记；已受理后返回原创建收据。仅确认从未认领的首启可显式重试或删除。 | [Goal Server](../README.md) | [Web 受理](../src/browser-session-port.ts)、[项目实例](../src/project-instance.ts) |
 | Web 推理档位受理 | 模型目录和提交校验共享适配器声明。 | [Goal Server](../README.md) | [源码](../src/browser-session-port.ts) |
 | Composition Root | 服务依赖装配边界；可为已解析模型选择构造不发布进程级绑定的 Decide Adapter。 | [Goal Server](../README.md) | [模块说明](./overview.md)、[运行时装配](../src/runtime/composition.ts) |

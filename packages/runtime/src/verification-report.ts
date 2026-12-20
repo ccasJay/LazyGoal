@@ -1,5 +1,3 @@
-import { acceptanceCriteria, assessCriteria, type CheckAttempt } from "./acceptance";
-import { verificationKind } from "./verification-kind";
 import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "../../contracts/src/index";
 import { readVerificationWorkspace, type VerificationWorkspace } from "../../sandbox/src/index";
@@ -7,6 +5,8 @@ import type { Goal, Observation } from "./domain";
 import type { CommittedEvidenceIndex } from "./evidence-gate";
 import { parseNodeTestInvocation, readGoalVerificationRequests, readNodeTestCounts, type NodeTestCounts } from "./goal-verification";
 import { trajectoryVisibility, type TrajectoryEvent, type TrajectoryStore } from "./trajectory";
+import { acceptanceCriteria, assessCriteria, isRequirementMessage, type CheckAttempt } from "./acceptance";
+import { verificationKind } from "./verification-kind";
 
 type GoalFileRoot = { readonly ok: true; readonly root: string } | { readonly ok: false };
 type Check = {
@@ -127,8 +127,7 @@ function readAttempts(events: readonly TrajectoryEvent[], runId: string, runNumb
 function activeRequirements(goal: Goal, runOrder: ReadonlyMap<string, number>): readonly Requirement[] {
     const active = new Map<string, Requirement>();
     for (const message of goal.state.messages) {
-        if (message.role !== "user" || (message.source.kind !== "goal_intent"
-            && message.source.kind !== "user_input" && message.source.kind !== "interaction_response")) continue;
+        if (!isRequirementMessage(message)) continue;
         const runNumber = runOrder.get(message.runId);
         if (runNumber === undefined) continue;
         for (const [index, request] of readGoalVerificationRequests(message.content).entries()) {
@@ -201,7 +200,7 @@ function evaluate(
 }
 
 /**
- * 只读核对 Goal 中明确提出的测试要求。HTTP 与单任务 CLI 使用相同的执行证据和工作区时效规则。
+ * 只读核对用户要求、当前阶段条件和实际项目检查。HTTP 与单任务 CLI 使用相同的执行证据和工作区时效规则。
  *
  * @param goal - 已恢复的快照，限定各 Run 可读取的提交边界。
  * @param trajectory - 同一工作区的轨迹读取端口。
@@ -256,14 +255,17 @@ export async function readGoalVerification(
     const relevant = attempts.filter(attempt => specified.some(request => afterRequest(attempt, request)
         && request.scopes.some(scope => relates(attempt, scope))));
     const scope = new Set(criteria.map(item => item.command));
-    for (const check of checks) {
+    const explicitCount = criteria.length;
+    for (const check of [...checks].reverse()) {
+        if (criteria.length - explicitCount >= MAX_CHECKS) break;
         if (check.runId !== currentRunId || scope.has(check.command)) continue;
         const kind = verificationKind(check.command);
         if ((kind !== "test" && kind !== "build") || parseNodeTestInvocation(check.command)) continue;
         scope.add(check.command);
         criteria.push({ source: "observed", label: check.command, command: check.command, afterSequence: 0, runId: currentRunId });
     }
-    const root = checks.some(check => scope.has(check.command)) || relevant.some(attempt => attempt.stamp !== null) ? await resolveRoot(goalId) : undefined;
+    const needsWorkspace = checks.some(check => scope.has(check.command)) || relevant.some(attempt => attempt.stamp !== null);
+    const root = needsWorkspace ? await resolveRoot(goalId) : undefined;
     const workspace = root?.ok ? await readVerificationWorkspace(root.root, [], signal) : undefined;
     const stillMounted = root?.ok && workspace !== undefined ? await resolveRoot(goalId) : undefined;
     const currentWorkspace = stillMounted?.ok && root?.ok && stillMounted.root === root.root ? workspace : undefined;
@@ -272,9 +274,10 @@ export async function readGoalVerification(
         ...attempt, current: stamp !== null && stamp === currentWorkspace?.stamp,
     }));
     const assessment = assessCriteria(criteria, checks, currentWorkspace?.stamp, runOrder, missingThroughRun);
-    return { goalId, currentRunId, historyPartial: missingThroughRun > 0, requirements, evidence,
-        ...(assessment.length ? { criteria: assessment } : {}) };
-
+    return {
+        goalId, currentRunId, historyPartial: missingThroughRun > 0, requirements, evidence,
+        ...(assessment.length ? { criteria: assessment } : {}),
+    };
 }
 
 /** 投影用户明确要求的检查；缺少证据不能推断失败，单项通过也不代表整个任务完成。 */

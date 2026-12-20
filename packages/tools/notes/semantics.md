@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 验证命令收据 | Bash 记录可核对的工作区版本，无法确认时保留执行结果。 | [内置工具](../README.md) | [源码](../src/bash.ts) |
 | 工具输入 TS 契约 | 各工具在源码中声明的输入 interface 与 JSDoc 约束；Catalog 登记其生成身份。 | [内置工具](../README.md) | [模块说明](./overview.md)、[Catalog](../../../contracts/catalog/tools.json) |
 | 工具输入生成绑定 | 由 Catalog 从 TS 输入生成的 Schema、校验器与 `ContractBinding`；工具注册与准备消费。 | [内置工具](../README.md) | [模块说明](./overview.md)、[生成目录](../src/generated/) |
 | BashTool | 可按执行命令或运行测试的短语发现的受控 Shell 工具；附加工作区根目录按主根档位进入 Seatbelt 读写范围。 | [内置工具](../README.md) | [模块说明](./overview.md) |

@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 验收条件查询 | 只读展示用户要求、阶段提议和已观察的检查。 | [浏览器服务边界](../README.md) | [源码](../src/browser-goal-verification.ts) |
 | BrowserSessionAccess | 短期 Bearer 能力与由其派生的非秘密 external Actor ID；Actor ID 不替代请求授权。 | [浏览器服务边界](../README.md) | [访问边界](./overview.md)、[访问能力](../src/browser-session-access.ts) |
 | Bearer 头校验 | 常量时间比较 `Authorization: Bearer`；浏览器会话与桌面 sidecar 共用同一判定，不记录或回写令牌。 | [浏览器服务边界](../README.md) | [访问能力](../src/browser-session-access.ts) |
 | 项目管理路由 | `GET /api/projects` 与 `DELETE /api/projects/:projectId` 只映射宿主端口结果：已打开项目摘要携带登记名称与主目录，登记表损坏返回 `500 project_registry_invalid`；关闭成功返回 `204`，仍在结算返回 `409 project_closing`，结算失败返回 `500 project_close_failed`，未知项目视为已关闭。按目录打开不再提供。 | [浏览器服务边界](../README.md) | [项目路由](../src/browser-project-routes.ts)、[模块说明](./overview.md#项目作用域路由) |

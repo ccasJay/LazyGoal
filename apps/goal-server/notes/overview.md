@@ -288,3 +288,7 @@ Check that the public behavior described in the notes matches the change.
 摘要的 `modelAdapter` 单独记录适配器尝试数、完成归一化的次数，以及最近 24 条失败的本地序号和受控分类；已省略失败另计数。该观察器不再计算或限制请求额度，额度由 Runtime 统一计量。序号只在该 Headless 进程内有效，适配器尝试未必发出 HTTP，归一化完成也不等于实际调用工具。拒绝、协议错误、连接失败和取消可区分；未知异常只输出 `ADAPTER_ERROR`，从不写异常消息、正文、路径或参数。截断响应实报用量与完整响应用量分列；摘要通过已提交轨迹独立记录决策与纠错反馈次数。诊断不改变重试、退出码和评分。
 
 执行在临时目录清理前还导出 `model-calls.jsonl`、`context.jsonl` 与 `tool-calls.jsonl` 三份受限诊断明细：`model-calls.jsonl` 按 `callId` 记录每次调用的阶段、模型、起止时间、结果、耗时、用量来源与 Token，缺失值与估算值分列，沿用 [指标明细投影](../../../packages/session-metrics/src/session-metrics-service.ts) 的去重与缺口规则；`context.jsonl` 以同一 `callId` 记录交付给适配器的最终请求的估算方法、单位、消息/工具数与互斥分项（系统提示、工具定义、当前任务、历史消息、工具观察、其他），未知压缩/截断状态写 `null`；`tool-calls.jsonl` 从已提交轨迹按 `actionId` 记录每个工具动作的序号范围、起止时间、耗时、尝试数、结果类别、受控错误码、输入/输出 UTF-8 字节数与截断状态。三份文件独立生成，每份至多 2 MiB 并独占创建。模型输入回读失败时，逐调用明细仍保留指标事实，缺少的步序显示为未知；调用指标或覆盖读取失败时只跳过逐调用明细。任一文件构建、超限或写入失败只跳过该文件，不重试模型，不影响 Run 终态、轨迹、退出码与清理。明细只包含安全标识、所选模型与工具名、枚举、时间和数值，不包含任务正文、模型正文、工具参数或凭据；上下文观察通道的失败也不进入模型消息、Goal 快照或恢复状态。
+
+## 单任务验收摘要
+
+[Headless](../src/headless.ts) 在存在通用条件时输出 `acceptance` 数组。仅保留来源、状态和可选观察序号，省略条件正文、命令及输出。Node 范围核对沿用 `verification.requestedTests`。两者均来自 [Runtime](../../../packages/runtime/src/verification-report.ts)。

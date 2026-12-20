@@ -94,3 +94,7 @@ Activity 页的 `stages` 按 Run 与阶段身份提供已提交声明的有界 `
 ## Chat 文本附件
 
 普通创建和续聊命令可携带 textAttachments。初建 Goal 只接收外部文本快照；项目文件引用仅含相对路径和版本摘要，编辑器选区则携带用户显式提交的文本和行号。回复只返回错误或收据，不回显附件正文。每条最多四项；合计字节、权限与文件版本由接收端检查。
+
+## 验收条件投影
+
+`BrowserGoalVerification.criteria` 可携带 [Runtime 验收归约](../../runtime/src/verification-report.ts)的条件和观测值。可选的 Run 身份与序号定位已提交观察。没有指标时不填充数值。

@@ -23,3 +23,7 @@ Context Lookup 投影中的检索过滤引用 [模型协议契约](../../model-c
 Decide 的工作视图将编译结果、最新测试和指定范围的验收状态分开。读取 [Runtime 已提交证据](../../runtime/src/verification-report.ts)，不从模型正文推断通过。
 
 压缩前最近一次完整原生交换通过 `retainedEpochExchanges` 独立投影并参与预算。压缩视图可携带从已提交轨迹派生的有界文件变更、检查与失败证据。检查的工作区印记缺失时不能认定当前工作区已验证。
+
+## progress.criteria
+
+[工作上下文](../src/model-inference-view.ts)展示 [Runtime 核验](../../runtime/src/acceptance.ts)的结果。模型只能通过阶段操作提出和修订阶段条件，无法写入验证结果。

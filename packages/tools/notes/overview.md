@@ -39,3 +39,7 @@ HTML 可见文本由 [html-to-text 抽取](../src/web/html-extract.ts) 产生：
 上述 URL 策略是 Tool 层纵深防御，不提供内核级域名隔离，也不替代 [Sandbox](../../sandbox/README.md) 的 `SANDBOX_APPROVAL_REQUIRED` 与 `all_outbound` 审批。
 
 `load_skill` 通过[生成输入契约](../src/load-skill-input.ts)仅接受有来源的目录 ID 和 SHA-256，不接受文件路径。这个只读工具由宿主为当前 Goal 检查可见性；成功的 Observation 仅含引用，不含 Markdown。它属于默认 Agent 工具，显式配置的 Profile 不自动扩权。
+
+## 验证命令收据
+
+[Bash](../src/bash.ts) 对已绑定执行根且没有额外沙箱授权的[直接验证命令](../../runtime/src/verification-kind.ts)记录文件版本。构建可产生新文件，取结束时版本。其他检查要求执行前后印记相同。印记缺失不改变命令退出状态。

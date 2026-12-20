@@ -131,7 +131,7 @@ export function readGoalVerificationRequests(text: string): readonly GoalVerific
         const command = NODE_TEST_START.exec(clause);
         const requestsExecution = /(?:^|[,;]\s*|\b(?:please|then|and|must|could you|would you|can you|need you to)\s+)(?:(?:please|then|also|finally|now)\s+)*(?:run|rerun|execute|use)\b/iu.test(clause)
             || /(?:^|[，,：:]\s*|并且?|然后)(?:请|先|再|最后|接着|然后)*(?:用|运行|执行|跑|补跑|验证|补验)/u.test(clause);
-        const explicitCheck = /^(?:verification|tests? to run|验证命令|测试命令)\s*[:：]/iu.test(clause);
+        const explicitCheck = /^(?:check|verification|tests? to run|验收|检查|验证命令|测试命令)\s*[:：]/iu.test(clause);
         if (command !== null && (requestsExecution || explicitCheck)) {
             const after = clause.slice(command.index + command[0].length);
             const exact = parseNodeTestInvocation(`node --test ${after.replace(/^[\s`'"]+|[\s`'"]+$/gu, "")}`);

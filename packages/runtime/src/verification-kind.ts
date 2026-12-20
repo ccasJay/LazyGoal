@@ -4,8 +4,7 @@ import { parseNodeTestInvocation, readNodeTestCounts } from "./goal-verification
 
 type Check = "passed" | "failed" | "unknown";
 
-function testRunner(command: string) {
-    if (parseNodeTestInvocation(command)) return "node";
+function otherTestRunner(command: string) {
     if (/^(?:(?:python3?|python3\.\d+) -m )?pytest(?: (?:-q+|-v+|[\w./-]+\.py|[\w./]+))*$/u.test(command)) return "pytest";
     if (command === "npm test" || command === "npm run test") return "npm";
     if (command === "cargo test") return "cargo";
@@ -29,7 +28,7 @@ function testReport(output: Record<string, unknown>): string {
 }
 
 export function checkResult(command: string, observation: Observation): Check | undefined {
-    const runner = testRunner(command);
+    const runner = parseNodeTestInvocation(command) ? "node" : otherTestRunner(command);
     if (!runner) return undefined;
     if (observation.kind === "failure") return observation.code === "COMMAND_FAILED" ? "failed" : "unknown";
     if (observation.kind === "rejected") return "unknown";
@@ -48,9 +47,14 @@ export function buildStatus(observation: Observation): Check {
 
 /** 只分类直接调用。分类不授予执行权限，脚本退出码仅用于明确绑定该命令的要求。 */
 export function verificationKind(command: string) {
+    if (parseNodeTestInvocation(command)) return "test";
     if (command.length > 256 || /[\r\n]/u.test(command)) return undefined;
-    if (testRunner(command)) return "test";
+    if (otherTestRunner(command)) return "test";
     if (buildCommands.has(command)) return "build";
+    return directCheck(command);
+}
+
+function directCheck(command: string) {
     if (!/^[\w./+-]+(?: [\w./=+-]+)*$/u.test(command)) return undefined;
     if (/^(?:g\+\+|clang\+\+|gcc|cc) .*\.(?:cpp|cc|c|cxx)(?: |$)/u.test(command)) return "build";
     if (/^test -[efs] [\w./-]+$/u.test(command)) return "artifact";
