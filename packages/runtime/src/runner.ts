@@ -208,6 +208,7 @@ import {
     type WorkingMemoryLimitsInput,
     validateMemoryPatchPhase,
 } from "../../working-memory/src/index";
+import { completionReview } from "./completion-review";
 import { decisionProgress } from "./execution-progress";
 import { createDecisionSession, stageReviewFeedback } from "./model-session";
 import {
@@ -5644,11 +5645,13 @@ class RunExecutor {
                         }
                     }
                     const stageFeedback = stageReviewFeedback(goal, executionUnitId);
+                    const refreshProgress = () => decisionProgress(goal, session.evidenceIndex, this.trajectoryStore,
+                        this.workspaceRoot, control?.signal);
                     const stepInput: StepExecutionInput = {
                         goal,
                         unattended: this.unattended,
                         ...(!goal.state.run.pendingActionBatch ? {
-                            progress: await decisionProgress(goal, session.evidenceIndex, this.trajectoryStore, this.workspaceRoot, control?.signal),
+                            progress: await refreshProgress(),
                         } : {}),
                         authorizedTools: tools,
                         exposedToolIds: goal.state.run.exposedToolIds,
@@ -5674,6 +5677,7 @@ class RunExecutor {
                     const decide = createDecisionSession({
                         executor: this.executor,
                         input: stepInput,
+                        refreshProgress,
                         evidence: session.evidenceIndex,
                         thinkHistory,
                         budget: active => this.hasExecutionBudgetPolicy(active) ? this.executionBudgetSnapshot(active) : undefined,
@@ -5810,6 +5814,13 @@ class RunExecutor {
                                     this.validateDecisionPatchForStage(
                                         activeGoal, normalizedDecision.decision, session, executionUnitId,
                                     );
+                                    if (normalizedDecision.decision.kind === "complete"
+                                        && (stepInput.progress?.criteria || stepInput.progress?.requestedChecks)) {
+                                        const latest = await refreshProgress();
+                                        const review = completionReview(activeGoal, executionUnitId, latest,
+                                            session.evidenceIndex, this.executionBudgetSnapshot(activeGoal));
+                                        if (review) throw new ModelStageFeedbackError(review, "Review unresolved checks");
+                                    }
                                     if (normalizedDecision.decision.kind === "submit_spec") {
                                         await this.validateSpecDraftForStage(
                                             activeGoal,

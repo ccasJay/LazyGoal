@@ -99,6 +99,7 @@ test("恢复后已提交的反馈只应用一次，后续新反馈可继续降�
     const input = { goal: resume("first"), authorizedTools: [] };
     const decide = createDecisionSession({
         input, thinkHistory: [], budget: () => undefined,
+        async refreshProgress() { throw new Error("Unexpected completion review"); },
         evidence: buildCommittedEvidenceIndex({
             ...ref, committedThroughSequence: 1,
             events: [allocateImmutableEvent(truncation("reasoning_only"), 1, "first")],

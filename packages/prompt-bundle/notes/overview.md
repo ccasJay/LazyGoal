@@ -10,7 +10,7 @@
 
 Decide 与 Think 共用的 [Global Overview](../src/global-system-prompt/global-overview@1.njk) 持有全局回复语言规则：优先遵循用户明确指定的输出语言，否则跟随当前输入的主要交流语言；代码、引用和工具输出不决定回复语言，协议值与代码标识符保持原样。
 
-[Decide](../src/step-prompt/agent-decision@1.njk) 复用全局授权与恢复约束，允许模型自行安排调查、修改与验证。工具示例仅在本轮已声明对应能力时适用。模型根据 `progress.requestedChecks` 识别待核对的要求，单独判断构建和测试结果。在用户明确给出验收条件时，要求模型逐项核对当前可验证的证据，区分已通过、未通过和证据不足。阶段条件只适用于该阶段，不能替代用户要求。核对沿用本轮 Decide，不增加审查调用，也不把模型自述、阶段接受或 Run 结束当作 Goal 已通过验收的证明。
+[Decide](../src/step-prompt/agent-decision@1.njk) 复用全局授权与恢复约束，允许模型自行安排调查、修改与验证。工具示例仅在本轮已声明对应能力时适用。模型根据 `progress.requestedChecks` 识别待核对的要求，单独判断构建和测试结果。在用户明确给出验收条件时，要求模型逐项核对当前可验证的证据，区分已通过、未通过和证据不足。阶段条件只适用于该阶段，不能替代用户要求。模板解释如何通过阶段条件指定检查、读取 `progress.criteria` 的趋势并安排剩余预算。[Runtime](../../runtime/src/completion-review.ts) 决定是否在提交答复前反馈缺口，模型可继续操作或明确报告未验证部分。
 
 ## 动态 Section 定义
 

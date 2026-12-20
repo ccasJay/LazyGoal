@@ -2997,3 +2997,23 @@ test("Runner 将运行时非法 AgentDecision 保存为 INVALID_AGENT_DECISION",
     );
 });
 
+
+test("未执行的用户验收只复核一次，允许如实提交未完成部分", async () => {
+    const store = new RecordingGoalStore([]);
+    const initial = createGoal({
+        modelSelection: DEFAULT_GOAL_MODEL_SELECTION, ...currentProtocols, promptBundleVersion: 1,
+        id: "review", runId: "run", maxSteps: 6, intent: "check: pytest -q", profile: toolProfile,
+    });
+    await store.seed(initial);
+    const trajectory = trajectoryStoreFor(store);
+    const executor = new FakeStepExecutor([
+        () => ({ kind: "complete", summary: "Done", evidenceSequences: [] }),
+        () => ({ kind: "complete", summary: "Tests not run", evidenceSequences: [] }),
+    ], [], trajectory);
+    const runner = new Runner({ trajectoryStore: trajectory, store, executor, toolRegistry: { get: () => undefined } });
+    const state = requireSuccessfulState(await runner.runUntilBlocked(createRef(initial)));
+    assert.equal(state.status, "completed");
+    assert.equal(executor.receivedInputs.length, 2);
+    assert.equal(executor.receivedInputs[1]?.runtimeFeedback?.code, "COMPLETION_REVIEW");
+    assert.equal(executor.receivedInputs[1]?.progress?.criteria?.[0]?.status, "unverified");
+});

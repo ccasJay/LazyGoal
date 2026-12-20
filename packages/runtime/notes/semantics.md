@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 完成前复核 | 在余量足够时对未解决的检查提供一次反馈，允许模型报告未完成部分。 | [Runtime](../README.md) | [源码](../src/completion-review.ts) |
 | 测试验收 | 按用户范围、已提交证据与工作区版本核实指定检查。 | [Runtime](../README.md) | [验证归约](../src/verification-report.ts) |
 | 推理降档 | 纯推理截断与有效工具单元共同决定自适应降幅。 | [Runtime](../README.md) | [会话策略](../src/reasoning-policy.ts) |
 | 提炼中止 | 提炼调用响应当前推进的中止信号；中止不写摘要、不推进 Epoch，也不按提炼失败处理。 | [Runtime](../README.md) | [提炼端口](../src/context-compaction.ts) |

@@ -544,9 +544,11 @@ test("stage and final answers do not require a test for an ordinary write", asyn
 });
 
 test("plain answers cannot certify an explicit test request", async () => {
-    const run = await fixture(["answer"], { task: "Run node --test ok.test.js.", answerText: "Tests passed." });
+    const run = await fixture(["answer", "answer"], { task: "Run node --test ok.test.js.", answerText: "Tests passed." });
     assert.equal(run.code, 0);
     assert.equal(workingContext(run.requests[0]!).progress.requestedChecks[0].reason, "not_run");
+    assert.equal(run.requests.length, 2);
+    assert.equal(run.result.decisionEvidence.repairFeedback, 1);
     assert.deepEqual(run.result.verification, { lastCheck: "unknown", requestedTests: "unverified" });
 });
 
@@ -559,13 +561,13 @@ test("test acceptance follows the requested scope and current workspace version"
     assert.equal(workingContext(run.requests[2]!).progress.verification, "passed");
     assert.equal(workingContext(run.requests[2]!).progress.requestedChecks[0].status, "passed");
     assert.deepEqual(run.result.verification, { lastCheck: "passed", requestedTests: "passed" });
-    const changed = await fixture([write, check, ["write_file", { path: "marker", content: "first" }], "answer"], { task });
+    const changed = await fixture([write, check, ["write_file", { path: "marker", content: "first" }], "answer", "answer"], { task });
     assert.equal(changed.code, 0);
     assert.equal(workingContext(changed.requests[3]!).progress.verification, "stale");
     assert.equal(workingContext(changed.requests[3]!).progress.requestedChecks[0].status, "stale");
     assert.deepEqual(changed.result.verification, { lastCheck: "stale", requestedTests: "unverified" });
     const failed = await fixture([["write_file", { path: "ok.test.js",
-        content: "require('node:test')('bad', () => {throw Error()});" }], check, "answer"], { task });
+        content: "require('node:test')('bad', () => {throw Error()});" }], check, "answer", "answer"], { task });
     assert.equal(failed.code, 0);
     assert.equal(workingContext(failed.requests[2]!).progress.requestedChecks[0].status, "failed");
     assert.deepEqual(failed.result.verification, { lastCheck: "failed", requestedTests: "failed" });
@@ -727,4 +729,28 @@ test("headless accounts for compaction before deciding whether the same step may
     assert.equal(unlimited.code, 0, JSON.stringify(unlimited.result));
     assert.equal(unlimited.requests.length, 6);
     assert.ok(unlimited.requests.every(request => !request.includes("remainingModelRequests")));
+});
+
+test("headless reviews an unresolved artifact once and accepts a verified correction within budget", async () => {
+    const task = "check: test -s marker";
+    const run = await fixture(["answer", ["write_file", { path: "marker", content: "ok" }],
+        ["bash", { command: "test -s marker" }], "answer"], { task });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(run.requests.length, 4);
+    assert.equal(workingContext(run.requests[3]!).progress.criteria[0].status, "passed");
+    assert.equal(run.result.acceptance[0].status, "passed");
+    assert.equal(run.result.acceptance[0].label, undefined);
+    const limited = await fixture(["answer"], { task, maxRequests: "1" });
+    assert.equal(limited.code, 0);
+    assert.equal(limited.requests.length, 1);
+    assert.equal(limited.result.acceptance[0].status, "unverified");
+});
+
+test("review is not repeated after unrelated reads", async () => {
+    const run = await fixture(["answer", ["bash", { command: "pwd" }], "answer"],
+        { task: "check: test -s marker" });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(run.requests.length, 3);
+    assert.equal(run.result.decisionEvidence.repairFeedback, 1);
+    assert.equal(run.result.acceptance[0].status, "unverified");
 });

@@ -34,6 +34,7 @@ export function createDecisionSession(options: {
     evidence: CommittedEvidenceIndex;
     thinkHistory: readonly ThinkExchange[];
     budget(goal: Goal): ExecutionBudgetSnapshot | undefined;
+    refreshProgress(): Promise<NonNullable<StepExecutionInput["progress"]>>;
 }) {
     const { input, executor, thinkHistory, evidence } = options;
     const nextReduction = decisionEffort(input.goal, evidence);
@@ -52,6 +53,7 @@ export function createDecisionSession(options: {
         const executionBudget = options.budget(goal);
         const result = await executor.decide({
             ...input,
+            ...(feedback?.code === "COMPLETION_REVIEW" ? { progress: await options.refreshProgress() } : {}),
             goal,
             reasoningReduction: nextReduction(goal, feedback),
             thinkHistory,
