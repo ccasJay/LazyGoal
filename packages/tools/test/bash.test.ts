@@ -443,7 +443,7 @@ test("BashTool 截断超长输出并保留尾部", async () => {
     const workspaceRoot = await mkdtemp(join(tmpdir(), "lazygoal-bash-"));
 
     try {
-        const result = await new BashTool(workspaceRoot).execute({
+        const result = await new BashTool(workspaceRoot, { truncationMode: "tail" }).execute({
             actionId: "action-truncate",
             input: { command: "printf 'a%.0s' {1..20000}" },
         });
@@ -451,10 +451,10 @@ test("BashTool 截断超长输出并保留尾部", async () => {
         assert.equal(result.kind, "success");
         if (result.kind === "success") {
             const output = result.output as { stdout: string };
-            assert.match(output.stdout, /^\[\.\.\.已省略前 10000 字符\.\.\.\]/);
+            assert.match(output.stdout, /^\[\.\.\. omitted 10000 leading characters \.\.\.\]/);
             assert.equal(
                 output.stdout.length,
-                "[...已省略前 10000 字符...]".length + 1 + BASH_MAX_OUTPUT_CHARS,
+                "[... omitted 10000 leading characters ...]".length + 1 + BASH_MAX_OUTPUT_CHARS,
             );
             assert.equal(
                 output.stdout.slice(-BASH_MAX_OUTPUT_CHARS),
@@ -656,7 +656,7 @@ test("BashTool 完成单行超过 1 MB 的输出而不触发 maxBuffer 异常", 
     const workspaceRoot = await mkdtemp(join(tmpdir(), "lazygoal-bash-"));
 
     try {
-        const result = await new BashTool(workspaceRoot).execute({
+        const result = await new BashTool(workspaceRoot, { truncationMode: "tail" }).execute({
             actionId: "action-huge-line",
             input: { command: "head -c 2000000 /dev/zero | tr '\\000' 'a'" },
         });
@@ -664,10 +664,10 @@ test("BashTool 完成单行超过 1 MB 的输出而不触发 maxBuffer 异常", 
         assert.equal(result.kind, "success");
         if (result.kind === "success") {
             const output = result.output as { stdout: string; stderr: string };
-            assert.match(output.stdout, /^\[\.\.\.已省略前 1990000 字符\.\.\.\]/);
+            assert.match(output.stdout, /^\[\.\.\. omitted 1990000 leading characters \.\.\.\]/);
             assert.equal(
                 output.stdout.length,
-                "[...已省略前 1990000 字符...]".length + 1 + BASH_MAX_OUTPUT_CHARS,
+                "[... omitted 1990000 leading characters ...]".length + 1 + BASH_MAX_OUTPUT_CHARS,
             );
             assert.equal(
                 output.stdout.slice(-BASH_MAX_OUTPUT_CHARS),
@@ -684,7 +684,7 @@ test("BashTool 同时有界收集超量的 stdout 与 stderr", async () => {
     const workspaceRoot = await mkdtemp(join(tmpdir(), "lazygoal-bash-"));
 
     try {
-        const result = await new BashTool(workspaceRoot).execute({
+        const result = await new BashTool(workspaceRoot, { truncationMode: "tail" }).execute({
             actionId: "action-both-streams",
             input: {
                 command: "printf 'a%.0s' {1..20000}; printf 'b%.0s' {1..20000} >&2",
@@ -694,12 +694,12 @@ test("BashTool 同时有界收集超量的 stdout 与 stderr", async () => {
         assert.equal(result.kind, "success");
         if (result.kind === "success") {
             const output = result.output as { stdout: string; stderr: string };
-            assert.match(output.stdout, /^\[\.\.\.已省略前 10000 字符\.\.\.\]/);
+            assert.match(output.stdout, /^\[\.\.\. omitted 10000 leading characters \.\.\.\]/);
             assert.equal(
                 output.stdout.slice(-BASH_MAX_OUTPUT_CHARS),
                 "a".repeat(BASH_MAX_OUTPUT_CHARS),
             );
-            assert.match(output.stderr, /^\[\.\.\.已省略前 10000 字符\.\.\.\]/);
+            assert.match(output.stderr, /^\[\.\.\. omitted 10000 leading characters \.\.\.\]/);
             assert.equal(
                 output.stderr.slice(-BASH_MAX_OUTPUT_CHARS),
                 "b".repeat(BASH_MAX_OUTPUT_CHARS),
@@ -714,7 +714,7 @@ test("BashTool 达到输出预算后继续运行直到命令退出", async () =>
     const workspaceRoot = await mkdtemp(join(tmpdir(), "lazygoal-bash-"));
 
     try {
-        const result = await new BashTool(workspaceRoot).execute({
+        const result = await new BashTool(workspaceRoot, { truncationMode: "tail" }).execute({
             actionId: "action-run-to-completion",
             input: {
                 command: "printf 'a%.0s' {1..20000}; echo TAIL_MARKER",
@@ -724,7 +724,7 @@ test("BashTool 达到输出预算后继续运行直到命令退出", async () =>
         assert.equal(result.kind, "success");
         if (result.kind === "success") {
             const output = result.output as { stdout: string };
-            assert.match(output.stdout, /^\[\.\.\.已省略前 10012 字符\.\.\.\]/);
+            assert.match(output.stdout, /^\[\.\.\. omitted 10012 leading characters \.\.\.\]/);
             assert.ok(output.stdout.endsWith("TAIL_MARKER\n"));
         }
     } finally {
@@ -736,7 +736,7 @@ test("BashTool 截断多字节 UTF-8 输出时不产生损坏字符", async () =
     const workspaceRoot = await mkdtemp(join(tmpdir(), "lazygoal-bash-"));
 
     try {
-        const result = await new BashTool(workspaceRoot).execute({
+        const result = await new BashTool(workspaceRoot, { truncationMode: "tail" }).execute({
             actionId: "action-utf8-truncate",
             input: {
                 command: "printf 'a\\xf0\\x9f\\x98\\x80'; printf 'b%.0s' {1..9999}",
@@ -748,7 +748,7 @@ test("BashTool 截断多字节 UTF-8 输出时不产生损坏字符", async () =
             const output = result.output as { stdout: string };
             assert.equal(
                 output.stdout,
-                `[...已省略前 3 字符...]\n${"b".repeat(9999)}`,
+                `[... omitted 3 leading characters ...]\n${"b".repeat(9999)}`,
             );
             assert.equal(
                 Buffer.from(output.stdout, "utf8").toString("utf8"),
@@ -845,7 +845,7 @@ test("BashTool 在 head_tail 模式下保留首部与尾部并折叠中间超量
             const output = result.output as { stdout: string };
             assert.ok(output.stdout.startsWith("HEAD_START"));
             assert.ok(output.stdout.endsWith("TAIL_END"));
-            assert.match(output.stdout, /\[\.\.\.已省略中间 \d+ 字符\.\.\.\]/);
+            assert.match(output.stdout, /\[\.\.\. omitted \d+ middle characters \.\.\.\]/);
         }
     } finally {
         await rm(workspaceRoot, { recursive: true, force: true });
@@ -859,7 +859,7 @@ test("head_tail 在单个流块内越过预算时也收集被截断的中间失�
     output.push(`HEAD_START\n${noise}${failure}\n${noise}TAIL_END`);
     const result = output.result();
     assert.match(result, /^HEAD_START/);
-    assert.match(result, /=== 关键失败用例与断言提取 ===/);
+    assert.match(result, /=== Failures from omitted output ===/);
     assert.ok(result.includes(failure));
     assert.match(result, /TAIL_END$/);
 });
@@ -882,7 +882,7 @@ test("head_tail 不复制仍可见的失败，且能够提取跨越尾部的无�
     const visible = createHeadTailCollector(100, 100);
     const noise = "noise line\n".repeat(30);
     visible.push(`FAILED in head\n${noise}${noise}FAILED in tail`);
-    assert.doesNotMatch(visible.result(), /关键失败用例与断言提取/);
+    assert.doesNotMatch(visible.result(), /Failures from omitted output/);
 
     const unfinished = createHeadTailCollector(100, 100);
     unfinished.push(`HEAD_START\n${noise}FAILED without a newline ${"x".repeat(12000)}`);
@@ -914,10 +914,59 @@ test("BashTool 在 head_tail 模式下智能提取中间被截断的 pytest 失�
             const output = result.output as { stdout: string };
             assert.ok(output.stdout.includes("HEAD_START"));
             assert.ok(output.stdout.includes("TAIL_END"));
-            assert.ok(output.stdout.includes("=== 关键失败用例与断言提取 ==="));
+            assert.ok(output.stdout.includes("=== Failures from omitted output ==="));
             assert.ok(output.stdout.includes("FAILED tests/test_sampled.py::test_required_columns"));
         }
     } finally {
         await rm(workspaceRoot, { recursive: true, force: true });
+    }
+});
+
+test("Bash reports bounded output loss for successful and failed commands", async t => {
+    const root = await mkdtemp(join(tmpdir(), "lazygoal-bash-truncation-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const tool = new BashTool(root);
+    const success = await tool.execute({
+        actionId: "large-output",
+        input: { command: "printf 'a%.0s' {1..20000}; printf 'b%.0s' {1..15000} >&2" },
+    });
+    assert.equal(success.kind, "success");
+    if (success.kind === "success") {
+        const output = success.output as {
+            outputTruncation?: { stdout?: { totalCharacters: number; omittedCharacters: number }; stderr?: { totalCharacters: number; omittedCharacters: number } };
+        };
+        assert.deepEqual(output.outputTruncation, {
+            stdout: { totalCharacters: 20000, omittedCharacters: 10000 },
+            stderr: { totalCharacters: 15000, omittedCharacters: 5000 },
+        });
+    }
+
+    const failed = await tool.execute({
+        actionId: "failed-output",
+        input: { command: "printf 'x%.0s' {1..20000}; exit 2" },
+    });
+    assert.equal(failed.kind, "failure");
+    if (failed.kind === "failure") {
+        assert.deepEqual((failed.details as { outputTruncation?: unknown } | undefined)?.outputTruncation, {
+            stdout: { totalCharacters: 20000, omittedCharacters: 10000 },
+        });
+    }
+});
+
+test("Bash preserves the start, end and intervening failures by default", async t => {
+    const root = await mkdtemp(join(tmpdir(), "lazygoal-bash-default-output-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const result = await new BashTool(root).execute({
+        actionId: "default-output",
+        input: {
+            command: "printf 'START\\n'; printf 'noise%.0s' {1..3000}; printf '\\nFAILED important assertion\\n'; printf 'noise%.0s' {1..3000}; printf '\\nEND\\n'",
+        },
+    });
+    assert.equal(result.kind, "success");
+    if (result.kind === "success") {
+        const output = result.output as { stdout: string };
+        assert.ok(output.stdout.startsWith("START"));
+        assert.ok(output.stdout.includes("FAILED important assertion"));
+        assert.ok(output.stdout.endsWith("END\n"));
     }
 });

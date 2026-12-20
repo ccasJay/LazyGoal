@@ -316,3 +316,148 @@ test("ApplyPatchTool 拒绝二进制、重命名与符号链接目标", async ()
         await rm(workspaceRoot, { recursive: true, force: true });
     }
 });
+
+test("ApplyPatchTool accepts structured updates, additions and deletions through the same preflight", async t => {
+    const root = await mkdtemp(join(tmpdir(), "lazygoal-structured-patch-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await writeFile(join(root, "existing.txt"), "header\nold\nfooter\n");
+    await writeFile(join(root, "obsolete.txt"), "obsolete\n");
+
+    const tool = new ApplyPatchTool(root);
+    const patch = [
+        "*** Begin Patch",
+        "*** Update File: existing.txt",
+        "@@",
+        " header",
+        "-old",
+        "+new",
+        " footer",
+        "*** Add File: nested/new.txt",
+        "+hello",
+        "+world",
+        "*** Delete File: obsolete.txt",
+        "*** End Patch",
+    ].join("\n");
+    const result = await tool.execute({ actionId: "structured", input: { patch } });
+    assert.equal(result.kind, "success");
+    assert.equal(await readFile(join(root, "existing.txt"), "utf8"), "header\nnew\nfooter\n");
+    assert.equal(await readFile(join(root, "nested/new.txt"), "utf8"), "hello\nworld\n");
+    await assert.rejects(readFile(join(root, "obsolete.txt")), { code: "ENOENT" });
+});
+
+test("Structured patches use explicit anchors for repeated contexts and reject ambiguous edits before writing", async t => {
+    const root = await mkdtemp(join(tmpdir(), "lazygoal-structured-anchor-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await writeFile(join(root, "example.txt"), "first\nvalue\nsecond\nvalue\n");
+    const tool = new ApplyPatchTool(root);
+    const anchored = [
+        "*** Begin Patch",
+        "*** Update File: example.txt",
+        "@@ second",
+        "-value",
+        "+updated",
+        "*** End of File",
+        "*** End Patch",
+    ].join("\n");
+    assert.equal((await tool.execute({ actionId: "anchor", input: { patch: anchored } })).kind, "success");
+    assert.equal(await readFile(join(root, "example.txt"), "utf8"), "first\nvalue\nsecond\nupdated\n");
+
+    const ambiguous = [
+        "*** Begin Patch",
+        "*** Add File: new.txt",
+        "+new",
+        "*** Update File: example.txt",
+        "@@",
+        "-value",
+        "+wrong",
+        "*** End Patch",
+    ].join("\n");
+    await writeFile(join(root, "example.txt"), "value\nvalue\n");
+    const result = await tool.execute({ actionId: "ambiguous", input: { patch: ambiguous } });
+    assert.equal(result.kind, "failure");
+    if (result.kind === "failure") assert.equal(result.code, "AMBIGUOUS_HUNK_MATCH");
+    await assert.rejects(readFile(join(root, "new.txt")), { code: "ENOENT" });
+    assert.equal(await readFile(join(root, "example.txt"), "utf8"), "value\nvalue\n");
+});
+
+test("Malformed structured patches and unsupported moves fail before changing files", async t => {
+    const root = await mkdtemp(join(tmpdir(), "lazygoal-structured-invalid-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await writeFile(join(root, "example.txt"), "old\n");
+    const tool = new ApplyPatchTool(root);
+    for (const patch of [
+        "*** Begin Patch\n*** Update File: example.txt\n@@\n-old\n+new",
+        "*** Begin Patch\n*** Update File: example.txt\n*** Move to: renamed.txt\n@@\n-old\n+new\n*** End Patch",
+        "*** Begin Patch\n*** Add File: new.txt\nmissing prefix\n*** End Patch",
+    ]) {
+        const result = await tool.execute({ actionId: "invalid", input: { patch } });
+        assert.equal(result.kind, "failure");
+        if (result.kind === "failure") assert.equal(result.code, "PATCH_PARSE_FAILED");
+    }
+    assert.equal(await readFile(join(root, "example.txt"), "utf8"), "old\n");
+    await assert.rejects(readFile(join(root, "renamed.txt")), { code: "ENOENT" });
+    await assert.rejects(readFile(join(root, "new.txt")), { code: "ENOENT" });
+});
+
+test("Patch preflight rejects a parent symlink outside the workspace and protected storage", async t => {
+    const base = await mkdtemp(join(tmpdir(), "lazygoal-patch-boundary-"));
+    t.after(() => rm(base, { recursive: true, force: true }));
+    const root = join(base, "workspace");
+    const outside = join(base, "outside");
+    await mkdir(root);
+    await mkdir(outside);
+    await mkdir(join(root, ".lazygoal"));
+    await writeFile(join(outside, "file.txt"), "old\n");
+    await writeFile(join(root, ".lazygoal", "file.txt"), "old\n");
+    await symlink(outside, join(root, "linked"));
+    const tool = new ApplyPatchTool(root);
+    for (const path of ["linked/file.txt", ".lazygoal/file.txt"]) {
+        const patch = ["*** Begin Patch", "*** Update File: " + path, "@@", "-old", "+new", "*** End Patch"].join("\n");
+        const result = await tool.execute({ actionId: path, input: { patch } });
+        assert.equal(result.kind, "failure");
+    }
+    assert.equal(await readFile(join(outside, "file.txt"), "utf8"), "old\n");
+    assert.equal(await readFile(join(root, ".lazygoal", "file.txt"), "utf8"), "old\n");
+});
+
+test("Patch rechecks parent directories after the write checkpoint begins", async t => {
+    const base = await mkdtemp(join(tmpdir(), "lazygoal-patch-race-"));
+    t.after(() => rm(base, { recursive: true, force: true }));
+    const root = join(base, "workspace");
+    const outside = join(base, "outside");
+    await mkdir(join(root, "src"), { recursive: true });
+    await mkdir(outside);
+    await writeFile(join(root, "src", "file.txt"), "old\n");
+    await writeFile(join(outside, "file.txt"), "old\n");
+    const tool = new ApplyPatchTool(root, {
+        beginFileChange: async () => {
+            await rm(join(root, "src"), { recursive: true });
+            await symlink(outside, join(root, "src"));
+            return undefined;
+        },
+    });
+    const patch = ["*** Begin Patch", "*** Update File: src/file.txt", "@@", "-old", "+new", "*** End Patch"].join("\n");
+    const result = await tool.execute({
+        actionId: "race",
+        context: { goalId: "goal", runId: "run", recordFileChange: () => {} },
+        input: { patch },
+    });
+    assert.equal(result.kind, "failure");
+    if (result.kind === "failure") assert.equal(result.code, "CONCURRENT_MODIFICATION_DETECTED");
+    assert.equal(await readFile(join(outside, "file.txt"), "utf8"), "old\n");
+});
+
+test("Patch rejects dangling parent links before creating files", async t => {
+    const base = await mkdtemp(join(tmpdir(), "lazygoal-patch-dangling-"));
+    t.after(() => rm(base, { recursive: true, force: true }));
+    const root = join(base, "workspace");
+    const outside = join(base, "outside");
+    await mkdir(root);
+    await mkdir(outside);
+    await symlink(join(outside, "missing"), join(root, "dangling"));
+    const patch = ["*** Begin Patch", "*** Add File: dangling/sub/file.txt", "+new", "*** End Patch"].join("\n");
+    const result = await new ApplyPatchTool(root).execute({ actionId: "dangling", input: { patch } });
+    assert.equal(result.kind, "failure");
+    if (result.kind === "failure") assert.equal(result.code, "SYMBOLIC_LINK_REJECTED");
+    await assert.rejects(readFile(join(outside, "missing", "sub", "file.txt")), { code: "ENOENT" });
+});

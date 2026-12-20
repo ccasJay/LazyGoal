@@ -191,7 +191,7 @@ export interface BashToolOptions extends AdditionalWorkspaceRoots {
      * @remarks
      * - `head_tail`：保留首部 2,500 字符与尾部 7,500 字符，中间省略，保留测试用例头部报错与尾部总结；
      * - `tail`：传统模式，仅保留尾部 10,000 字符。
-     * 默认为 `head_tail`。
+     * 默认为 `head_tail`。选择 `tail` 时仅保留末尾。
      */
     readonly truncationMode?: "tail" | "head_tail";
 }
@@ -216,6 +216,8 @@ interface OutputCollector {
      * 把累计内容投影为 Observation 使用的字符串。
      */
     result(): string;
+    /** 超出保留范围时报告原始与省略的 UTF-16 字符数。 */
+    truncation(): { readonly totalCharacters: number; readonly omittedCharacters: number } | undefined;
 }
 
 /**
@@ -251,7 +253,10 @@ function createTailCollector(limit: number): OutputCollector {
         result() {
             return omitted === 0
                 ? tail
-                : `[...已省略前 ${omitted} 字符...]\n${tail}`;
+                : `[... omitted ${omitted} leading characters ...]\n${tail}`;
+        },
+        truncation() {
+            return omitted === 0 ? undefined : { totalCharacters: omitted + tail.length, omittedCharacters: omitted };
         },
     };
 }
@@ -357,9 +362,14 @@ export function createHeadTailCollector(headLimit: number, tailLimit: number): O
                 if (finalExcerpt !== undefined) omittedFailures.push(finalExcerpt);
             }
             const failureBlock = omittedFailures.length > 0
-                ? `\n=== 关键失败用例与断言提取 ===\n${omittedFailures.join("\n")}\n==============================\n`
+                ? `\n=== Failures from omitted output ===\n${omittedFailures.join("\n")}\n===================================\n`
                 : "";
-            return `${head}\n[...已省略中间 ${omitted} 字符...]${failureBlock}\n${tail}`;
+            return `${head}\n[... omitted ${omitted} middle characters ...]${failureBlock}\n${tail}`;
+        },
+        truncation() {
+            return exceeded
+                ? { totalCharacters: totalChars, omittedCharacters: totalChars - head.length - tail.length }
+                : undefined;
         },
     };
 }
@@ -629,7 +639,7 @@ function runShellCommand(
 export class BashTool implements BoundTool<BashInput> {
     readonly definition: BoundToolDefinition<BashInput> = {
         id: BASH_TOOL_ID,
-        description: "Run a bash command in the workspace and return bounded stdout and stderr. Use short, non-interactive commands. Set timeoutMs within the remaining task time and reserve time to verify results.",
+        description: "Run a bash command in the workspace and return bounded stdout and stderr. Use short, non-interactive commands. Redirect large output to a file before running if the full result is needed. Set timeoutMs within the remaining task time and reserve time to verify results.",
         discoveryAliases: [
             "shell command", "run command", "run a command", "execute command", "execute a command",
             "run tests", "run the tests", "run unit tests", "run the test suite",
@@ -662,7 +672,7 @@ export class BashTool implements BoundTool<BashInput> {
         this.workspaceRoot = resolve(workspaceRoot);
         this.additionalRoots = options?.additionalRoots ?? [];
         this.enableSeatbelt = options?.enableSeatbelt ?? true;
-        this.truncationMode = options?.truncationMode ?? "tail";
+        this.truncationMode = options?.truncationMode ?? "head_tail";
     }
 
     /**
@@ -921,6 +931,14 @@ export class BashTool implements BoundTool<BashInput> {
         const truncatedStderr = stripSandboxToolchainNoise(stderr.result());
         const output = combineOutput(truncatedStdout, truncatedStderr);
         const suffix = output === "" ? "" : `: ${output}`;
+        const stdoutTruncation = stdout.truncation();
+        const stderrTruncation = stderr.truncation();
+        const outputTruncation = stdoutTruncation === undefined && stderrTruncation === undefined
+            ? undefined
+            : {
+                ...(stdoutTruncation === undefined ? {} : { stdout: stdoutTruncation }),
+                ...(stderrTruncation === undefined ? {} : { stderr: stderrTruncation }),
+            };
 
         if (outcome.timedOut) {
             this.failedCommands.set(input.command, {
@@ -932,6 +950,7 @@ export class BashTool implements BoundTool<BashInput> {
                 code: "COMMAND_TIMEOUT",
                 message: `Command timed out after ${timeoutMs}ms${suffix}`,
                 retryable: true,
+                ...(outputTruncation === undefined ? {} : { details: { outputTruncation } }),
             };
         }
 
@@ -952,6 +971,7 @@ export class BashTool implements BoundTool<BashInput> {
                     exitCode: 0,
                     stdout: truncatedStdout,
                     stderr: truncatedStderr,
+                    ...(outputTruncation === undefined ? {} : { outputTruncation }),
                     ...(nodeTestResult === undefined ? {} : { nodeTestResult }),
                 },
                 summary: "Command succeeded",
@@ -966,6 +986,7 @@ export class BashTool implements BoundTool<BashInput> {
                     exitCode: 1,
                     stdout: truncatedStdout,
                     stderr: truncatedStderr,
+                    ...(outputTruncation === undefined ? {} : { outputTruncation }),
                 },
                 summary: "No matches found (rg exit code 1)",
             };
@@ -983,7 +1004,12 @@ export class BashTool implements BoundTool<BashInput> {
                 code: "COMMAND_FAILED",
                 message: `Command exited with code ${outcome.exitCode}${suffix}`,
                 retryable: true,
-                ...(nodeTestResult === undefined ? {} : { details: { nodeTestResult } }),
+                ...(nodeTestResult === undefined && outputTruncation === undefined ? {} : {
+                    details: {
+                        ...(nodeTestResult === undefined ? {} : { nodeTestResult }),
+                        ...(outputTruncation === undefined ? {} : { outputTruncation }),
+                    },
+                }),
             };
         }
 
@@ -992,6 +1018,7 @@ export class BashTool implements BoundTool<BashInput> {
             code: "COMMAND_FAILED",
             message: `Command terminated by signal ${outcome.signal ?? "unknown"}${suffix}`,
             retryable: true,
+            ...(outputTruncation === undefined ? {} : { details: { outputTruncation } }),
         };
     }
 }

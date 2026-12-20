@@ -15,3 +15,5 @@
 [prewriteFailureVersion](../src/types.ts) 是可选的写前失败核验入口。注册项用同一次准备的规范化输入绑定闭包，供 Runner 在授权后只读核验目标版本。不能确认写入前失败或无法核验时返回 `undefined`；版本不替代审批，不进入模型工具声明或 Observation。
 
 [ToolExecutionContext](../src/types.ts) 由 Runner 注入可信的 Goal、Run 身份。文件工具可以通过 `recordFileChange` 提交单次写入的相对路径和前后版本摘要。引用不含正文，不是工具参数或 Observation，也不授予读取或写入权限。
+
+工具可在 [BoundTool](../src/types.ts) 上声明 `parallelRead`。注册时保留该能力，只有可安全重放、无副作用且互相独立的读取才能声明。授权、预算和顺序提交由 [Runtime](../../runtime/notes/overview.md) 负责。

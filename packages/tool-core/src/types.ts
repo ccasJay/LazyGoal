@@ -285,6 +285,8 @@ export interface Tool<Input = JsonValue> {
     readonly definition: BoundToolDefinition<Input>;
     /** 进程中断后对未完成 Action 的重放策略。 */
     readonly replayPolicy: "safe" | "manual";
+    /** 允许在同一已提交批次内并发预读。仅限可安全重放、无副作用、无流式输出且互不依赖的只读操作。 */
+    readonly parallelRead?: true;
     /**
      * 校验已通过 Input Contract 的结构化输入，不执行外部作用。
      *
@@ -467,6 +469,8 @@ export interface ToolRegistration {
     readonly definition: BoundToolDefinition;
     /** 进程中断后对未完成 Action 的重放策略。 */
     readonly replayPolicy: "safe" | "manual";
+    /** 允许在同一已提交批次内并发预读。仅限可安全重放、无副作用、无流式输出且互不依赖的只读操作。 */
+    readonly parallelRead?: true;
     /**
      * 准备一次 Tool Action，不执行 Tool 外部副作用。
      *

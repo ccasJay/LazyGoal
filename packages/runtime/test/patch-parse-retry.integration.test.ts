@@ -22,7 +22,7 @@ const ref = { goalId: "patch-goal", runId: "patch-run" };
 const path = "apps/goal-board/src/value.ts";
 const before = "export function value(flag: boolean): number { return flag ? 1 : 0; }";
 const after = before.replace("boolean)", "boolean = true)");
-const malformed = ["*** Begin Patch", "*** Update File: " + path, "@@", "-" + before, "+" + after, "*** End Patch"].join("\n");
+const malformed = ["*** Begin Patch", "*** Update File: " + path, "@@", "-" + before, "+" + after, "*** End Patc"].join("\n");
 const corrected = ["--- a/" + path, "+++ b/" + path, "@@ -1 +1 @@", "-" + before, "+" + after].join("\n");
 
 async function workspace(t: TestContext) {
@@ -182,7 +182,7 @@ test("an absent target is tied to its execution root and a continuation starts w
     const store = new InMemoryGoalStore();
     const trajectoryStore = new InMemoryTrajectoryStore();
     await store.save(withDiscoveredProfileTools(goal()));
-    const invalid = patch("*** Begin Patch\n*** Add File: new.txt\n+value\n*** End Patch");
+    const invalid = patch("*** Begin Patch\n*** Add File: new.txt\n+value");
     const call = (actionId: string) => ({ kind: "tool_call" as const, action: { actionId, ...invalid } });
     const complete = { kind: "complete" as const, summary: "Checked.", evidenceSequences: [] };
     const initial = new Runner({

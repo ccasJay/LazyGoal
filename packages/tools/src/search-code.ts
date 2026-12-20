@@ -186,6 +186,7 @@ export class SearchCodeTool implements BoundTool<SearchCodeInput> {
     };
 
     readonly replayPolicy = "safe" as const;
+    readonly parallelRead = true;
     private readonly workspaceRoot: string;
 
     /** @param workspaceRoot - 宿主确定并规范化的执行根；不能来自模型参数。 */

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import * as diff from "diff";
 
 import type {
@@ -21,9 +21,11 @@ import { applyPatchInputBinding } from "./generated/apply-patch/binding";
 export { applyPatchInputBinding };
 import { beginWrite, type BeginFileChange, type FileWriteOptions } from "./internal/file-change";
 import { invalidInput } from "./internal/invalid-input";
+import { parseStructuredPatch, type ParsedFilePatch, type PatchHunk } from "./internal/structured-patch";
 import { markWorkspaceModified } from "./internal/workspace-version";
 import {
     createWorkspaceSandbox,
+    resolveWorkspaceRootPaths,
     withVerifiedWorkspaceEntry,
     type WorkspaceSandbox,
 } from "../../sandbox/src/index";
@@ -47,10 +49,10 @@ export const APPLY_PATCH_MAX_SINGLE_FILE_BYTES = 8 * 1024 * 1024;
  * `apply_patch` 的结构化输入。
  *
  * @remarks
- * `patch` 使用统一 diff 文本描述一个或多个文件的创建、修改或删除。
+ * `patch` 使用统一 diff、Git diff 或带 Begin Patch 标记的文本描述文件变更。
  */
 export interface ApplyPatchInput {
-    /** 统一 diff 格式的补丁文本。 */
+    /** 统一 diff、Git diff 或 Begin Patch 格式的补丁文本。 */
     readonly patch: string;
 }
 
@@ -94,9 +96,6 @@ interface TargetPathInfo {
     readonly newMode?: number;
 }
 
-type ParsedFilePatch = ReturnType<typeof diff.parsePatch>[number];
-type PatchHunk = ParsedFilePatch["hunks"][number];
-
 function sha256(data: string | Buffer): string {
     return createHash("sha256").update(data).digest("hex");
 }
@@ -127,9 +126,10 @@ function parseFailure(reason: string): ToolObservation {
         code: "PATCH_PARSE_FAILED",
         retryable: false,
         message: [
-            reason,
-            "Use a unified diff or Git diff, not a *** Begin Patch block. Correct the headers and hunk ranges before retrying.",
-            "Example:", "--- a/example.txt", "+++ b/example.txt", "@@ -1 +1 @@", "-old", "+new",
+            reason.slice(0, 300),
+            "Use a complete Begin Patch block or a unified diff or Git diff. Check file headers and hunk context before retrying.",
+            "Begin Patch example:", "*** Begin Patch", "*** Update File: example.txt", "@@", "-old", "+new", "*** End Patch",
+            "Unified diff example:", "--- a/example.txt", "+++ b/example.txt", "@@ -1 +1 @@", "-old", "+new",
         ].join("\n"),
     };
 }
@@ -151,7 +151,7 @@ function failureTargets(patch: string): Set<string> | undefined {
 }
 
 /**
- * 在指定工作区应用严格校验的多文件 unified / Git 补丁的工具。
+ * 在指定工作区应用严格校验的多文件 Begin Patch、unified 或 Git 补丁。
  *
  * @remarks
  * 支持创建文件、修改文件、删除文件、空文件及保留/修改执行模式。补丁头中的目标路径可以
@@ -174,7 +174,7 @@ function failureTargets(patch: string): Set<string> | undefined {
 export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
     readonly definition: BoundToolDefinition<ApplyPatchInput> = {
         id: APPLY_PATCH_TOOL_ID,
-        description: "Apply unified or Git text patches across files in workspace with strict unique matching.",
+        description: "Apply a Begin Patch, unified diff or Git text patch to workspace files. Use exact, unique context. Begin Patch supports Add File, Update File and Delete File.",
         discoveryAliases: ["apply patch", "apply diff", "应用补丁", "打补丁", "应用差异"],
         inputBinding: applyPatchInputBinding,
         isReadOnly: false,
@@ -237,7 +237,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
             ]));
             for (const target of targets) {
                 throwIfAborted(control);
-                if (this.sandbox.validateRelativePath(target) !== undefined) return undefined;
+                if (this.sandbox.validateRelativePath(target, { rejectSegments: [".lazygoal"] }) !== undefined) return undefined;
                 try {
                     const name = isAbsolute(target) ? relative(this.workspaceRoot, target) : target;
                     const version = await withVerifiedWorkspaceEntry({ path, dev, ino }, name, false, async ({ stats }) =>
@@ -263,11 +263,13 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
         throwIfAborted(control);
         const { input } = request;
 
-        let parsedPatches: ParsedFilePatch[];
+        let parsedPatches: readonly ParsedFilePatch[];
         try {
-            parsedPatches = diff.parsePatch(input.patch);
-        } catch {
-            return parseFailure("Could not parse the patch.");
+            parsedPatches = input.patch.trimStart().startsWith("*** ")
+                ? parseStructuredPatch(input.patch)
+                : diff.parsePatch(input.patch);
+        } catch (error) {
+            return parseFailure(error instanceof Error ? error.message : "Could not parse the patch.");
         }
 
         if (parsedPatches.length === 0) {
@@ -290,7 +292,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
         for (const filePatch of parsedPatches) {
             throwIfAborted(control);
 
-            if ((filePatch as any).isBinary) {
+            if (filePatch.isBinary) {
                 return {
                     kind: "failure",
                     code: "BINARY_PATCH_REJECTED",
@@ -299,7 +301,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                 };
             }
 
-            if ((filePatch as any).isRename || (filePatch as any).isCopy) {
+            if (filePatch.isRename || filePatch.isCopy) {
                 return {
                     kind: "failure",
                     code: "UNSUPPORTED_PATCH_OPERATION",
@@ -315,8 +317,8 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                 return parseFailure("Diff header missing file names.");
             }
 
-            const isCreate = (filePatch as any).isCreate === true || rawOld === "/dev/null";
-            const isDelete = (filePatch as any).isDelete === true || rawNew === "/dev/null";
+            const isCreate = filePatch.isCreate === true || rawOld === "/dev/null";
+            const isDelete = filePatch.isDelete === true || rawNew === "/dev/null";
 
             let targetRaw: string;
             if (isCreate) {
@@ -363,7 +365,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
 
             const targetPath = normalizePatchTargetPath(targetRaw);
 
-            const pathViolation = this.sandbox.validateRelativePath(targetPath);
+            const pathViolation = this.sandbox.validateRelativePath(targetPath, { rejectSegments: [".lazygoal"] });
             if (pathViolation !== undefined) {
                 return {
                     kind: "failure",
@@ -384,8 +386,8 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
             targetPathsSeen.add(targetPath);
 
             let newMode: number | undefined;
-            if ((filePatch as any).newMode !== undefined) {
-                newMode = parseInt(String((filePatch as any).newMode), 8) & 0o777;
+            if (filePatch.newMode !== undefined) {
+                newMode = parseInt(String(filePatch.newMode), 8) & 0o777;
             }
 
             parsedTargets.push({
@@ -406,12 +408,24 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
         for (const { filePatch, targetInfo } of parsedTargets) {
             throwIfAborted(control);
             const { isCreate, isDelete, targetPath, newMode } = targetInfo;
-            const absPath = resolve(this.workspaceRoot, targetPath);
+            const target = await this.resolvePatchTarget(targetPath, control);
+            if (!target.ok) return target.failure;
+            const absPath = target.path;
 
             let existingStat;
             try {
                 existingStat = await lstat(absPath);
-            } catch {
+            } catch (error) {
+                const code = (error as NodeJS.ErrnoException).code;
+                if (code === "ENOTDIR") {
+                    return {
+                        kind: "failure",
+                        code: "INVALID_TARGET_PATH",
+                        message: `A parent of ${targetPath} is not a directory.`,
+                        retryable: false,
+                    };
+                }
+                if (code !== "ENOENT") throw error;
                 existingStat = undefined;
             }
 
@@ -495,6 +509,14 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                         retryable: false,
                     };
                 }
+                if (existingStat.size > APPLY_PATCH_MAX_SINGLE_FILE_BYTES) {
+                    return {
+                        kind: "failure",
+                        code: "FILE_SIZE_LIMIT_EXCEEDED",
+                        message: `File ${targetPath} exceeds single file limit of 8 MiB.`,
+                        retryable: false,
+                    };
+                }
 
                 const existingBuffer = await readFile(absPath);
                 if (existingBuffer.includes(0)) {
@@ -507,7 +529,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                 }
                 const existingText = existingBuffer.toString("utf8");
 
-                if (filePatch.hunks.length === 0) {
+                if (!filePatch.deleteWholeFile && filePatch.hunks.length === 0) {
                     if (existingText.length > 0) {
                         return {
                             kind: "failure",
@@ -516,7 +538,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                             retryable: false,
                         };
                     }
-                } else {
+                } else if (!filePatch.deleteWholeFile) {
                     // 校验删除补丁是否完全匹配原文件
                     const matchResult = this.applyHunksToText(existingText, filePatch.hunks, targetPath);
                     if (!matchResult.ok) {
@@ -559,6 +581,14 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                     };
                 }
 
+                if (existingStat.size > APPLY_PATCH_MAX_SINGLE_FILE_BYTES) {
+                    return {
+                        kind: "failure",
+                        code: "FILE_SIZE_LIMIT_EXCEEDED",
+                        message: `File ${targetPath} exceeds single file limit of 8 MiB.`,
+                        retryable: false,
+                    };
+                }
                 const existingBuffer = await readFile(absPath);
                 if (existingBuffer.includes(0)) {
                     return {
@@ -627,8 +657,37 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                 this.beginFileChange, request, op.path, op.content ?? null, op.expectedDigest ?? null,
             );
             throwIfAborted(control);
-
             try {
+                // 写入前重新解析父目录，避免预检后的符号链接变更把目标移出工作区。
+                const target = await this.resolvePatchTarget(op.path, control);
+                if (!target.ok || target.path !== op.absPath) {
+                    return {
+                        kind: "failure",
+                        code: "CONCURRENT_MODIFICATION_DETECTED",
+                        message: `Parent directory for ${op.path} changed before writing.`,
+                        retryable: false,
+                        details: {
+                            applied,
+                            failed: { path: op.path, reason: "Target directory changed before write" },
+                            pending,
+                        },
+                    };
+                }
+                try {
+                    if ((await lstat(op.absPath)).isSymbolicLink()) {
+                        return {
+                            kind: "failure",
+                            code: "SYMBOLIC_LINK_REJECTED",
+                            message: `Target ${op.path} became a symbolic link before writing.`,
+                            retryable: false,
+                            details: { applied, failed: { path: op.path, reason: "Target became a symbolic link" }, pending },
+                        };
+                    }
+                } catch (error) {
+                    const code = (error as NodeJS.ErrnoException).code;
+                    if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+                }
+
                 if (op.type === "create") {
                     await mkdir(dirname(op.absPath), { recursive: true });
                     await writeFile(op.absPath, op.content!, {
@@ -686,9 +745,11 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                 }
 
                 applied.push(op.path);
+                markWorkspaceModified(this.workspaceRoot);
                 await finish?.();
             } catch (error) {
                 if (isExecutionAbortedError(error)) throw error;
+                throwIfAborted(control);
                 const reason = error instanceof Error ? error.message : String(error);
                 return {
                     kind: "failure",
@@ -713,12 +774,71 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
             summary: `Successfully applied patch across ${applied.length} file(s).`,
         };
 
-        markWorkspaceModified(this.workspaceRoot);
         return {
             kind: "success",
             output: output as any,
             summary: `Applied patch to ${applied.length} file(s).`,
         };
+    }
+
+    /**
+     * 解析已存在的最近父目录，再拼接缺失的目录和文件名。
+     * 新建文件可创建缺失目录，父目录中的符号链接仍须留在已绑定根目录内。
+     */
+    private async resolvePatchTarget(
+        targetPath: string,
+        control: ExecutionControl | undefined,
+    ): Promise<{ readonly ok: true; readonly path: string } | { readonly ok: false; readonly failure: ToolObservation }> {
+        const requested = resolve(this.workspaceRoot, targetPath);
+        let parent = dirname(requested);
+        const suffix = [basename(requested)];
+        for (;;) {
+            throwIfAborted(control);
+            try {
+                const resolved = await this.sandbox.resolveExistingPath(parent, targetPath, control);
+                if (!resolved.ok) return resolved;
+                const path = resolve(resolved.path, ...suffix);
+                const roots = [
+                    await realpath(this.workspaceRoot),
+                    ...await resolveWorkspaceRootPaths(this.additionalRoots),
+                ];
+                for (const root of roots) {
+                    const local = relative(root, path);
+                    if (local.split(/[\\/]/u)[0] === ".lazygoal") {
+                        return {
+                            ok: false,
+                            failure: {
+                                kind: "failure",
+                                code: "INVALID_TARGET_PATH",
+                                message: `Patch cannot write to the .lazygoal directory: ${targetPath}`,
+                                retryable: false,
+                            },
+                        };
+                    }
+                }
+                return { ok: true, path };
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === dirname(parent)) throw error;
+                try {
+                    if ((await lstat(parent)).isSymbolicLink()) {
+                        return {
+                            ok: false,
+                            failure: {
+                                kind: "failure",
+                                code: "SYMBOLIC_LINK_REJECTED",
+                                message: `Parent directory for ${targetPath} is a dangling symbolic link.`,
+                                retryable: false,
+                            },
+                        };
+                    }
+                } catch (statError) {
+                    const code = (statError as NodeJS.ErrnoException).code;
+                    if (code !== "ENOENT" && code !== "ENOTDIR") throw statError;
+                }
+                suffix.unshift(basename(parent));
+                parent = dirname(parent);
+            }
+        }
     }
 
     /**
@@ -730,7 +850,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
         targetPath: string,
     ): { ok: true; resultText: string } | { ok: false; failure: ToolObservation } {
         const hasTrailingNewline = text.endsWith("\n");
-        let rawLines = text.split("\n");
+        const rawLines = text === "" ? [] : text.split("\n");
         if (hasTrailingNewline && rawLines.length > 0 && rawLines[rawLines.length - 1] === "") {
             rawLines.pop();
         }
@@ -741,6 +861,8 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
             readonly newLines: string[];
             readonly oldHasNoNewline: boolean;
             readonly newHasNoNewline: boolean;
+            readonly anchor?: string;
+            readonly endOfFile?: boolean;
         }
 
         const parsedHunks: HunkMeta[] = [];
@@ -773,6 +895,8 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                 newLines,
                 oldHasNoNewline,
                 newHasNoNewline,
+                ...(hunk.anchor === undefined ? {} : { anchor: hunk.anchor }),
+                ...(hunk.endOfFile === undefined ? {} : { endOfFile: hunk.endOfFile }),
             });
         }
 
@@ -780,10 +904,30 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
         const matchedPositions: number[] = [];
 
         for (let hIdx = 0; hIdx < parsedHunks.length; hIdx++) {
-            const { oldLines } = parsedHunks[hIdx]!;
+            const { oldLines, anchor, endOfFile } = parsedHunks[hIdx]!;
+            let searchStart = 0;
+            if (anchor !== undefined) {
+                const anchors: number[] = [];
+                for (let i = 0; i < rawLines.length; i++) {
+                    if (rawLines[i] === anchor) anchors.push(i);
+                }
+                if (anchors.length !== 1) {
+                    return {
+                        ok: false,
+                        failure: {
+                            kind: "failure",
+                            code: anchors.length === 0 ? "HUNK_MATCH_FAILED" : "AMBIGUOUS_HUNK_MATCH",
+                            message: `Anchor for hunk #${hIdx + 1} in ${targetPath} must match exactly once. Read the current file and use a unique anchor.`,
+                            retryable: false,
+                            details: { path: targetPath, hunk: hIdx + 1, candidateCount: anchors.length },
+                        },
+                    };
+                }
+                searchStart = anchors[0]! + 1;
+            }
 
             if (oldLines.length === 0) {
-                if (rawLines.length > 0) {
+                if (rawLines.length > 0 && anchor === undefined && endOfFile !== true) {
                     return {
                         ok: false,
                         failure: {
@@ -794,13 +938,40 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                         },
                     };
                 }
-                matchedPositions.push(0);
+                const position = endOfFile === true ? rawLines.length : searchStart;
+                if (endOfFile === true && anchor !== undefined && searchStart !== rawLines.length) {
+                    return {
+                        ok: false,
+                        failure: {
+                            kind: "failure",
+                            code: "HUNK_MATCH_FAILED",
+                            message: `Anchor for hunk #${hIdx + 1} in ${targetPath} is not at the end of the file.`,
+                            retryable: false,
+                        },
+                    };
+                }
+                if (matchedPositions.length > 0) {
+                    const previous = matchedPositions.length - 1;
+                    if (position < matchedPositions[previous]! + parsedHunks[previous]!.oldLines.length) {
+                        return {
+                            ok: false,
+                            failure: {
+                                kind: "failure",
+                                code: "OVERLAPPING_HUNKS",
+                                message: `Hunk #${hIdx + 1} overlaps an earlier hunk in ${targetPath}.`,
+                                retryable: false,
+                            },
+                        };
+                    }
+                }
+                matchedPositions.push(position);
                 continue;
             }
 
             // 搜索所有出现位置
             const candidates: number[] = [];
-            for (let i = 0; i <= rawLines.length - oldLines.length; i++) {
+            for (let i = searchStart; i <= rawLines.length - oldLines.length; i++) {
+                if (endOfFile === true && i + oldLines.length !== rawLines.length) continue;
                 let match = true;
                 for (let k = 0; k < oldLines.length; k++) {
                     if (rawLines[i + k] !== oldLines[k]) {
@@ -819,8 +990,9 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                     failure: {
                         kind: "failure",
                         code: "HUNK_MATCH_FAILED",
-                        message: `Hunk #${hIdx + 1} failed to match in ${targetPath}: target context not found.`,
+                        message: `Hunk #${hIdx + 1} failed to match in ${targetPath}. Read the current file and use its exact context.`,
                         retryable: false,
+                        details: { path: targetPath, hunk: hIdx + 1, expectedContext: oldLines.slice(0, 3).join("\n").slice(0, 240) },
                     },
                 };
             }
@@ -831,8 +1003,9 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
                     failure: {
                         kind: "failure",
                         code: "AMBIGUOUS_HUNK_MATCH",
-                        message: `Hunk #${hIdx + 1} matches ambiguously in ${targetPath} (${candidates.length} candidate locations found).`,
+                        message: `Hunk #${hIdx + 1} matches ambiguously in ${targetPath} (${candidates.length} candidate locations found). Add unique context or an anchor.`,
                         retryable: false,
+                        details: { path: targetPath, hunk: hIdx + 1, candidateLines: candidates.slice(0, 8).map(index => index + 1) },
                     },
                 };
             }

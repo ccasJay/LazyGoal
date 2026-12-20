@@ -153,6 +153,7 @@ export class FindFilesTool implements BoundTool<FindFilesInput> {
     };
 
     readonly replayPolicy = "safe" as const;
+    readonly parallelRead = true;
 
     private readonly workspaceRoot: string;
     private readonly sandbox: WorkspaceSandbox;

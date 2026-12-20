@@ -155,6 +155,7 @@ export class ReadFileTool implements BoundTool<ReadFileInput> {
     };
 
     readonly replayPolicy = "safe" as const;
+    readonly parallelRead = true;
 
     private readonly sandbox: WorkspaceSandbox;
     private readonly missingPaths = new Map<string, number>();

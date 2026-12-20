@@ -53,6 +53,7 @@ export function createToolRegistration<Input>(tool: BoundTool<Input>): ToolRegis
         kind: "tool",
         definition,
         replayPolicy: tool.replayPolicy,
+        ...(tool.parallelRead ? { parallelRead: true } : {}),
         prepare(input, control) {
             throwIfAborted(control);
             const parsed = inputBinding.read(input, "strip");

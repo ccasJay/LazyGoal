@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| parallelRead | 工具允许在同批内并发预读。 | [工具核心](../README.md) | [注册契约](../src/types.ts) |
 | ToolDefinition | 模型可见的 Tool 身份、说明、可选发现别名与只读分类。 | [工具核心](../README.md) | [模块说明](./overview.md) |
 | BoundToolDefinition | 在 ToolDefinition 上增加权威 `inputBinding` 的可注册定义。 | [工具核心](../README.md) | [类型契约](../src/types.ts) |
 | `isReadOnly` 分类 | 实现者声明的副作用属性；不授予权限，Runtime 在程序内子调用的自动重放与未知结果判定中读取。 | [工具核心](../README.md) | [ToolDefinition](../src/types.ts) |
