@@ -76,7 +76,7 @@
 | 工具写入证据 | `tool_finished` 事件可记录当次尝试的文件版本引用，须与已提交 Observation 配对；不是 Run 达标判据。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[Runner](../src/runner.ts) |
 | 轨迹查询上下文 | 浏览器查询固定首次读取的 `committedThroughSequence`，列表、详情、执行单元与时间线在同一可见边界内解释。 | [Goal Runtime](../README.md) | [轨迹查询契约](../src/trajectory-query.ts) |
 | 轨迹执行单元范围 | 只有显式携带 `executionUnitId` 的事件属于该单元；未归属事件与上下文邻居不进入单元结果集。 | [Goal Runtime](../README.md) | [轨迹查询契约](../src/trajectory-query.ts) |
-| 批次顺序执行 | 一次 Decide 返回的多个业务 Action 按模型返回顺序逐个暂存与执行。 | [Runtime](../README.md) | [Runner](../src/runner.ts) |
+| 批次调度 | 同批已获准的独立读取可预读，按模型返回顺序暂存与结算。 | [Runtime](../README.md) | [Runner](../src/runner.ts) |
 | 批次恢复点 | `pendingAction` 与 `pendingActionBatch` 共同构成"从第一个未产生结果的 Action 继续"的指针；程序开始检查点与消费队首共用同一次提交。 | [Runtime](../README.md) | [Goal 领域模型](../src/domain.ts)、[Runner](../src/runner.ts) |
 | 导航恢复 | 每个 `(goalId, runId)` 按自身提交水位恢复历史阶段与 notes；读取失败或非零水位缺少边界时显式失败并停止依赖该导航的模型推进。 | [Goal Runtime](../README.md) | [恢复读取边界](../src/run-recovery-reader.ts)、[Runner](../src/runner.ts) |
 | 输出纠错证据 | `outputRetry` 指向上一尝试的已提交协议反馈；`attempt` 不是失败次数，`NO_USABLE_RESULT` 属于不推进反馈。 | [Runtime](../README.md) | [Runner](../src/runner.ts)、[轨迹摘要](../src/trajectory-query.ts) |

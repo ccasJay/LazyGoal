@@ -1,5 +1,5 @@
 import { throwIfAborted, type ExecutionControl } from "../../execution-control/src/index";
-import type { Goal } from "./domain";
+import type { Goal, PendingAction, PendingProgram } from "./domain";
 import { ExecutionBudgetExhaustedError, type ExecutionBudgetSnapshot, type ExecutionBudgetStopReason } from "./execution-budget";
 import type { RunnerResult } from "./runner";
 
@@ -8,8 +8,8 @@ type Advance = (goal: Goal) => Promise<Goal | RunnerResult>;
 export type LoopOperations = {
     budget(goal: Goal): ExecutionBudgetSnapshot;
     stop(goal: Goal, reason: ExecutionBudgetStopReason): Promise<RunnerResult>;
-    resumeProgram: Advance;
-    resumeAction: Advance;
+    resumeProgram(goal: Goal, program: PendingProgram): Promise<Goal | RunnerResult>;
+    resumeAction(goal: Goal, action: PendingAction): Promise<Goal | RunnerResult>;
     steer(goal: Goal): Promise<Goal>;
     prepareContext(goal: Goal): Promise<Goal>;
     decideAndDispatch: Advance;
@@ -29,10 +29,13 @@ export async function runAgentLoop(initial: Goal, operations: LoopOperations, co
 
 async function advance(goal: Goal, operations: LoopOperations): Promise<Goal | RunnerResult> {
     if (operations.budget(goal).remainingTimeMs === 0) return operations.stop(goal, "time_limit_exceeded");
-    if (goal.state.run.pendingProgram) return operations.resumeProgram(goal);
-    if (goal.state.run.pendingAction?.status === "approved") return operations.resumeAction(goal);
+    const { pendingProgram, pendingAction } = goal.state.run;
+    if (pendingProgram) return operations.resumeProgram(goal, pendingProgram);
+    if (pendingAction?.status === "approved") return operations.resumeAction(goal, pendingAction);
+    return prepareAndDispatch(await operations.steer(goal), operations);
+}
 
-    const current = await operations.steer(goal);
+async function prepareAndDispatch(current: Goal, operations: LoopOperations): Promise<Goal | RunnerResult> {
     if (current.state.run.status !== "running") return current;
     const budget = operations.budget(current);
     if (budget.remainingTimeMs === 0) return operations.stop(current, "time_limit_exceeded");

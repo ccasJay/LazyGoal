@@ -1,3 +1,4 @@
+import { supportsParallelRead, ToolDispatcher } from "./tool-dispatcher";
 import { isNonAdvancingFeedback, repairStopReason } from "./model-repair-policy";
 import { runAgentLoop, type LoopOperations } from "./agent-loop";
 import type { GoalTextAttachment } from "./trigger";
@@ -5478,9 +5479,9 @@ class RunExecutor {
         let preparedAction = initialPreparedAction;
         let contextLookupChainCount = await this.restoreContextLookupChainCount(initialGoal, control);
 
+        const dispatcher = new ToolDispatcher();
         const recovery: Pick<LoopOperations, "resumeProgram" | "resumeAction"> = {
-            resumeProgram: async goal => {
-                const pendingProgram = goal.state.run.pendingProgram!;
+            resumeProgram: async (goal, pendingProgram) => {
                 try {
                     goal = await this.continueProgram(goal, control);
                 } catch (error) {
@@ -5495,10 +5496,7 @@ class RunExecutor {
                     if (latest.state.run.status !== "running") {
                         return { ok: true, state: latest.state.run };
                     }
-                    if (latest.state.run.pendingProgram?.programId !== pendingProgram.programId) {
-                        goal = latest;
-                        return goal;
-                    }
+                    if (latest.state.run.pendingProgram?.programId !== pendingProgram.programId) return latest;
                     return this.stopWithExecutionError(
                         latest,
                         error instanceof RunnerExecutionError
@@ -5513,8 +5511,7 @@ class RunExecutor {
                 }
                 return goal;
             },
-            resumeAction: async goal => {
-                const pendingAction = goal.state.run.pendingAction!;
+            resumeAction: async (goal, pendingAction) => {
                 if (transientAuthorization !== pendingAction.action.actionId) {
                     return this.actionNotAuthorized(
                         { goalId: goal.id, runId: goal.state.run.id },
@@ -6559,9 +6556,18 @@ class RunExecutor {
                         });
                     }
 
+                    const queued = stagedCheckpoint.state.run.pendingActionBatch?.remaining ?? [];
+                    const remainingSteps = this.executionBudgetSnapshot(stagedCheckpoint).remainingSteps;
+                    const candidates = remainingSteps === undefined ? queued : queued.slice(0, Math.max(0, remainingSteps - 1));
+                    const dispatched = await dispatcher.bind(validated, effectivePlan, candidates, async action => {
+                        if (hasCustomSandboxScope) return undefined;
+                        if ([...session.evidenceIndex.events.values()].some(event =>
+                            event.eventType === "action_staged" && event.actionId === action.actionId)) return undefined;
+                        return this.prepareParallelRead(goal, action, control);
+                    });
                     const outcome = await this.executeToolAndObserve(
                         stagedCheckpoint,
-                        validated,
+                        dispatched,
                         executionUnitId,
                         control,
                         effectivePlan,
@@ -7605,6 +7611,28 @@ class RunExecutor {
                 observation,
             },
         }], undefined, control);
+    }
+
+    private async prepareParallelRead(goal: Goal, action: ToolCallAction, control?: ExecutionControl) {
+        try {
+            if (!this.toolRegistry.get(action.toolId)?.parallelRead) return undefined;
+            const tool = prepareToolAction(goal, action, this.toolRegistry, this.toolPolicy, true, control);
+            validateActionLifecycle(goal, tool.action);
+            if (!supportsParallelRead(tool)) return undefined;
+            const authorization = await this.authorizeToolAction(goal, tool, control);
+            if (authorization.kind !== "allow") return undefined;
+            const effectiveScope = authorization.effectiveSandboxScope;
+            if (effectiveScope.extraFiles.length || effectiveScope.network !== "none") return undefined;
+            const plan = this.workspaceRoot === undefined ? undefined : await this.sandboxPlanResolver?.({
+                workspaceRoot: this.workspaceRoot, action: tool.action, effectiveScope,
+            });
+            return { tool, plan };
+        } catch (error) {
+            if (isExecutionAbortedError(error)) throw error;
+            throwIfAborted(control);
+            // 后续项预检失败只终止预读，正式调度到该项时重新校验并报告错误。
+            return undefined;
+        }
     }
 
     /**

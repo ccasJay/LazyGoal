@@ -216,13 +216,15 @@ Memory proposal 在模型候选边界以 `memory_patch` 来源提供字段级反
 
 阶段声明是可选的；中间阶段工具仅记录模型明确提交的工作组织信息，不审核其内容。
 
-## 批次顺序执行与失败预算
+## 批次调度与失败预算
 
-Decide 返回值可以是 `decision`、`request_think`、`assistant_message` 或 `batch`。Runner 对 `batch` 的处理：队首走既有单决策校验与暂存路径，其余按模型返回顺序写入 `Run.pendingActionBatch.remaining`（仅业务 Action）。队首结果提交后，Runner 直接把队列中下一条作为本次 Decide 结果继续，不重新请求模型，因此多个 Action 在一次模型往返内按顺序执行。队首是 `execute_program` 时，程序开始检查点与消费队首共用同一次提交：新批次写入剩余项，既有批次切片，末项消费后清除游标；父级审批等待检查点已经消费当前项，批准启动只接手已暂存的程序。
+Decide 返回值可以是 `decision`、`request_think`、`assistant_message` 或 `batch`。Runner 对 `batch` 的处理：队首走既有单决策校验与暂存路径，其余按模型返回顺序写入 `Run.pendingActionBatch.remaining`（仅业务 Action）。队首结果提交后，Runner 直接把队列中下一条作为本次 Decide 结果继续，不重新请求模型，因此多个 Action 在一次模型往返内按顺序结算。队首是 `execute_program` 时，程序开始检查点与消费队首共用同一次提交：新批次写入剩余项，既有批次切片，末项消费后清除游标；父级审批等待检查点已经消费当前项，批准启动只接手已暂存的程序。
+
+[工具调度器](../src/tool-dispatcher.ts)只在已提交批次内预读。显式声明并发能力且安全可重放的非流式只读工具最多四个一组，逐项预检授权，遇审批、写入或额外权限即停止扩展。结果按原顺序逐项结算，各计一次 Step。交付前重新授权并核对工具、参数与沙箱计划。预读结果仅在此次循环内有效，取消或恢复时丢弃未结算读取。轨迹记录每个动作的正式调度与结算，预读重叠耗时不能用各项时长相加推算。
 
 **恢复点** = `pendingAction`（队首）+ `pendingActionBatch.remaining`（其余）。指针与该 Action 在同一次提交写入，避免"Action 已暂存但队列未推进"导致恢复后重放。程序开始失败时不启动 worker，已保存时以同一检查点的程序身份、子调用位置和剩余批次恢复。已产生 `action_staged` 的 `actionId` 再次出现时按不可重放拒绝并要求模型改用新 Action。
 
-失败预算分两类、各自含首次最多三次、互不占用：`attemptsStarted` 覆盖契约、Tool 选择、Tool 输入与证据类失败；`continuationsStarted` 覆盖零调用正文与无可用结果。`latestFailureClass` 决定下一次调用计入哪个预算，有效 `request_think` 结束当前链时两者一并归零。零调用正文在提交为 Goal 消息后按不推进类预算继续；预算用尽时保留每次原因与该次正文并明确失败。
+失败预算分两类、各自含首次最多三次、互不占用：`attemptsStarted` 覆盖契约、Tool 选择、Tool 输入与证据类失败；`continuationsStarted` 覆盖零调用正文与无可用结果。`latestFailureClass` 决定下一次调用计入哪个预算，有效 `request_think` 结束当前链时两者一并归零。普通执行的无工具正文可直接结束。仅须继续执行的过程正文按不推进类预算继续；预算用尽时保留每次原因与该次正文并明确失败。
 
 work Trigger payload 中的 material 只承载原始文本，不配置 GoalDefinition 的 Profile、Prompt Bundle 版本、Memory/Model Context/检索协议或执行策略。Worker Runtime 使用自身配置构造 Goal；Supervisor 再将来源 Trigger ID 与冻结的工作区、工具暴露范围写入 Goal 定义。资源边界不随 Goal 冻结，而由 workspace 级权限档位在执行期决定，越界进入裁决。
 

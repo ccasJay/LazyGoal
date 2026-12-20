@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { runAgentLoop, type LoopOperations } from "../src/agent-loop";
+import { ExecutionBudgetExhaustedError } from "../src/execution-budget";
 import { ExecutionAbortedError } from "../../execution-control/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { createTestToolRegistration } from "../../tool-core/test/helpers";
@@ -264,4 +266,105 @@ test("waiting for external input does not consume active execution time", async 
     assert.equal(completed?.state.run.status, "completed");
     assert.ok((completed?.state.run.executionBudgetUsage?.elapsedMs ?? 0) < 300);
     assert.ok((completed?.state.run.executionBudgetUsage?.elapsedMs ?? 0) >= elapsedAtWait);
+});
+
+async function runReadBatch(maxSteps: number, requireApproval = false) {
+    const store = new InMemoryGoalStore();
+    const trajectory = trajectoryStoreFor(store);
+    const initial = createBudgetGoal("read-batch", { maxSteps });
+    const goal = withDiscoveredProfileTools({
+        ...initial, definition: { ...initial.definition, profile: { ...profile, toolIds: ["read_file"] } },
+    });
+    await store.save(goal);
+    const executor = new MeteredExecutor((_input, call) => call === 1
+        ? { kind: "batch", decisions: ["a", "b", "c"].map(path => ({
+            kind: "tool_call", action: { actionId: path, toolId: "read_file", input: { path } },
+        })) }
+        : { kind: "decision", decision: { kind: "complete", summary: "done", evidenceSequences: [] } });
+    const starts: string[] = [];
+    const finished: string[] = [];
+    const read = createTestToolRegistration({
+        definition: {
+            id: "read_file", description: "Read file", isReadOnly: true,
+            inputBinding: createTestBinding("test.read.batch", openObjectSchema()),
+        },
+        replayPolicy: "safe",
+        validate: () => ({ ok: true }),
+        parallelRead: true,
+        async execute({ input }) {
+            const path = input.path;
+            starts.push(path);
+            if (path === "a") await new Promise<void>(resolve => setImmediate(resolve));
+            finished.push(path);
+            return { kind: "success", output: path, summary: "observed" };
+        },
+    });
+    const runner = new Runner({
+        store, trajectoryStore: trajectory, executor,
+        toolRegistry: { get: () => read },
+        toolPolicy: { evaluate: ({ action }) => requireApproval && action.actionId === "b" ? "require_approval" : "allow" },
+    });
+    const ref = { goalId: goal.id, runId: goal.state.run.id };
+    await runner.runUntilBlocked(ref);
+    const events = await trajectory.read(ref);
+    const saved = await store.restore(goal.id);
+    return { starts, finished, events, run: saved!.state.run, calls: executor.calls };
+}
+
+test("同批安全读取可重叠，按模型次序提交独立结果和步数", async () => {
+    const { starts, finished, events, run, calls } = await runReadBatch(4);
+    assert.deepEqual(starts, ["a", "b", "c"]);
+    assert.deepEqual(finished, ["b", "c", "a"]);
+    assert.deepEqual(events.filter(e => e.eventType === "observation_recorded").map(e => e.actionId), starts);
+    assert.equal(run.stepCount, 4);
+    assert.equal(run.status, "completed");
+    assert.equal(calls, 2);
+});
+
+test("读取不能越过审批或剩余 Step 预算", async () => {
+    const blocked = await runReadBatch(4, true);
+    assert.deepEqual(blocked.starts, ["a"]);
+    assert.equal(blocked.run.status, "waiting");
+    const limited = await runReadBatch(1);
+    assert.deepEqual(limited.starts, ["a"]);
+    assert.equal(limited.run.stopReason?.kind, "max_steps_exceeded");
+});
+
+test("接收干预后重新检查预算，准备上下文时只结算确定的预算中止", async () => {
+    const initial = createBudgetGoal("loop-budget");
+    const running: Goal = { ...initial, state: { ...initial.state, run: { ...initial.state.run, status: "running" } } };
+    const stops: string[] = [];
+    const unexpected = async (): Promise<never> => { throw new Error("unexpected dispatch"); };
+    const operations: LoopOperations = {
+        budget: () => ({ prioritizeVerification: false }),
+        stop: async (goal, reason) => {
+            stops.push(reason);
+            return { ok: true, state: goal.state.run };
+        },
+        resumeProgram: unexpected,
+        resumeAction: unexpected,
+        steer: async goal => goal,
+        prepareContext: unexpected,
+        decideAndDispatch: unexpected,
+    };
+    const timeOut = () => ({ remainingTimeMs: 0, prioritizeVerification: true });
+    await runAgentLoop(running, { ...operations, budget: timeOut, steer: unexpected });
+    let elapsed = false;
+    await runAgentLoop(running, {
+        ...operations,
+        steer: async goal => { elapsed = true; return goal; },
+        budget: goal => elapsed ? timeOut() : operations.budget(goal),
+    });
+    await runAgentLoop(running, { ...operations, budget: () => ({ remainingSteps: 0, prioritizeVerification: true }) });
+    await runAgentLoop(running, { ...operations, prepareContext: async () => {
+        throw new ExecutionBudgetExhaustedError("max_model_requests_exceeded");
+    } });
+    assert.deepEqual(stops, ["time_limit_exceeded", "time_limit_exceeded", "max_steps_exceeded", "max_model_requests_exceeded"]);
+    await assert.rejects(runAgentLoop(running, { ...operations, prepareContext: async () => {
+        throw new Error("context unavailable");
+    } }), /context unavailable/u);
+    const stopped = await runAgentLoop(running, { ...operations, steer: async () => ({
+        ...running, state: { ...running.state, run: { ...running.state.run, status: "cancelled" } },
+    }) });
+    assert.ok(stopped.ok && stopped.state.status === "cancelled");
 });
