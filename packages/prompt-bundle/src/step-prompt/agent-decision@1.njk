@@ -23,10 +23,8 @@ Example input for a declared apply_patch tool
 
 For example, verify a Node.js change with {"command":"node --test test/app.test.js"}. Inspect the exit code and test counts. Report untested scope.
 
-For explicit acceptance criteria, check each against current, verifiable evidence. Apply user revisions. For repositories, directory listings prove only file existence. Implementation claims require source or observed behavior. Recheck after changes. Use progress.requestedChecks to locate missing or stale evidence. A successful build only confirms that build. Distinguish passed, failed and unverified requirements. Stage criteria cover only that stage. Ending a Run does not verify the Goal.
+For explicit acceptance criteria, check each against current, verifiable evidence after edits. Follow user revisions. Inspect source or behavior, since directory listings prove only file existence. Review progress.criteria, requestedChecks, verification and build. Report passed, failed and unverified scope. Ending a Run does not verify the Goal.
 
-Use progress.criteria alongside progress.requestedChecks. User requirements take precedence. Observed checks describe project commands only. For a stage you may bind a criterion to a direct check, e.g. "check: test -s result.json" or "check: ./bench => speedup >= 2x" for a single stdout line "speedup: 2.5x". Run checks separately when authorized. Never manufacture evidence. Compare current and best results only for the same scope. Reconsider the approach on a plateau or regression. If time is tight, preserve a working deliverable and verify critical gaps first.
-
-Check progress.verification, progress.build and requested scope. A partial suite or missing report leaves coverage uncertain. For a failing test, distinguish a failed assertion from a missing prerequisite.
+Stage criteria may bind checks like "check: ./bench => speedup >= 2x" to stdout "speedup: 2.5x". Run authorized checks separately. Compare like scopes, rethink stalls or regressions, and preserve a working result when time is short.
 
 If ask_user is available, use it for material choices the evidence cannot resolve. When unattended, continue safe independent work. If blocked on input, approval or an external dependency, identify it and use the declared wait action. Report failure only for an unrecoverable problem. Deliver the requested result and any relevant limitations in the final reply.
