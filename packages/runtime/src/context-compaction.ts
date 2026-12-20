@@ -1,6 +1,7 @@
 import type { ExecutionControl } from "../../execution-control/src/index";
 import type { GoalMessage, Observation } from "./domain";
 import type { TrajectoryEvent } from "./trajectory";
+import { isRecord } from "../../contracts/src/index";
 
 /** 发起提炼的既有 Runtime 边界；不写入模型提炼消息。 */
 export type ContextCompactionTrigger = "threshold" | "context_window" | "command";
@@ -138,22 +139,45 @@ export function selectCompactionWindow(
     };
 }
 
-/** 单条工具观测在提炼输入中的字符上限。 */
-const MAX_OBSERVATION_TRANSCRIPT_CHARS = 500;
+/** 提炼输入中的单条观测和全部观测分别限长，避免整理请求再次超窗。 */
+const MAX_OBSERVATION_TRANSCRIPT_CHARS = 6_000;
+const MAX_OBSERVATIONS_TRANSCRIPT_CHARS = 96_000;
 
 function truncateTranscriptText(text: string): string {
     const trimmed = text.trim();
     if (trimmed.length <= MAX_OBSERVATION_TRANSCRIPT_CHARS) return trimmed;
-    return `${trimmed.slice(0, MAX_OBSERVATION_TRANSCRIPT_CHARS - 3)}...`;
+    const middle = trimmed.slice(2_000, -2_000).split("\n");
+    const diagnostics = middle.filter(line => /\b(?:error|failed|failure|exception|traceback|warning|assertionerror)\b|^\s*(?:FAIL|ERR!|✖|×)/iu.test(line))
+        .slice(0, 8).join("\n").slice(0, 1_000);
+    const half = Math.floor((MAX_OBSERVATION_TRANSCRIPT_CHARS - 1_100) / 2);
+    return [
+        trimmed.slice(0, half),
+        "[output truncated]",
+        ...(diagnostics.length === 0 ? [] : [`[diagnostics]\n${diagnostics}`]),
+        trimmed.slice(-half),
+    ].join("\n");
+}
+
+function observationOutputText(output: unknown): string {
+    if (typeof output === "string") return output;
+    if (isRecord(output) && typeof output.text === "string" && typeof output.path === "string") {
+        const { text, ...metadata } = output;
+        return `${JSON.stringify(metadata)}\n${text}`;
+    }
+    if (isRecord(output) && typeof output.stdout === "string") {
+        const { stdout, stderr, ...metadata } = output;
+        return [
+            JSON.stringify(metadata), "stdout:", stdout,
+            ...(typeof stderr === "string" && stderr.length > 0 ? ["stderr:", stderr] : []),
+        ].join("\n");
+    }
+    return JSON.stringify(output) ?? "";
 }
 
 function summarizeObservation(observation: Observation): string {
     if (observation.kind === "success") {
-        const raw = observation.summary.trim().length > 0
-            ? observation.summary
-            : (typeof observation.output === "string"
-                ? observation.output
-                : JSON.stringify(observation.output) ?? "");
+        const raw = observationOutputText(observation.output);
+        if (raw.trim().length === 0) return truncateTranscriptText(observation.summary);
         return truncateTranscriptText(raw);
     }
     if (observation.kind === "failure") {
@@ -201,7 +225,7 @@ export function measureToolObservationCompactionCharacters(
  * 将当前 Epoch 内已提交的工具观测事实投影为可提炼正文。
  *
  * @param events - 当前 Epoch 可见范围内的已提交轨迹事件。
- * @returns 逐行 `tool_observation(#seq): ...` 文本；没有工具观测时返回空字符串。
+ * @returns 带来源的实际观测输出；过长输出保留首尾，超出总预算时优先保留近期观测。
  * @example
  * ```ts
  * const transcript = renderToolObservationCompactionTranscript(events);
@@ -211,13 +235,22 @@ export function renderToolObservationCompactionTranscript(
     events: readonly TrajectoryEvent[],
 ): string {
     const lines: string[] = [];
-    for (const event of events) {
+    const started = new Map(events.flatMap(event => event.eventType === "tool_started"
+        ? [[`${event.runId}\0${event.payload.actionId}`, event.payload.toolId] as const]
+        : []));
+    let size = 0;
+    for (const event of [...events].reverse()) {
         if (event.eventType !== "observation_recorded") continue;
         const summary = summarizeObservation(event.payload.observation);
         if (summary.length === 0) continue;
-        lines.push(`tool_observation(#${event.sequence}): ${summary}`);
+        const toolId = started.get(`${event.runId}\0${event.payload.actionId}`);
+        const line = `tool_observation(#${event.sequence}): source=event:${event.runId}:${event.sequence}`
+            + (toolId === undefined ? "" : ` tool=${toolId}`) + `\n${summary}`;
+        if (size + line.length > MAX_OBSERVATIONS_TRANSCRIPT_CHARS) break;
+        lines.push(line);
+        size += line.length;
     }
-    return lines.join("\n");
+    return lines.reverse().join("\n");
 }
 
 /**
@@ -263,6 +296,7 @@ export function selectToolTrajectoryCompactionWindow(
  *
  * @param body - 端口返回的压缩正文。
  * @param evictedCharacters - 被移出历史的字符数。
+ * @param sourceReferences - 可用于核对正文中事件引用的已提交来源；省略时仅检查正文长度。
  * @returns 可提交的正文，或不可提交的原因。
  * @example
  * ```ts
@@ -272,12 +306,19 @@ export function selectToolTrajectoryCompactionWindow(
 export function evaluateCompactionBody(
     body: string | undefined,
     evictedCharacters: number,
+    sourceReferences?: readonly string[],
 ): ContextCompactionResult {
     if (body === undefined) return { kind: "unchanged", reason: "failed" };
     const trimmed = body.trim();
     if (trimmed.length === 0) return { kind: "unchanged", reason: "invalid" };
     if (!Number.isSafeInteger(evictedCharacters) || evictedCharacters <= 0) {
         return { kind: "unchanged", reason: "invalid" };
+    }
+    if (sourceReferences !== undefined) {
+        const allowed = new Set(sourceReferences);
+        for (const reference of trimmed.matchAll(/\bevent:[A-Za-z0-9_-]+:[1-9][0-9]*\b/gu)) {
+            if (!allowed.has(reference[0])) return { kind: "unchanged", reason: "invalid" };
+        }
     }
     // 未缩减的正文会让下一窗口比旧窗口更大，必须留在旧 Epoch。
     if (trimmed.length >= evictedCharacters) return { kind: "unchanged", reason: "not_reduced" };

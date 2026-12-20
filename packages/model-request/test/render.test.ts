@@ -192,7 +192,7 @@ test("未知 Prompt Bundle 版本在渲染时抛出且不产生任何请求", ()
     );
 });
 
-test("renderWorkingContextMessage 逐字符固定为 JSON 控制的 user 消息", () => {
+test("工作上下文使用紧凑 JSON，不为控制消息的缩进消耗输入预算", () => {
     const workingContext: ModelWorkingContext = {
         phase: "executing",
         intent: "完成示例任务",
@@ -201,7 +201,7 @@ test("renderWorkingContextMessage 逐字符固定为 JSON 控制的 user 消息"
 
     assert.deepEqual(renderWorkingContextMessage(workingContext), {
         role: "user",
-        content: JSON.stringify({ phase: "executing", execution: { stepCount: 0 } }, null, 2),
+        content: JSON.stringify({ phase: "executing", execution: { stepCount: 0 } }),
     });
 });
 

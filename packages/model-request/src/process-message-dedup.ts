@@ -46,10 +46,12 @@ export function coveredModelCallIds(
 ): ReadonlySet<string> {
     const prior = (view.trajectoryContext?.priorRunExchanges ?? [])
         .map(exchange => exchange.modelCallId);
+    const retained = (view.trajectoryContext?.retainedEpochExchanges ?? [])
+        .map(exchange => exchange.modelCallId);
     const current = (view.trajectoryContext?.hot ?? [])
         .flatMap(unit => unit.nativeExchanges ?? [])
         .map(exchange => exchange.modelCallId);
-    return new Set([...prior, ...current]);
+    return new Set([...prior, ...retained, ...current]);
 }
 
 function isCoveredProcessMessage(

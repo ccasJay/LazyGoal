@@ -785,6 +785,51 @@ function nativeToolEventsForRun(
     return list;
 }
 
+test("压缩后保留最近一次完整原生交换并跳过未结算尾部", async () => {
+    const identity = {
+        provider: "openai-compatible" as const,
+        endpoint: "https://api.example.com/v1",
+        model: "deepseek-v4",
+        protocol: "openai-chat" as const,
+    };
+    const prior = nativeToolEventsForRun("run-layered", 1, "unit-before", "call-before", "mc-before", 1, identity);
+    const switched = event(7, "unit-switch", {
+        type: "context_epoch_advanced",
+        closedEpoch: { number: 0, conversationStartIndex: 0, conversationEndIndexExclusive: 1, closedThroughSequence: 6 },
+        openedEpoch: {
+            version: 1, number: 1, conversationStartIndex: 0, openedAtSequence: 7,
+            compactionSourceRunId: "run-layered",
+        },
+        reason: "threshold_compaction",
+        compaction: {
+            body: "Read source.", sourceRunId: "run-layered", firstSequence: 1, lastSequence: 6,
+            eventIds: ["run-layered-ev-1", "run-layered-ev-6"],
+        },
+    });
+    const base = layeredExecutingGoal(7);
+    const goal: Goal = {
+        ...base,
+        state: {
+            ...base.state,
+            run: {
+                ...base.state.run,
+                contextEpoch: {
+                    version: 1, number: 1, conversationStartIndex: 0, openedAtSequence: 7,
+                    compactionSourceRunId: "run-layered",
+                },
+            },
+        },
+    };
+    const assembler = new TrajectoryModelContextAssembler({
+        trajectoryStore: new MemoryTrajectoryStore([...prior, switched]),
+        policy,
+    });
+    const view = new ModelInferenceProjector().project(goal, [], createEmptyWorkingMemory());
+    const assembled = await assembler.assemble({ goal, view, nativeConversationIdentity: identity });
+    assert.deepEqual(assembled.trajectoryContext?.retainedEpochExchanges?.map(exchange => exchange.modelCallId), ["mc-before"]);
+    assert.equal(assembled.trajectoryContext?.hot.some(unit => unit.executionUnitId === "unit-before"), false);
+});
+
 test("同 Epoch 跨 Run 组装保留 completed 与 cancelled/failed 的已结算原生交换，忽略未结算尾部", async () => {
     const identity = {
         provider: "openai-compatible" as const,
@@ -832,7 +877,7 @@ test("同 Epoch 跨 Run 组装保留 completed 与 cancelled/failed 的已结算
     );
 });
 
-test("Compact 原点彻底切断同 Run 及更早归档 Run 的旧工具轨迹", async () => {
+test("压缩仅保留最近完整交换，后继 Run 继承该交换并切断更早历史", async () => {
     const identity = {
         provider: "openai-compatible" as const,
         endpoint: "https://api.example.com/v1",
@@ -841,12 +886,26 @@ test("Compact 原点彻底切断同 Run 及更早归档 Run 的旧工具轨迹",
     };
     const run1Events = nativeToolEventsForRun("run-1", 1, "unit-r1", "call-r1", "mc-r1", 1, identity, true);
     const run2BeforeCompact = nativeToolEventsForRun("run-2", 1, "unit-r2-old", "call-r2-old", "mc-r2-old", 3, identity, true);
+    const switchEvent = allocateImmutableEvent({
+        goalId: "goal-layered", runId: "run-2", phase: "executing",
+        eventType: "context_epoch_advanced",
+        payload: {
+            type: "context_epoch_advanced",
+            closedEpoch: { number: 0, conversationStartIndex: 0, conversationEndIndexExclusive: 1, closedThroughSequence: 6 },
+            openedEpoch: { version: 1, number: 1, conversationStartIndex: 0, openedAtSequence: 7,
+                compactionSourceRunId: "run-2" },
+            reason: "threshold_compaction",
+            compaction: { body: "Read source.", sourceRunId: "run-2", firstSequence: 1, lastSequence: 6,
+                eventIds: [run2BeforeCompact[0]!.eventId] },
+        },
+    }, 7) as TrajectoryEvent;
     const run2AfterCompact = nativeToolEventsForRun("run-2", 8, "unit-r2-new", "call-r2-new", "mc-r2-new", 3, identity, true);
     const run3Events = nativeToolEventsForRun("run-layered", 1, "unit-r3", "call-r3", "mc-r3", 5, identity, true);
 
     const trajectoryStore = new MemoryTrajectoryStore([
         ...run1Events,
         ...run2BeforeCompact,
+        switchEvent,
         ...run2AfterCompact,
         ...run3Events,
     ]);
@@ -872,6 +931,7 @@ test("Compact 原点彻底切断同 Run 及更早归档 Run 的旧工具轨迹",
                     openedAtSequence: 7,
                     originRunId: "run-2",
                     originOpenedAtSequence: 7,
+                    compactionSourceRunId: "run-2",
                 },
             },
         },
@@ -883,6 +943,7 @@ test("Compact 原点彻底切断同 Run 及更早归档 Run 的旧工具轨迹",
         nativeConversationIdentity: identity,
     });
     assert.equal(sameRunAssembled.trajectoryContext?.priorRunExchanges, undefined);
+    assert.deepEqual(sameRunAssembled.trajectoryContext?.retainedEpochExchanges?.map(ex => ex.modelCallId), ["mc-r2-old"]);
     assert.deepEqual(
         sameRunAssembled.trajectoryContext?.hot.map((u) => u.executionUnitId),
         ["unit-r2-new"],
@@ -907,6 +968,7 @@ test("Compact 原点彻底切断同 Run 及更早归档 Run 的旧工具轨迹",
                     openedAtSequence: 0,
                     originRunId: "run-2",
                     originOpenedAtSequence: 7,
+                    compactionSourceRunId: "run-2",
                 },
             },
         },
@@ -919,7 +981,7 @@ test("Compact 原点彻底切断同 Run 及更早归档 Run 的旧工具轨迹",
     });
     assert.deepEqual(
         nextRunAssembled.trajectoryContext?.priorRunExchanges?.map((ex) => ex.modelCallId),
-        ["mc-r2-new"],
+        ["mc-r2-old", "mc-r2-new"],
     );
     assert.deepEqual(
         nextRunAssembled.trajectoryContext?.hot.map((u) => u.executionUnitId),

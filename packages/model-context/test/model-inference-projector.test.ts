@@ -45,7 +45,7 @@ const projector = new ModelInferenceProjector();
 const CURRENT_TOOL_DEFINITIONS: readonly AnyBoundToolDefinition[] = [
     {
         id: BASH_TOOL_ID,
-        description: "Run a bash command in the workspace and return bounded stdout and stderr. Use short, non-interactive commands. Set timeoutMs within the remaining task time and reserve time to verify results.",
+        description: "Run a bash command in the workspace and return bounded stdout and stderr. Use short, non-interactive commands. Redirect large output to a file before running if the full result is needed. Set timeoutMs within the remaining task time and reserve time to verify results.",
         inputBinding: bashInputBinding,
         isReadOnly: false,
     },

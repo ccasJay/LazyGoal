@@ -694,6 +694,14 @@ export interface ModelRunStageView {
 export interface ModelWorkingContext {
     /** 单轮 Decide 进展。只读按批次计数，序号指向已提交的工具结果，检查通过只表示该次检查通过。 */
     readonly progress?: {
+        /** 编译结果和用户明确指定的检查分别投影，检查状态不代表模型已结束或任务已验收。 */
+        readonly build?: { readonly command: string; readonly status: "passed" | "failed" | "unknown" | "stale"; readonly sequence: number };
+        readonly requestedChecks?: readonly {
+            readonly scopes: readonly string[];
+            readonly status: "passed" | "failed" | "unknown" | "stale" | "partial" | "unavailable";
+            readonly reason: string | null;
+            readonly remaining: readonly string[];
+        }[];
         readonly consecutiveReadOnlyTurns: number;
         readonly lastChangeSequence?: number;
         readonly lastVerificationSequence?: number;
@@ -791,6 +799,8 @@ export interface ModelTrajectoryContext {
     readonly hot: readonly ModelExecutionUnitProjection[];
     /** 同 Epoch 前序归档 Run 中与当前原生身份连续的已结算原生交换，按执行顺序排列。 */
     readonly priorRunExchanges?: readonly NativeModelExchange[];
+    /** 压缩前最近一次完整原生交换，仍受本轮历史预算约束。 */
+    readonly retainedEpochExchanges?: readonly NativeModelExchange[];
     /** 按语义分区归约后保留的有损 Warm 条目。 */
     readonly warm: readonly WarmCompactEntry[];
     /** 本轮固定输入与 Hot/Warm 配额报告。 */
@@ -815,7 +825,29 @@ export interface ModelContextCompactionView {
     readonly firstSequence: number;
     /** 来源范围的末个已提交序号。 */
     readonly lastSequence: number;
+    /** 从压缩前的已提交事件派生的有界工作证据，来源引用指向原始轨迹。 */
+    readonly evidence?: readonly ModelCompactionEvidence[];
 }
+
+/**
+ * 压缩前的工作证据投影。检查结果只描述当时的执行，后续文件变更会标记其时效。
+ *
+ * @example
+ * ```ts
+ * const evidence: ModelCompactionEvidence = {
+ *     kind: "file_change", sourceRef: "event:run-1:12", path: "src/main.ts", before: null, after: "hash",
+ * };
+ * ```
+ */
+export type ModelCompactionEvidence =
+    | { readonly kind: "file_change"; readonly sourceRef: string; readonly path: string;
+        readonly before: string | null; readonly after: string | null }
+    | { readonly kind: "check"; readonly sourceRef: string; readonly command: string;
+        readonly exitCode: number; readonly counts?: { readonly tests: number; readonly passed: number; readonly failed: number };
+        readonly workspaceStamp: string | null;
+        readonly laterChange: boolean }
+    | { readonly kind: "failure"; readonly sourceRef: string; readonly toolId: string;
+        readonly code: string; readonly message: string };
 
 /** 模型可见的 Context Epoch 控制状态。 */
 export interface ModelContextControl {

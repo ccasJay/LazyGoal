@@ -675,7 +675,9 @@ function renderFinalRequest<Result = AgentDecision>(
     const olderConversation = units.length <= 1 ? [] : units.slice(0, -1);
     const hot = [...(view.trajectoryContext?.hot ?? [])];
     const priorRunExchanges = [...(view.trajectoryContext?.priorRunExchanges ?? [])];
+    const retainedEpochExchanges = [...(view.trajectoryContext?.retainedEpochExchanges ?? [])];
     const warm = [...(view.trajectoryContext?.warm ?? [])];
+    const compactionEvidence = [...(view.trajectoryContext?.compaction?.evidence ?? [])];
     let conversationPruned = false;
 
     const buildCandidateView = (): ModelInferenceView => {
@@ -695,7 +697,17 @@ function renderFinalRequest<Result = AgentDecision>(
                         ...structuredClone(view.trajectoryContext),
                         hot: [...hot],
                         priorRunExchanges: [...priorRunExchanges],
+                        retainedEpochExchanges: [...retainedEpochExchanges],
                         warm: [...warm],
+                        ...(view.trajectoryContext.compaction === undefined ? {} : {
+                            compaction: {
+                                body: view.trajectoryContext.compaction.body,
+                                sourceRunId: view.trajectoryContext.compaction.sourceRunId,
+                                firstSequence: view.trajectoryContext.compaction.firstSequence,
+                                lastSequence: view.trajectoryContext.compaction.lastSequence,
+                                ...(compactionEvidence.length === 0 ? {} : { evidence: [...compactionEvidence] }),
+                            },
+                        }),
                     },
                 }),
             ...(view.contextEpoch === undefined || !conversationPruned
@@ -725,6 +737,20 @@ function renderFinalRequest<Result = AgentDecision>(
 
     while (overflow && priorRunExchanges.length > 0) {
         priorRunExchanges.shift();
+        truncated = true;
+        request = render(buildCandidateView(), currentBundle);
+        overflow = overBudget(request);
+    }
+
+    while (overflow && retainedEpochExchanges.length > 0) {
+        retainedEpochExchanges.shift();
+        truncated = true;
+        request = render(buildCandidateView(), currentBundle);
+        overflow = overBudget(request);
+    }
+
+    while (overflow && compactionEvidence.length > 0) {
+        compactionEvidence.shift();
         truncated = true;
         request = render(buildCandidateView(), currentBundle);
         overflow = overBudget(request);

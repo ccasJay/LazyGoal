@@ -78,3 +78,12 @@ test("evaluateCompactionBody 只在正文有效且确实缩减时接受", () => 
     assert.deepEqual(evaluateCompactionBody("x".repeat(100), 100), { kind: "unchanged", reason: "not_reduced" });
     assert.deepEqual(evaluateCompactionBody("x".repeat(120), 100), { kind: "unchanged", reason: "not_reduced" });
 });
+
+test("提炼拒绝未出现在来源中的事件引用", () => {
+    assert.deepEqual(evaluateCompactionBody("Observed event:run-1:9", 100, ["event:run-1:4"]), {
+        kind: "unchanged", reason: "invalid",
+    });
+    assert.deepEqual(evaluateCompactionBody("Observed event:run-1:4", 100, ["event:run-1:4"]), {
+        kind: "compacted", body: "Observed event:run-1:4",
+    });
+});

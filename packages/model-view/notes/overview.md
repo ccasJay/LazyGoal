@@ -19,3 +19,7 @@ Context Lookup 投影中的检索过滤引用 [模型协议契约](../../model-c
 ## 限制
 
 本包不做裁剪、不做投影计算、不读取历史、不执行 I/O。哪些字段进入请求、Section 身份与渲染顺序由 [上下文组装](../../model-context/README.md) 与 [Agent 模型请求](../../agent/README.md) 决定；预算数值由 [上下文预算](../../context-budget/README.md) 计算。
+
+Decide 的工作视图将编译结果、最新测试和指定范围的验收状态分开。读取 [Runtime 已提交证据](../../runtime/src/verification-report.ts)，不从模型正文推断通过。
+
+压缩前最近一次完整原生交换通过 `retainedEpochExchanges` 独立投影并参与预算。压缩视图可携带从已提交轨迹派生的有界文件变更、检查与失败证据。检查的工作区印记缺失时不能认定当前工作区已验证。

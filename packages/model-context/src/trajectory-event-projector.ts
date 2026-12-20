@@ -273,8 +273,21 @@ function foldBashStdout(output: unknown): unknown {
     const middleLines = lines.slice(10, -10);
     const hiddenLines = middleLines.length;
     const hiddenChars = middleLines.join("\n").length;
-
-    const foldedStdout = `${head}\n... [已折叠 ${hiddenLines} 行成功输出，共 ${hiddenChars} 字符] ...\n${tail}`;
+    const diagnostic = /\b(?:error|failed|failure|exception|traceback|warning|assertionerror)\b|^\s*(?:FAIL|ERR!|✖|×)/iu;
+    const selected = new Set<number>();
+    for (let index = 0; index < middleLines.length && selected.size < 20; index++) {
+        if (!diagnostic.test(middleLines[index]!)) continue;
+        for (let nearby = Math.max(0, index - 2); nearby <= Math.min(middleLines.length - 1, index + 2)
+            && selected.size < 20; nearby++) selected.add(nearby);
+    }
+    const diagnostics = [...selected].sort((left, right) => left - right)
+        .map(index => `[line ${index + 11}] ${middleLines[index]!.slice(0, 1200)}`).join("\n");
+    const foldedStdout = [
+        head,
+        `... [已折叠 ${hiddenLines} 行成功输出，共 ${hiddenChars} 字符] ...`,
+        ...(diagnostics.length === 0 ? [] : [diagnostics]),
+        tail,
+    ].join("\n");
 
     return {
         ...bashOutput,

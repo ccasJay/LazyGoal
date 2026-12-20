@@ -2309,7 +2309,7 @@ class RunExecutor {
             this.recordModelRequestDuration(goal, Math.max(0, performance.now() - startedAt));
         }
         throwIfAborted(control);
-        const result = evaluateCompactionBody(body, candidates.evictedCharacters);
+        const result = evaluateCompactionBody(body, candidates.evictedCharacters, candidates.sourceReferences);
         if (result.kind !== "compacted") return { kind: "skipped", reason: result.reason, goal };
 
         const source = await this.readCompactionSource(goal, epoch.openedAtSequence, control);
@@ -2439,6 +2439,7 @@ class RunExecutor {
         readonly retainedStartIndex: number;
         readonly evictedCharacters: number;
         readonly previousSummary?: string;
+        readonly sourceReferences: readonly string[];
     } | undefined | null> {
         const epoch = goal.state.run.contextEpoch;
         const epochEvents = await this.readCurrentEpochCommittedEvents(goal, control);
@@ -2451,7 +2452,12 @@ class RunExecutor {
         const previousSummary = opening?.payload.type === "context_epoch_advanced"
             ? opening.payload.compaction?.body : undefined;
         if (epoch.compactionSourceRunId !== undefined && previousSummary === undefined) return null;
-        const carry = previousSummary === undefined ? {} : { previousSummary };
+        const sourceReferences = [
+            ...epochEvents.filter(event => event.eventType === "observation_recorded")
+                .map(event => `event:${event.runId}:${event.sequence}`),
+            ...(previousSummary?.match(/\bevent:[A-Za-z0-9_-]+:[1-9][0-9]*\b/gu) ?? []),
+        ];
+        const carry = { sourceReferences, ...(previousSummary === undefined ? {} : { previousSummary }) };
         const carriedCharacters = previousSummary?.length ?? 0;
         const toolTranscript = renderToolObservationCompactionTranscript(epochEvents);
         const observationChars = measureToolObservationCompactionCharacters(epochEvents);

@@ -51,6 +51,7 @@ import {
     warmEntryMeasurementKey,
 } from "./warm-reducer";
 import { deterministicWarmEntryExtractor } from "./deterministic-warm";
+import { projectCompactionEvidence } from "./compaction-evidence";
 import { ModelContextHardOverflowError } from "../../context-budget/src/index";
 
 /** 分层上下文组装缺少权威来源或协议不一致时使用的稳定错误代码。 */
@@ -175,6 +176,7 @@ interface AssemblerTrajectorySnapshot {
     readonly semanticUnits: readonly ModelExecutionUnitProjection[];
     readonly projectedUnits: readonly ModelExecutionUnitProjection[];
     readonly native: ReadonlyMap<string, readonly NativeModelExchange[]>;
+    readonly retainedEpochExchanges: readonly NativeModelExchange[];
     readonly hotMeasurements: Map<string, number>;
     readonly warmMeasurements: Map<string, number>;
 }
@@ -462,6 +464,7 @@ export class TrajectoryModelContextAssembler {
             semanticUnits,
             projectedUnits,
             native,
+            retainedEpochExchanges: this.collectRetainedEpochExchanges(input, committed),
             hotMeasurements: new Map(),
             warmMeasurements: new Map(),
         };
@@ -559,6 +562,7 @@ export class TrajectoryModelContextAssembler {
             semanticUnits,
             projectedUnits,
             native,
+            retainedEpochExchanges: cached.snapshot.retainedEpochExchanges,
             hotMeasurements,
             warmMeasurements: new Map(cached.snapshot.warmMeasurements),
         };
@@ -645,14 +649,20 @@ export class TrajectoryModelContextAssembler {
         let exchanges: NativeModelExchange[] = [];
         for (const slice of slices) {
             const events = await this.readArchivedRunSlice(input.goal.id, slice, input.control);
-            if (hasNativeIdentityMismatch(events, identity)) {
+            const mismatch = hasNativeIdentityMismatch(events, identity);
+            if (mismatch) {
                 exchanges = [];
             }
-            const collected = collectNativeModelExchanges(events, identity, this.eventProjector);
-            const runExchanges = [...collected.values()]
-                .flat()
-                .sort((left, right) => left.responseSequence - right.responseSequence);
-            exchanges.push(...runExchanges);
+            if (!mismatch && slice.minSequence > 0
+                && input.goal.state.run.contextEpoch.compactionSourceRunId === slice.runId) {
+                const origin = await this.readArchivedRunSlice(
+                    input.goal.id, { ...slice, minSequence: 0 }, input.control,
+                );
+                const before = origin.filter(event => event.sequence < slice.minSequence);
+                const previous = this.orderedNativeExchanges(before, identity).at(-1);
+                if (previous !== undefined) exchanges.push(previous);
+            }
+            exchanges.push(...this.orderedNativeExchanges(events, identity));
         }
         return Object.freeze(exchanges);
     }
@@ -755,11 +765,16 @@ export class TrajectoryModelContextAssembler {
         );
         const currentHotUsed = sumHotMeasurements(finalSelection.selected, snapshot.hotMeasurements);
         const remainingPriorBudget = Math.max(0, reallocatedHotBudget - currentHotUsed);
-        const retainedPriorExchanges = selectPriorRunExchangesForBudget(
-            priorRunExchanges,
+        const retainedEpochExchanges = input.nativeConversationIdentity === undefined
+            || hasNativeIdentityMismatch(snapshot.epochEvents, input.nativeConversationIdentity)
+            ? [] : snapshot.retainedEpochExchanges;
+        const retainedExchanges = selectPriorRunExchangesForBudget(
+            [...priorRunExchanges, ...retainedEpochExchanges],
             this.policy.estimator,
             remainingPriorBudget,
         );
+        const retainedPriorExchanges = retainedExchanges.filter(exchange => priorRunExchanges.includes(exchange));
+        const retainedEpoch = retainedExchanges.filter(exchange => retainedEpochExchanges.includes(exchange));
 
         return freezeContext({
             measuredAs: budget.measuredAs,
@@ -767,10 +782,31 @@ export class TrajectoryModelContextAssembler {
             hot: finalSelection.selected.map((unit) =>
                 projectedById.get(unit.executionUnitId)!),
             ...(retainedPriorExchanges.length === 0 ? {} : { priorRunExchanges: retainedPriorExchanges }),
+            ...(retainedEpoch.length === 0 ? {} : { retainedEpochExchanges: retainedEpoch }),
             warm: finalWarm.retained,
             budget,
             ...(compaction === undefined ? {} : { compaction }),
         });
+    }
+
+    /**
+     * 保留最近一次压缩前已结算的同身份交换。未完成的调用与身份切换之前的内容不续接。
+     */
+    private collectRetainedEpochExchanges(
+        input: TrajectoryModelContextAssemblyInput,
+        committed: readonly TrajectoryEvent[],
+    ): readonly NativeModelExchange[] {
+        const identity = input.nativeConversationIdentity;
+        const floor = input.view.contextEpoch?.openedAtSequence ?? 0;
+        if (identity === undefined || floor === 0) return [];
+        const before = committed.filter(event => event.sequence < floor);
+        return this.orderedNativeExchanges(before, identity).slice(-1);
+    }
+
+    private orderedNativeExchanges(events: readonly TrajectoryEvent[], identity: NativeConversationIdentity) {
+        return [...collectNativeModelExchanges(events, identity, this.eventProjector).values()]
+            .flat()
+            .sort((left, right) => left.responseSequence - right.responseSequence);
     }
 
     /**
@@ -827,11 +863,17 @@ export class TrajectoryModelContextAssembler {
                 "committed compaction event referenced by the Snapshot is missing",
             );
         }
+        const evidence = projectCompactionEvidence(
+            events,
+            event!.sequence,
+            sourceRunId === currentRunId ? [] : snapshot.committed,
+        );
         return Object.freeze({
             body: compaction.body,
             sourceRunId: compaction.sourceRunId,
             firstSequence: compaction.firstSequence,
             lastSequence: compaction.lastSequence,
+            ...(evidence.length === 0 ? {} : { evidence }),
         });
     }
 

@@ -14,13 +14,13 @@ Decide 在 Working Context 末尾重申当前 Run 最近一条已应用的 Steer
 
 Chat Completions 的原生 Decide 只随已结算的原生交换回放模型过程正文。被拒候选保留在公开过程记录中，纠错时只追加反馈，不能将其复制为缺少原生字段的助手消息。裁剪或切换身份时不单独补回旧过程正文。用户输入和独立最终回答保留原索引。
 
-[过程正文去重](../src/process-message-dedup.ts) 在分层组装之后、预算裁剪之前生效：只有本次请求实际包含的同身份已结算原生交换（含同 Epoch 前序 Run 的 `priorRunExchanges` 与当前 Run `hot` 中的原生交换）可以覆盖同源过程正文，覆盖以模型调用身份关联而不是比较正文字符串，因此同文的用户消息、其他调用与独立答案都不受影响。除前述 Chat 原生路径外，交换未结算、被预算淘汰、协议身份切换或不存在时，过程正文按原顺序继续参与预算与裁剪。渲染请求时先按归档顺序拼接 `priorRunExchanges`、再接当前 Run 排序后的原生交换并按全局消息位置交错插入会话，同时从尾部 `WorkingContext` JSON 中剥离 `priorRunExchanges`，并且只在存在前序 Run 工具交换时附带历史工具不构成完成证据的提示。
+[过程正文去重](../src/process-message-dedup.ts) 在分层组装之后、预算裁剪之前生效：只有本次请求实际包含的同身份已结算原生交换（含同 Epoch 前序 Run 的 `priorRunExchanges` 、压缩边界保留的 `retainedEpochExchanges` 与当前 Run `hot` 中的原生交换）可以覆盖同源过程正文，覆盖以模型调用身份关联而不是比较正文字符串，因此同文的用户消息、其他调用与独立答案都不受影响。除前述 Chat 原生路径外，交换未结算、被预算淘汰、协议身份切换或不存在时，过程正文按原顺序继续参与预算与裁剪。渲染请求时先按归档顺序拼接 `priorRunExchanges`、压缩边界保留的交换及当前 Run 排序后的原生交换并按全局消息位置交错插入会话，同时从尾部 `WorkingContext` JSON 中剥离 `priorRunExchanges`，并且只在存在前序 Run 工具交换时附带历史工具不构成完成证据的提示。
 
 通过身份筛选的 OpenAI-compatible assistant 历史以 blocks-only 消息原样进入 `LLMRequest.messages`；请求组装不再复制文本、reasoning 或工具调用字段。Adapter 负责按 Chat Completions 结构投影，诊断输入则由模型调用边界单独转换。
 
 Decide 挂载工具时沿用同一组授权声明和参数 Schema；常规 OpenAI-compatible Goal 设置 `toolChoice: "auto"` 并允许 `stop` 或 `tool_calls` 结束，不发送顶层结构化 Schema、工具 `strict`、`parallel_tool_calls` 或 `stream_options.include_usage`。普通 Decide 支持直接回答、单一调用或独立业务工具批次。系统控制调用独立提交，检查点使用专门指令。`prompt_only` 非原生路径在请求内提供 `responseShapeGuide`。Think 不挂载工具与结构化输出。原生路径（`nativeConversationIdentity`）由执行器传入，动态授权 Section 的 Schema 去重规则由 Renderer/默认 Bundle 决定。
 
-当提供 `modelCapabilities` 时，候选请求把原生工具声明与响应形式指引计入硬预算；按 Warm → 前序 Run 原生交换 → 旧 Conversation → 当前 Run Hot 顺序回退，必要时把契约切换为 `context_checkpoint_result` 并在请求中标记 `checkpointRequired`；必需输入仍超限时在调用模型前抛出 `MODEL_CONTEXT_HARD_OVERFLOW`。
+Working Context 使用紧凑 JSON，避免重复缩进消耗窗口。当提供 `modelCapabilities` 时，候选请求把原生工具声明与响应形式指引计入硬预算；按 Warm、前序 Run 原生交换、压缩边界交换、压缩证据、旧 Conversation、当前 Run Hot 的顺序回退，必要时把契约切换为 `context_checkpoint_result` 并在请求中标记 `checkpointRequired`；必需输入仍超限时在调用模型前抛出 `MODEL_CONTEXT_HARD_OVERFLOW`。
 
 ## Section 更新计划
 

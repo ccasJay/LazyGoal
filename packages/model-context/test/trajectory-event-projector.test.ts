@@ -168,6 +168,15 @@ test("投影器对长 bash 成功输出进行感知折叠，非零退出码保�
     assert.match(successOutput.stdout, /log line 50 - test runner/);
     assert.ok(!successOutput.stdout.includes("log line 25 - test runner"));
 
+    const diagnosticLines = [...lines];
+    diagnosticLines[24] = "ERROR: src/a.ts:42: invalid state";
+    const diagnostic = projector.project(observationEvent(3, {
+        exitCode: 0, stdout: diagnosticLines.join("\n"), stderr: "", outputTruncation: { stdout: false },
+    }));
+    const diagnosticOutput = (diagnostic.payload as any).observation.output.value;
+    assert.match(diagnosticOutput.stdout, /\[line 25\] ERROR: src\/a.ts:42: invalid state/);
+    assert.deepEqual(diagnosticOutput.outputTruncation, { stdout: false });
+
     // 2. exitCode !== 0 的失败输出：保持完整
     const failureEvent = observationEvent(2, {
         exitCode: 1,

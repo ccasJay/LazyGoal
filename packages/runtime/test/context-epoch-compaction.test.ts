@@ -197,13 +197,40 @@ test("工具观测提炼与体积计量覆盖 success/failure/rejected 与对象
         mkObs(4, { kind: "rejected", reason: "denied" }),
     ];
     const transcript = renderToolObservationCompactionTranscript(events);
-    assert.match(transcript, /tool_observation\(#1\): read file/);
-    assert.match(transcript, /tool_observation\(#2\): raw-text-output/);
-    assert.match(transcript, /tool_observation\(#3\): failure: boom/);
-    assert.match(transcript, /tool_observation\(#4\): rejected: denied/);
+    assert.match(transcript, /tool_observation\(#1\):/);
+    assert.match(transcript, /"lines":128/);
+    assert.match(transcript, /event:run-compaction:1/);
+    assert.match(transcript, /tool_observation\(#2\): source=event:run-compaction:2\nraw-text-output/);
+    assert.match(transcript, /tool_observation\(#3\): source=event:run-compaction:3\nfailure: boom/);
+    assert.match(transcript, /tool_observation\(#4\): source=event:run-compaction:4\nrejected: denied/);
 
     const chars = measureToolObservationCompactionCharacters(events);
     assert.equal(chars, JSON.stringify({ lines: 128 }).length + "read file".length + "raw-text-output".length + "boom".length + "denied".length);
+});
+
+test("提炼保留实际命令输出和来源，并标明截断", () => {
+    const event = allocateImmutableEvent({
+        goalId: "goal-compaction",
+        runId: "run-compaction",
+        phase: "executing",
+        executionUnitId: "unit-output",
+        eventType: "observation_recorded",
+        payload: {
+            type: "observation_recorded",
+            actionId: "act-output",
+            observation: {
+                kind: "success",
+                output: { exitCode: 0, stdout: "first finding\n" + "x".repeat(20_000) + "\nlast finding", stderr: "" },
+                summary: "Command succeeded",
+            },
+        },
+    }, 7);
+    const transcript = renderToolObservationCompactionTranscript([event]);
+    assert.match(transcript, /first finding/);
+    assert.match(transcript, /last finding/);
+    assert.match(transcript, /event:run-compaction:7/);
+    assert.match(transcript, /truncated/);
+    assert.ok(transcript.length < 10_000);
 });
 
 test("context_epoch_advanced 接受带压缩正文的阈值切换", () => {

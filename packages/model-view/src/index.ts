@@ -40,6 +40,7 @@ export type {
     ModelToolCallAction,
     ModelToolDefinition,
     ModelContextCompactionView,
+    ModelCompactionEvidence,
     ModelTrajectoryContext,
     ModelWorkingContext,
     ModelWorkingMemory,

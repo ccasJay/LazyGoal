@@ -47,7 +47,7 @@ export function renderWorkingContextMessage(
             contextEpoch,
             responseShapeGuide,
             latestSteer,
-        ), null, 2),
+        )),
     };
 }
 
@@ -98,8 +98,8 @@ function createWorkingContextPayload(
 
 function stripNativeTrajectoryPayload(
     trajectoryContext: NonNullable<ModelInferenceView["trajectoryContext"]>,
-): Omit<NonNullable<ModelInferenceView["trajectoryContext"]>, "priorRunExchanges"> {
-    const { priorRunExchanges: _, ...rest } = trajectoryContext;
+): Omit<NonNullable<ModelInferenceView["trajectoryContext"]>, "priorRunExchanges" | "retainedEpochExchanges"> {
+    const { priorRunExchanges: _, retainedEpochExchanges: __, ...rest } = trajectoryContext;
     return {
         ...rest,
         hot: rest.hot.map(({ nativeExchanges: __, ...unit }) => unit),
@@ -141,8 +141,6 @@ function renderViewWorkingContextMessage(
                     priorRunContextNote: "Earlier Run tool outputs in conversation history are historical memory only; completion claims require current-Run tool evidence.",
                 }
                 : payload,
-            null,
-            2,
         ),
     };
 }
@@ -173,9 +171,10 @@ export function renderRequest(
     skillMessage?: LLMMessage,
 ): LLMRequest {
     const priorExchanges = view.trajectoryContext?.priorRunExchanges ?? [];
+    const retainedExchanges = view.trajectoryContext?.retainedEpochExchanges ?? [];
     const currentExchanges = (view.trajectoryContext?.hot.flatMap(unit => unit.nativeExchanges ?? []) ?? [])
         .sort((a, b) => a.responseSequence - b.responseSequence);
-    const exchanges = [...priorExchanges, ...currentExchanges];
+    const exchanges = [...priorExchanges, ...retainedExchanges, ...currentExchanges];
     const history: LLMMessage[] = [];
     let cursor = 0;
     for (const message of view.conversation) {

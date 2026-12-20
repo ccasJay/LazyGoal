@@ -7,7 +7,7 @@
 | 本轮附件输入 | 请求构造器把当前 Run 的文本快照作为不可信参考资料，放在独立的 user 消息中。 | [模型请求准备](../README.md) | [源码](../src/prompt.ts) |
 | buildStepRequest | 组装与本次请求绑定的 LLM 请求、契约与 frame。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
 | 阶段临时消息 | Think 历史、目标、发现结果与纠错反馈的来源标记消息。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
-| 请求预算回退 | Warm → 旧 Conversation → Hot 的整体单元回退与检查点切换。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
+| 请求预算回退 | 依次裁剪 Warm、前序与压缩边界交换、压缩证据、旧 Conversation 和 Hot；必要时切换检查点。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
 | 过程正文去重 | 本次请求实际包含的同身份已结算原生交换覆盖同源过程正文；覆盖按模型调用身份关联，参与预算与选择。 | [模型请求准备](../README.md) | [过程正文去重](../src/process-message-dedup.ts) |
 | 原生块请求历史 | 已筛选的 compatible assistant blocks 原样进入 LLMRequest；正文与调用不在请求组装层复制。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
 | Section 更新计划 | 按已提交 frame 判断完整注入、替换与失效；授权总数变化也更新工具提示。 | [模型请求准备](../README.md) | [差异算法](../src/dynamic-section-diff.ts) |

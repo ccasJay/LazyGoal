@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| requestedChecks | 正式用户要求的验证范围、时效与缺口。 | [模型视图](../README.md) | [工作上下文](../src/model-inference-view.ts) |
 | ModelInferenceView | 一次模型推理的完整只读输入投影。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
 | Working Context 执行余量 | 本轮 Decide 的可选 Step、时间及请求余量，Step／时间／请求消耗比例，耗时估算与验证优先提示。独立的 progress 描述只读轮次、修改和检查时效。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
 | PromptContext | 固定 system Prompt 渲染所需的冻结上下文。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
@@ -16,3 +17,4 @@
 | NativeModelExchange | 不可拆分的原生响应交换，携带产出形态与产生该响应的模型调用身份；正文回答只含该响应，工具调用回答连同已提交结果。 | [模型视图](../README.md) | [历史结果表示](../src/model-history-view.ts) |
 | WarmCompactEntry | 可进入 Warm 层的有损语义条目。 | [模型视图](../README.md) | [历史结果表示](../src/model-history-view.ts) |
 | ModelContextLookupResult | 历史 Lookup 的只读模型投影。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
+| ModelCompactionEvidence | 压缩前已记录的文件变更、检查与失败，携带轨迹来源；检查保留印记和后续变更提示。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
