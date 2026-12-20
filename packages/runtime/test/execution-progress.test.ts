@@ -148,3 +148,39 @@ test("模型核对当前 Run 的验收范围时复用同一提交边界，不再
     assert.equal(changed.requestedChecks?.[0]?.reason, "history_partial");
     assert.equal(reads, 1);
 });
+
+test("用户要求的产物核验必须绑定已提交观察，只有当前版本能通过", async t => {
+    const { mkdtemp, realpath, rm, writeFile } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { readVerificationWorkspace } = await import("../../sandbox/src/index");
+    const root = await realpath(await mkdtemp(join(tmpdir(), "goal-check-")));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await writeFile(join(root, "out.json"), "{}");
+    const initial = createGoal({
+        ...currentProtocols, id: "g", runId: "r", promptBundleVersion: 1, maxSteps: 4,
+        intent: "check: test -s out.json",
+        profile: { id: "test", systemPrompt: "Test.", instructions: [], toolIds: ["bash"] },
+    });
+    const tool = { actionId: "shell", toolId: "bash" };
+    const workspace = await readVerificationWorkspace(root);
+    assert.ok(workspace);
+    const observation = { ...success, output: { exitCode: 0, verificationStamp: workspace.stamp } };
+    const drafts: TrajectoryEventDraft[] = [shell("test -s out.json")[0]!,
+        { ...ref, ...tool, eventType: "tool_finished", payload: { type: "tool_finished", ...tool, observation } },
+        { ...ref, actionId: "shell", eventType: "observation_recorded",
+            payload: { type: "observation_recorded", actionId: "shell", observation } },
+    ];
+    const events = drafts.map((draft, index) => allocateImmutableEvent(draft, index + 1));
+    async function status(committedThroughSequence: number) {
+        const run = { ...initial.state.run, committedThroughSequence };
+        const goal = { ...initial, state: { ...initial.state, run } };
+        const index = buildCommittedEvidenceIndex({ ...ref, committedThroughSequence, events });
+        const progress = await decisionProgress(goal, index, new InMemoryTrajectoryStore(), root, undefined);
+        return progress.criteria?.[0]?.status;
+    }
+    assert.equal(await status(2), "unverified");
+    assert.equal(await status(3), "passed");
+    await writeFile(join(root, "out.json"), "");
+    assert.equal(await status(3), "stale");
+});

@@ -184,6 +184,9 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
         : checks.includes("unverified") ? "unverified" : "passed";
     return {
         verification: { lastCheck: latestCheckStatus(events), requestedTests },
+        ...(report.criteria ? { acceptance: report.criteria.map(({ source, status, sequence }) => ({
+            source, status, ...(sequence === undefined ? {} : { sequence }),
+        })) } : {}),
         ...result, ...ref, runStatus: run.status, steps: run.stepCount,
         decisionEvidence: {
             committed: events.filter(event => event.eventType === "decision_received").length,

@@ -7,6 +7,7 @@ import { recordsFileChanges, type TrajectoryEvent, type TrajectoryStore } from "
 
 /** 当前 Run 已提交的只读轮次、写入和检查结果。序号指向 tool_finished，缺失表示尚无证据。 */
 export type ExecutionProgress = {
+    readonly criteria?: NonNullable<Awaited<ReturnType<typeof readGoalVerification>>["criteria"]>;
     readonly requestedChecks?: readonly ReturnType<typeof requestedCheckProgress>[];
     readonly build?: { readonly command: string; readonly status: Check | "stale"; readonly sequence: number };
     readonly consecutiveReadOnlyTurns: number;
@@ -138,6 +139,9 @@ export async function decisionProgress(
     const report = await readGoalVerification(goal, trajectory,
         async () => root === undefined ? { ok: false } : { ok: true, root },
         signal ?? new AbortController().signal, index);
-    if (report.requirements.length === 0) return progress;
-    return { ...progress, requestedChecks: report.requirements.map(requestedCheckProgress) };
+    return {
+        ...progress,
+        ...(report.criteria ? { criteria: report.criteria } : {}),
+        ...(report.requirements.length ? { requestedChecks: report.requirements.map(requestedCheckProgress) } : {}),
+    };
 }

@@ -32,6 +32,7 @@ export function checkResult(command: string, observation: Observation): Check | 
     const runner = testRunner(command);
     if (!runner) return undefined;
     if (observation.kind === "failure") return observation.code === "COMMAND_FAILED" ? "failed" : "unknown";
+    if (observation.kind === "rejected") return "unknown";
     const output = observation.output;
     if (!isRecord(output) || output.exitCode !== 0) return "unknown";
     return hasPassingTests(runner, testReport(output)) ? "passed" : "unknown";
@@ -41,6 +42,7 @@ const buildCommands = new Set(["tsc --noEmit", "npx tsc --noEmit", "cargo check"
 
 export function buildStatus(observation: Observation): Check {
     if (observation.kind === "failure") return observation.code === "COMMAND_FAILED" ? "failed" : "unknown";
+    if (observation.kind === "rejected") return "unknown";
     return isRecord(observation.output) && observation.output.exitCode === 0 ? "passed" : "unknown";
 }
 

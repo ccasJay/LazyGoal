@@ -1,3 +1,5 @@
+import { acceptanceCriteria, assessCriteria, type CheckAttempt } from "./acceptance";
+import { verificationKind } from "./verification-kind";
 import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "../../contracts/src/index";
 import { readVerificationWorkspace, type VerificationWorkspace } from "../../sandbox/src/index";
@@ -28,6 +30,7 @@ type Evidence = {
     readonly counts: NodeTestCounts | null;
 };
 type Report = {
+    readonly criteria?: ReturnType<typeof assessCriteria>;
     readonly goalId: string;
     readonly currentRunId: string;
     readonly historyPartial: boolean;
@@ -80,7 +83,7 @@ export function readNodeTestResult(observation: Observation): Pick<Attempt, "exi
     return undefined;
 }
 
-function readAttempts(events: readonly TrajectoryEvent[], runId: string, runNumber: number, watermark: number): readonly Attempt[] {
+function readAttempts(events: readonly TrajectoryEvent[], runId: string, runNumber: number, watermark: number, checks: CheckAttempt[]): readonly Attempt[] {
     const starts = new Map<string, Started>();
     const results = new Map<string, Finished>();
     const attempts: Attempt[] = [];
@@ -105,6 +108,9 @@ function readAttempts(events: readonly TrajectoryEvent[], runId: string, runNumb
             results.delete(actionId);
             const input = began.payload.input;
             if (!isRecord(input) || typeof input.command !== "string") continue;
+            if (input.sandboxAccess === undefined && verificationKind(input.command)) {
+                checks.push({ runId, startedAt: began.sequence, sequence: event.sequence, command: input.command, observation });
+            }
             const invocation = parseNodeTestInvocation(input.command);
             const result = readNodeTestResult(observation);
             if (invocation === undefined || result === undefined) continue;
@@ -220,12 +226,11 @@ export async function readGoalVerification(
     const runIds = [...(goal.state.completedRuns ?? []).map(run => run.runId), currentRunId];
     const runOrder = new Map(runIds.map((runId, i) => [runId, i + 1]));
     const requested = activeRequirements(goal, runOrder);
-    if (requested.length === 0) {
-        return { goalId, currentRunId, historyPartial: false, requirements: [], evidence: [] };
-    }
-
+    const criteria = acceptanceCriteria(goal);
+    const checks: CheckAttempt[] = [];
     const specified = requested.filter(request => request.scopes.length > 0);
-    const firstRun = specified.length > 0 ? Math.min(...specified.map(request => request.requestedRunNumber)) : runIds.length + 1;
+    const firstRun = Math.min(runIds.length, ...specified.map(request => request.requestedRunNumber),
+        ...criteria.map(item => runOrder.get(item.runId) ?? runIds.length));
     const start = Math.max(firstRun - 1, runIds.length - MAX_RUNS);
     let missingThroughRun = start > firstRun - 1 ? start : 0;
     const attempts: Attempt[] = [];
@@ -242,7 +247,7 @@ export async function readGoalVerification(
             if (committed.length === 0) {
                 missingThroughRun = runOrder.get(runId)!;
             } else {
-                attempts.push(...readAttempts(committed, runId, runOrder.get(runId)!, committedThroughSequence));
+                attempts.push(...readAttempts(committed, runId, runOrder.get(runId)!, committedThroughSequence, checks));
             }
         } catch {
             missingThroughRun = runOrder.get(runId)!;
@@ -250,7 +255,15 @@ export async function readGoalVerification(
     }
     const relevant = attempts.filter(attempt => specified.some(request => afterRequest(attempt, request)
         && request.scopes.some(scope => relates(attempt, scope))));
-    const root = relevant.some(attempt => attempt.stamp !== null) ? await resolveRoot(goalId) : undefined;
+    const scope = new Set(criteria.map(item => item.command));
+    for (const check of checks) {
+        if (check.runId !== currentRunId || scope.has(check.command)) continue;
+        const kind = verificationKind(check.command);
+        if ((kind !== "test" && kind !== "build") || parseNodeTestInvocation(check.command)) continue;
+        scope.add(check.command);
+        criteria.push({ source: "observed", label: check.command, command: check.command, afterSequence: 0, runId: currentRunId });
+    }
+    const root = checks.some(check => scope.has(check.command)) || relevant.some(attempt => attempt.stamp !== null) ? await resolveRoot(goalId) : undefined;
     const workspace = root?.ok ? await readVerificationWorkspace(root.root, [], signal) : undefined;
     const stillMounted = root?.ok && workspace !== undefined ? await resolveRoot(goalId) : undefined;
     const currentWorkspace = stillMounted?.ok && root?.ok && stillMounted.root === root.root ? workspace : undefined;
@@ -258,7 +271,10 @@ export async function readGoalVerification(
     const evidence: Evidence[] = relevant.slice(-MAX_HISTORY).reverse().map(({ stamp, startedAt: _anchor, ...attempt }) => ({
         ...attempt, current: stamp !== null && stamp === currentWorkspace?.stamp,
     }));
-    return { goalId, currentRunId, historyPartial: missingThroughRun > 0, requirements, evidence };
+    const assessment = assessCriteria(criteria, checks, currentWorkspace?.stamp, runOrder, missingThroughRun);
+    return { goalId, currentRunId, historyPartial: missingThroughRun > 0, requirements, evidence,
+        ...(assessment.length ? { criteria: assessment } : {}) };
+
 }
 
 /** 投影用户明确要求的检查；缺少证据不能推断失败，单项通过也不代表整个任务完成。 */

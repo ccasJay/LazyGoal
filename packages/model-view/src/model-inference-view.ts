@@ -694,6 +694,23 @@ export interface ModelRunStageView {
 export interface ModelWorkingContext {
     /** 单轮 Decide 进展。只读按批次计数，序号指向已提交的工具结果，检查通过只表示该次检查通过。 */
     readonly progress?: {
+        /** 按来源区分用户要求、阶段提议和已观察到的项目检查；序号指向提交的观察。 */
+        readonly criteria?: readonly {
+            readonly source: "user" | "stage" | "observed";
+            readonly label: string;
+            readonly status: "passed" | "failed" | "stale" | "unverified";
+            readonly runId?: string;
+            readonly sequence?: number;
+            readonly metric?: {
+                readonly name: string;
+                readonly operator: ">=" | "<=";
+                readonly target: number;
+                readonly unit: string;
+                readonly current: number;
+                readonly best: number;
+                readonly trend: "initial" | "improved" | "plateau" | "regressed";
+            };
+        }[];
         /** 编译结果和用户明确指定的检查分别投影，检查状态不代表模型已结束或任务已验收。 */
         readonly build?: { readonly command: string; readonly status: "passed" | "failed" | "unknown" | "stale"; readonly sequence: number };
         readonly requestedChecks?: readonly {

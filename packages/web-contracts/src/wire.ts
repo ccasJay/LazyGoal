@@ -4232,6 +4232,23 @@ export interface BrowserRunChangeFile {
  * ```
  */
 export interface BrowserGoalVerification {
+    /** 按来源区分用户要求、阶段提议和已观察到的项目检查；序号指向提交的观察。 */
+    readonly criteria?: readonly {
+        readonly source: "user" | "stage" | "observed";
+        readonly label: string;
+        readonly status: "passed" | "failed" | "stale" | "unverified";
+        readonly runId?: string;
+        readonly sequence?: number;
+        readonly metric?: {
+            readonly name: string;
+            readonly operator: ">=" | "<=";
+            readonly target: number;
+            readonly unit: string;
+            readonly current: number;
+            readonly best: number;
+            readonly trend: "initial" | "improved" | "plateau" | "regressed";
+        };
+    }[];
     /** @pattern \S */
     readonly goalId: string;
     /** @pattern \S */
