@@ -10,7 +10,7 @@
 
 Decide 与 Think 共用的 [Global Overview](../src/global-system-prompt/global-overview@1.njk) 持有全局回复语言规则：优先遵循用户明确指定的输出语言，否则跟随当前输入的主要交流语言；代码、引用和工具输出不决定回复语言，协议值与代码标识符保持原样。
 
-[Decide](../src/step-prompt/agent-decision@1.njk) 在用户明确给出验收条件时，要求模型逐项核对当前可验证的证据，区分已通过、未通过和证据不足。阶段条件只适用于该阶段，不能替代用户要求。核对沿用本轮 Decide，不增加审查调用，也不把模型自述、阶段接受或 Run 结束当作 Goal 已通过验收的证明。
+[Decide](../src/step-prompt/agent-decision@1.njk) 复用全局授权与恢复约束，允许模型自行安排调查、修改与验证。工具示例仅在本轮已声明对应能力时适用。模型根据 `progress.requestedChecks` 识别待核对的要求，单独判断构建和测试结果。在用户明确给出验收条件时，要求模型逐项核对当前可验证的证据，区分已通过、未通过和证据不足。阶段条件只适用于该阶段，不能替代用户要求。核对沿用本轮 Decide，不增加审查调用，也不把模型自述、阶段接受或 Run 结束当作 Goal 已通过验收的证明。
 
 ## 动态 Section 定义
 
@@ -26,7 +26,7 @@ Decide 与 Think 共用的 [Global Overview](../src/global-system-prompt/global-
 
 ## Context Epoch 提炼
 
-`context-compaction@1` 是本包拥有的阈值提炼提示词模板，经 `renderContextCompactionPrompt` 按需读取并编译，不进入 Bundle Manifest：它不属于任何执行阶段的 system prompt，也不产生动态 section。模板只接收 Goal 意图、已批准目标、即将移出的历史与保留的近期交互；它要求模型保留已验证发现、未解决问题、仍生效的决策与理由，禁止发明事实或引用，并把输出限制为严格短于被替换历史。正文以变量值传入，模板语法不会被二次执行。
+`context-compaction@1` 是本包拥有的阈值提炼提示词模板，经 `renderContextCompactionPrompt` 按需读取并编译，不进入 Bundle Manifest：它不属于任何执行阶段的 system prompt，也不产生动态 section。模板只接收 Goal 意图、已批准目标、即将移出的历史与保留的近期交互；它要求模型保留已验证发现、未解决问题、仍生效的决策与理由及已有事件引用，注明输出截断，并说明可按需展开合格的文件读取观察。模板禁止发明事实或引用，并把输出限制为严格短于被替换历史。正文以变量值传入，模板语法不会被二次执行。
 
 
 ## Spec 写作片段

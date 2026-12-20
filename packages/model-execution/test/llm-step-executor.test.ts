@@ -236,7 +236,7 @@ test("Decide 只使用本轮 Runtime 传入的预算快照，不将剩余时间�
 
     const contextTimes = adapter.requests.map(request => {
         const control = request.messages.map(readModelMessageText)
-            .find(text => text.startsWith('{\n  "phase": "executing"'));
+            .find(text => text.startsWith('{"phase":"executing"'));
         assert.ok(control);
         const execution = JSON.parse(control).execution;
         return [execution.remainingTimeMs, execution.remainingModelRequests];
