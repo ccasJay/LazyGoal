@@ -1,3 +1,5 @@
+import { isNonAdvancingFeedback, repairStopReason } from "./model-repair-policy";
+import { runAgentLoop, type LoopOperations } from "./agent-loop";
 import type { GoalTextAttachment } from "./trigger";
 import type { ModelContextFrameForStage, PublicTextBlock } from "./step-executor";
 import {
@@ -571,10 +573,6 @@ function isNonEmptyText(value: unknown): value is string {
 
 function invalidAgentDecision(message: string): never {
     throw new RunnerExecutionError("INVALID_AGENT_DECISION", message);
-}
-
-function isNonAdvancingFeedback(feedback: RuntimeFeedback): boolean {
-    return feedback.code === "NO_USABLE_RESULT";
 }
 
 function createRunnerFeedbackError(
@@ -4354,25 +4352,9 @@ class RunExecutor {
                         control,
                     );
                 }
-                const startedBudget = isContinuationFailure
-                    ? (pending.continuationsStarted ?? 0) + 1
-                    : pending.attemptsStarted;
-                const canRetryTruncation = truncated && error.modelCallId !== undefined
-                    && (pending.continuationsStarted ?? 0) === 0
-                    && (pending.attemptsStarted === 1 || (correctingTruncation && pending.attemptsStarted === 2));
-                if ((correctingTruncation || truncated) && !canRetryTruncation) {
-                    throw new RunnerExecutionError("INVALID_AGENT_DECISION",
-                        "Model output limit correction did not produce a usable decision", undefined, currentGoal);
-                }
-                if (startedBudget >= 3) {
-                    throw new RunnerExecutionError(
-                        "INVALID_AGENT_DECISION",
-                        isContinuationFailure
-                            ? "Model output continuation exhausted after three " + stage + " attempts (" + feedback.code + ")"
-                            : "Model output correction exhausted after three " + stage + " attempts (" + feedback.code + ")",
-                        undefined,
-                        currentGoal,
-                    );
+                const exhausted = repairStopReason(pending, feedback, correctingTruncation, error.modelCallId);
+                if (exhausted !== undefined) {
+                    throw new RunnerExecutionError("INVALID_AGENT_DECISION", exhausted, undefined, currentGoal);
                 }
             }
         }
@@ -5489,21 +5471,16 @@ class RunExecutor {
         initialPreparedAction?: PreparedToolAction,
         initialSandboxPlan?: SandboxExecutionPlan,
     ): Promise<RunnerResult> {
-        let goal = initialGoal;
         let transientAuthorization = authorizedActionId;
         let transientSandboxPlan = initialSandboxPlan;
         let contextLookupResult = initialContextLookupResult;
         let toolDiscoveryResult: ToolDiscoveryResult | undefined;
         let preparedAction = initialPreparedAction;
-        let contextLookupChainCount = await this.restoreContextLookupChainCount(goal, control);
+        let contextLookupChainCount = await this.restoreContextLookupChainCount(initialGoal, control);
 
-        while (goal.state.run.status === "running") {
-            throwIfAborted(control);
-            if (this.executionBudgetSnapshot(goal).remainingTimeMs === 0) {
-                return this.stopWithBudgetExhausted(goal, "time_limit_exceeded");
-            }
-            if (goal.state.run.pendingProgram !== undefined) {
-                const pendingProgram = goal.state.run.pendingProgram;
+        const recovery: Pick<LoopOperations, "resumeProgram" | "resumeAction"> = {
+            resumeProgram: async goal => {
+                const pendingProgram = goal.state.run.pendingProgram!;
                 try {
                     goal = await this.continueProgram(goal, control);
                 } catch (error) {
@@ -5520,7 +5497,7 @@ class RunExecutor {
                     }
                     if (latest.state.run.pendingProgram?.programId !== pendingProgram.programId) {
                         goal = latest;
-                        continue;
+                        return goal;
                     }
                     return this.stopWithExecutionError(
                         latest,
@@ -5534,11 +5511,10 @@ class RunExecutor {
                     && goal.state.run.pendingProgram === undefined) {
                     return { ok: true, state: goal.state.run };
                 }
-                continue;
-            }
-            const pendingAction = goal.state.run.pendingAction;
-
-            if (pendingAction?.status === "approved") {
+                return goal;
+            },
+            resumeAction: async goal => {
+                const pendingAction = goal.state.run.pendingAction!;
                 if (transientAuthorization !== pendingAction.action.actionId) {
                     return this.actionNotAuthorized(
                         { goalId: goal.id, runId: goal.state.run.id },
@@ -5602,7 +5578,7 @@ class RunExecutor {
                     if (blocked !== undefined) return blocked;
                     goal = await this.beginProgram(goal, validated.action, executionUnitId, undefined, control);
                     transientAuthorization = undefined;
-                    continue;
+                    return goal;
                 }
 
                 const outcome = await this.executeToolAndObserve(
@@ -5622,30 +5598,11 @@ class RunExecutor {
                 goal = outcome.goal;
                 contextLookupResult = undefined;
                 contextLookupChainCount = 0;
-                continue;
-            }
+                return goal;
+            },
+        };
 
-            goal = await this.applyPendingSteers(goal, control);
-            if (goal.state.run.status !== "running") break;
-
-            const stepBudget = this.executionBudgetSnapshot(goal);
-            if (stepBudget.remainingTimeMs === 0) {
-                return this.stopWithBudgetExhausted(goal, "time_limit_exceeded");
-            }
-            if (stepBudget.remainingSteps === 0) {
-                return this.stopWithBudgetExhausted(goal, "max_steps_exceeded", control);
-            }
-
-            goal = await this.populateHistoricalContext(goal, control);
-            try {
-                goal = await this.maybeCompactContext(goal, control);
-            } catch (error) {
-                if (error instanceof ExecutionBudgetExhaustedError) {
-                    return this.stopWithBudgetExhausted(goal, error.reason);
-                }
-                throw error;
-            }
-
+        const decideAndDispatch = async (goal: Goal): Promise<Goal | RunnerResult> => {
             const executionUnitId = goal.state.run.pendingThink?.executionUnitId
                 ?? goal.state.run.pendingModelRepair?.executionUnitId
                 ?? createExecutionUnitId();
@@ -6097,7 +6054,7 @@ class RunExecutor {
                                 goal = error.committedGoal;
                             }
                             goal = await this.applyPendingSteers(goal, control);
-                            continue;
+                            return goal;
                         }
                         if (error.committedGoal !== undefined) {
                             goal = error.committedGoal;
@@ -6160,7 +6117,7 @@ class RunExecutor {
                         control,
                     );
                     contextLookupResult = undefined;
-                    continue;
+                    return goal;
                 }
 
                 toolDiscoveryResult = undefined;
@@ -6222,7 +6179,7 @@ class RunExecutor {
                     );
                     toolDiscoveryResult = discovered;
                     contextLookupResult = undefined;
-                    continue;
+                    return goal;
                 }
 
                 if (normalized.decision.kind === "context_lookup") {
@@ -6286,7 +6243,7 @@ class RunExecutor {
                     );
                     contextLookupResult = invocation.result;
                     contextLookupChainCount += 1;
-                    continue;
+                    return goal;
                 }
 
                 if (normalized.decision.kind === "context_checkpoint") {
@@ -6343,7 +6300,7 @@ class RunExecutor {
                     }, ...contextNoteDrafts], acceptedPatch, control);
                     contextLookupResult = undefined;
                     contextLookupChainCount = 0;
-                    continue;
+                    return goal;
                 }
 
                 if (normalized.decision.kind === "ask_user") {
@@ -6399,7 +6356,7 @@ class RunExecutor {
                     );
                     contextLookupResult = undefined;
                     contextLookupChainCount = 0;
-                    continue;
+                    return goal;
                 }
 
                 if (normalized.decision.kind === "tool_call") {
@@ -6464,7 +6421,7 @@ class RunExecutor {
                                 acceptedPatch,
                                 extraFacts: contextNoteDrafts,
                             })).goal;
-                            continue;
+                            return goal;
                         }
                         if (authorization.kind === "approval") {
                             const stagedRun = this.applyTransition(goal.state.run, {
@@ -6488,7 +6445,7 @@ class RunExecutor {
                                     approvalKind: authorization.approvalKind,
                                 },
                             }, ...contextNoteDrafts], acceptedPatch, control);
-                            continue;
+                            return goal;
                         }
                         const blocked = await this.checkArchitectureApproval(goal, control);
                         if (blocked !== undefined) return blocked;
@@ -6501,7 +6458,7 @@ class RunExecutor {
                             contextNoteDrafts,
                             { decided: decidedBatch, consumed: consumedFromBatch },
                         );
-                        continue;
+                        return goal;
                     }
 
                     const authorization = await this.authorizeToolAction(goal, validated, control);
@@ -6520,7 +6477,7 @@ class RunExecutor {
                         })).goal;
                         contextLookupResult = undefined;
                         contextLookupChainCount = 0;
-                        continue;
+                        return goal;
                     }
 
                     if (authorization.kind === "approval") {
@@ -6558,7 +6515,7 @@ class RunExecutor {
                             acceptedPatch,
                             control,
                         );
-                        continue;
+                        return goal;
                     }
 
                     throwIfAborted(control);
@@ -6619,7 +6576,7 @@ class RunExecutor {
                     goal = outcome.goal;
                     contextLookupResult = undefined;
                     contextLookupChainCount = 0;
-                    continue;
+                    return goal;
                 }
 
                 if (normalized.decision.kind === "run_stage_update") {
@@ -6700,7 +6657,7 @@ class RunExecutor {
                     );
                     contextLookupResult = undefined;
                     contextLookupChainCount = 0;
-                    continue;
+                    return goal;
                 }
 
                 if (normalized.decision.kind === "goal_plan_update") {
@@ -6816,7 +6773,7 @@ class RunExecutor {
                     );
                     contextLookupResult = undefined;
                     contextLookupChainCount = 0;
-                    continue;
+                    return goal;
                 }
 
                 if (normalized.decision.kind === "run_stage_complete") {
@@ -6879,7 +6836,7 @@ class RunExecutor {
                     );
                     contextLookupResult = undefined;
                     contextLookupChainCount = 0;
-                    continue;
+                    return goal;
                 }
 
                 if (normalized.decision.kind === "submit_spec") {
@@ -6893,7 +6850,7 @@ class RunExecutor {
                     goal = settled.goal;
                     contextLookupResult = undefined;
                     contextLookupChainCount = 0;
-                    continue;
+                    return goal;
                 }
 
                 let acceptedStage: RunStageState | undefined;
@@ -7033,22 +6990,30 @@ class RunExecutor {
                     goal = await this.commitStageCheckpoint(this.withRun(error.goal, run), [], control);
                     contextLookupResult = undefined;
                     toolDiscoveryResult = undefined;
-                    continue;
+                    return goal;
                 }
                 if (error instanceof RunInterruptAcceptedError) {
                     throw error;
                 }
                 if (error instanceof PendingSteerAcceptedError) {
                     goal = await this.applyPendingSteers(goal, control);
-                    continue;
+                    return goal;
                 }
                 throw error;
             } finally {
                 session?.close();
             }
-        }
+            return goal;
+        };
 
-        return { ok: true, state: goal.state.run };
+        return runAgentLoop(initialGoal, {
+            budget: goal => this.executionBudgetSnapshot(goal),
+            stop: (goal, reason) => this.stopWithBudgetExhausted(goal, reason, reason === "time_limit_exceeded" ? undefined : control),
+            steer: goal => this.applyPendingSteers(goal, control),
+            prepareContext: async goal => this.maybeCompactContext(await this.populateHistoricalContext(goal, control), control),
+            ...recovery,
+            decideAndDispatch,
+        }, control);
     }
 
     private async findProgramExecutionUnit(goal: Goal, actionId: string, control?: ExecutionControl): Promise<string> {

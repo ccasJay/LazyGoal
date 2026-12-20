@@ -7,6 +7,8 @@ Goal、Run、Step 状态转换及持久化、调度、恢复和工具授权。�
 
 Runtime 是控制平面：拥有 Goal/Run/Step 状态、GoalPlan、统一推进循环、Trajectory、结构化 Working Memory 和持久化 Port。它不构造 Prompt、不解析供应商格式或直接读写项目文件；文件授权身份解析只读取路径元数据，不读取文件内容。
 
+[执行循环](../src/agent-loop.ts)按已提交状态决定恢复程序、接手获批动作或进入新的模型决策。新决策前接收用户干预、核对时间与 Step 并准备上下文。Runner 负责装配操作、授权和提交，[纠错策略](../src/model-repair-policy.ts)从已保存尝试判定能否再次请求。循环自身不保存第二份 Goal。
+
 ## 职责速查
 
 | 组件 | 负责 | 不负责 |
