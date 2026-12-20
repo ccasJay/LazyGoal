@@ -2,7 +2,7 @@ import { isRecord } from "../../contracts/src/index";
 import type { Goal } from "./domain";
 import { readGoalVerification, requestedCheckProgress } from "./verification-report";
 import type { CommittedEvidenceIndex } from "./evidence-gate";
-import { parseNodeTestInvocation, readNodeTestCounts } from "./goal-verification";
+import { buildStatus, checkResult, verificationKind } from "./verification-kind";
 import { recordsFileChanges, type TrajectoryEvent, type TrajectoryStore } from "./trajectory";
 
 /** 当前 Run 已提交的只读轮次、写入和检查结果。序号指向 tool_finished，缺失表示尚无证据。 */
@@ -15,41 +15,8 @@ export type ExecutionProgress = {
     readonly verification: "unknown" | "passed" | "failed" | "stale";
 };
 
-type Finished = Extract<TrajectoryEvent, { eventType: "tool_finished" }>;
+
 type Check = "passed" | "failed" | "unknown";
-
-function testRunner(command: string) {
-    if (parseNodeTestInvocation(command)) return "node";
-    if (/^(?:(?:python3?|python3\.\d+) -m )?pytest(?: (?:-q+|-v+|[\w./-]+\.py|[\w./]+))*$/u.test(command)) return "pytest";
-    if (command === "npm test" || command === "npm run test") return "npm";
-    if (command === "cargo test") return "cargo";
-    if (command === "go test ./...") return "go";
-    return undefined;
-}
-
-function hasPassingTests(runner: string, stdout: string): boolean {
-    const counts = readNodeTestCounts(stdout);
-    if (runner === "node" || (runner === "npm" && counts)) {
-        return counts !== undefined && counts.tests > 0 && counts.tests === counts.passed;
-    }
-    if (runner === "pytest") return /^(?:=+ )?[1-9]\d* passed in /mu.test(stdout);
-    if (runner === "cargo") return /^test result: ok\. [1-9]\d* passed; 0 failed;/mu.test(stdout);
-    if (runner === "go") return /^ok\s+\S+\s+(?:\d+(?:\.\d+)?s|\(cached\))/mu.test(stdout);
-    return /^\s*Tests:?\s+[1-9]\d* passed\b/mu.test(stdout);
-}
-
-function testReport(output: Record<string, unknown>): string {
-    return [output.stdout, output.stderr].filter(value => typeof value === "string").join("\n");
-}
-
-function checkResult(command: string, observation: Finished["payload"]["observation"]): Check | undefined {
-    const runner = testRunner(command);
-    if (!runner) return undefined;
-    if (observation.kind === "failure") return observation.code === "COMMAND_FAILED" ? "failed" : "unknown";
-    const output = observation.output;
-    if (!isRecord(output) || output.exitCode !== 0) return "unknown";
-    return hasPassingTests(runner, testReport(output)) ? "passed" : "unknown";
-}
 
 function startsDecision(event: TrajectoryEvent): boolean {
     return event.eventType === "model_context_frame" && event.payload.stage === "decide";
@@ -82,19 +49,12 @@ function bashCommand(event: TrajectoryEvent) {
     return { id: actionId, command: input.command };
 }
 
-const buildCommands = new Set(["tsc --noEmit", "npx tsc --noEmit", "cargo check", "cargo build", "go build ./...", "npm run build"]);
-
-function buildStatus(observation: Finished["payload"]["observation"]): Check {
-    if (observation.kind === "failure") return observation.code === "COMMAND_FAILED" ? "failed" : "unknown";
-    return isRecord(observation.output) && observation.output.exitCode === 0 ? "passed" : "unknown";
-}
-
 function finishedCheck(event: TrajectoryEvent, commands: Map<string, string>) {
     if (event.eventType !== "tool_finished" || event.payload.toolId !== "bash") return undefined;
     const command = commands.get(event.payload.actionId);
     if (!command) return undefined;
     commands.delete(event.payload.actionId);
-    if (buildCommands.has(command)) {
+    if (verificationKind(command) === "build") {
         return { kind: "build" as const, command, status: buildStatus(event.payload.observation) };
     }
     const status = checkResult(command, event.payload.observation);

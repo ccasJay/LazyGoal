@@ -19,7 +19,7 @@ import {
 } from "../../execution-control/src/index";
 import { invalidInput } from "./internal/invalid-input";
 import { getWorkspaceVersion } from "./internal/workspace-version";
-import { parseNodeTestInvocation, readNodeTestCounts } from "../../runtime/src/index";
+import { parseNodeTestInvocation, readNodeTestCounts, verificationKind } from "../../runtime/src/index";
 import {
     buildSeatbeltPolicy,
     cleanupPrivateTmpDir,
@@ -789,16 +789,18 @@ export class BashTool implements BoundTool<BashInput> {
     ): Promise<ToolObservation> {
         throwIfAborted(control);
         const input = request.input;
-        const test = request.context !== undefined && input.sandboxAccess === undefined
-            ? parseNodeTestInvocation(input.command) : undefined;
+        const check = request.context !== undefined && input.sandboxAccess === undefined
+            ? verificationKind(input.command) : undefined;
+        const test = check === "test" ? parseNodeTestInvocation(input.command) : undefined;
+        const paths = test?.paths ?? [];
 
         const currentVersion = getWorkspaceVersion(this.workspaceRoot);
         const priorFailure = this.failedCommands.get(input.command);
         let updatedTestStamp: string | undefined;
         if (priorFailure !== undefined && priorFailure.version === currentVersion) {
-            if (test !== undefined && priorFailure.workspaceStamp !== undefined) {
+            if (check !== undefined && priorFailure.workspaceStamp !== undefined) {
                 const root = await realpath(this.workspaceRoot);
-                updatedTestStamp = (await readVerificationWorkspace(root, test.paths, control?.signal))?.stamp;
+                updatedTestStamp = (await readVerificationWorkspace(root, paths, control?.signal))?.stamp;
                 throwIfAborted(control);
             }
             if (updatedTestStamp === undefined || updatedTestStamp === priorFailure.workspaceStamp) {
@@ -894,8 +896,8 @@ export class BashTool implements BoundTool<BashInput> {
             sandboxRunOptions = { policy, env };
         }
 
-        const stampBefore = test === undefined ? undefined
-            : updatedTestStamp ?? (await readVerificationWorkspace(resolvedRoot, test.paths, control?.signal))?.stamp;
+        const stampBefore = check === undefined || check === "build" ? undefined
+            : updatedTestStamp ?? (await readVerificationWorkspace(resolvedRoot, paths, control?.signal))?.stamp;
         let outcome: CommandOutcome;
         try {
             throwIfAborted(control);
@@ -954,12 +956,14 @@ export class BashTool implements BoundTool<BashInput> {
             };
         }
 
+        const stampAfter = check === undefined ? undefined
+            : (await readVerificationWorkspace(resolvedRoot, paths, control?.signal))?.stamp;
+        const verificationStamp = check === "build" || stampBefore === stampAfter ? stampAfter : undefined;
+        const receipt = test === undefined && verificationStamp !== undefined ? { verificationStamp } : {};
         const nodeTestResult = test === undefined || typeof outcome.exitCode !== "number" ? undefined : {
             exitCode: outcome.exitCode,
             counts: readNodeTestCounts(truncatedStdout) ?? null,
-            workspaceStamp: stampBefore !== undefined
-                && stampBefore === (await readVerificationWorkspace(resolvedRoot, test.paths, control?.signal))?.stamp
-                ? stampBefore : null,
+            workspaceStamp: verificationStamp ?? null,
         };
         throwIfAborted(control);
 
@@ -969,6 +973,7 @@ export class BashTool implements BoundTool<BashInput> {
                 kind: "success",
                 output: {
                     exitCode: 0,
+                    ...receipt,
                     stdout: truncatedStdout,
                     stderr: truncatedStderr,
                     ...(outputTruncation === undefined ? {} : { outputTruncation }),
@@ -995,7 +1000,7 @@ export class BashTool implements BoundTool<BashInput> {
         this.failedCommands.set(input.command, {
             version: currentVersion,
             lastErrorSummary: suffix.slice(0, 300),
-            ...(nodeTestResult?.workspaceStamp == null ? {} : { workspaceStamp: nodeTestResult.workspaceStamp }),
+            ...(verificationStamp === undefined ? {} : { workspaceStamp: verificationStamp }),
         });
 
         if (typeof outcome.exitCode === "number") {
@@ -1004,8 +1009,9 @@ export class BashTool implements BoundTool<BashInput> {
                 code: "COMMAND_FAILED",
                 message: `Command exited with code ${outcome.exitCode}${suffix}`,
                 retryable: true,
-                ...(nodeTestResult === undefined && outputTruncation === undefined ? {} : {
+                ...(nodeTestResult === undefined && verificationStamp === undefined && outputTruncation === undefined ? {} : {
                     details: {
+                        ...receipt,
                         ...(nodeTestResult === undefined ? {} : { nodeTestResult }),
                         ...(outputTruncation === undefined ? {} : { outputTruncation }),
                     },

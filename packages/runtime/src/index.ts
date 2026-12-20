@@ -1,3 +1,4 @@
+export { verificationKind } from "./verification-kind";
 export {
     createGoal,
     createRun,
