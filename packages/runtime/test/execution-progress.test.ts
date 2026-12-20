@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildCommittedEvidenceIndex } from "../src/evidence-gate";
 import { allocateImmutableEvent, type TrajectoryEventDraft } from "../src/trajectory";
-import { executionProgress, latestCheckStatus } from "../src/execution-progress";
+import { createGoal } from "../src/domain";
+import { currentProtocols, InMemoryTrajectoryStore } from "./current-fixtures";
+import { decisionProgress, executionProgress, latestCheckStatus } from "../src/execution-progress";
 
 const ref = { goalId: "g", runId: "r", phase: "executing" } as const;
 const success = { kind: "success", output: {}, summary: "ok" } as const;
@@ -109,4 +111,40 @@ test("测试终报须匹配实际命令并包含已通过的测试", () => {
     }
     assert.equal(progress(shell("node --test", false, node.replaceAll("1", "0"))).verification, "unknown");
     assert.equal(progress(shell("pytest", false, "0 passed in 0.11s")).verification, "unknown");
+});
+
+test("编译检查和实际测试分开，其他程序退出 0 不代表通过", () => {
+    const tests = shell("pytest");
+    const compile = shell("tsc --noEmit", false, "");
+    const actual = progress([...tests, edit, ...compile]);
+    assert.equal(actual.verification, "stale");
+    assert.deepEqual(actual.build, { command: "tsc --noEmit", status: "passed", sequence: 5 });
+    assert.equal(progress([...compile, edit]).build?.status, "stale");
+    assert.equal(progress(shell("cargo check", true)).build?.status, "failed");
+    assert.equal(progress(shell("go build ./...", false, "")).build?.status, "passed");
+    assert.equal(progress(shell("tsc --noEmit || true")).build, undefined);
+});
+
+test("模型核对当前 Run 的验收范围时复用同一提交边界，不再从磁盘重读历史", async () => {
+    const initial = createGoal({
+        ...currentProtocols, id: "g", runId: "r", promptBundleVersion: 1, maxSteps: 4,
+        intent: "Run node --test ok.test.js.",
+        profile: { id: "test", systemPrompt: "Test.", instructions: [], toolIds: ["write_file"] },
+    });
+    const run = { ...initial.state.run, committedThroughSequence: 1 };
+    const goal = { ...initial, state: { ...initial.state, run } };
+    const index = buildCommittedEvidenceIndex({ ...ref, committedThroughSequence: 1, events: [allocateImmutableEvent(edit, 1)] });
+    const trajectory = new InMemoryTrajectoryStore();
+    let reads = 0;
+    const read = trajectory.readWithBoundary.bind(trajectory);
+    trajectory.readWithBoundary = async (...args) => { reads++; return read(...args); };
+    const result = await decisionProgress(goal, index, trajectory, undefined, undefined);
+    assert.equal(result.requestedChecks?.[0]?.reason, "not_run");
+    assert.equal(result.lastChangeSequence, 1);
+    assert.equal(reads, 0);
+
+    const newer = { ...run, committedThroughSequence: 2 };
+    const changed = await decisionProgress({ ...goal, state: { ...goal.state, run: newer } }, index, trajectory, undefined, undefined);
+    assert.equal(changed.requestedChecks?.[0]?.reason, "history_partial");
+    assert.equal(reads, 1);
 });

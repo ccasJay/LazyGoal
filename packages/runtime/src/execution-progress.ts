@@ -1,10 +1,14 @@
 import { isRecord } from "../../contracts/src/index";
+import type { Goal } from "./domain";
+import { readGoalVerification, requestedCheckProgress } from "./verification-report";
 import type { CommittedEvidenceIndex } from "./evidence-gate";
 import { parseNodeTestInvocation, readNodeTestCounts } from "./goal-verification";
-import { recordsFileChanges, type TrajectoryEvent } from "./trajectory";
+import { recordsFileChanges, type TrajectoryEvent, type TrajectoryStore } from "./trajectory";
 
 /** 当前 Run 已提交的只读轮次、写入和检查结果。序号指向 tool_finished，缺失表示尚无证据。 */
 export type ExecutionProgress = {
+    readonly requestedChecks?: readonly ReturnType<typeof requestedCheckProgress>[];
+    readonly build?: { readonly command: string; readonly status: Check | "stale"; readonly sequence: number };
     readonly consecutiveReadOnlyTurns: number;
     readonly lastChangeSequence?: number;
     readonly lastVerificationSequence?: number;
@@ -78,36 +82,63 @@ function bashCommand(event: TrajectoryEvent) {
     return { id: actionId, command: input.command };
 }
 
-function finishedCheck(event: TrajectoryEvent, commands: ReadonlyMap<string, string>) {
+const buildCommands = new Set(["tsc --noEmit", "npx tsc --noEmit", "cargo check", "cargo build", "go build ./...", "npm run build"]);
+
+function buildStatus(observation: Finished["payload"]["observation"]): Check {
+    if (observation.kind === "failure") return observation.code === "COMMAND_FAILED" ? "failed" : "unknown";
+    return isRecord(observation.output) && observation.output.exitCode === 0 ? "passed" : "unknown";
+}
+
+function finishedCheck(event: TrajectoryEvent, commands: Map<string, string>) {
     if (event.eventType !== "tool_finished" || event.payload.toolId !== "bash") return undefined;
     const command = commands.get(event.payload.actionId);
     if (!command) return undefined;
-    return checkResult(command, event.payload.observation);
+    commands.delete(event.payload.actionId);
+    if (buildCommands.has(command)) {
+        return { kind: "build" as const, command, status: buildStatus(event.payload.observation) };
+    }
+    const status = checkResult(command, event.payload.observation);
+    return status === undefined ? undefined : { kind: "test" as const, status };
 }
 
 function verificationHistory(events: readonly TrajectoryEvent[]) {
     const commands = new Map<string, string>();
+    let build: ExecutionProgress["build"];
     let lastChangeSequence: number | undefined;
     let lastVerificationSequence: number | undefined;
-    let verification: ExecutionProgress["verification"] = "unknown";
+    let verification: Check = "unknown";
     for (const event of events) {
         if (changed(event)) {
             lastChangeSequence = event.sequence;
-            if (lastVerificationSequence !== undefined) verification = "stale";
             continue;
         }
         const started = bashCommand(event);
         if (started) commands.set(started.id, started.command);
         const result = finishedCheck(event, commands);
         if (result === undefined) continue;
-        lastVerificationSequence = event.sequence;
-        verification = result;
+        if (result.kind === "build") {
+            build = { command: result.command, status: result.status, sequence: event.sequence };
+        } else {
+            lastVerificationSequence = event.sequence;
+            verification = result.status;
+        }
     }
+    const lastChange = lastChangeSequence ?? 0;
     return {
-        verification,
+        verification: statusAt(verification, lastVerificationSequence, lastChange),
+        ...buildProgress(build, lastChange),
         ...(lastChangeSequence === undefined ? {} : { lastChangeSequence }),
         ...(lastVerificationSequence === undefined ? {} : { lastVerificationSequence }),
     };
+}
+
+function buildProgress(build: ExecutionProgress["build"], lastChange: number) {
+    if (!build) return {};
+    return { build: { ...build, status: statusAt(build.status, build.sequence, lastChange) } };
+}
+
+function statusAt(status: ExecutionProgress["verification"], sequence: number | undefined, lastChange: number) {
+    return sequence !== undefined && sequence < lastChange ? "stale" : status;
 }
 
 function changed(event: TrajectoryEvent): boolean {
@@ -132,4 +163,21 @@ export function executionProgress(index: CommittedEvidenceIndex): ExecutionProgr
  */
 export function latestCheckStatus(committed: readonly TrajectoryEvent[]): ExecutionProgress["verification"] {
     return verificationHistory(committed).verification;
+}
+
+/** 决策输入与宿主验收共用已提交的测试范围和当前工作区版本。无明确验收要求时不读取旧轨迹。 */
+export async function decisionProgress(
+    goal: Goal,
+    index: CommittedEvidenceIndex,
+    trajectory: TrajectoryStore | undefined,
+    root: string | undefined,
+    signal: AbortSignal | undefined,
+): Promise<ExecutionProgress> {
+    const progress = executionProgress(index);
+    if (!trajectory) return progress;
+    const report = await readGoalVerification(goal, trajectory,
+        async () => root === undefined ? { ok: false } : { ok: true, root },
+        signal ?? new AbortController().signal, index);
+    if (report.requirements.length === 0) return progress;
+    return { ...progress, requestedChecks: report.requirements.map(requestedCheckProgress) };
 }

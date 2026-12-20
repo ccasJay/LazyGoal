@@ -1,4 +1,3 @@
-import { readGoalVerification } from "../../../packages/browser/src/index";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -7,7 +6,7 @@ import { parseArgs } from "node:util";
 import { isSettingsReasoningEffort, readSettingsDocument, resolveSelectionConfig } from "../../../packages/config/src/index";
 import { acceptsEndpointOverride, createDefaultProviderRegistry, resolveOpenAICompatibleReasoningEfforts } from "../../../packages/llm-adapters/src/index";
 import { DEFAULT_PERMISSION_PROFILE } from "../../../packages/permission/src/index";
-import { latestCheckStatus, resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
+import { latestCheckStatus, readGoalVerification, resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
 import { headlessAgentEvidence } from "./headless-agent";
 import { observeHeadlessAdapter, writeTrialDiagnostics } from "./headless-diagnostics";
 import type { ModelContextObservation } from "../../../packages/model-call/src/index";

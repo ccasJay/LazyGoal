@@ -138,7 +138,7 @@ export {
 } from "./goal-file-reader";
 export { createBrowserSkillRoutes } from "./browser-skills";
 
-export { createBrowserGoalVerificationRoutes, readGoalVerification } from "./browser-goal-verification";
+export { createBrowserGoalVerificationRoutes } from "./browser-goal-verification";
 
 export { describeArchitectureTarget, scanArchitectureEvidence } from "./archviewer/architecture-collaboration";
 

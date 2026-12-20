@@ -90,4 +90,4 @@
 
 用于聊天的架构证据版本绑定项目、Goal、物理执行根、真实源文件内容、扫描关系与生效规则。与页面轮询的源码元数据摘要分开，不因指标刷新变化；超出扫描上限或未获授权时不交付部分证据。
 
-[测试验收](../src/browser-goal-verification.ts)由 HTTP 和 Headless 共用。只核对已提交证据和明确请求的范围，不改变 Run 终态。
+[测试验收路由](../src/browser-goal-verification.ts)与 Headless 共用 [Runtime 验收归约](../../runtime/src/verification-report.ts)。只核对已提交证据和明确请求的范围，不改变 Run 终态。

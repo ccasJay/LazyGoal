@@ -11,6 +11,7 @@ export {
     isContextRetrievalProtocol,
 } from "./domain";
 export type { FileChangeRef } from "../../tool-core/src/index";
+export { readGoalVerification, readNodeTestResult } from "./verification-report";
 export { latestCheckStatus } from "./execution-progress";
 export {
     parseNodeTestInvocation,
