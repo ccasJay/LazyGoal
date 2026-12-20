@@ -88,6 +88,7 @@ export function createOpenCodeGoAdapter(config: LLMConfig): LLMAdapter {
         model: config.model,
         ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.maxOutputTokens }),
         identity,
+        includeStreamUsage: true,
         nativeStructuredOutput: false,
         supportsRequiredToolChoice: config.supportsRequiredToolChoice !== false,
         ...(config.reasoningEfforts === undefined ? {} : { reasoningEfforts: config.reasoningEfforts }),

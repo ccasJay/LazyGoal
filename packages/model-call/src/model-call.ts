@@ -390,18 +390,20 @@ export async function callModel(
             observation.startedTextBlocks,
             observation.persistedTextBlocks,
         );
+        const truncation = readModelOutputTruncation(error);
         await appendModelMetric(dependencies.metricsRecorder, {
             recordType: "call_finished",
             ...metricIdentity,
             occurredAt: new Date().toISOString(),
             outcome: isExecutionAbortedError(error) || control?.signal?.aborted ? "cancelled" : "failed",
-            usage: { source: "unavailable" },
+            usage: truncation?.usage === undefined
+                ? { source: "unavailable" }
+                : { source: "provider_reported", ...truncation.usage },
             ...(requestDurationMs === undefined ? {} : { requestDurationMs }),
         });
         await recordLlmError(dependencies.traceSink, context, error, Date.now() - startedAt, "adapter", callId);
         if (isExecutionAbortedError(error)) throw error;
         if (control?.signal?.aborted) throw new ExecutionAbortedError();
-        const truncation = readModelOutputTruncation(error);
         if (truncation !== undefined) {
             throw new ModelOutputTruncatedError(truncation.usage, callId, { cause: error, outputKind: truncation.outputKind });
         }

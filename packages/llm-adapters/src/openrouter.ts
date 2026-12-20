@@ -67,6 +67,7 @@ export function createOpenRouterAdapter(config: LLMConfig): LLMAdapter {
         ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.maxOutputTokens }),
         identity,
         cacheAffinityProjection: "x-session-id",
+        includeStreamUsage: true,
         nativeStructuredOutput: false,
         supportsRequiredToolChoice: true,
     });

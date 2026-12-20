@@ -14,6 +14,8 @@
 
 ## 记录与来源
 
+长度截断若携带供应商已报告的用量，失败的调用结束事实仍保留该用量。缺失时记录为不可用，截断响应不会成为可执行的结果。
+
 输入记录的 `messages.source` 沿用原规则：`native_history`、`system`、`request`（反馈与阶段消息）、`working_context`（末尾控制消息）、`conversation`（真实会话）与 `section`（动态 Section 正文）。助手历史在输入记录和 Trace 中只投影正文与工具调用。受限推理及原生续接载荷留在 Adapter 请求。Adapter 收到的请求仍保留共享 blocks，回放真源是 Runtime 提交的 `model_response_received` 轨迹。调用身份 `callId` 同时用于指标、输入记录与诊断关联；阶段输出与 frame 的 `modelCallId` 由调用方使用返回的 `callId` 填充。
 
 [`llm-diagnostic-trace`](../src/llm-diagnostic-trace.ts) 提供有界脱敏的请求、响应、工具 schema 与错误诊断：Trace 为 best effort、超限标记截断，不保证供应商 HTTP wire 原文，也不参与恢复。

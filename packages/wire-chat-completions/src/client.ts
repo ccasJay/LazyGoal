@@ -70,6 +70,8 @@ export interface ChatCompletionsConnection {
     readonly cacheAffinityProjection?: NonNullable<ChatCompletionsRequestOptions["cacheAffinityProjection"]>;
     /** 此连接和模型组合接受的推理档位。 */
     readonly reasoningEfforts?: NonNullable<ChatCompletionsRequestOptions["reasoningEfforts"]>;
+    /** 连接支持流式用量尾帧请求时启用，省略时保留供应商默认行为。 */
+    readonly includeStreamUsage?: boolean;
     /** 是否解析并回放助手内容中的 thinking 块。 */
     readonly thinkingChunks?: boolean;
     /** 缺失供应商调用身份的处理策略；缺省为官方 OpenAI 的分配策略。 */

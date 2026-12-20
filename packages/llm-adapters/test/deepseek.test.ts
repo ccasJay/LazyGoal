@@ -55,3 +55,26 @@ test("DeepSeek 请求发往官方端点并只带 Bearer 认证", async () => {
     assert.equal(captured.body.response_format, undefined);
     assert.equal(captured.body.reasoning_effort, "high");
 });
+
+test("DeepSeek 流式请求显式请求用量以保留截断计量", async () => {
+    const originalFetch = globalThis.fetch;
+    let request: Record<string, unknown> | undefined;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+        request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        const chunk = {
+            id: "call", model: "deepseek-chat",
+            choices: [{ index: 0, delta: { content: "done" }, finish_reason: "stop" }],
+            usage: { prompt_tokens: 10, completion_tokens: 5 },
+        };
+        return new Response("data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n", {
+            headers: { "Content-Type": "text/event-stream" },
+        });
+    }) as typeof fetch;
+    try {
+        const adapter = createDeepSeekAdapter(CONFIG);
+        for await (const _event of adapter.stream!({ messages: [{ role: "user", content: "hi" }] })) {}
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+    assert.deepEqual(request?.stream_options, { include_usage: true });
+});

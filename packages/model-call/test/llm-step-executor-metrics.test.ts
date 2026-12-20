@@ -4,10 +4,10 @@ import { ExecutionAbortedError } from "../../execution-control/src/index";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { LLMAdapter } from "../../llm-core/src/index";
+import { ModelOutputTruncatedError, type LLMAdapter } from "../../llm-core/src/index";
 import type { LLMRequest, LLMResponse, LLMStreamEvent } from "../../llm-core/src/index";
 import {
-    createGoal, DEFAULT_GOAL_MODEL_SELECTION,
+    createGoal, DEFAULT_GOAL_MODEL_SELECTION, ModelStageFeedbackError,
     type ModelCallMetricRecord,
     type ModelCallMetricsRecorder,
 } from "../../runtime/src/index";
@@ -341,4 +341,21 @@ test("character-v1 声明大窗口模型时默认对话裁剪器随窗口扩容�
     assert.equal(captured.length, 1);
     const serialized = JSON.stringify(captured[0]!.messages);
     assert.ok(serialized.includes(olderMarker), "大窗口 character-v1 模型不应在 196K 字符处提前裁剪较早对话");
+});
+
+test("截断调用保留供应商已报告的用量", async () => {
+    const records = new CaptureMetricsStore();
+    const adapter: LLMAdapter = {
+        async generate(): Promise<never> {
+            throw new ModelOutputTruncatedError({ inputTokens: 120, outputTokens: 16384, cachedInputTokens: 60 });
+        },
+    };
+    await assert.rejects(executorFor(adapter, records).execute(input()),
+        (error: unknown) => error instanceof ModelStageFeedbackError && error.cause instanceof ModelOutputTruncatedError);
+    const finished = records.records.find(record => record.recordType === "call_finished");
+    assert.ok(finished && finished.recordType === "call_finished");
+    assert.equal(finished.outcome, "failed");
+    assert.deepEqual(finished.usage, {
+        source: "provider_reported", inputTokens: 120, outputTokens: 16384, cachedInputTokens: 60,
+    });
 });

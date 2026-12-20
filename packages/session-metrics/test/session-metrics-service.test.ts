@@ -792,3 +792,23 @@ test("SessionMetricsService marks legacy history and persists a detectable cross
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+test("供应商报告的失败调用用量计入总量，但不计入成功调用速率", async () => {
+    const goalId = "goal-projection";
+    const failed = finish(goalId, "run-history", "failed", {
+        source: "provider_reported", inputTokens: 100, outputTokens: 16_384, cachedInputTokens: 20,
+    }, undefined, 5000);
+    assert.equal(failed.recordType, "call_finished");
+    if (failed.recordType !== "call_finished") return;
+    const service = serviceFor(new Map([["run-history", [
+        start(goalId, "run-history", "failed"), { ...failed, outcome: "failed" },
+    ]]]));
+    const snapshot = await service.read(goalId);
+    assert.ok(snapshot);
+    assert.equal(snapshot.reportedCalls, 1);
+    assert.equal(snapshot.missingCalls, 0);
+    assert.equal(snapshot.inputTokens, 100);
+    assert.equal(snapshot.outputTokens, 16_384);
+    assert.equal(snapshot.cachedInputTokens, 20);
+    assert.equal(snapshot.throughputMeasuredCalls, 0);
+});

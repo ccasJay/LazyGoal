@@ -49,6 +49,9 @@ export class ChatCompletionsAdapter implements LLMAdapter {
      * @returns 归一化流事件。
      */
     async *stream(request: LLMRequest, control?: ExecutionControl): AsyncIterable<LLMStreamEvent> {
-        yield* streamChatCompletions(this.connection, request, control);
+        const streamRequest = this.connection.includeStreamUsage && request.includeUsage === undefined
+            ? { ...request, includeUsage: true }
+            : request;
+        yield* streamChatCompletions(this.connection, streamRequest, control);
     }
 }

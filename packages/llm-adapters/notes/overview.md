@@ -18,6 +18,8 @@
 - [OpenCode Go 适配器](../src/opencode-go.ts)：固定端点、LazyGoal User-Agent 与稳定会话头；模型不支持时把 `required` 工具选择降级为 `auto`，在线目录为模型记录线格式和可选推理强度。Chat Completions 与 Responses 使用各自的请求字段；其他已知文本协议继续使用 Go 网关的 Chat Completions 翻译。对供应商声明超大输出容量的模型，执行容量留足固定输入预算。
 - [Chat Completions 适配器](../src/chat-completions-adapter.ts)：把线格式连接接入 `LLMAdapter`，供应商差异只体现在连接事实。
 
+DeepSeek、官方 OpenAI、OpenRouter 与 OpenCode Go 的 Chat Completions 连接主动请求流式用量。自定义兼容端点沿用供应商默认行为。
+
 Mistral 官方 `/v1` 连接声明的推理档位按模型决定。Small 4（`mistral-small-2603`）支持 `none` 和 `high`。托管 DeepSeek（`deepseek-v4-1-flash-1017`）支持 `none`、`low`、`high`、`xhigh` 和 `max`。模型目录只标记推理能力，档位由适配器声明。参见 [兼容连接工厂](../src/openai-compatible.ts)。
 
 ## 数据流

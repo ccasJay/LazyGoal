@@ -85,7 +85,8 @@ export function createOpenAIAdapter(config: LLMConfig): LLMAdapter {
         model: config.model,
         ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.maxOutputTokens }),
         identity,
-        ...(endpoint === DEFAULT_OPENAI_BASE_URL ? { cacheAffinityProjection: "prompt_cache_key" as const } : {}),
+        ...(endpoint === DEFAULT_OPENAI_BASE_URL
+            ? { cacheAffinityProjection: "prompt_cache_key" as const, includeStreamUsage: true } : {}),
         nativeStructuredOutput: true,
         supportsRequiredToolChoice: true,
         replayReasoningExtensions: true,

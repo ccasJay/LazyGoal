@@ -706,7 +706,7 @@ function projectRunMetrics(
         const unfinishedActiveCall = finished === undefined
             && activeCallIds.has(callKey(goalId, runId, callId));
         if (!unfinishedActiveCall) throughputCallCount += 1;
-        if (finished?.outcome === "completed" && finished.usage.source === "provider_reported") {
+        if (finished?.usage.source === "provider_reported") {
             reportedCalls += 1;
             inputTokens = sumSafe([inputTokens, finished.usage.inputTokens], `inputTokens for ${callId}`);
             outputTokens = sumSafe([outputTokens, finished.usage.outputTokens], `outputTokens for ${callId}`);
@@ -721,7 +721,8 @@ function projectRunMetrics(
                 cacheValues.push({ inputTokens: usage.inputTokens, cachedInputTokens: usage.cachedInputTokens });
             }
             if (
-                finished.requestDurationMs !== undefined
+                finished.outcome === "completed"
+                && finished.requestDurationMs !== undefined
                 && Number.isFinite(finished.requestDurationMs)
                 && finished.requestDurationMs > 0
             ) {
