@@ -232,7 +232,7 @@ function hasBudgetPressure(input: FinalizationGuidanceInput): boolean {
  *
  * @remarks
  * 仅当存在预算/资源压力时返回：统一预算快照或请求级预算的
- * `prioritizeVerification` 为真、请求级准入拒绝、扣除保留后的可用生成时间按最近
+ * `prioritizeVerification` 为真、请求级准入拒绝、剩余生成时间按最近
  * 请求均值估算至多容纳两个请求，或进展风险已含 `budget_pressure`。预算未知或充裕
  * 时返回 `undefined`，不伪造剩余量或零值。返回值为纯函数、确定性、内容无关且有界。
  *

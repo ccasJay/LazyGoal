@@ -940,7 +940,7 @@ test("默认策略用派生请求预算判断恢复与压力，Inform/Recommend 
         progress: { verification: "passed", unresolvedCriteria: 0, unresolvedChecks: 0 },
         failures: { consecutiveFailures: 1 },
     });
-    assert.deepEqual(allocation.admission, { kind: "deny", reason: "model_request_reserve" });
+    assert.deepEqual(allocation.admission, { kind: "admit" });
     const pressureContext = context({ requestBudget: allocation });
     const beforeRequest = new ExecutionLifecycleEmitter().report(eventReport());
     assert.deepEqual(defaultSupervisionPolicy(beforeRequest, pressureContext), {
@@ -961,7 +961,7 @@ test("默认策略用派生请求预算判断恢复与压力，Inform/Recommend 
         stage: "decide", attempt: 1, failureKind: "timeout", reason: "timeout", willRetry: true,
     });
     assert.deepEqual(defaultSupervisionPolicy(failed, pressureContext), {
-        kind: "Stop", reason: "max_model_requests_exceeded",
+        kind: "Recover", reason: "model_failure",
     });
 
     const truncation = new ExecutionLifecycleEmitter().report({
@@ -971,7 +971,7 @@ test("默认策略用派生请求预算判断恢复与压力，Inform/Recommend 
         outputKind: "reasoning_only", modelCallId: "call-1", willRetry: true,
     });
     assert.deepEqual(defaultSupervisionPolicy(truncation, pressureContext), {
-        kind: "Stop", reason: "max_model_requests_exceeded",
+        kind: "Recover", reason: "output_truncation",
     });
 
     const admitting = planGenerationBudget({

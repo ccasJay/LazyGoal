@@ -211,7 +211,7 @@ test("提前收尾提示只在预算或资源压力存在时派生", () => {
     assert.equal(deriveFinalizationGuidance({
         requestBudget: {
             recoveryCapacity: {},
-            admission: { kind: "deny", reason: "time_reserve" },
+            admission: { kind: "deny", reason: "time_exhausted" },
             prioritizeVerification: false,
         },
     })?.priority, "verify_and_preserve");

@@ -243,7 +243,7 @@ export function summarizeExecutionProgress(progress: ExecutionProgress): Supervi
 export const defaultSupervisionPolicy: SupervisionPolicy = (event, context) => {
     const requestBudget = context.requestBudget;
     if (event.kind === "BudgetPressure" || event.kind === "BeforeModelRequest") {
-        if (requestBudget?.admission.kind === "deny") {
+        if (requestBudget?.prioritizeVerification || requestBudget?.admission.kind === "deny") {
             return { kind: "Recommend", guidance: "budget_pressure" };
         }
         return progressRiskDecision(context.risk) ?? { kind: "Continue" };

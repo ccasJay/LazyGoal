@@ -101,7 +101,7 @@ export function buildAnthropicMessagesRequest(
     const markSystemEnd = options.supportsSystemCacheBreakpoint === true
         && request.promptCacheBreakpoints?.[0]?.after === "system"
         && system.some(text => text.length > 0);
-    const maxTokens = request.maxOutputTokens ?? options.defaultMaxOutputTokens ?? DEFAULT_ANTHROPIC_MAX_TOKENS;
+    const maxTokens = request.maxOutputTokens ?? options.defaultMaxOutputTokens ?? options.modelMaxTokens ?? DEFAULT_ANTHROPIC_MAX_TOKENS;
     if (!Number.isSafeInteger(maxTokens) || maxTokens <= 0) {
         throw new LLMRequestModeMismatchError(`Anthropic Messages requires a positive max_tokens, got ${maxTokens}`);
     }

@@ -16,6 +16,7 @@ test("adapter declares Anthropic endpoint facts, version header and native ident
     const adapter = createAnthropicAdapter({ provider: "anthropic", apiKey: "secret", model: "claude-sonnet-4-5" });
     assert.ok(adapter instanceof AnthropicMessagesAdapter);
     const messages = adapter as AnthropicMessagesAdapter;
+    assert.equal(messages.connection.modelMaxTokens, 64_000);
     const connection = messages.connection;
     assert.equal(connection.url, `${DEFAULT_ANTHROPIC_BASE_URL}/messages`);
     assert.equal(connection.headers["x-api-key"], "secret");

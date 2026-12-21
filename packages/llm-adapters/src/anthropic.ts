@@ -108,7 +108,9 @@ export function createAnthropicAdapter(config: LLMConfig): LLMAdapter {
         throw new LLMConfigurationError([], `Provider "${config.provider}" is not the Anthropic adapter`);
     }
     const endpoint = (config.baseURL ?? DEFAULT_ANTHROPIC_BASE_URL).replace(/\/+$/, "");
+    const modelMaxTokens = readStaticCatalogModels("anthropic").find(model => model.id === config.model)?.maxOutputTokens;
     return new AnthropicMessagesAdapter({
+        ...(modelMaxTokens === undefined ? {} : { modelMaxTokens }),
         url: `${endpoint}/messages`,
         supportsSystemCacheBreakpoint: endpoint === DEFAULT_ANTHROPIC_BASE_URL,
         headers: {

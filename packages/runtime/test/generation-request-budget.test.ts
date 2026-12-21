@@ -21,7 +21,6 @@ import { LLMStepExecutor } from "../../model-execution/src/index";
 import {
     ContextWindowRejectedError,
     ExecutionAbortedError,
-    ModelRequestDeadlineError,
     TransientModelRequestFailure,
     readModelRequestDeadline,
     withModelRequestDeadline,
@@ -147,7 +146,7 @@ function pendingUntilAbort(control: { readonly signal?: AbortSignal } | undefine
     });
 }
 
-test("挂起请求在请求期限到达时只中止本次调用并消耗真实预算", async () => {
+test("挂起请求在总期限到达时停止且只计一次调用", async () => {
     const goal = executingGoal("request-deadline-hung", { timeoutMs: 600 });
     const store = new InMemoryGoalStore();
     await store.save(goal);
@@ -179,9 +178,9 @@ test("挂起请求在请求期限到达时只中止本次调用并消耗真实�
     assert.equal(adapterCalls, 1, "挂起请求不得循环重试六次");
     assert.equal(saved?.state.run.executionBudgetUsage?.modelRequests, 1);
     assert.ok((saved?.state.run.executionBudgetUsage?.elapsedMs ?? 0) >= 500);
-    assert.ok(elapsed >= 450 && elapsed < 1_500, `request deadline should stop before the total timeout, took ${elapsed}ms`);
+    assert.ok(elapsed >= 450 && elapsed < 1_500, `the hard deadline should abort the request, took ${elapsed}ms`);
     const failed = lifecycle.find((event) => event.kind === "ModelRequestFailed");
-    assert.ok(failed?.kind === "ModelRequestFailed");
+    assert.equal(lifecycle.filter(event => event.kind === "AfterModelResponse").length, 0);
     if (failed?.kind === "ModelRequestFailed") {
         assert.equal(failed.failureKind, "timeout");
         assert.equal(failed.reason, "timeout");
@@ -191,8 +190,8 @@ test("挂起请求在请求期限到达时只中止本次调用并消耗真实�
     assert.equal(lifecycle.filter((event) => event.kind === "BeforeModelRequest").length, 1);
 });
 
-test("可用生成时间不足代表请求时在适配器与监听副作用前拒绝下一次请求", async () => {
-    const goal = executingGoal("request-unaffordable-next", { timeoutMs: 1_000, seedElapsedMs: 700 });
+test("剩余时间低于历史均值时仍可提交快速完成请求", async () => {
+    const goal = executingGoal("request-unaffordable-next", { timeoutMs: 10_000, seedElapsedMs: 9_300 });
     const store = new InMemoryGoalStore();
     await store.save(goal);
     const trajectory = trajectoryStoreFor(store);
@@ -204,7 +203,8 @@ test("可用生成时间不足代表请求时在适配器与监听副作用前�
             adapterCalls += 1;
             assert.equal(request.reasoningEffort, "max");
             assert.equal(request.maxOutputTokens, 2_048);
-            await new Promise(resolve => setTimeout(resolve, 150));
+            if (adapterCalls === 2) return textResponse("done");
+            await new Promise(resolve => setTimeout(resolve, 380));
             return blockResponse({
                 type: "tool_call",
                 callId: "call-1",
@@ -223,13 +223,12 @@ test("可用生成时间不足代表请求时在适配器与监听副作用前�
     const result = await runner.runUntilBlocked({ goalId: goal.id, runId: goal.state.run.id });
     assert.equal(result.ok, true);
     const saved = await store.restore(goal.id);
-    assert.equal(saved?.state.run.status, "failed");
-    assert.deepEqual(saved?.state.run.stopReason, { kind: "time_limit_exceeded" });
-    assert.equal(adapterCalls, 1);
+    assert.equal(saved?.state.run.status, "completed");
+    assert.equal(adapterCalls, 2);
     assert.deepEqual(executed, ["echo first"]);
-    assert.equal(saved?.state.run.executionBudgetUsage?.modelRequests, 1);
-    assert.equal(lifecycle.filter((event) => event.kind === "BeforeModelRequest").length, 1);
-    assert.equal(lifecycle.filter((event) => event.kind === "AfterModelResponse").length, 1);
+    assert.equal(saved?.state.run.executionBudgetUsage?.modelRequests, 2);
+    assert.equal(lifecycle.filter((event) => event.kind === "BeforeModelRequest").length, 2);
+    assert.equal(lifecycle.filter((event) => event.kind === "AfterModelResponse").length, 2);
     assert.equal(lifecycle.some((event) => event.kind === "ModelRequestFailed"), false);
 });
 
@@ -293,8 +292,8 @@ test("请求被外部控制取消时传播 ExecutionAbortedError 而不是请求
     await assert.rejects(execution, (error: unknown) => error instanceof ExecutionAbortedError);
 });
 
-test("截断纠错在保留窗口不足以容纳代表请求时停止而不重发", async () => {
-    const goal = executingGoal("request-truncation-reserve", { timeoutMs: 2_000, seedElapsedMs: 1_600 });
+test("截断恢复可使用建议收尾窗口并保留推理档位", async () => {
+    const goal = executingGoal("request-truncation-reserve", { timeoutMs: 10_000, seedElapsedMs: 9_200 });
     const store = new InMemoryGoalStore();
     await store.save(goal);
     const trajectory = trajectoryStoreFor(store);
@@ -303,6 +302,7 @@ test("截断纠错在保留窗口不足以容纳代表请求时停止而不重�
     const adapter: LLMAdapter = {
         async generate(request): Promise<LLMResponse> {
             requests.push(request);
+            if (requests.length === 2) return textResponse("done");
             await new Promise(resolve => setTimeout(resolve, 120));
             throw new ModelOutputTruncatedError(
                 { inputTokens: 12, outputTokens: 48 },
@@ -321,21 +321,20 @@ test("截断纠错在保留窗口不足以容纳代表请求时停止而不重�
     const result = await runner.runUntilBlocked({ goalId: goal.id, runId: goal.state.run.id });
     assert.equal(result.ok, true);
     const saved = await store.restore(goal.id);
-    assert.equal(saved?.state.run.status, "failed");
-    assert.deepEqual(saved?.state.run.stopReason, { kind: "time_limit_exceeded" });
-    assert.equal(requests.length, 1, "保留窗口不足时不得再发截断纠错请求");
-    assert.equal(requests[0]?.reasoningEffort, "max");
-    assert.equal(requests[0]?.maxOutputTokens, 2_048);
-    assert.equal(saved?.state.run.executionBudgetUsage?.modelRequests, 1);
+    assert.equal(saved?.state.run.status, "completed");
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1]?.reasoningEffort, "max");
+    assert.equal(requests[1]?.maxOutputTokens, 2_048);
+    assert.equal(saved?.state.run.executionBudgetUsage?.modelRequests, 2);
     const failed = lifecycle.find((event) => event.kind === "ModelRequestFailed");
     assert.ok(failed?.kind === "ModelRequestFailed");
     if (failed?.kind === "ModelRequestFailed") {
         assert.equal(failed.failureKind, "output_truncated");
-        assert.equal(failed.willRetry, false);
+        assert.equal(failed.willRetry, true);
     }
 });
 
-test("上下文超窗整理请求受请求期限约束并按既有整理失败语义收敛", async () => {
+test("总执行期限中止超窗整理且不提交新上下文", async () => {
     const directory = await mkdtemp(join(tmpdir(), "lazygoal-compaction-deadline-"));
     try {
         const store = new InMemoryGoalStore();
@@ -407,16 +406,13 @@ test("上下文超窗整理请求受请求期限约束并按既有整理失败�
         assert.equal(result.ok, true);
         const saved = await store.restore(base.id);
         assert.equal(saved?.state.run.status, "failed");
-        assert.equal(
-            saved?.state.run.stopReason?.kind === "execution_error" ? saved.state.run.stopReason.code : undefined,
-            "CONTEXT_WINDOW_RECOVERY_FAILED",
-        );
+        assert.equal(saved?.state.run.stopReason?.kind, "time_limit_exceeded");
         assert.equal(adapterCalls, 1);
         assert.equal(requests[0]?.reasoningEffort, "max");
         assert.equal(requests[0]?.maxOutputTokens, 2_048);
         assert.equal(compactionCalls.length, 1);
         assert.equal(compactSignals[0]?.aborted, true);
-        assert.ok(compactSignals[0]?.reason instanceof ModelRequestDeadlineError);
+        assert.equal(compactSignals[0]?.reason, "budget_time");
         assert.equal(saved?.state.run.contextEpoch.number, 0);
         assert.equal(saved?.state.run.executionBudgetUsage?.modelRequests, 2);
         assert.ok((saved?.state.run.executionBudgetUsage?.elapsedMs ?? 0) >= 300);
@@ -471,8 +467,7 @@ test("监督策略可见派生请求预算且默认正常执行继续", async ()
 
 test("监督策略在请求预算拒绝时映射到既有预算终止路径", async () => {
     const goal = executingGoal("request-budget-supervision-stop", {
-        timeoutMs: 500,
-        seedElapsedMs: 350,
+        maxModelRequests: 1,
     });
     const store = new InMemoryGoalStore();
     await store.save(goal);
@@ -492,15 +487,15 @@ test("监督策略在请求预算拒绝时映射到既有预算终止路径", as
         toolRegistry: new InMemoryToolRegistry([bashRegistration([])]),
         supervisionPolicy: (event, context) =>
             event.kind === "AfterModelResponse" && context.requestBudget?.admission.kind === "deny"
-                && context.requestBudget.admission.reason === "insufficient_generation_time"
-                ? { kind: "Stop", reason: "time_limit_exceeded" }
+                && context.requestBudget.admission.reason === "model_requests_exhausted"
+                ? { kind: "Stop", reason: "max_model_requests_exceeded" }
                 : { kind: "Continue" },
     });
     const result = await runner.runUntilBlocked({ goalId: goal.id, runId: goal.state.run.id });
     assert.equal(result.ok, true);
     const saved = await store.restore(goal.id);
     assert.equal(saved?.state.run.status, "failed");
-    assert.deepEqual(saved?.state.run.stopReason, { kind: "time_limit_exceeded" });
+    assert.deepEqual(saved?.state.run.stopReason, { kind: "max_model_requests_exceeded" });
     assert.equal(adapterCalls, 1);
     assert.equal(saved?.state.run.executionBudgetUsage?.modelRequests, 1);
 });

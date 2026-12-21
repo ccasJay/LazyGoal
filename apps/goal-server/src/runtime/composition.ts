@@ -1153,7 +1153,6 @@ async function assembleRuntimeComposition(
                 maxOutputTokens: llmConfig.maxOutputTokens,
             } : envCapacity ?? {
                 contextWindowTokens: DEFAULT_GOAL_MODEL_SELECTION.contextWindowTokens!,
-                maxOutputTokens: DEFAULT_GOAL_MODEL_SELECTION.maxOutputTokens!,
             }),
             inputEstimator,
         };

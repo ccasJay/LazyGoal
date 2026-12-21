@@ -43,7 +43,7 @@ test("unconfigured time and request dimensions stay unknown", () => {
     assert.equal("timeMs" in allocation.recoveryCapacity, false);
 });
 
-test("reserves finalization time even without verification and refuses below it", () => {
+test("finalization guidance never consumes the last live request", () => {
     const timeoutMs = 10_000;
     assert.equal(GENERATION_FINALIZATION_RESERVE_RATIO, 0.1);
     const atReserve = planGenerationBudget({
@@ -53,16 +53,19 @@ test("reserves finalization time even without verification and refuses below it"
     });
     assert.equal(atReserve.finalizationReserveMs, 1_000);
     assert.equal(atReserve.verificationReserveMs, 0);
-    assert.equal(atReserve.availableGenerationTimeMs, 0);
-    assert.deepEqual(atReserve.admission, { kind: "deny", reason: "time_reserve" });
-    assert.equal(generationBudgetStopReason(atReserve.admission.kind === "deny" ? atReserve.admission.reason : "time_reserve"), "time_limit_exceeded");
+    assert.equal(atReserve.availableGenerationTimeMs, 500);
+    assert.deepEqual(atReserve.admission, { kind: "admit" });
+    assert.equal(atReserve.prioritizeVerification, true);
+    const expired = planGenerationBudget({ policy: { timeoutMs }, usage: { ...baseUsage, elapsedMs: timeoutMs } });
+    assert.deepEqual(expired.admission, { kind: "deny", reason: "time_exhausted" });
+    assert.equal(generationBudgetStopReason("time_exhausted"), "time_limit_exceeded");
 
     const aboveReserve = planGenerationBudget({
         policy: { timeoutMs },
         usage: { ...baseUsage, elapsedMs: 8_000 },
         progress: cleanProgress,
     });
-    assert.equal(aboveReserve.availableGenerationTimeMs, 1_000);
+    assert.equal(aboveReserve.availableGenerationTimeMs, 2_000);
     assert.deepEqual(aboveReserve.admission, { kind: "admit" });
 
     const unknownProgress = planGenerationBudget({
@@ -70,18 +73,18 @@ test("reserves finalization time even without verification and refuses below it"
         usage: { ...baseUsage, elapsedMs: 8_000 },
     });
     assert.equal(unknownProgress.verificationReserveMs, undefined);
-    assert.equal(unknownProgress.availableGenerationTimeMs, 1_000);
+    assert.equal(unknownProgress.availableGenerationTimeMs, 2_000);
 });
 
-test("uses recent request duration as plausible next-request estimate", () => {
+test("slow requests inform guidance without denying admission", () => {
     const timeoutMs = 10_000;
     const tooSlow = planGenerationBudget({
         policy: { timeoutMs },
         usage: { ...baseUsage, elapsedMs: 7_000, recentRequestDurationsMs: [2_500] },
         progress: cleanProgress,
     });
-    assert.equal(tooSlow.availableGenerationTimeMs, 2_000);
-    assert.deepEqual(tooSlow.admission, { kind: "deny", reason: "insufficient_generation_time" });
+    assert.equal(tooSlow.availableGenerationTimeMs, 3_000);
+    assert.deepEqual(tooSlow.admission, { kind: "admit" });
 
     const affordable = planGenerationBudget({
         policy: { timeoutMs },
@@ -89,7 +92,7 @@ test("uses recent request duration as plausible next-request estimate", () => {
         progress: cleanProgress,
     });
     // 可用时间 3,000ms 足以容纳一个 2,500ms 的代表请求。
-    assert.equal(affordable.availableGenerationTimeMs, 3_000);
+    assert.equal(affordable.availableGenerationTimeMs, 4_000);
     assert.deepEqual(affordable.admission, { kind: "admit" });
 
     const exact = planGenerationBudget({
@@ -97,7 +100,7 @@ test("uses recent request duration as plausible next-request estimate", () => {
         usage: { ...baseUsage, elapsedMs: 6_500, recentRequestDurationsMs: [2_500] },
         progress: cleanProgress,
     });
-    assert.equal(exact.availableGenerationTimeMs, 2_500);
+    assert.equal(exact.availableGenerationTimeMs, 3_500);
     assert.deepEqual(exact.admission, { kind: "admit" });
 });
 
@@ -118,7 +121,7 @@ test("adds verification reserve only when committed gaps remain unverified", () 
         });
         assert.equal(pending.finalizationReserveMs, 1_000);
         assert.equal(pending.verificationReserveMs, 1_000);
-        assert.equal(pending.availableGenerationTimeMs, 2_000);
+        assert.equal(pending.availableGenerationTimeMs, 4_000);
     }
     const resolved = planGenerationBudget({
         policy: { timeoutMs },
@@ -126,10 +129,10 @@ test("adds verification reserve only when committed gaps remain unverified", () 
         progress: { ...cleanProgress, verification: "passed", unresolvedDeliverables: 0 },
     });
     assert.equal(resolved.verificationReserveMs, 0);
-    assert.equal(resolved.availableGenerationTimeMs, 3_000);
+    assert.equal(resolved.availableGenerationTimeMs, 4_000);
 });
 
-test("recovery capacity is reserved for normal requests when recent failures exist", () => {
+test("recovery advice leaves the last request available", () => {
     assert.equal(GENERATION_RECOVERY_RESERVE_RATIO, 0.1);
     const timeoutMs = 10_000;
     const usage = { ...baseUsage, elapsedMs: 6_000, modelRequests: 2 };
@@ -140,8 +143,8 @@ test("recovery capacity is reserved for normal requests when recent failures exi
         failures: { consecutiveFailures: 1, recentTruncations: 1 },
     });
     assert.deepEqual(normal.recoveryCapacity, { required: true, requests: 1, timeMs: 1_000 });
-    assert.equal(normal.availableGenerationTimeMs, 2_000);
-    assert.deepEqual(normal.admission, { kind: "deny", reason: "model_request_reserve" });
+    assert.equal(normal.availableGenerationTimeMs, 4_000);
+    assert.deepEqual(normal.admission, { kind: "admit" });
 
     const atRequestBoundary = planGenerationBudget({
         policy: { timeoutMs, maxModelRequests: 6 },
@@ -149,7 +152,6 @@ test("recovery capacity is reserved for normal requests when recent failures exi
         progress: cleanProgress,
         failures: { consecutiveFailures: 1 },
     });
-    // 剩余 4 次，普通请求需要 1 次 + 1 次恢复保留。
     assert.deepEqual(atRequestBoundary.admission, { kind: "admit" });
 
     const recovery = planGenerationBudget({
@@ -159,7 +161,7 @@ test("recovery capacity is reserved for normal requests when recent failures exi
         failures: { consecutiveFailures: 1 },
         recovery: true,
     });
-    assert.equal(recovery.availableGenerationTimeMs, 3_000);
+    assert.equal(recovery.availableGenerationTimeMs, 4_000);
     assert.deepEqual(recovery.admission, { kind: "admit" });
 
     const minimumTwo = planGenerationBudget({
@@ -169,7 +171,7 @@ test("recovery capacity is reserved for normal requests when recent failures exi
         failures: { consecutiveFailures: 1 },
         minimumRequests: 2,
     });
-    assert.deepEqual(minimumTwo.admission, { kind: "deny", reason: "model_request_reserve" });
+    assert.deepEqual(minimumTwo.admission, { kind: "admit" });
 
     const minimumTwoRecovery = planGenerationBudget({
         policy: { timeoutMs, maxModelRequests: 4 },

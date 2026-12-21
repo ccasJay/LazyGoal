@@ -559,7 +559,7 @@ test("预算压力仅与多个独立信号或显式失败合并时才提高干�
         assessment,
         progress,
         budget: { prioritizeVerification: true },
-        requestBudget: { ...noBudget, admission: { kind: "deny", reason: "time_reserve" } },
+        requestBudget: { ...noBudget, admission: { kind: "deny", reason: "time_exhausted" } },
     });
     assert.deepEqual(pressure.signals.map((signal) => signal.code), [
         "repeated_observation",
@@ -575,7 +575,7 @@ test("预算压力仅与多个独立信号或显式失败合并时才提高干�
         assessment: fresh,
         progress: freshProgress,
         budget: { prioritizeVerification: true },
-        requestBudget: { ...noBudget, admission: { kind: "deny", reason: "time_reserve" } },
+        requestBudget: { ...noBudget, admission: { kind: "deny", reason: "time_exhausted" } },
     });
     assert.deepEqual(budgetOnly.signals.map((signal) => signal.code), ["budget_pressure"]);
     assert.equal(budgetOnly.intervention, "none");

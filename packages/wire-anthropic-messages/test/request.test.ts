@@ -122,6 +122,7 @@ test("identity mismatch and blockless native history are rejected before any req
 
 test("max_tokens defaults, honors request override and rejects limits beyond the model", () => {
     const base: LLMRequest = { messages: [{ role: "user", content: "hi" }] };
+    assert.equal(buildAnthropicMessagesRequest(base, { model: "m", identity, modelMaxTokens: 32000 }).max_tokens, 32000);
     assert.equal(buildAnthropicMessagesRequest(base, { model: "m", identity }).max_tokens, DEFAULT_ANTHROPIC_MAX_TOKENS);
     assert.equal(
         buildAnthropicMessagesRequest(base, { model: "m", identity, defaultMaxOutputTokens: 2048 }).max_tokens,

@@ -102,7 +102,7 @@ export interface GenerationOutputCapacity {
  *
  * @remarks
  * 未配置对应预算维度或历史未知时字段保持缺省，不补零。`required` 为真时，
- * 普通请求需为恢复保留一次请求与对应时间；恢复请求本身可动用该容量。
+ * 该容量用于提示预算压力，不从可用额度中扣除。
  *
  * @example
  * ```ts
@@ -123,13 +123,11 @@ export interface GenerationRecoveryCapacity {
  *
  * @example
  * ```ts
- * const reason: GenerationBudgetDenialReason = "insufficient_generation_time";
+ * const reason: GenerationBudgetDenialReason = "time_exhausted";
  * ```
  */
 export type GenerationBudgetDenialReason =
-    | "time_reserve"
-    | "insufficient_generation_time"
-    | "model_request_reserve"
+    | "time_exhausted"
     | "model_requests_exhausted";
 
 /**
@@ -149,7 +147,7 @@ export type GenerationBudgetAdmission =
  *
  * @remarks
  * 时间字段只在配置了 `timeoutMs` 时存在；未配置时保持 `undefined`，不施加保留或
- * 请求级截止。`availableGenerationTimeMs` 是扣除收尾、验证与恢复保留后的可用生成
+ * 请求级截止。`availableGenerationTimeMs` 是当前硬期限前的剩余
  * 时间，也是单次请求的截止上限。`outputCapacity` 只是建议，不修改请求字段。
  *
  * @example
@@ -161,7 +159,7 @@ export type GenerationBudgetAdmission =
  * ```
  */
 export interface GenerationBudgetAllocation {
-    /** 扣除全部适用保留后的可用生成时间；未配置时间上限时省略。 */
+    /** 硬期限前剩余的可用生成时间；未配置时间上限时省略。 */
     readonly availableGenerationTimeMs?: number;
     /** 即使没有待验证项也保留的收尾窗口；未配置时间上限时省略。 */
     readonly finalizationReserveMs?: number;
@@ -173,7 +171,7 @@ export interface GenerationBudgetAllocation {
     readonly outputCapacity?: GenerationOutputCapacity;
     /** 当前请求的受理或拒绝决定。 */
     readonly admission: GenerationBudgetAdmission;
-    /** 沿用统一预算快照的验证优先提示。 */
+    /** 综合预算快照和建议窗口的验证优先提示。 */
     readonly prioritizeVerification: boolean;
 }
 
@@ -244,14 +242,14 @@ function outputCapacityOf(capabilities: GenerationCapabilityFacts | undefined): 
  *
  * @example
  * ```ts
- * const reason = generationBudgetStopReason("model_request_reserve");
+ * const reason = generationBudgetStopReason("model_requests_exhausted");
  * // "max_model_requests_exceeded"
  * ```
  */
 export function generationBudgetStopReason(
     reason: GenerationBudgetDenialReason,
 ): Exclude<ExecutionBudgetStopReason, "max_steps_exceeded"> {
-    return reason === "model_request_reserve" || reason === "model_requests_exhausted"
+    return reason === "model_requests_exhausted"
         ? "max_model_requests_exceeded"
         : "time_limit_exceeded";
 }
@@ -266,8 +264,7 @@ export function generationBudgetStopReason(
  * {@link GENERATION_VERIFICATION_RESERVE_RATIO}，恢复保留使用
  * {@link GENERATION_RECOVERY_RESERVE_RATIO}。验证保留仅在已知存在未验证缺口时添加，
  * 进展未知时保持缺省且不扣除。恢复容量仅在已知最近存在连续失败或截断时保留。
- * 首个无耗时样本的请求只要扣除保留后仍有可用时间即可准入；有最近耗时样本时还
- * 要求可用时间容纳一个代表请求。
+ * 建议窗口仅提示收尾。准入只判断硬期限及本操作实际需要的请求数。
  *
  * @param input - 当前策略、用量、进展、失败历史与能力事实。
  * @returns 请求级预算分配与准入决定。
@@ -305,61 +302,32 @@ export function planGenerationBudget(input: GenerationBudgetInput): GenerationBu
         ...(timeoutMs === undefined || recoveryRequired === undefined
             ? {} : { timeMs: recoveryRequired ? Math.ceil(timeoutMs * GENERATION_RECOVERY_RESERVE_RATIO) : 0 }),
     };
-    const appliesRecoveryReserve = input.recovery !== true && recoveryRequired === true;
-    const recoveryReserveMs = appliesRecoveryReserve && timeoutMs !== undefined
-        ? Math.ceil(timeoutMs * GENERATION_RECOVERY_RESERVE_RATIO)
-        : 0;
-    const availableGenerationTimeMs = remainingTimeMs === undefined || finalizationReserveMs === undefined
-        ? undefined
-        : Math.max(
-            0,
-            remainingTimeMs - finalizationReserveMs - (verificationReserveMs ?? 0) - recoveryReserveMs,
-        );
-    const admission = decideAdmission({
-        snapshot,
-        minimumRequests: input.minimumRequests ?? 1,
-        recovery: input.recovery === true,
-        recoveryCapacity,
-        availableGenerationTimeMs,
-        remainingTimeMs,
-    });
+    const minimumRequests = input.minimumRequests ?? 1;
+    const admission = decideAdmission(remainingTimeMs, snapshot.remainingModelRequests, minimumRequests);
+    const guidanceWindow = (finalizationReserveMs ?? 0) + (verificationReserveMs ?? 0)
+        + (input.recovery ? 0 : recoveryCapacity.timeMs ?? 0);
+    const timePressure = remainingTimeMs !== undefined
+        && remainingTimeMs <= guidanceWindow + (snapshot.recentAverageRequestMs ?? 0);
     const outputCapacity = outputCapacityOf(input.capabilities);
     return {
-        ...(availableGenerationTimeMs === undefined ? {} : { availableGenerationTimeMs }),
+        ...(remainingTimeMs === undefined ? {} : { availableGenerationTimeMs: remainingTimeMs }),
         ...(finalizationReserveMs === undefined ? {} : { finalizationReserveMs }),
         ...(verificationReserveMs === undefined ? {} : { verificationReserveMs }),
         recoveryCapacity,
         ...(outputCapacity === undefined ? {} : { outputCapacity }),
         admission,
-        prioritizeVerification: snapshot.prioritizeVerification,
+        prioritizeVerification: snapshot.prioritizeVerification || timePressure,
     };
 }
 
-function decideAdmission(input: {
-    readonly snapshot: ReturnType<typeof deriveExecutionBudgetSnapshot>;
-    readonly minimumRequests: 1 | 2;
-    readonly recovery: boolean;
-    readonly recoveryCapacity: GenerationRecoveryCapacity;
-    readonly availableGenerationTimeMs: number | undefined;
-    readonly remainingTimeMs: number | undefined;
-}): GenerationBudgetAdmission {
-    if (input.remainingTimeMs === 0) return { kind: "deny", reason: "time_reserve" };
-    const remainingRequests = input.snapshot.remainingModelRequests;
-    if (remainingRequests !== undefined) {
-        if (remainingRequests < input.minimumRequests) {
-            return { kind: "deny", reason: "model_requests_exhausted" };
-        }
-        const reservedRequests = input.recovery ? 0 : (input.recoveryCapacity.requests ?? 0);
-        if (remainingRequests < input.minimumRequests + reservedRequests) {
-            return { kind: "deny", reason: "model_request_reserve" };
-        }
-    }
-    if (input.availableGenerationTimeMs !== undefined) {
-        if (input.availableGenerationTimeMs <= 0) return { kind: "deny", reason: "time_reserve" };
-        const estimate = input.snapshot.recentAverageRequestMs;
-        if (estimate !== undefined && input.availableGenerationTimeMs < estimate) {
-            return { kind: "deny", reason: "insufficient_generation_time" };
-        }
+function decideAdmission(
+    remainingTimeMs: number | undefined,
+    remainingRequests: number | undefined,
+    minimumRequests: number,
+): GenerationBudgetAdmission {
+    if (remainingTimeMs === 0) return { kind: "deny", reason: "time_exhausted" };
+    if (remainingRequests !== undefined && remainingRequests < minimumRequests) {
+        return { kind: "deny", reason: "model_requests_exhausted" };
     }
     return { kind: "admit" };
 }

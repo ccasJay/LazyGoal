@@ -279,3 +279,17 @@ test("模型切换不会把旧 Token 计量器用于另一个词表或字符窗�
     assert.equal(char.modelContextPolicy.estimator.estimate("abcd"), 4);
     assert.equal(char.modelContextPolicy.modelInputBudget - char.modelContextPolicy.responseReserve, 62_400);
 });
+
+test("Token 估算器保留输入预算且不要求发送生成上限", () => {
+    const binding = createModelExecutionBinding({
+        generation: 1,
+        selection: {
+            provider: "openai", modelId: "test", contextWindowTokens: 128_000,
+            inputEstimator: { kind: "token-encoding", encoding: "o200k_base" },
+        },
+        ...stageAdapters(new FakeAdapter()),
+        trajectoryStore: createInMemoryTrajectoryStore(),
+    });
+    assert.equal(binding.modelContextPolicy.estimator.unit, "token");
+    assert.equal(binding.selection.maxOutputTokens, undefined);
+});

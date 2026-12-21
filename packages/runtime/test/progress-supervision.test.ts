@@ -527,7 +527,7 @@ test("默认策略仅在多信号或显式失败风险达到阈值时返回非�
         progress,
         requestBudget: {
             recoveryCapacity: {},
-            admission: { kind: "deny", reason: "time_reserve" },
+            admission: { kind: "deny", reason: "time_exhausted" },
             prioritizeVerification: false,
         },
     });

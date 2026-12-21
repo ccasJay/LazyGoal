@@ -176,11 +176,7 @@ export function createModelExecutionBinding(
         if (input.selection.contextWindowTokens === undefined) {
             throw new ModelCapabilitiesError("contextWindowTokens is required for token-encoding estimator");
         }
-        if (input.selection.maxOutputTokens === undefined) {
-            throw new ModelCapabilitiesError("maxOutputTokens is required for token-encoding estimator");
-        }
-
-        modelCapabilities = createModelCapabilities({
+        modelCapabilities = input.selection.maxOutputTokens === undefined ? undefined : createModelCapabilities({
             contextWindowTokens: input.selection.contextWindowTokens,
             maxOutputTokens: input.selection.maxOutputTokens,
             tokenEstimator,
@@ -189,8 +185,8 @@ export function createModelExecutionBinding(
         modelContextPolicy = input.modelContextBudget !== undefined
             ? createModelContextBudgetPolicy(input.modelContextBudget, tokenEstimator)
             : createModelContextBudgetPolicy({
-                modelInputBudget: Math.floor(modelCapabilities.contextWindowTokens * 0.95),
-                responseReserve: modelCapabilities.maxOutputTokens,
+                modelInputBudget: Math.floor(input.selection.contextWindowTokens * 0.95),
+                ...(modelCapabilities === undefined ? {} : { responseReserve: modelCapabilities.maxOutputTokens }),
             }, tokenEstimator);
     } else {
         const estimator = input.customEstimator?.unit === "character"
