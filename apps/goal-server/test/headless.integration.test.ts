@@ -230,6 +230,8 @@ test("headless separates human intervention, exhausted budgets and provider erro
     assert.equal(waiting.code, 3, JSON.stringify(waiting.result));
     assert.equal(waiting.result.runStatus, "waiting");
     assert.equal(waiting.result.usage.coverage, "unavailable");
+    assert.equal(waiting.result.deliveryStatus, undefined);
+    assert.equal(waiting.result.finalization, undefined);
     const limited = await fixture([begin], { budget: "1" });
     assert.equal(limited.code, 4, JSON.stringify(limited.result));
     for (const [status, exit] of [[401, 5], [400, 6]] as const) {
@@ -245,6 +247,10 @@ test("headless does not wait to retry after spending its last request", async ()
     assert.equal(run.result.status, "request_limit");
     assert.equal(run.result.reason, "request_limit");
     assert.equal(run.result.runStatus, "failed");
+    assert.equal(run.result.finalization?.status, "failed");
+    assert.equal(run.result.finalization?.terminationReason, "max_model_requests_exceeded");
+    assert.equal(run.result.finalization?.stopCode, "MAX_MODEL_REQUESTS_EXCEEDED");
+    assert.equal(typeof run.result.deliveryStatus, "string");
     assert.equal(run.requests.length, 1);
     assert.deepEqual(run.result.modelAdapter.failures, [{ attempt: 1, code: "REQUEST_RATE_LIMITED" }]);
     assert.match(run.trace, /"type":"model_request_retry_recorded","stage":"decide","attempt":1,"reason":"rate_limited","status":429/);
@@ -273,6 +279,10 @@ test("headless request deadline stops a stalled model stream without consuming t
     assert.equal(run.code, 124, JSON.stringify(run.result));
     assert.equal(run.result.status, "timeout");
     assert.equal(run.result.runStatus, "failed");
+    assert.equal(run.result.finalization?.status, "failed");
+    assert.equal(run.result.finalization?.terminationReason, "time_limit_exceeded");
+    assert.equal(run.result.finalization?.stopCode, "EXECUTION_TIME_LIMIT_EXCEEDED");
+    assert.equal(run.result.deliveryStatus, "unknown");
     assert.equal(run.requests.length, 1);
     assert.equal(run.streamClosed, true);
 });
@@ -331,6 +341,12 @@ test("headless keeps result output and records an empty tool-calls file without 
     assert.equal(run.code, 0, JSON.stringify(run.result));
     assert.equal(run.requests.length, 1);
     assert.equal(run.result.runStatus, "completed");
+    assert.equal(run.result.deliveryStatus, "unverified");
+    assert.equal(run.result.finalization?.status, "completed");
+    assert.equal(run.result.finalization?.terminationReason, "completed");
+    assert.equal(run.result.finalization?.deliveryStatus, "unverified");
+    assert.equal(typeof run.result.finalization?.deliverablesCount, "number");
+    assert.equal(typeof run.result.finalization?.unmetCount, "number");
     assert.equal(run.diagnostics["tool-calls.jsonl"], "");
     assert.equal(diagnosticLines(run.diagnostics["model-calls.jsonl"]).length, 1);
     assert.equal(diagnosticLines(run.diagnostics["context.jsonl"]).length, 1);
@@ -559,6 +575,8 @@ test("plain answers cannot certify an explicit test request", async () => {
     assert.equal(run.requests.length, 2);
     assert.equal(run.result.decisionEvidence.repairFeedback, 1);
     assert.deepEqual(run.result.verification, { lastCheck: "unknown", requestedTests: "unverified" });
+    assert.equal(run.result.runStatus, "completed");
+    assert.equal(run.result.deliveryStatus, "unverified");
 });
 
 test("test acceptance follows the requested scope and current workspace version", async () => {
@@ -760,6 +778,10 @@ test("headless reviews an unresolved artifact once and accepts a verified correc
     assert.equal(workingContext(run.requests[3]!).progress.criteria[0].status, "passed");
     assert.equal(run.result.acceptance[0].status, "passed");
     assert.equal(run.result.acceptance[0].label, undefined);
+    assert.equal(run.result.deliveryStatus, "verified");
+    assert.equal(run.result.finalization?.deliveryStatus, "verified");
+    assert.equal(run.result.finalization?.unmetCount, 0);
+    assert.ok((run.result.finalization?.evidenceCount ?? 0) >= 1);
     const limited = await fixture(["answer"], { task, maxRequests: "1" });
     assert.equal(limited.code, 0);
     assert.equal(limited.requests.length, 1);

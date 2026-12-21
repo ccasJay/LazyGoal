@@ -115,6 +115,28 @@ async function readTask(signal: AbortSignal): Promise<string> {
     }
 }
 
+function finalizationReport(run: RunState): Record<string, unknown> {
+    const finalization = run.finalization;
+    if (finalization === undefined) return {};
+    return {
+        deliveryStatus: finalization.deliveryStatus,
+        finalization: {
+            status: finalization.status,
+            terminationReason: finalization.terminationReason,
+            deliveryStatus: finalization.deliveryStatus,
+            ...(finalization.stopCode === undefined ? {} : { stopCode: finalization.stopCode }),
+            deliverablesCount: finalization.deliverables.length,
+            evidenceCount: finalization.evidence.length,
+            unmetCount: finalization.unmetConditions.length,
+            ...(finalization.failure === undefined ? {} : { recentFailure: { code: finalization.failure.code } }),
+            recovery: {
+                modelStageRetryable: finalization.recovery.modelStageRetryable,
+                unknownActionOutcome: finalization.recovery.unknownActionOutcome,
+            },
+        },
+    };
+}
+
 function outcome(run: RunState): { status: Status; reason: string } {
     if (run.status === "waiting") return { status: "waiting", reason: resolveWaitingFor(run) };
     if (run.status === "completed" || run.status === "cancelled") return { status: run.status, reason: run.status };
@@ -184,7 +206,7 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
         ...(report.criteria ? { acceptance: report.criteria.map(({ source, status, sequence }) => ({
             source, status, ...(sequence === undefined ? {} : { sequence }),
         })) } : {}),
-        ...result, ...ref, runStatus: run.status, steps: run.stepCount,
+        ...result, ...ref, ...finalizationReport(run), runStatus: run.status, steps: run.stepCount,
         decisionEvidence: {
             committed: events.filter(event => event.eventType === "decision_received").length,
             repairFeedback: events.filter(event => event.eventType === "model_repair_feedback_recorded").length,
