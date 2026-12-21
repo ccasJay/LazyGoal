@@ -1,5 +1,6 @@
 import type { ModelContextStage } from "./trajectory";
 import type { TransientModelFailureReason } from "../../execution-control/src/index";
+import type { RuntimeOutputTruncationKind } from "./runtime-feedback";
 
 /**
  * 统一执行生命周期的全部事件种类。
@@ -108,6 +109,8 @@ export type ExecutionLifecycleReport =
         /** 增量长度或完成响应块数等有界计量，不包含文本内容。 */
         readonly size?: number;
         readonly hasToolCalls?: boolean;
+        /** 响应完成时供应商实报的输出 Token 数；缺失表示未知，不补零。 */
+        readonly outputTokens?: number;
     }
     | {
         readonly kind: "AfterModelResponse";
@@ -133,6 +136,12 @@ export type ExecutionLifecycleReport =
         readonly status?: number;
         readonly willRetry: boolean;
         readonly durationMs?: number;
+        /** 失败请求的本地调用身份；仅执行方报告时存在。 */
+        readonly modelCallId?: string;
+        /** 供应商明确报告输出长度上限时已确认的输出类型；不携带正文。 */
+        readonly outputKind?: RuntimeOutputTruncationKind;
+        /** 截断响应由供应商实报的输出 Token 数；缺失表示未知。 */
+        readonly outputTokens?: number;
     }
     | {
         readonly kind: "BeforeToolExecution";
@@ -367,6 +376,8 @@ export interface ModelResponseProgressFact {
     readonly deltaKind?: "text" | "reasoning" | "tool_arguments";
     readonly size?: number;
     readonly hasToolCalls?: boolean;
+    /** `response_completed` 时供应商实报的输出 Token 数；缺失表示未知。 */
+    readonly outputTokens?: number;
 }
 
 /**

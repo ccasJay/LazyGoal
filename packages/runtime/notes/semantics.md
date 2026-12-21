@@ -14,11 +14,16 @@
 | Work Trigger material | `work.submitted` 的 `material` 只承载原始文本；Goal 配置与工具集由 Worker Runtime 和 Supervisor 分别提供，权限档位属于 workspace 且不从 Trigger payload 注入。 | [Goal Runtime](../README.md) | [Trigger 契约](../src/trigger.ts)、[Goal 定义](../src/domain.ts)、[Worker Goal 构造](../../../apps/goal-server/src/runtime/worker-process.ts) |
 | Goal 目录扫描 | 正式快照目录的摘要边界：历史扫描返回可解码摘要与不可解码快照数量，可恢复扫描保持损坏即拒绝。 | [Goal Runtime](../README.md) | [Goal Store 端口](../src/goal-store.ts) |
 | Agent Loop | 按已提交状态选择恢复或新决策，遇到阻塞或终态交还控制。 | [Goal Runtime](../README.md) | [执行循环](../src/agent-loop.ts) |
-| 执行生命周期事件 | 12 类内容无关事件覆盖模型请求/响应/进度/失败、工具执行/批次、完成前、预算压力、终止前与恢复；带单调序号与时间但不持久化。 | [Goal Runtime](../README.md) | [生命周期契约](../src/execution-lifecycle.ts)、[模块说明](./overview.md) |
-| 执行监督决定 | 只允许 Continue／Inform／Recommend／Recover／Finalize／Stop；策略不指定文件或算法，Runner 映射到既有恢复、完成复核与终态路径，默认 Continue 保持模型请求与 Tool 次数。 | [Goal Runtime](../README.md) | [监督器](../src/execution-supervisor.ts)、[监督策略](../src/supervision-policy.ts) |
+| 执行生命周期事件 | 12 类内容无关事件覆盖模型请求/响应/进度/失败、工具执行/批次、完成前、预算压力、终止前与恢复；完成进度可带实报 `outputTokens`，失败可带调用身份、输出分类与实报用量；带单调序号与时间但不持久化。 | [Goal Runtime](../README.md) | [生命周期契约](../src/execution-lifecycle.ts)、[模块说明](./overview.md) |
+| 执行监督决定 | 只允许 Continue／Inform／Recommend／Recover／Finalize／Stop；策略不指定文件或算法，Runner 映射到既有恢复、完成复核与终态路径；默认策略对普通任务保持 Continue，对暂时故障、超窗重试与可继续截断返回 Recover，对不可继续截断返回 Stop。 | [Goal Runtime](../README.md) | [监督器](../src/execution-supervisor.ts)、[监督策略](../src/supervision-policy.ts) |
+| 生成状态 | 单次模型请求的瞬时内容无关计时、阶段窗口、输出 Token、输出分类与终止分类；恢复时清空，不重建计时。 | [Goal Runtime](../README.md) | [生成恢复规划](../src/generation-policy.ts)、[监督器](../src/execution-supervisor.ts) |
+| 生成终止分类 | 统一区分完成、推理/工具参数/可见正文/未知截断、上下文超窗、请求失败与取消。 | [Goal Runtime](../README.md) | [生成恢复规划](../src/generation-policy.ts) |
+| 截断恢复规划 | 按截断类型选择范围缩减、更小原子动作、最小完整动作、显式能力续写、丢弃部分正文或停止；检查重复条件、策略变化与预算接缝，不改变推理档位或输出上限。 | [Goal Runtime](../README.md) | [生成恢复规划](../src/generation-policy.ts)、[执行器](../src/runner.ts) |
+| 生成速度摘要 | 仅从已完成且供应商实报输出 Token、总生成时长已知的请求汇总平均与最近 Token/秒；缺失保持缺省。 | [Goal Runtime](../README.md) | [生成恢复规划](../src/generation-policy.ts)、[监督器](../src/execution-supervisor.ts) |
+| 请求失败可重放性 | 仅请求失败可分类：无输出为安全重放，已有输出或部分已提交正文先清理再重放，取消、超窗、截断或已提交工具动作不可重放。 | [Goal Runtime](../README.md) | [生成恢复规划](../src/generation-policy.ts) |
 | 监督恢复状态 | OnResume 从已提交 Snapshot 与 Trajectory 重建未结算批次；中止、Interrupt 或 Steer 优先并丢弃失效决定，不重放已提交动作。 | [Goal Runtime](../README.md) | [监督恢复](../src/execution-supervisor.ts)、[执行循环](../src/runner.ts) |
 | 批次监督评估 | 多调用工具批次全部动作结算后只产生一次 AfterToolBatch 评估，不增加模型请求。 | [Goal Runtime](../README.md) | [批次调度](../src/runner.ts)、[监督策略](../src/supervision-policy.ts) |
-| 模型生命周期端口 | StepExecutionInput.modelLifecycle 只报告模型响应开始与内容无关进度，供统一生命周期观察，不携带正文或工具参数。 | [Goal Runtime](../README.md) | [生命周期端口](../src/execution-lifecycle.ts)、[执行器输入](../src/step-executor.ts) |
+| 模型生命周期端口 | StepExecutionInput.modelLifecycle 只报告模型响应开始与内容无关进度（完成时含可选实报 `outputTokens`），供统一生命周期与生成状态观察，不携带正文或工具参数。 | [Goal Runtime](../README.md) | [生命周期端口](../src/execution-lifecycle.ts)、[执行器输入](../src/step-executor.ts) |
 | Run | Goal 内的一次执行边界。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
 | Run 结束状态 | `RunEndStatus` 表示当前 Run 已结束；`waiting` 仍可恢复。 | [Goal Runtime](../README.md) | [Run 领域契约](../src/domain.ts) |
 | Goal 模型选择 | 常规模型选择接受安全等待或已结算终态。绑定修订的选择接受同一安全文本等待点，宿主可打开 `ask_user` 换模。 | [Goal Runtime](../README.md) | [模型选择协调器](../src/goal-model-selection-coordinator.ts) |
@@ -95,7 +100,7 @@
 | 批准决定身份 | 批准决定的稳定身份；持续授权按该身份暂存与激活，同一决定重试复用同一条记录。 | [Goal Runtime](../README.md) | [GoalCoordinator](../src/goal-coordinator.ts) |
 | 模型公开进度 | 从模型开始来源保留白名单调用阶段、调用身份与执行单元，不推断缺失元数据。 | [Goal Runtime](../README.md) | [会话输出分类器](../src/session-output.ts) |
 | 执行进展 | 提交边界内的连续只读轮次、最新修改和验证时效。这些事实用于决策提示，测试验收独立于执行终态。 | [Goal Runtime](../README.md) | [进展派生](../src/execution-progress.ts)、[完成检查](../src/runner.ts) |
-| Decide 输出截断 | 首次明确达到输出上限时，隔离该次过程正文，复用同一阶段的恢复检查点，连续截断时最多纠错两次，不重放此前动作。 | [Goal Runtime](../README.md) | [阶段反馈](../src/runtime-feedback.ts)、[执行器](../src/runner.ts) |
+| 输出截断恢复 | Decide 与 Think 明确达到输出上限时按输出分类隔离未完成过程正文与工具调用，复用同一阶段恢复检查点并升级约束；未知截断仅一次重试，相同已知类型最多三次尝试，不重放此前动作、不改变推理档位或输出上限。 | [Goal Runtime](../README.md) | [阶段反馈](../src/runtime-feedback.ts)、[生成恢复规划](../src/generation-policy.ts)、[执行器](../src/runner.ts) |
 | 模型请求失败 | 适配边界确认的请求错误以 `MODEL_REQUEST_FAILED` 结算，不进入协议纠错。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts) |
 | 上下文组装失败 | 已提交 Trajectory 无法形成分层上下文来源时以 `CONTEXT_ASSEMBLY_FAILED` 结算，不重试同一阶段。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts) |
 | 阶段失败结算 | 除阶段反馈与模型请求失败外，模型阶段错误都结算为 Run 终态；只有中止保留运行中的 Step 与恢复指针。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts)、[转换](../src/transition.ts) |

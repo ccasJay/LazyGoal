@@ -873,3 +873,125 @@ test("OnResume 返回 Stop 时在恢复已批准动作前由既有终态路径�
     assert.equal(events.some((event) => event.eventType === "tool_started"), false);
     assert.equal(events.some((event) => event.eventType === "observation_recorded"), false);
 });
+
+test("监督器归约瞬时生成状态、历史速度并注入策略上下文，恢复时清空不重建计时", async () => {
+    let now = 100;
+    const emitter = new ExecutionLifecycleEmitter({ clock: () => now });
+    const supervisor = new ExecutionSupervisor();
+    const identity = { goalId: "goal-unit", runId: "run-unit", stepIndex: 1 } as const;
+    const events = [
+        emitter.report({ kind: "BeforeModelRequest", ...identity, stage: "decide", repair: false }),
+        (() => { now = 150; return emitter.report({ kind: "ModelResponseStarted", ...identity, stage: "decide", modelCallId: "call-1" }); })(),
+        (() => { now = 900; return emitter.report({
+            kind: "ModelResponseProgress", ...identity, stage: "decide", modelCallId: "call-1",
+            phase: "response_completed", size: 1, hasToolCalls: false, outputTokens: 30,
+        }); })(),
+        (() => { now = 1_000; return emitter.report({
+            kind: "AfterModelResponse", ...identity, stage: "decide", repair: false,
+            modelCallId: "call-1", durationMs: 900,
+        }); })(),
+    ];
+    for (const event of events) supervisor.observe(event);
+    assert.equal(supervisor.currentGeneration?.modelCallId, "call-1");
+    assert.equal(supervisor.currentGeneration?.termination, "complete");
+    assert.equal(supervisor.currentGeneration?.firstResponseLatencyMs, 50);
+    assert.equal(supervisor.currentGeneration?.generationDurationMs, 850);
+    assert.equal(supervisor.currentGeneration?.reasoningDurationMs, undefined);
+    assert.equal(supervisor.currentGeneration?.outputTokens, 30);
+    assert.equal(supervisor.currentGeneration?.outputTokensSource, "provider_reported");
+    assert.equal(supervisor.generationHistory.length, 1);
+    assert.equal(supervisor.generationFacts.previousTermination, undefined);
+    assert.equal(supervisor.generationFacts.speed.sampleCount, 1);
+    assert.ok(Math.abs((supervisor.generationFacts.speed.averageOutputTokensPerSecond ?? 0) - (30 / 0.85)) < 1e-9);
+    now = 1_100;
+    supervisor.observe(emitter.report({ kind: "BeforeModelRequest", ...identity, stage: "decide", repair: true }));
+    assert.equal(supervisor.generationFacts.previousTermination, "complete");
+    assert.equal(supervisor.currentGeneration?.repair, true);
+    assert.equal(supervisor.currentGeneration?.termination, undefined);
+
+    let seenGeneration: SupervisionContext["generation"];
+    const inspecting = new ExecutionSupervisor({
+        policy: (_event, policyContext) => {
+            seenGeneration = policyContext.generation;
+            return { kind: "Continue" };
+        },
+    });
+    inspecting.observe(events[0]!);
+    await inspecting.assess(events[0]!, context());
+    assert.equal(seenGeneration?.current?.requestStartedAt, 100);
+    assert.equal(seenGeneration?.speed.sampleCount, 0);
+
+    const resumeState = deriveResumeSupervisionState(createSupervisorGoal("goal-generation-restore"));
+    supervisor.restore(resumeState);
+    assert.equal(supervisor.currentGeneration, undefined);
+    assert.deepEqual(supervisor.generationHistory, []);
+    assert.deepEqual(supervisor.generationFacts.speed, { sampleCount: 0 });
+});
+
+test("默认监督策略按截断恢复规划返回 Recover 或 Stop，并保持非截断行为", () => {
+    const identity = {
+        kind: "ModelRequestFailed", goalId: "goal-unit", runId: "run-unit", stepIndex: 1,
+        stage: "decide", attempt: 1, willRetry: true,
+    } as const;
+    const truncation = (overrides: {
+        readonly attempt?: number;
+        readonly outputKind?: "reasoning_only" | "tool_arguments" | "visible_text" | null;
+        readonly modelCallId?: string | null;
+        readonly willRetry?: boolean;
+    } = {}) => {
+        const outputKind = overrides.outputKind === undefined ? "tool_arguments" : overrides.outputKind;
+        const modelCallId = overrides.modelCallId === undefined ? "call-1" : overrides.modelCallId;
+        return new ExecutionLifecycleEmitter().report({
+            ...identity,
+            failureKind: "output_truncated",
+            attempt: overrides.attempt ?? 1,
+            willRetry: overrides.willRetry ?? true,
+            ...(outputKind === null ? {} : { outputKind }),
+            ...(modelCallId === null ? {} : { modelCallId }),
+        });
+    };
+    assert.deepEqual(defaultSupervisionPolicy(truncation(), context()), {
+        kind: "Recover", reason: "output_truncation",
+    });
+    assert.deepEqual(defaultSupervisionPolicy(truncation({ willRetry: false }), context()), {
+        kind: "Stop", reason: "output_truncation",
+    });
+    assert.deepEqual(defaultSupervisionPolicy(truncation({ attempt: 3, modelCallId: "call-3" }), context()), {
+        kind: "Stop", reason: "output_truncation",
+    });
+    assert.deepEqual(defaultSupervisionPolicy(
+        truncation({ attempt: 2, outputKind: null, modelCallId: "call-2" }),
+        context({
+            generation: {
+                previousTermination: "unknown_truncated",
+                recentTerminations: ["unknown_truncated"],
+                speed: { sampleCount: 0 },
+            },
+        }),
+    ), { kind: "Stop", reason: "output_truncation" });
+    assert.deepEqual(defaultSupervisionPolicy(
+        truncation({ attempt: 1 }),
+        context({ budget: { prioritizeVerification: false, remainingModelRequests: 0 } }),
+    ), { kind: "Stop" });
+    assert.deepEqual(defaultSupervisionPolicy(truncation({ modelCallId: null }), context()), {
+        kind: "Stop", reason: "output_truncation",
+    });
+    assert.deepEqual(defaultSupervisionPolicy(
+        new ExecutionLifecycleEmitter().report({
+            ...identity, failureKind: "transient", reason: "service_unavailable", status: 503,
+        }),
+        context(),
+    ), { kind: "Recover", reason: "model_failure" });
+    assert.deepEqual(defaultSupervisionPolicy(
+        new ExecutionLifecycleEmitter().report({
+            ...identity, failureKind: "context_window", willRetry: false,
+        }),
+        context(),
+    ), { kind: "Continue" });
+    assert.deepEqual(defaultSupervisionPolicy(
+        new ExecutionLifecycleEmitter().report({
+            ...identity, failureKind: "request_failure", willRetry: false,
+        }),
+        context(),
+    ), { kind: "Continue" });
+});

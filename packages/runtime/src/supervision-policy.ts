@@ -2,6 +2,12 @@ import type { RunStatus } from "./domain";
 import type { ExecutionBudgetSnapshot, ExecutionBudgetStopReason } from "./execution-budget";
 import type { ExecutionLifecycleEvent } from "./execution-lifecycle";
 import type { ExecutionProgress } from "./execution-progress";
+import {
+    classifyTruncationTermination,
+    planTruncationRecovery,
+    type GenerationSupervisionFacts,
+    type GenerationTruncationKind,
+} from "./generation-policy";
 import type { ModelContextStage } from "./trajectory";
 
 /** 监督提示可引用的稳定、内容无关主题。 */
@@ -18,10 +24,25 @@ export type SupervisionRecoveryReason =
     | "model_failure"
     | "tool_failure"
     | "resume_context"
-    | "budget_pressure";
+    | "budget_pressure"
+    | "output_truncation";
 
 /** 监督收尾可引用的稳定原因类别。 */
 export type SupervisionFinalizeReason = "completion_candidate" | "budget_pressure";
+
+/**
+ * 监督停止可引用的稳定原因类别。
+ *
+ * @remarks
+ * 预算原因复用预算终止路径；`output_truncation` 复用既有执行错误终态路径并保留
+ * 稳定的截断恢复失败说明。
+ *
+ * @example
+ * ```ts
+ * const reason: SupervisionStopReason = "output_truncation";
+ * ```
+ */
+export type SupervisionStopReason = ExecutionBudgetStopReason | "output_truncation";
 
 /**
  * 监督器允许返回的受限决定集合。
@@ -30,7 +51,8 @@ export type SupervisionFinalizeReason = "completion_candidate" | "budget_pressur
  * 决定只表达高层处置，不规定具体文件、算法或工具参数。`Inform` 与 `Recommend` 只记录
  * 非持久化提示；`Recover`、`Finalize` 与 `Stop` 必须由 Runner 映射到既有反馈、恢复、
  * 完成复核或终态路径，监督器自身不调用模型或业务工具。`Stop` 在预算限制确已达到时
- * 复用既有预算终止路径，否则复用既有执行错误终态路径；不新增持久化终止码。
+ * 复用既有预算终止路径；`output_truncation` 与其余停止复用既有执行错误终态路径，
+ * 不新增持久化终止码。
  *
  * @example
  * ```ts
@@ -43,7 +65,7 @@ export type SupervisionDecision =
     | { readonly kind: "Recommend"; readonly guidance?: SupervisionGuidance }
     | { readonly kind: "Recover"; readonly reason?: SupervisionRecoveryReason }
     | { readonly kind: "Finalize"; readonly reason?: SupervisionFinalizeReason }
-    | { readonly kind: "Stop"; readonly reason?: ExecutionBudgetStopReason };
+    | { readonly kind: "Stop"; readonly reason?: SupervisionStopReason };
 
 /**
  * 监督器实际记录的非持久化提示。
@@ -124,6 +146,8 @@ export interface SupervisionContext {
     readonly interruptionPending: boolean;
     readonly batch?: SupervisionBatchContext;
     readonly progress?: SupervisionProgressSummary;
+    /** 监督器拥有的瞬时生成事实；由 ExecutionSupervisor 评估前注入，不含正文。 */
+    readonly generation?: GenerationSupervisionFacts;
 }
 
 /**
@@ -162,14 +186,52 @@ export function summarizeExecutionProgress(progress: ExecutionProgress): Supervi
 }
 
 /**
- * 默认保守监督策略：对所有生命周期事件返回 `Continue`。
+ * 默认保守监督策略：正常执行返回 `Continue`，模型失败与截断按恢复规划返回 `Recover` 或 `Stop`。
  *
  * @remarks
- * 默认策略不增加模型调用、不改变工具授权或重试、不写入额外事实，保持既有执行行为。
+ * 默认策略不增加模型调用、不改变工具授权、不写入额外事实。模型请求失败只在既有
+ * 暂时故障或上下文压缩重试语义下返回 `Recover`；输出截断依据同一纯恢复规划决定
+ * 重试（`Recover`）或收敛停止（`Stop`）。截断恢复耗尽或策略无法改变时与其他停止复用
+ * 既有执行错误终态路径，预算已耗尽时复用既有预算终止路径。非模型失败事件保持
+ * `Continue`，保证既有模型请求次数与工具执行不变。
  *
  * @example
  * ```ts
  * const decision = defaultSupervisionPolicy(event, context);
  * ```
  */
-export const defaultSupervisionPolicy: SupervisionPolicy = () => ({ kind: "Continue" });
+export const defaultSupervisionPolicy: SupervisionPolicy = (event, context) => {
+    if (event.kind !== "ModelRequestFailed") return { kind: "Continue" };
+    if (event.failureKind === "output_truncated") {
+        const budgetAvailable = (context.budget.remainingModelRequests === undefined
+            || context.budget.remainingModelRequests > 0)
+            && (context.budget.remainingTimeMs === undefined || context.budget.remainingTimeMs > 0);
+        const previousTermination = truncationKindOf(context.generation?.previousTermination);
+        const plan = planTruncationRecovery({
+            termination: classifyTruncationTermination(event.outputKind),
+            ...(previousTermination === undefined ? {} : { previousTermination }),
+            attemptsStarted: event.attempt,
+            budgetAvailable,
+            requestIdentified: event.modelCallId !== undefined,
+        });
+        if (plan.retryable && event.willRetry) return { kind: "Recover", reason: "output_truncation" };
+        if (plan.reason === "budget_unavailable") return { kind: "Stop" };
+        return { kind: "Stop", reason: "output_truncation" };
+    }
+    if ((event.failureKind === "transient" || event.failureKind === "context_window") && event.willRetry) {
+        return { kind: "Recover", reason: "model_failure" };
+    }
+    return { kind: "Continue" };
+};
+
+function truncationKindOf(termination: string | undefined): GenerationTruncationKind | undefined {
+    switch (termination) {
+        case "reasoning_truncated":
+        case "tool_arguments_truncated":
+        case "text_truncated":
+        case "unknown_truncated":
+            return termination;
+        default:
+            return undefined;
+    }
+}

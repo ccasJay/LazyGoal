@@ -11,12 +11,21 @@ import type {
 } from "./execution-lifecycle";
 import type { TrajectoryEvent } from "./trajectory";
 import {
+    createGenerationSupervisionFacts,
+    reduceGenerationState,
+    type GenerationState,
+    type GenerationSupervisionFacts,
+} from "./generation-policy";
+import {
     defaultSupervisionPolicy,
     type SupervisionContext,
     type SupervisionDecision,
     type SupervisionGuidanceRecord,
     type SupervisionPolicy,
 } from "./supervision-policy";
+
+/** 监督器保留的已完成/已终止请求历史上限，避免长 Run 无限积累。 */
+const MAX_GENERATION_HISTORY = 16;
 
 /**
  * 工具批次汇总结果，供 `AfterToolBatch` 事件与监督评估使用。
@@ -228,6 +237,8 @@ export class ExecutionSupervisor {
     private activeBatch: ActiveToolBatch | undefined;
     private guidanceRecord: SupervisionGuidanceRecord | undefined;
     private lastObservedEvent: ExecutionLifecycleEvent | undefined;
+    private currentGenerationState: GenerationState | undefined;
+    private readonly generationHistoryStates: GenerationState[] = [];
 
     /**
      * 创建当前 Run 的瞬时监督器。
@@ -251,14 +262,57 @@ export class ExecutionSupervisor {
     }
 
     /**
+     * 当前或最近一次模型请求的瞬时生成状态。
+     *
+     * @remarks
+     * 只含计时、输出 Token 与终止分类，不含正文或推理内容；恢复后在新事件到达前为空。
+     */
+    get currentGeneration(): GenerationState | undefined {
+        return this.currentGenerationState;
+    }
+
+    /**
+     * 当前 Run 已终止的模型请求生成状态历史，按发生顺序排列。
+     *
+     * @remarks
+     * 历史上限为 16 项；返回副本，调用方不能改写监督器内部记录。
+     */
+    get generationHistory(): readonly GenerationState[] {
+        return [...this.generationHistoryStates];
+    }
+
+    /**
+     * 当前监督策略可见的完整生成事实快照。
+     *
+     * @remarks
+     * 组合当前请求状态、前一终止分类、最近终止序列与已完成请求的速度摘要；
+     * 不由持久化数据重建计时。
+     */
+    get generationFacts(): GenerationSupervisionFacts {
+        return createGenerationSupervisionFacts(this.currentGenerationState, this.generationHistoryStates);
+    }
+
+    /**
      * 观察一项生命周期事件。
      *
      * @param event - 发射器生成的完整内容无关事件。
      * @remarks
-     * 观察本身不触发决定，也不修改持久化状态。
+     * 观察本身不触发决定，也不修改持久化状态；内容无关计时事件会被归约为当前请求
+     * 生成状态与有界历史。终止事件仅在状态首次进入终止分类时记入历史，不重复记录。
      */
     observe(event: ExecutionLifecycleEvent): void {
         this.lastObservedEvent = event;
+        const previous = this.currentGenerationState;
+        const next = reduceGenerationState(previous, event);
+        this.currentGenerationState = next;
+        if (next !== undefined
+            && previous?.termination === undefined
+            && next.termination !== undefined) {
+            this.generationHistoryStates.push(next);
+            if (this.generationHistoryStates.length > MAX_GENERATION_HISTORY) {
+                this.generationHistoryStates.splice(0, this.generationHistoryStates.length - MAX_GENERATION_HISTORY);
+            }
+        }
     }
 
     /**
@@ -268,6 +322,8 @@ export class ExecutionSupervisor {
      */
     restore(state: ResumeSupervisionState): void {
         this.guidanceRecord = undefined;
+        this.currentGenerationState = undefined;
+        this.generationHistoryStates.length = 0;
         this.activeBatch = state.activeBatch === undefined
             ? undefined
             : {
@@ -357,7 +413,10 @@ export class ExecutionSupervisor {
         }
         let decision: SupervisionDecision;
         try {
-            decision = await this.policy(event, context);
+            decision = await this.policy(event, {
+                ...context,
+                generation: this.generationFacts,
+            });
         } catch (error) {
             if (isExecutionAbortedError(error)) throw error;
             decision = { kind: "Continue" };

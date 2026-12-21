@@ -183,7 +183,7 @@ Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓�
 - 模型调用的限流、暂时性服务、连接与超时故障由 Runner 在同一阶段内最多调用六次（首次调用加五次自动重试）；每次类型化暂时失败先以 `model_request_retry_recorded` 提交到 Trajectory，再退避或结束。Runtime 在实际模型请求退避前检查统一预算快照的请求与时间余量；额度已经用完就以预算终止原因结束且不开始等待。退避响应中止信号。鉴权、配置、协议、存储和未知错误不重试；耗尽时稳定原因写入 Run 终态，正文只含最后一次暂时故障的可读原因与脱敏细节，逐次尝试由事件保留。适配边界确认的 `ModelRequestFailure` 直接以 `MODEL_REQUEST_FAILED` 结束，不进入协议纠错或暂时故障重试。
 - 以 `MODEL_REQUEST_FAILED` 终结且没有待结算 Action 的 Run 可经 `retry` 会话输入手动重试：`GoalCoordinator.retryModelStage` 在 Goal mutation Gate 内把 Run 从 `failed` 恢复为 `running`、清除失败原因，并在同一次 Snapshot 提交中写入 `applied` 输入账本记录与 `run_retry_requested` 事实。重试沿用原 Run 身份、Step 计数与已提交的 Tool 结果，不重放已结算 Action，也不创建后继 Run；提交与重新派发分离，宿主按自己的队列状态把该 Goal 交回执行所有者继续原 Run。
 - 每次 Decide 与 Think 模型请求始终使用当前 Run `modelSelection` 中选择的推理档位；省略时由连接采用供应商默认值。连接只接受其 `reasoningEfforts` 已声明的档位，不支持的值在联网前明确拒绝；截断反馈与工具执行结果不改变所选档位。
-- Decide 首次输出明确到达长度上限时，隔离该调用的未完成过程正文，要求缩小下一步操作。若同一阶段第二次仍因长度截断，最后一次只请求一个最小完整动作或简短结论。每次隔离未完成的正文和工具调用，已提交结果保持不变。每次纠错只发一次请求，不叠加网络重试或窗口整理。其他纠错失败、第三次截断、取消或额度不足时结束。
+- Decide 或 Think 输出明确到达长度上限时，阶段反馈携带中性截断问题码（工具参数、可见正文、仅推理或未知）与对应有界约束，隔离该调用的未完成过程正文与工具调用，已提交结果保持不变。工具参数截断要求一个更小的本地动作；推理截断要求最小完整动作且不改变模型或推理档位；可见正文截断在无显式续写能力时丢弃部分正文；未知截断只重试一次，重复未知条件直接停止。同一已知阶段第二次仍因长度截断时追加最小完整动作约束，第三次截断、策略无法改变、取消或额度不足时结束。每次纠错只发一次请求，不叠加网络重试或窗口整理；每次请求仍沿用用户选择的推理档位与 `maxOutputTokens` 硬上限。
 - 阶段化模型阶段的错误按类别结算，不把 Run 留在 `running`：类型化反馈回到原阶段纠错，模型请求失败写入 `MODEL_REQUEST_FAILED`；已提交 Trajectory 无法形成分层上下文来源时写入 `CONTEXT_ASSEMBLY_FAILED`，因为重新请求同一阶段不会改变该结果；其余无法归类的阶段错误写入 `INVALID_AGENT_DECISION`。已提交的 `pendingThink` 与 `pendingModelRepair` 只是仍在运行 Step 的恢复指针，不抑制结算；中止在结算前传播，保留它们供调用方继续。
 - Tool 只有显式的类型化暂时故障、`safe` 重放声明及仍有效的同一 Action 批准同时成立时才重试；尝试次数先写入 Snapshot，最多三次。`manual` 的不确定结果进入人工等待，`retryable` Observation 不触发系统重放。
 - Context Lookup 只允许历史 Conversation、执行事实或决策理由；结果保留来源 Run 边界，旧 Run 的命中不能成为当前 Run 的完成 Evidence；当前环境必须重新调用 Tool。恢复时按当前 `lastStep` 的 lookupId，从 Snapshot 提交边界内查找对应结果，不受其后的阶段尝试事实影响。
@@ -227,7 +227,11 @@ Memory proposal 在模型候选边界以 `memory_patch` 来源提供字段级反
 
 [执行生命周期](../src/execution-lifecycle.ts)定义 `BeforeModelRequest`、`ModelResponseStarted`、`ModelResponseProgress`、`AfterModelResponse`、`ModelRequestFailed`、`BeforeToolExecution`、`AfterToolExecution`、`AfterToolBatch`、`BeforeCompletion`、`BudgetPressure`、`BeforeTermination` 与 `OnResume`。事件由 Runner 以及经 `StepExecutionInput.modelLifecycle` 下传的窄模型响应端口发射，携带稳定 Goal/Run/Step 身份、单调序号与时间；载荷只含阶段、计数、耗时、结果分类和稳定错误码，不含模型正文、推理、工具参数、工具输出或原始异常消息。事件不持久化，也不改变既有模型调用次数或 Tool 授权。
 
-[执行监督器](../src/execution-supervisor.ts)是 Runtime 内部协同组件，策略入口是[监督策略](../src/supervision-policy.ts)受限行为函数。策略只能返回 `Continue`、`Inform`、`Recommend`、`Recover`、`Finalize` 或 `Stop`，不指定文件、算法或工具参数；默认策略始终 `Continue`。`Inform`/`Recommend` 只记录非持久化提示；`Recover` 继续既有恢复路径；`Finalize` 在完成前沿用完成复核与终态提交；`Stop` 在预算限制确已达到时复用预算终止路径，否则复用既有执行错误终态路径，不新增持久化终止码。监督器不调用模型或业务工具，也不保存第二份 Goal/Snapshot 状态。
+[执行监督器](../src/execution-supervisor.ts)是 Runtime 内部协同组件，策略入口是[监督策略](../src/supervision-policy.ts)受限行为函数。策略只能返回 `Continue`、`Inform`、`Recommend`、`Recover`、`Finalize` 或 `Stop`，不指定文件、算法或工具参数。默认策略对普通执行与工具事件返回 `Continue`，保持既有模型请求与 Tool 次数；对暂时故障与上下文窗口重试返回 `Recover`，对输出截断按[生成恢复规划](../src/generation-policy.ts)返回 `Recover` 或 `Stop`。`Inform`/`Recommend` 只记录非持久化提示；`Recover` 继续既有恢复路径；`Finalize` 在完成前沿用完成复核与终态提交；`Stop` 在预算限制确已达到时复用预算终止路径，`output_truncation` 与其他停止复用既有执行错误终态路径，不新增持久化终止码。监督器不调用模型或业务工具，也不保存第二份 Goal/Snapshot 状态。
+
+[生成恢复规划](../src/generation-policy.ts)是纯函数模块，统一终止分类（`complete`、四种截断、`context_overflow`、`request_failed` 与 `cancelled`）、每请求生成状态、已完成请求速度摘要、截断动作与请求失败可重放性。监督器从生命周期事件归约当前请求的瞬时状态与有界历史（当前与历史上限 16 项），记录请求开始、首个响应事件、首个有效输出、推理/可见正文/工具参数阶段窗口、响应耗时、供应商实报输出 Token（缺失标记为未知）、输出分类与终止分类，并通过 `SupervisionContext.generation` 提供给策略；状态只含时间与计数，不含正文、推理或参数。恢复时监督器清空这些临时事实，不从持久化数据重建计时；非流式响应只有总请求与响应时长，阶段时长保持缺省。
+
+截断恢复动作按已确认输出类型区分：推理截断缩减范围并升级为最小完整动作；工具参数截断要求更小的本地原子动作或拆分写入；可见正文截断仅在供应商显式支持续写时选择续写，否则丢弃部分正文并使用最小完整动作；未知截断只允许一次保守重试，重复未知条件立即停止。动作规划同时检查上一失败类型、策略是否实际改变与剩余请求/时间预算接缝；相同已知类型在既有三次上限内升级约束，达到上限、无法改变策略或预算不可用时复用既有停止路径，不循环相同条件。请求失败按输出观察与已提交动作分类为安全重放、先清理部分输出再重放或不可重放；流式正文在暂时网络失败重试前清理同调用未完成的过程消息。恢复始终使用当前 Run 选择的推理档位与 `maxOutputTokens` 上限，不降档、不切换模型、不关闭推理，也不执行或暂存截断的工具参数。
 
 策略评估前检查中止信号；异步策略返回后若信号已中止、Interrupt 待处理、Steer 待应用或最新 Snapshot 已变化，非 `Continue` 决定被丢弃并分别继续既有中止、中断结算或 Steer 重采样路径，取消不会转成监督 Stop 或普通失败。恢复时 `OnResume` 从已提交 Snapshot 与 Trajectory 重建临时监督状态（含未结算的多调用工具批次）；恢复不重新暂存或重复已提交动作。多调用批次在全部动作结算后只产生一次 `AfterToolBatch` 评估，不额外请求模型。
 

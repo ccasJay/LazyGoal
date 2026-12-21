@@ -22,7 +22,7 @@ test("决策会话跨三次截断纠错保持所选推理档位且不传递降�
         reasoningEfforts: ["low", "high", "max"] as const,
     };
     const initial = createGoal({
-        ...currentProtocols, ...ref, promptBundleVersion: 1, maxSteps: 6,
+        ...currentProtocols, ...ref, id: "goal", promptBundleVersion: 1, maxSteps: 6,
         intent: "Review the report.", modelSelection: selection,
         profile: { id: "review", systemPrompt: "Review.", instructions: [], toolIds: [] },
     });
@@ -36,7 +36,7 @@ test("决策会话跨三次截断纠错保持所选推理档位且不传递降�
             },
         } } };
     }
-    const requests: { readonly effort?: string; readonly hasReduction: boolean }[] = [];
+    const requests: { readonly effort: string | undefined; readonly hasReduction: boolean }[] = [];
     const decide = createDecisionSession({
         input: { goal: initial, authorizedTools: [] },
         thinkHistory: [],

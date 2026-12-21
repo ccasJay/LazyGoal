@@ -232,7 +232,7 @@ export interface StepExecutionInput {
     readonly executionBudget?: ExecutionBudgetSnapshot;
     /** Runtime 提供的模型请求准入与耗时计量端口；省略时不计量。 */
     readonly modelRequestMeter?: ModelRequestMeter;
-    /** Runtime 提供的窄生命周期端口；低层执行器只报告响应开始与内容无关进度。 */
+    /** Runtime 提供的窄生命周期端口；低层执行器只报告响应开始与内容无关进度（完成时可含实报输出 Token）。 */
     readonly modelLifecycle?: ModelResponseLifecyclePort;
 }
 

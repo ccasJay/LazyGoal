@@ -710,6 +710,7 @@ export type {
     SupervisionPolicy,
     SupervisionProgressSummary,
     SupervisionRecoveryReason,
+    SupervisionStopReason,
 } from "./supervision-policy";
 export {
     deriveResumeSupervisionState,
@@ -722,3 +723,34 @@ export type {
     ResumedToolBatch,
     ToolBatchSummary,
 } from "./execution-supervisor";
+export {
+    classifyGenerationReplayability,
+    classifyGenerationTermination,
+    classifyTruncationTermination,
+    createGenerationSupervisionFacts,
+    planContextOverflowRecovery,
+    planTruncationRecovery,
+    reduceGenerationState,
+    sampleGenerationSpeed,
+    summarizeGenerationSpeed,
+} from "./generation-policy";
+export type {
+    ContextOverflowRecoveryInput,
+    ContextOverflowRecoveryPlan,
+    GenerationReplayability,
+    GenerationReplayabilityDecision,
+    GenerationReplayabilityInput,
+    GenerationResponsePhase,
+    GenerationSpeedSample,
+    GenerationSpeedSummary,
+    GenerationState,
+    GenerationSupervisionFacts,
+    GenerationTerminationFacts,
+    GenerationTerminationKind,
+    GenerationTruncationKind,
+    RequestFailureRecoveryAction,
+    TruncationRecoveryAction,
+    TruncationRecoveryInput,
+    TruncationRecoveryPlan,
+    TruncationRecoveryStopReason,
+} from "./generation-policy";

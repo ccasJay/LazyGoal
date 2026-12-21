@@ -158,11 +158,17 @@ import {
     createMemoryPatchFeedback,
     MODEL_OUTPUT_TRUNCATED,
     ModelStageFeedbackError,
+    readModelOutputTruncationKind,
     type RuntimeFeedback,
     type RuntimeFeedbackOrigin,
     type RuntimeFeedbackStage,
     type RuntimeFeedbackIssue,
 } from "./runtime-feedback";
+import {
+    classifyGenerationReplayability,
+    classifyTruncationTermination,
+    planTruncationRecovery,
+} from "./generation-policy";
 import { transition } from "./transition";
 import {
     createProgramCallEnvelope,
@@ -1645,6 +1651,17 @@ class RunExecutor {
         if (reachedLimit !== undefined
             && (decision.reason === undefined || decision.reason === reachedLimit)) {
             return this.stopWithBudgetExhausted(goal, reachedLimit, control, supervision);
+        }
+        if (decision.reason === "output_truncation") {
+            return this.stopWithExecutionError(
+                goal,
+                new RunnerExecutionError(
+                    "INVALID_AGENT_DECISION",
+                    "Model output limit correction did not produce a usable decision",
+                ),
+                control,
+                supervision,
+            );
         }
         return this.stopWithExecutionError(
             goal,
@@ -4527,6 +4544,15 @@ class RunExecutor {
         return { goal: appended.goal, source: appended.message.source };
     }
 
+    /** 移除指定模型调用已提交的未完成过程正文，避免截断或重试重复或误当终答。 */
+    private discardPartialModelText(goal: Goal, modelCallId: string): Goal {
+        const messages = goal.state.messages.filter(message => !(message.role === "assistant"
+            && message.purpose === "process" && message.runId === goal.state.run.id
+            && message.source.kind === "model_text" && message.source.modelCallId === modelCallId));
+        if (messages.length === goal.state.messages.length) return goal;
+        return { ...goal, state: { ...goal.state, messages } };
+    }
+
     private async persistStreamedTextDelta(
         goal: Goal,
         delta: { readonly modelCallId: string; readonly blockIndex: number; readonly startOffset: number; readonly text: string },
@@ -4632,6 +4658,9 @@ class RunExecutor {
             const requestAttempt = started.pending.attemptsStarted;
             let rejectedValue: { readonly value: T } | undefined;
             const correctingTruncation = feedback?.code === MODEL_OUTPUT_TRUNCATED;
+            const previousTruncationTermination = correctingTruncation && feedback !== undefined
+                ? classifyTruncationTermination(readModelOutputTruncationKind(feedback))
+                : undefined;
             try {
                 const requestStartedAt = performance.now();
                 let value: T;
@@ -4720,6 +4749,27 @@ class RunExecutor {
                                 );
                             },
                             async () => {
+                                const failedGeneration = activeSupervision.currentGeneration;
+                                if (failedGeneration?.modelCallId !== undefined
+                                    && failedGeneration.termination === "request_failed") {
+                                    const outputObserved = failedGeneration.reasoningStartedAt !== undefined
+                                        || failedGeneration.visibleTextStartedAt !== undefined
+                                        || failedGeneration.toolArgumentsStartedAt !== undefined;
+                                    const partialTextPersisted = currentGoal.state.messages.some(message =>
+                                        message.role === "assistant"
+                                        && message.purpose === "process"
+                                        && message.runId === currentGoal.state.run.id
+                                        && message.source.kind === "model_text"
+                                        && message.source.modelCallId === failedGeneration.modelCallId);
+                                    const replay = classifyGenerationReplayability({
+                                        termination: "request_failed",
+                                        outputObserved,
+                                        partialTextPersisted,
+                                    });
+                                    if (replay.replayability === "cleanup_then_replay") {
+                                        currentGoal = this.discardPartialModelText(currentGoal, failedGeneration.modelCallId);
+                                    }
+                                }
                                 this.assertModelRequestBudget(currentGoal, 1, control);
                                 await this.superviseOrThrow(activeSupervision, {
                                     kind: "BeforeModelRequest",
@@ -4810,21 +4860,6 @@ class RunExecutor {
                 if (error instanceof SupervisionStopError) throw error;
                 if (error instanceof StageCheckpointFailure) throw error;
                 if (error instanceof StaleStageRequestError) throw error;
-                if (error instanceof ModelStageFeedbackError
-                    && error.feedback.code === MODEL_OUTPUT_TRUNCATED
-                    && willRequestModel) {
-                    await this.superviseOrThrow(activeSupervision, {
-                        kind: "ModelRequestFailed",
-                        goalId: currentGoal.id,
-                        runId: currentGoal.state.run.id,
-                        stepIndex: currentGoal.state.run.stepCount + 1,
-                        ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
-                        stage,
-                        attempt: requestAttempt,
-                        failureKind: "output_truncated",
-                        willRetry: true,
-                    }, currentGoal, contextOptions, control);
-                }
                 if (!(error instanceof ModelStageFeedbackError)) {
                     throw new StageExecutionFailure(
                         error,
@@ -4842,11 +4877,51 @@ class RunExecutor {
                 }
                 const isContinuationFailure = isNonAdvancingFeedback(error.feedback);
                 const truncated = error.feedback.code === MODEL_OUTPUT_TRUNCATED;
+                const truncationKind = truncated ? readModelOutputTruncationKind(error.feedback) : undefined;
                 if (truncated && error.modelCallId !== undefined) {
-                    const messages = currentGoal.state.messages.filter(message => !(message.role === "assistant"
-                        && message.purpose === "process" && message.runId === currentGoal.state.run.id
-                        && message.source.kind === "model_text" && message.source.modelCallId === error.modelCallId));
-                    currentGoal = { ...currentGoal, state: { ...currentGoal.state, messages } };
+                    currentGoal = this.discardPartialModelText(currentGoal, error.modelCallId);
+                }
+                if (truncated && willRequestModel) {
+                    const budget = this.executionBudgetSnapshot(currentGoal);
+                    const budgetAvailable = (budget.remainingModelRequests === undefined
+                        || budget.remainingModelRequests > 0)
+                        && (budget.remainingTimeMs === undefined || budget.remainingTimeMs > 0);
+                    const plan = planTruncationRecovery({
+                        termination: classifyTruncationTermination(truncationKind),
+                        ...(previousTruncationTermination === undefined
+                            ? {}
+                            : { previousTermination: previousTruncationTermination }),
+                        attemptsStarted: pending.attemptsStarted,
+                        budgetAvailable,
+                        requestIdentified: error.modelCallId !== undefined,
+                    });
+                    await this.superviseOrThrow(activeSupervision, {
+                        kind: "ModelRequestFailed",
+                        goalId: currentGoal.id,
+                        runId: currentGoal.state.run.id,
+                        stepIndex: currentGoal.state.run.stepCount + 1,
+                        ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                        stage,
+                        attempt: requestAttempt,
+                        failureKind: "output_truncated",
+                        ...(error.modelCallId === undefined ? {} : { modelCallId: error.modelCallId }),
+                        ...(truncationKind === undefined ? {} : { outputKind: truncationKind }),
+                        ...(error.outputTokens === undefined ? {} : { outputTokens: error.outputTokens }),
+                        willRetry: plan.retryable,
+                    }, currentGoal, contextOptions, control);
+                    if (!plan.retryable) {
+                        if (plan.reason === "budget_unavailable") {
+                            const reason: Exclude<ExecutionBudgetStopReason, "max_steps_exceeded"> =
+                                budget.remainingTimeMs === 0 ? "time_limit_exceeded" : "max_model_requests_exceeded";
+                            throw new ExecutionBudgetExhaustedError(reason);
+                        }
+                        throw new RunnerExecutionError(
+                            "INVALID_AGENT_DECISION",
+                            "Model output limit correction did not produce a usable decision",
+                            undefined,
+                            currentGoal,
+                        );
+                    }
                 }
                 feedback = createRuntimeFeedback({
                     ...error.feedback,
