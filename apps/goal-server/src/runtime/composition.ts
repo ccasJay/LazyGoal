@@ -1485,6 +1485,7 @@ async function assembleRuntimeComposition(
         ) } : {}),
         workspaceId: workspaceHomePaths.workspaceId,
         workspaceRoot,
+        backgroundWorkspaceActivity: () => processManager.getTotalRunningCount() > 0,
         sandboxPlanResolver: ({ workspaceRoot, action, effectiveScope }) => effectiveScope === undefined
             ? undefined
             : { actionId: action.actionId, workspaceRoot, scope: effectiveScope },

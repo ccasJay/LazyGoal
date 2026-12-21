@@ -181,6 +181,8 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
     };
 
     readonly replayPolicy = "manual" as const;
+    /** 配置了宿主写入核验入口时，成功写入或部分成功补丁会报告已核验的精确文件引用。 */
+    readonly exactFileChanges: boolean;
 
     private readonly workspaceRoot: string;
     private readonly additionalRoots: readonly string[];
@@ -194,6 +196,7 @@ export class ApplyPatchTool implements BoundTool<ApplyPatchInput> {
      */
     constructor(workspaceRoot: string, options?: FileWriteOptions) {
         this.beginFileChange = options?.beginFileChange;
+        this.exactFileChanges = this.beginFileChange !== undefined;
         if (workspaceRoot.trim() === "") {
             throw new Error("workspaceRoot must be non-empty");
         }

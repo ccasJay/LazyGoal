@@ -23,3 +23,5 @@
 Assembler 按 `(goalId, runId)` 保留至多两个进程内 committed 前缀、执行单元投影与 Hot/Warm 计量缓存；同一 boundary、Epoch 与 native identity 直接复用，boundary 前进时只读取并适配后缀，Run/Epoch/native identity 变化或边界回退时回退全量读取。缓存不持久化、不跨进程，也不替代 Snapshot 与 Trajectory 的恢复权威；调用结束、等待、中断与进程退出都可以丢弃其结果。Conversation 必须已按当前 Context Epoch 裁剪，Assembler 不会再次改变它。Warm 只是可丢弃的有损上下文，不替代 Goal Task、Working Memory 或 Cold Trajectory。
 
 [压缩证据投影](../src/compaction-evidence.ts) 从压缩来源 Run 的已提交事件派生最近文件版本、实际 Node 测试结果与失败引用。后续文件变更使相关旧版本退出投影，检查保留工作区印记并标明是否出现后续已记录的文件变更。证据列表有界，模型请求超预算时可裁剪；原始轨迹仍是权威来源。长 Bash 输出的折叠保留有限的中间诊断行。
+
+`tool_finished` 信封上的 `workspaceDelta` 工作区增量元数据不是模型输入、检索正文或压缩证据来源；事件投影只复制 payload 与有界 Observation 摘要，压缩证据继续只消费精确 `fileChanges`。增量中的路径、摘要与原因编码不会因上下文组装或压缩进入模型请求。

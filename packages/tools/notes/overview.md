@@ -12,7 +12,7 @@
 
 `write_file`、`edit_file` 和 `apply_patch` 分别声明创建或保存文件、修改文件、应用补丁的中英文发现别名。[Runtime 工具发现](../../runtime/src/tool-discovery.ts)只搜索当前授权目录，命中不会执行写入或绕过审批。
 
-宿主可通过 [beginFileChange](../src/internal/file-change.ts) 在 `write_file`、`edit_file` 和 `apply_patch` 真实写入前采集旧版本，落盘后核验新版本。精确与容错编辑都使用本次读取的原文摘要和实际替换结果；已应用的重放不写入。补丁逐文件报告，后续操作失败不抹去已经写入的文件。采集缺失或失败不改变工具结果，也不触发重试。
+宿主可通过 [beginFileChange](../src/internal/file-change.ts) 在 `write_file`、`edit_file` 和 `apply_patch` 真实写入前采集旧版本，落盘后核验新版本。精确与容错编辑都使用本次读取的原文摘要和实际替换结果；已应用的重放不写入。补丁逐文件报告，后续操作失败不抹去已经写入的文件。采集缺失或失败不改变工具结果，也不触发重试。配置了核验入口的工具实例声明 `exactFileChanges`，Runner 据此优先采用逐文件精确引用；未配置、拒绝记录或核验失败时通过 `recordFileChangeUnavailable` 报告本次精确引用不完整，Runner 不以缺失引用推断无写入，而是回退或标记工作区增量覆盖不足。
 
 [apply_patch](../src/apply-patch.ts) 接受统一 diff、Git diff 和 Begin Patch 文本。Begin Patch 支持创建、更新和删除文件，更新块可用原文锚点与文件末尾定位。移动文件不受支持。两种语法共用路径、唯一匹配、版本和写前预检，已应用的文件会保留各自的写入证据。解析错误返回 `PATCH_PARSE_FAILED` 与格式示例。授权后可从文件头或补丁块中的路径核验主执行根内的目标，版本摘要区分文件缺失和普通文件的节点、大小及时间戳。核验不读取正文，不缓存结果，不能确认目标时不提供版本。部分写入和结果未知不属于解析失败。
 

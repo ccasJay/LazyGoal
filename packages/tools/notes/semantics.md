@@ -15,7 +15,8 @@
 | 只读并行声明 | 目录列举、文件查找、正文搜索与文件读取可与同类调用并行，授权仍逐次检查。 | [内置工具](../README.md) | [模块说明](./overview.md)、[工具契约](../../tool-core/src/types.ts) |
 | Shell 输出截断 | 输出超过保留范围时，结果包含受影响流的原始与省略字符数。 | [内置工具](../README.md) | [Bash 工具](../src/bash.ts) |
 | 文件写入别名 | 分别对应文件创建或保存、编辑、补丁应用；仅供授权范围内发现。 | [内置工具](../README.md) | [写入](../src/write-file.ts)、[编辑](../src/edit-file.ts)、[补丁](../src/apply-patch.ts) |
-| 文件写入核验 | 宿主在每次实际写入前后核验版本；无法核验则省略引用，不改变工具结果。 | [内置工具](../README.md) | [采集入口](../src/internal/file-change.ts)、[模块说明](./overview.md) |
+| 文件写入核验 | 宿主在每次实际写入前后核验版本；无法核验则省略引用并标记不完整，不改变工具结果。 | [内置工具](../README.md) | [采集入口](../src/internal/file-change.ts)、[模块说明](./overview.md) |
+| 精确写入能力声明 | 配置逐文件核验入口的文件工具声明 `exactFileChanges`，使 Runner 采用精确引用并避免全工作区扫描；未声明时由 Runner 回退元数据观测。 | [内置工具](../README.md) | [写入](../src/write-file.ts)、[编辑](../src/edit-file.ts)、[补丁](../src/apply-patch.ts)、[工具契约](../../tool-core/src/types.ts) |
 | ReadFileTool | 文件读取工具。 | [内置工具](../README.md) | [模块说明](./overview.md) |
 | 进程工具 | `process_start`/`process_read`/`process_stop` 的输入契约、可信身份与结果映射。 | [内置工具](../README.md) | [进程工具实现](../src/process-tools.ts) |
 | 受管进程管理器 | 会话归属、额度、停止与自有句柄结算。 | [进程会话运行时](../../process-runtime/README.md) | [管理器实现](../../process-runtime/src/process-manager.ts) |

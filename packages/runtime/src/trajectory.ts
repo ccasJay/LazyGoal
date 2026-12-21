@@ -28,7 +28,11 @@ import type {
 } from "./context-retrieval";
 import type { GoalStore } from "./goal-store";
 import type { FileChangeRef, ToolObservation } from "../../tool-core/src/index";
-import type { EffectiveSandboxScope } from "../../sandbox/src/index";
+import {
+    workspaceDeltaValidationError,
+    type EffectiveSandboxScope,
+    type WorkspaceDelta,
+} from "../../sandbox/src/index";
 
 /** Trajectory 事件允许出现的 Runtime 业务阶段。 */
 export type TrajectoryPhase = "executing";
@@ -580,6 +584,8 @@ type ToolResultMetadata = {
     readonly readOnly?: boolean;
     /** 仅本次尝试已核验的写入；不代表该工具的全部副作用。 */
     readonly fileChanges?: readonly FileChangeRef[];
+    /** 本次尝试的工作区变化有界元数据；不含文件正文，不进入模型或检索消费的 payload。 */
+    readonly workspaceDelta?: WorkspaceDelta;
     /** 仅供同一 Run 核验写前解析失败是否仍适用；不含补丁、路径或文件正文。 */
     readonly prewriteFailureKey?: string;
 };
@@ -1929,8 +1935,9 @@ export function recordsFileChanges(toolId: unknown): boolean {
 }
 
 function assertToolResultMetadata(event: Record<string, unknown>): void {
-    const { readOnly, fileChanges, prewriteFailureKey } = event;
-    if (readOnly === undefined && fileChanges === undefined && prewriteFailureKey === undefined) return;
+    const { readOnly, fileChanges, workspaceDelta, prewriteFailureKey } = event;
+    if (readOnly === undefined && fileChanges === undefined && workspaceDelta === undefined
+        && prewriteFailureKey === undefined) return;
     if (event.eventType !== "tool_finished" || (readOnly !== undefined && typeof readOnly !== "boolean")) {
         throw new TrajectoryProtocolError("Invalid tool result metadata");
     }
@@ -1944,25 +1951,33 @@ function assertToolResultMetadata(event: Record<string, unknown>): void {
             throw new TrajectoryProtocolError("Invalid tool_finished prewrite failure key");
         }
     }
-    if (fileChanges === undefined) return;
-    if (readOnly || !isRecord(event.payload) || !recordsFileChanges(event.payload.toolId)
-        || !Array.isArray(fileChanges) || fileChanges.length === 0 || fileChanges.length > 100) {
-        throw new TrajectoryProtocolError("Invalid tool_finished file changes");
+    if (fileChanges !== undefined) {
+        if (readOnly || !isRecord(event.payload) || !recordsFileChanges(event.payload.toolId)
+            || !Array.isArray(fileChanges) || fileChanges.length === 0 || fileChanges.length > 100) {
+            throw new TrajectoryProtocolError("Invalid tool_finished file changes");
+        }
+        for (const ref of fileChanges) {
+            if (!isRecord(ref)) throw new TrajectoryProtocolError("Invalid file change reference");
+            assertAllowedKeys(ref, ["path", "before", "after"], "file change");
+            assertNonEmptyString(ref.path, "file change path");
+            if (ref.path.split("/").some(part => !part || part === "." || part === "..")
+                || Buffer.byteLength(ref.path) > 4096 || /[\\:\x00-\x1f\x7f]/u.test(ref.path)) {
+                throw new TrajectoryProtocolError("Invalid file change path");
+            }
+            const invalidHash = [ref.before, ref.after].some(
+                hash => hash !== null && (typeof hash !== "string" || !/^[a-f0-9]{64}$/u.test(hash)),
+            );
+            if (invalidHash || (ref.before === null && ref.after === null)) {
+                throw new TrajectoryProtocolError("Invalid file change digest");
+            }
+        }
     }
-    for (const ref of fileChanges) {
-        if (!isRecord(ref)) throw new TrajectoryProtocolError("Invalid file change reference");
-        assertAllowedKeys(ref, ["path", "before", "after"], "file change");
-        assertNonEmptyString(ref.path, "file change path");
-        if (ref.path.split("/").some(part => !part || part === "." || part === "..")
-            || Buffer.byteLength(ref.path) > 4096 || /[\\:\x00-\x1f\x7f]/u.test(ref.path)) {
-            throw new TrajectoryProtocolError("Invalid file change path");
+    if (workspaceDelta !== undefined) {
+        if (readOnly !== false) {
+            throw new TrajectoryProtocolError("Invalid tool_finished workspace delta");
         }
-        const invalidHash = [ref.before, ref.after].some(
-            hash => hash !== null && (typeof hash !== "string" || !/^[a-f0-9]{64}$/u.test(hash)),
-        );
-        if (invalidHash || (ref.before === null && ref.after === null)) {
-            throw new TrajectoryProtocolError("Invalid file change digest");
-        }
+        const error = workspaceDeltaValidationError(workspaceDelta);
+        if (error !== undefined) throw new TrajectoryProtocolError(error);
     }
 }
 

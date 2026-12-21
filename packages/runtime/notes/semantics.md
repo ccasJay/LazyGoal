@@ -86,6 +86,11 @@
 | PTC 回放不匹配 | 恢复时程序身份或轨迹不符合回放契约会明确失败当前 Run；PTC 子调用的修订元数据按最后已提交批准决定重建，延迟停止重试沿用获批参数与停止原因。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts) |
 | 写前解析失败复核 | 新 Action 获批后，只有本 Run 最近一次实际补丁调用的已提交写前失败、最终输入及目标版本与执行范围均匹配时才跳过调度，返回失败收据。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[Runner](../src/runner.ts) |
 | 工具写入证据 | `tool_finished` 事件可记录当次尝试的文件版本引用，须与已提交 Observation 配对；不是 Run 达标判据。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[Runner](../src/runner.ts) |
+| 精确写入能力声明 | 工具仅在宿主配置逐文件写入核验入口时声明 `exactFileChanges`；Runner 直接采用精确引用，缺失或采集不可用回退元数据观测并标记覆盖不足。 | [Goal Runtime](../README.md) | [Tool Core](../../tool-core/README.md)、[Runner](../src/runner.ts) |
+| 工作区增量元数据 | 非只读工具尝试的 `tool_finished` 信封记录有界 `workspaceDelta`：覆盖度、归属、作用域、变化条目与原因；不含正文，不进入模型输入、检索或 Goal 快照。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[Runner](../src/runner.ts)、[工作区增量](../../sandbox/src/workspace-delta.ts) |
+| 工作区观察归属 | 顺序且完整覆盖的单一动作记为 `action`；重叠动作、后台活动与程序子调用记为 `batch`/`program`；覆盖不完整或来源不明记为 `uncertain`；程序结算汇总为 `aggregate`。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts)、[工作区增量](../../sandbox/src/workspace-delta.ts) |
+| 工作区范围提示 | 宿主可选提供完整相对路径提示以收窄 Shell 等动作的基线/增量扫描；拒绝非法/受保护路径并回退完整扫描，不授予权限。 | [Goal Runtime](../README.md) | [工作区增量](../../sandbox/src/workspace-delta.ts)、[Runner](../src/runner.ts) |
+| 后台活动探测 | 宿主可选注入运行中受管进程探测；存在后台活动时工作区增量标记 `batch` 归属，探测失败按无后台处理且不影响工具。 | [Goal Runtime](../README.md) | [Runner](../src/runner.ts) |
 | 轨迹查询上下文 | 浏览器查询固定首次读取的 `committedThroughSequence`，列表、详情、执行单元与时间线在同一可见边界内解释。 | [Goal Runtime](../README.md) | [轨迹查询契约](../src/trajectory-query.ts) |
 | 轨迹执行单元范围 | 只有显式携带 `executionUnitId` 的事件属于该单元；未归属事件与上下文邻居不进入单元结果集。 | [Goal Runtime](../README.md) | [轨迹查询契约](../src/trajectory-query.ts) |
 | 批次调度 | 同批已获准的独立读取可预读，按模型返回顺序暂存与结算。 | [Runtime](../README.md) | [Runner](../src/runner.ts) |

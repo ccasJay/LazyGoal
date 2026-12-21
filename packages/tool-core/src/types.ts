@@ -46,6 +46,14 @@ export interface ToolExecutionContext {
     readonly runId: string;
     /** 仅将本次工具尝试已核实的写入引用交给 Runner；不向模型返回正文或摘要。 */
     readonly recordFileChange?: (ref: FileChangeRef) => void;
+    /**
+     * 声明本次写入无法产出完整核验引用；只用于观察覆盖判断，不影响工具执行或结算。
+     *
+     * @remarks
+     * 写入采集入口未配置、拒绝记录、写前或写后核验失败时调用。Runner 据此将工作区增量
+     * 标记为不完整，不会因此重试或回放已执行的工具。
+     */
+    readonly recordFileChangeUnavailable?: () => void;
 }
 
 /**
@@ -288,6 +296,15 @@ export interface Tool<Input = JsonValue> {
     /** 允许在同一已提交批次内并发预读。仅限可安全重放、无副作用、无流式输出且互不依赖的只读操作。 */
     readonly parallelRead?: true;
     /**
+     * 声明已配置逐文件写入核验，成功写入会通过 `recordFileChange` 报告完整版本引用。
+     *
+     * @remarks
+     * 只有宿主实际配置文件写入核验入口时才能声明为 `true`；Worker 或无采集器装配保持
+     * 省略。Runner 据此在可用时直接采用精确引用，避免为同一动作扫描整个工作区；未声明
+     * 或引用缺失时回退基线元数据观测并显式记录覆盖不足。
+     */
+    readonly exactFileChanges?: boolean;
+    /**
      * 校验已通过 Input Contract 的结构化输入，不执行外部作用。
      *
      * @param input - Input Contract 返回的隔离输入。
@@ -471,6 +488,8 @@ export interface ToolRegistration {
     readonly replayPolicy: "safe" | "manual";
     /** 允许在同一已提交批次内并发预读。仅限可安全重放、无副作用、无流式输出且互不依赖的只读操作。 */
     readonly parallelRead?: true;
+    /** 仅当 Tool 声明并提供逐文件核验引用时保留该能力声明。 */
+    readonly exactFileChanges?: true;
     /**
      * 准备一次 Tool Action，不执行 Tool 外部副作用。
      *

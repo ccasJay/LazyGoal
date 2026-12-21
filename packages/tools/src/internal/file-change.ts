@@ -39,20 +39,29 @@ export async function beginWrite(
     expectedBeforeHash?: string | null,
 ): Promise<(() => Promise<void>) | undefined> {
     const record = context?.recordFileChange;
+    const markUnavailable = context?.recordFileChangeUnavailable;
     if (!begin || !context || !record) return;
     try {
         const finish = await begin({
             goalId: context.goalId, runId: context.runId, actionId, path, after,
             ...(expectedBeforeHash === undefined ? {} : { expectedBeforeHash }),
         });
-        if (!finish) return;
+        if (!finish) {
+            markUnavailable?.();
+            return;
+        }
         return async () => {
             try {
                 const ref = await finish();
                 if (ref) record(ref);
-            } catch { /* 已写入，但没有可核验的新版本。 */ }
+                else markUnavailable?.();
+            } catch {
+                // 已写入，但没有可核验的新版本。
+                markUnavailable?.();
+            }
         };
     } catch {
+        markUnavailable?.();
         return;
     }
 }

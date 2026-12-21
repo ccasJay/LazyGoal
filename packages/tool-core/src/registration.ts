@@ -54,6 +54,7 @@ export function createToolRegistration<Input>(tool: BoundTool<Input>): ToolRegis
         definition,
         replayPolicy: tool.replayPolicy,
         ...(tool.parallelRead ? { parallelRead: true } : {}),
+        ...(tool.exactFileChanges === true ? { exactFileChanges: true } : {}),
         prepare(input, control) {
             throwIfAborted(control);
             const parsed = inputBinding.read(input, "strip");

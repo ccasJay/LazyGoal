@@ -75,6 +75,10 @@ export interface ExecutionComponentDependencies {
     readonly workspaceId?: string;
     /** 文件授权身份解析使用的 Workspace 根目录。 */
     readonly workspaceRoot?: string;
+    /** 可选的宿主工作区范围提示来源；透传给 Runner，不授予文件权限。 */
+    readonly workspaceChangeHints?: RunnerDependencies["workspaceChangeHints"];
+    /** 可选的后台活动探测；透传给 Runner 用于归属判定。 */
+    readonly backgroundWorkspaceActivity?: RunnerDependencies["backgroundWorkspaceActivity"];
     /** Domain Event 追加与 Snapshot 边界读取端口；省略时只保存 Snapshot。 */
     readonly trajectoryStore?: TrajectoryStore;
     /** 诊断记录边界；诊断故障不改变 Snapshot 或事件语义。 */
@@ -298,6 +302,12 @@ function collectRunnerDependencies(
         ...(dependencies.verifyArchitectureApproval === undefined ? {} : { verifyArchitectureApproval: dependencies.verifyArchitectureApproval }),
         ...(dependencies.workspaceId === undefined ? {} : { workspaceId: dependencies.workspaceId }),
         ...(dependencies.workspaceRoot === undefined ? {} : { workspaceRoot: dependencies.workspaceRoot }),
+        ...(dependencies.workspaceChangeHints === undefined
+            ? {}
+            : { workspaceChangeHints: dependencies.workspaceChangeHints }),
+        ...(dependencies.backgroundWorkspaceActivity === undefined
+            ? {}
+            : { backgroundWorkspaceActivity: dependencies.backgroundWorkspaceActivity }),
         ...(dependencies.trajectoryStore === undefined ? {} : { trajectoryStore: dependencies.trajectoryStore }),
         ...(dependencies.traceSink === undefined ? {} : { traceSink: dependencies.traceSink }),
         ...(dependencies.workingMemoryLimits === undefined

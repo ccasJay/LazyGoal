@@ -15,6 +15,7 @@ import {
     type SessionInputRecord,
 } from "./session-input";
 import { createHash, randomUUID } from "node:crypto";
+import { resolve as resolvePath } from "node:path";
 import { ProgramSandboxAbortedError, programWorkerHash, runProgramSandbox } from "../../sandbox/src/index";
 
 import type {
@@ -102,11 +103,18 @@ import { TransientToolExecutionFailure } from "../../tool-core/src/index";
 import type { ToolPolicy } from "./tool";
 import { hasCommittedWritableToolAttempt, isRunToolAllowed, resolveAuthorizedToolDefinitions } from "./tool";
 import {
+    aggregateProgramWorkspaceDelta,
+    captureWorkspaceBaseline,
+    collectWorkspaceDelta,
     resolveEffectiveSandboxScope,
     type DerivedSandboxAccess,
     type EffectiveSandboxScope,
     type SandboxAccessRequest,
     type SandboxExecutionPlan,
+    type WorkspaceBaseline,
+    type WorkspaceChangeHintSource,
+    type WorkspaceDelta,
+    type WorkspaceObservationHints,
 } from "../../sandbox/src/index";
 import {
     SpecDraftConflictError,
@@ -774,10 +782,43 @@ function toStableExecutionError(error: unknown): RunnerExecutionError | undefine
     return undefined;
 }
 
+interface WorkspaceObservationWindow {
+    concurrent: boolean;
+}
+
+/** 进程内按工作区根目录共享观察窗口，使重叠动作的双侧都能标记 batch 归属。 */
+const activeWorkspaceObservations = new Map<string, Set<WorkspaceObservationWindow>>();
+
+function beginWorkspaceObservationWindow(root: string): WorkspaceObservationWindow {
+    const key = resolvePath(root);
+    const window: WorkspaceObservationWindow = { concurrent: false };
+    const existing = activeWorkspaceObservations.get(key);
+    if (existing !== undefined && existing.size > 0) {
+        window.concurrent = true;
+        for (const other of existing) other.concurrent = true;
+        existing.add(window);
+    } else {
+        activeWorkspaceObservations.set(key, new Set([window]));
+    }
+    return window;
+}
+
+function endWorkspaceObservationWindow(root: string, window: WorkspaceObservationWindow): void {
+    const key = resolvePath(root);
+    const existing = activeWorkspaceObservations.get(key);
+    if (existing === undefined) return;
+    existing.delete(window);
+    if (existing.size === 0) activeWorkspaceObservations.delete(key);
+}
+
 interface PreparedToolAction {
     readonly registration: ToolRegistration;
     readonly prewriteFailureVersion: Extract<PreparedToolResult, { ok: true }>["prewriteFailureVersion"];
     readonly fileChanges: FileChangeRef[];
+    /** 本次尝试的精确引用采集曾报告不可用；重置尝试时清除。 */
+    readonly fileChangesIncomplete: boolean;
+    /** 清除上一尝试的精确引用与不可用标记，避免挂到新的 Observation。 */
+    resetFileChanges(): void;
     readonly action: ToolCallAction;
     readonly policy: "allow" | "require_approval";
     readonly plan?: SandboxExecutionPlan;
@@ -1020,12 +1061,20 @@ function prepareToolAction(
     };
 
     const fileChanges: FileChangeRef[] = [];
+    let fileChangesIncomplete = false;
     const executionContext: ToolExecutionContext = {
         goalId: goal.id,
         runId: goal.state.run.id,
         ...(recordsFileChanges(action.toolId) && !registration.definition.isReadOnly
-            ? { recordFileChange: (ref: FileChangeRef) => { fileChanges.push(ref); } }
+            ? {
+                recordFileChange: (ref: FileChangeRef) => { fileChanges.push(ref); },
+                recordFileChangeUnavailable: () => { fileChangesIncomplete = true; },
+            }
             : {}),
+    };
+    const resetFileChanges = (): void => {
+        fileChanges.length = 0;
+        fileChangesIncomplete = false;
     };
 
     if (evaluatePolicy && prepared.inputDiagnostic !== undefined) {
@@ -1036,6 +1085,8 @@ function prepareToolAction(
         return {
             registration,
             fileChanges,
+            get fileChangesIncomplete() { return fileChangesIncomplete; },
+            resetFileChanges,
             action: canonicalAction,
             prewriteFailureVersion: prepared.prewriteFailureVersion,
             policy: "allow",
@@ -1092,6 +1143,8 @@ function prepareToolAction(
     return {
         registration,
         fileChanges,
+        get fileChangesIncomplete() { return fileChangesIncomplete; },
+        resetFileChanges,
         action: canonicalAction,
         prewriteFailureVersion: prepared.prewriteFailureVersion,
         policy: policyResult,
@@ -1317,6 +1370,22 @@ export interface RunnerDependencies {
     readonly workspaceId?: string;
     /** 文件 Tool 授权身份解析时使用的 Workspace 根目录。 */
     readonly workspaceRoot?: string;
+    /**
+     * 可选的宿主范围提示来源，用于把 Shell 等动作的工作区观测收窄到受控路径。
+     *
+     * @remarks
+     * 提示只缩小元数据核对范围，不授予文件访问、审批或执行权限；实现抛错、
+     * 请求取消或给出非法路径时回退完整工作区扫描并记录原因，不影响工具结果。
+     */
+    readonly workspaceChangeHints?: WorkspaceChangeHintSource;
+    /**
+     * 可选后台活动探测：存在运行中的受管长进程时返回 true。
+     *
+     * @remarks
+     * 后台可能继续写入工作区，使本次动作无法独占变化归属；探测失败按无后台处理，
+     * 不改变工具执行或结算。宿主通常用进程管理器当前运行数装配。
+     */
+    readonly backgroundWorkspaceActivity?: (goalId: string) => boolean | Promise<boolean>;
     /** 可选 Domain Event 追加与 Snapshot 边界读取端口；省略时只保存 Snapshot。 */
     readonly trajectoryStore?: TrajectoryStore;
     /** 可选诊断记录边界；诊断故障不得改变 Snapshot 或 Domain Event 语义。 */
@@ -1413,6 +1482,8 @@ class RunExecutor {
     private readonly sandboxGrantLookup: SandboxGrantLookup | undefined;
     private readonly workspaceId: string | undefined;
     private readonly workspaceRoot: string | undefined;
+    private readonly workspaceChangeHints: WorkspaceChangeHintSource | undefined;
+    private readonly backgroundWorkspaceActivity: RunnerDependencies["backgroundWorkspaceActivity"];
     private readonly checkpointCommitter: TrajectoryCheckpointCommitterPort;
     private readonly trajectoryStore: TrajectoryStore | undefined;
     private readonly workingMemoryLimits: WorkingMemoryLimitsInput | undefined;
@@ -1466,6 +1537,8 @@ class RunExecutor {
         this.runSpecStore = dependencies.runSpecStore;
         this.workspaceId = dependencies.workspaceId;
         this.workspaceRoot = dependencies.workspaceRoot;
+        this.workspaceChangeHints = dependencies.workspaceChangeHints;
+        this.backgroundWorkspaceActivity = dependencies.backgroundWorkspaceActivity;
         this.sandboxPlanResolver = dependencies.sandboxPlanResolver;
         this.trajectoryStore = dependencies.trajectoryStore;
         this.workingMemoryLimits = dependencies.workingMemoryLimits;
@@ -5912,6 +5985,77 @@ class RunExecutor {
         return undefined;
     }
 
+    private async readWorkspaceChangeHints(
+        goal: Goal,
+        prepared: PreparedToolAction,
+        control?: ExecutionControl,
+    ): Promise<WorkspaceObservationHints | undefined> {
+        const source = this.workspaceChangeHints;
+        if (source === undefined || control?.signal?.aborted) return undefined;
+        try {
+            const paths = await source.paths({
+                goalId: goal.id,
+                runId: goal.state.run.id,
+                actionId: prepared.action.actionId,
+                toolId: prepared.action.toolId,
+                input: prepared.action.input,
+                ...(control?.signal === undefined ? {} : { signal: control.signal }),
+            });
+            if (!Array.isArray(paths)) return undefined;
+            const usable = paths.filter((path): path is string => typeof path === "string");
+            return usable.length === 0 ? undefined : { paths: usable };
+        } catch {
+            return undefined;
+        }
+    }
+
+    private async collectToolWorkspaceDelta(
+        goal: Goal,
+        prepared: PreparedToolAction,
+        input: {
+            readonly baseline?: WorkspaceBaseline | undefined;
+            readonly window?: WorkspaceObservationWindow | undefined;
+            readonly program?: { readonly programId: string; readonly callIndex: number } | undefined;
+            readonly signal?: AbortSignal | undefined;
+        },
+    ): Promise<WorkspaceDelta> {
+        let backgroundActivity = false;
+        if (this.backgroundWorkspaceActivity !== undefined) {
+            try {
+                backgroundActivity = await this.backgroundWorkspaceActivity(goal.id) === true;
+            } catch {
+                backgroundActivity = false;
+            }
+        }
+        const common = {
+            ...(input.signal === undefined ? {} : { signal: input.signal }),
+            ...(input.window?.concurrent === true ? { concurrentActivity: true } : {}),
+            ...(backgroundActivity ? { backgroundActivity: true } : {}),
+            ...(input.program === undefined ? {} : { program: true }),
+        };
+        try {
+            if (prepared.registration.exactFileChanges === true) {
+                if (prepared.fileChanges.length === 0 && prepared.fileChangesIncomplete) {
+                    return await collectWorkspaceDelta(undefined, {
+                        ...common,
+                        exactChanges: "unavailable",
+                    });
+                }
+                return await collectWorkspaceDelta(undefined, {
+                    ...common,
+                    exactChanges: prepared.fileChanges,
+                    ...(prepared.fileChangesIncomplete ? { exactChangesIncomplete: true } : {}),
+                });
+            }
+            return await collectWorkspaceDelta(input.baseline, common);
+        } catch {
+            return await collectWorkspaceDelta(undefined, {
+                ...common,
+                exactChanges: "unavailable",
+            });
+        }
+    }
+
     private async executeToolAndObserve(
         goal: Goal,
         prepared: PreparedToolAction,
@@ -5952,6 +6096,7 @@ class RunExecutor {
         };
         const executionStartedAt = performance.now();
         let attemptsStarted: number | undefined;
+        let workspaceDelta: WorkspaceDelta | undefined;
         while (observation === undefined) {
             throwIfAborted(control);
             const pending = goal.state.run.pendingAction;
@@ -6006,6 +6151,8 @@ class RunExecutor {
             goal = attemptCommit.goal;
             attemptsStarted = attempt;
 
+            let observationRoot: string | undefined;
+            let observationWindow: WorkspaceObservationWindow | undefined;
             try {
                 await this.appendTrajectory({
                     goalId: goal.id,
@@ -6029,12 +6176,35 @@ class RunExecutor {
                     },
                 }, control);
                 // 重试沿用准备结果，但不能把上次未结算的写入挂到这次 Observation。
-                prepared.fileChanges.length = 0;
+                prepared.resetFileChanges();
+                workspaceDelta = undefined;
+                const mutating = !prepared.registration.definition.isReadOnly;
+                if (mutating && binding.workspaceRoot !== undefined) {
+                    observationRoot = binding.workspaceRoot;
+                    observationWindow = beginWorkspaceObservationWindow(observationRoot);
+                }
+                let baseline: WorkspaceBaseline | undefined;
+                let hints: WorkspaceObservationHints | undefined;
+                if (mutating && prepared.registration.exactFileChanges !== true && observationRoot !== undefined) {
+                    hints = await this.readWorkspaceChangeHints(goal, prepared, control);
+                    baseline = await captureWorkspaceBaseline(observationRoot, {
+                        ...(control?.signal === undefined ? {} : { signal: control.signal }),
+                        ...(hints === undefined ? {} : { hints }),
+                    });
+                }
                 const rawObservation = prepared.stream === undefined
                     ? await prepared.execute(control, effectivePlan)
                     : await this.consumeToolStream(goal, prepared, executionUnitId, control, effectivePlan);
                 throwIfAborted(control);
                 observation = validateToolObservation(rawObservation);
+                if (mutating) {
+                    workspaceDelta = await this.collectToolWorkspaceDelta(goal, prepared, {
+                        baseline,
+                        ...(observationWindow === undefined ? {} : { window: observationWindow }),
+                        ...(program === undefined ? {} : { program }),
+                        ...(control?.signal === undefined ? {} : { signal: control.signal }),
+                    });
+                }
             } catch (error) {
                 if (isExecutionAbortedError(error)) throw error;
                 if (error instanceof TrajectoryAppendError) throw error;
@@ -6107,6 +6277,10 @@ class RunExecutor {
                     kind: "stopped",
                     result: await this.stopWithExecutionError(goal, toolError, control),
                 };
+            } finally {
+                if (observationWindow !== undefined && observationRoot !== undefined) {
+                    endWorkspaceObservationWindow(observationRoot, observationWindow);
+                }
             }
         }
 
@@ -6156,6 +6330,7 @@ class RunExecutor {
                     readOnly: prepared.registration.definition.isReadOnly,
                     ...(failureKey === undefined ? {} : { prewriteFailureKey: failureKey }),
                     ...(prepared.fileChanges.length === 0 ? {} : { fileChanges: prepared.fileChanges }),
+                    ...(workspaceDelta === undefined ? {} : { workspaceDelta }),
                     payload: { type: "tool_finished", actionId: prepared.action.actionId, toolId: prepared.action.toolId, observation },
                 }, control);
                 const observedRun = program === undefined
@@ -8564,6 +8739,25 @@ class RunExecutor {
             stepCount: run.stepCount + 1,
             lastStep: { kind: "action", action: program.action, observation },
         });
+        let programDelta: WorkspaceDelta | undefined;
+        try {
+            const ledger = await this.recoveryReader.readTrajectory(
+                { goalId: goal.id, runId: run.id },
+                trajectoryVisibility(goal, run.id),
+                control,
+            );
+            const childDeltas = ledger.committed
+                .filter((event): event is Extract<TrajectoryEvent, { readonly eventType: "tool_finished" }> =>
+                    event.eventType === "tool_finished"
+                    && event.programId === program.programId
+                    && event.callIndex !== undefined
+                    && event.workspaceDelta !== undefined)
+                .sort((left, right) => (left.callIndex ?? 0) - (right.callIndex ?? 0))
+                .map((event) => event.workspaceDelta!);
+            programDelta = aggregateProgramWorkspaceDelta(childDeltas);
+        } catch {
+            programDelta = undefined;
+        }
         const committed = await this.commitDecision(settled, [{
             goalId: goal.id,
             runId: run.id,
@@ -8585,6 +8779,7 @@ class RunExecutor {
             actionId: program.action.actionId,
             eventType: "tool_finished",
             readOnly: false,
+            ...(programDelta === undefined ? {} : { workspaceDelta: programDelta }),
             payload: {
                 type: "tool_finished",
                 actionId: program.action.actionId,

@@ -101,6 +101,8 @@ export class WriteFileTool implements BoundTool<WriteFileInput> {
     };
 
     readonly replayPolicy = "safe" as const;
+    /** 配置了宿主写入核验入口时，成功写入会报告完整精确文件引用。 */
+    readonly exactFileChanges: boolean;
 
     private readonly sandbox: WorkspaceSandbox;
     private readonly beginFileChange: BeginFileChange | undefined;
@@ -112,6 +114,7 @@ export class WriteFileTool implements BoundTool<WriteFileInput> {
      */
     constructor(workspaceRoot: string, options?: FileWriteOptions) {
         this.beginFileChange = options?.beginFileChange;
+        this.exactFileChanges = this.beginFileChange !== undefined;
         this.sandbox = createWorkspaceSandbox(workspaceRoot, options);
     }
 
