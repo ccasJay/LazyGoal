@@ -26,6 +26,7 @@ const discover: Reply = ["system_find_tools", { query: "bash" }];
 async function fixture(replies: Reply[], options: {
     task?: string; effort?: string; extraArgs?: readonly string[]; maxRequests?: string; budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
     answerText?: string; readFixtures?: boolean; damageModelInputOnAnswer?: boolean;
+    contextWindow?: number; maxOutputTokens?: number;
 } = {}) {
     const root = await mkdtemp(join(tmpdir(), "lazygoal-headless-test-"));
     const home = join(root, "config");
@@ -134,7 +135,8 @@ async function fixture(replies: Reply[], options: {
         await writeFile(join(home, "settings.json"), JSON.stringify({
             providers: { "openai-compatible": { local: {
                 baseUrl: "http://127.0.0.1:" + addr.port + "/v1", apiKey: "loopback-placeholder",
-                models: [{ id: model, contextWindow: 128000, maxOutputTokens: 4096,
+                models: [{ id: model, contextWindow: options.contextWindow ?? 128000,
+                    maxOutputTokens: options.maxOutputTokens ?? 4096,
                     tools: true, nativeStructuredOutput: false, reasoningEfforts: ["high", "max"] }],
             } } },
             selection: { family: "openai-compatible", name: "local", model },
@@ -239,6 +241,20 @@ test("headless separates human intervention, exhausted budgets and provider erro
         assert.equal(rejected.code, exit, JSON.stringify(rejected.result));
         assert.equal(rejected.requests.length, 1);
     }
+});
+
+test("headless applies the selected model context window before the first request", async () => {
+    const run = await fixture(["answer"], {
+        task: "x".repeat(40_000),
+        contextWindow: 16_000,
+        maxOutputTokens: 4_096,
+    });
+    assert.equal(run.code, 1, JSON.stringify(run.result));
+    assert.equal(run.result.status, "failed");
+    assert.equal(run.result.reason, "CONTEXT_ASSEMBLY_FAILED");
+    assert.equal(run.result.finalization?.stopCode, "CONTEXT_ASSEMBLY_FAILED");
+    assert.equal(run.result.deliveryStatus, "unknown");
+    assert.equal(run.requests.length, 0, "超限的固定输入不得发给供应商");
 });
 
 test("headless does not wait to retry after spending its last request", async () => {

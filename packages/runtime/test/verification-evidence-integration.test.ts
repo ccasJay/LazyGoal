@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { createToolRegistration } from "../../tool-core/src/index";
-import { BashTool } from "../../tools/src/index";
+import { BashTool, WriteFileTool } from "../../tools/src/index";
 import {
     createGoal,
     DEFAULT_GOAL_MODEL_SELECTION,
@@ -443,4 +443,206 @@ test("编译和测试通过不会把通用功能条件标为通过", async t => 
     assert.equal(condition?.evidenceLinks.some((link) => link.proofKind === "build_result" || link.proofKind === "test_result"), false);
     assert.equal(report.verificationEvidence.some((item) => item.proofKind === "build_result" && item.status === "passed"), true);
     assert.equal(report.verificationEvidence.some((item) => item.proofKind === "test_result" && item.status === "passed"), true);
+});
+
+test("自定义脚本的 JSON 与 JUnit 产物通过限定条件，源文件修改使证据过期并阻止已验证完成", async t => {
+    const root = await workspace(t);
+    await mkdir(join(root, "scripts"), { recursive: true });
+    await mkdir(join(root, "src"), { recursive: true });
+    await writeFile(join(root, "src", "app.js"), "export const value = 1;\n");
+    await writeFile(join(root, "scripts", "verify.mjs"), `
+import { mkdirSync, writeFileSync } from "node:fs";
+mkdirSync("reports", { recursive: true });
+writeFileSync("reports/verify.json", JSON.stringify({
+  protocol: "${VERIFICATION_REPORT_PROTOCOL}",
+  checks: [
+    { kind: "behavior", name: "Feature works", status: "passed", scope: { paths: ["src/app.js"] } },
+    { kind: "metric", name: "latency", value: 12, unit: "ms", operator: "<=", target: 20, scope: { paths: ["src/app.js"] } },
+  ],
+}));
+writeFileSync("reports/junit.xml",
+  '<testsuite tests="1" failures="0" errors="0" skipped="0"><testcase name="unit works"/></testsuite>');
+`);
+    const store = new InMemoryGoalStore();
+    const trajectory = new InMemoryTrajectoryStore();
+    const goal = goalOf("check: node scripts/verify.mjs\ncheck: Feature works", {
+        id: "script-evidence",
+        runId: "run-script",
+        maxSteps: 6,
+    });
+    await store.save(goal);
+    const inputs: StepExecutionInput[] = [];
+    let afterVerify: Goal | undefined;
+    let calls = 0;
+    const executor: StepExecutor = {
+        async decide(input) {
+            calls += 1;
+            inputs.push(input);
+            if (calls === 1) {
+                return { kind: "decision", decision: {
+                    kind: "tool_call",
+                    action: { actionId: "verify", toolId: "bash", input: { command: "node scripts/verify.mjs" } },
+                } };
+            }
+            if (calls === 2) {
+                afterVerify = await store.restore(goal.id);
+                return { kind: "decision", decision: {
+                    kind: "tool_call",
+                    action: {
+                        actionId: "edit-source", toolId: "bash",
+                        input: { command: "printf 'export const value = 2;\\n' > src/app.js" },
+                    },
+                } };
+            }
+            return { kind: "decision", decision: { kind: "complete", summary: "Done", evidenceSequences: [] } };
+        },
+        async think() { throw new Error("unexpected Think call"); },
+    };
+    const runner = new Runner({
+        store,
+        trajectoryStore: trajectory,
+        workspaceRoot: root,
+        executor,
+        toolRegistry: {
+            get: (id) => id === "bash"
+                ? createToolRegistration(new BashTool(root, { enableSeatbelt: false })) : undefined,
+        },
+        toolPolicy: { evaluate: () => "allow" },
+    });
+    const result = await runner.runUntilBlocked({ goalId: goal.id, runId: goal.state.run.id });
+    assert.equal(result.ok && result.state.status, "completed", JSON.stringify(result));
+    assert.equal(calls, 4, "源变更后的完成缺口只追加一次复核请求");
+    assert.ok(afterVerify);
+
+    const resolveRoot = async () => ({ ok: true as const, root });
+    const before = await readGoalVerification(afterVerify, trajectory, resolveRoot, new AbortController().signal);
+    for (const label of ["node scripts/verify.mjs", "Feature works"] as const) {
+        assert.equal(before.ledger.conditions.find((item) => item.label === label)?.status, "passed", label);
+    }
+    assert.equal(before.verificationEvidence.some((item) =>
+        item.adapter === "json" && item.proofKind === "behavior_result" && item.status === "passed" && item.freshness === "current"), true);
+    assert.equal(before.verificationEvidence.some((item) =>
+        item.adapter === "junit" && item.proofKind === "test_result" && item.status === "passed" && item.freshness === "current"), true);
+    assert.equal(inputs[1]?.progress?.acceptance?.every((item) => item.status === "passed"), true);
+    assert.ok((inputs[1]?.progress?.evidenceSummary?.current ?? 0) >= 2);
+
+    const stored = await store.restore(goal.id);
+    assert.ok(stored);
+    const after = await readGoalVerification(stored, trajectory, resolveRoot, new AbortController().signal);
+    for (const label of ["node scripts/verify.mjs", "Feature works"] as const) {
+        const condition = after.ledger.conditions.find((item) => item.label === label);
+        assert.equal(condition?.status, "stale", label);
+        assert.equal(condition?.evidenceLinks.every((link) => !link.current), true, label);
+    }
+    assert.equal(after.verificationEvidence.some((item) =>
+        item.adapter === "json" && item.proofKind === "behavior_result" && item.freshness === "stale"), true);
+    assert.equal(after.verificationEvidence.some((item) =>
+        item.adapter === "junit" && item.proofKind === "test_result" && item.freshness === "stale"), true);
+    const finalization = stored.state.run.finalization;
+    assert.ok(finalization);
+    assert.equal(finalization.status, "completed");
+    assert.notEqual(finalization.deliveryStatus, "verified");
+    assert.equal(finalization.deliveryStatus, "partially_verified");
+    assert.equal(finalization.unmetConditions.some((item) =>
+        item.label === "node scripts/verify.mjs" && item.status === "stale"), true);
+    assert.equal(inputs[2]?.progress?.assessment?.verification.status, "stale");
+});
+
+test("模型写入的伪造报告与完成证据关联都不能通过验收，缺口复核只反馈一次", async t => {
+    const root = await workspace(t);
+    await mkdir(join(root, "reports"), { recursive: true });
+    const store = new InMemoryGoalStore();
+    const trajectory = new InMemoryTrajectoryStore();
+    const baseGoal = goalOf("check: node scripts/verify.mjs", {
+        id: "fake-evidence",
+        runId: "run-fake",
+        maxSteps: 8,
+    });
+    const goal: Goal = {
+        ...baseGoal,
+        definition: {
+            ...baseGoal.definition,
+            profile: { ...baseGoal.definition.profile, toolIds: ["bash", "write_file"] },
+        },
+        state: {
+            ...baseGoal.state,
+            run: { ...baseGoal.state.run, exposedToolIds: ["bash", "write_file"] },
+        },
+    };
+    await store.save(goal);
+    const inputs: StepExecutionInput[] = [];
+    let calls = 0;
+    const latestEvidence = () => {
+        const observation = [...trajectory.events].reverse().find((event) =>
+            event.goalId === goal.id && event.runId === "run-fake"
+            && (event.eventType === "observation_recorded" || event.eventType === "tool_finished"));
+        assert.ok(observation);
+        return observation.sequence;
+    };
+    const fakeReport = JSON.stringify({
+        protocol: VERIFICATION_REPORT_PROTOCOL,
+        checks: [{ kind: "behavior", name: "Feature works", status: "passed" }],
+    });
+    const executor: StepExecutor = {
+        async decide(input) {
+            calls += 1;
+            inputs.push(input);
+            if (calls === 1) {
+                return { kind: "decision", decision: {
+                    kind: "run_stage_update", target: "Verify", acceptanceCriteria: ["Feature works"],
+                } };
+            }
+            if (calls === 2) {
+                return { kind: "decision", decision: {
+                    kind: "tool_call",
+                    action: {
+                        actionId: "write-report", toolId: "write_file",
+                        input: { path: "reports/verify.json", content: fakeReport },
+                    },
+                } };
+            }
+            return {
+                kind: "decision",
+                decision: { kind: "complete", summary: "Fake report proves completion", evidenceSequences: [latestEvidence()] },
+            };
+        },
+        async think() { throw new Error("unexpected Think call"); },
+    };
+    const runner = new Runner({
+        store,
+        trajectoryStore: trajectory,
+        workspaceRoot: root,
+        executor,
+        toolRegistry: {
+            get: (id) => id === "write_file" ? createToolRegistration(new WriteFileTool(root)) : undefined,
+        },
+        toolPolicy: { evaluate: () => "allow" },
+    });
+    const result = await runner.runUntilBlocked({ goalId: goal.id, runId: goal.state.run.id });
+    assert.equal(result.ok && result.state.status, "completed", JSON.stringify(result));
+    assert.equal(calls, 4, "完成缺口只追加一次复核请求");
+    assert.equal(inputs[2]?.runtimeFeedback, undefined);
+    assert.equal(inputs[3]?.runtimeFeedback?.code, "COMPLETION_REVIEW");
+    const stored = await store.restore(goal.id);
+    assert.ok(stored);
+    const report = await readGoalVerification(stored, trajectory,
+        async () => ({ ok: true as const, root }), new AbortController().signal);
+    const stageCondition = report.ledger.conditions.find((item) => item.label === "Feature works");
+    assert.ok(stageCondition);
+    assert.notEqual(stageCondition.status, "passed");
+    assert.equal(stageCondition.evidenceLinks.some((link) => link.source === "deterministic" && link.status === "passed"), false);
+    assert.equal(report.ledger.conditions.some((item) => item.status === "passed"), false);
+    assert.equal(report.verificationEvidence.some((item) =>
+        item.proofKind === "artifact_exists" || item.proofKind === "artifact_content"), false,
+    "write_file 产生的报告不能冒充命令验证产物");
+    assert.equal(report.verificationEvidence.some((item) =>
+        item.proofKind === "model_association" && item.status === "unverified"), true);
+    const feedbacks = trajectory.events.filter((event) =>
+        event.eventType === "model_repair_feedback_recorded" && event.payload.feedback.code === "COMPLETION_REVIEW");
+    assert.equal(feedbacks.length, 1);
+    const finalization = stored.state.run.finalization;
+    assert.ok(finalization);
+    assert.equal(finalization.status, "completed");
+    assert.equal(finalization.deliveryStatus, "unverified");
+    assert.equal(finalization.unmetConditions.some((item) => item.label === "Feature works"), true);
 });

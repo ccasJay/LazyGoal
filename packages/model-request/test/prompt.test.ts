@@ -49,8 +49,10 @@ import {
     TrajectoryModelContextAssembler,
 } from "../../model-context/src/index";
 import {
+    createModelCapabilities,
     createModelContextBudgetPolicy,
     DropOldestContextCompactor,
+    resolveTokenEstimatorEncoding,
 } from "../../context-budget/src/index";
 import type { ContextCompactor } from "../../context-budget/src/index";
 import { ModelInferenceProjector } from "../../model-context/src/index";
@@ -1250,4 +1252,196 @@ test("提前收尾事实与恢复简报仅随 Decide Working Context 投影，Th
     const thinkText = JSON.stringify(think.request);
     assert.equal(thinkText.includes("verify_and_preserve"), false);
     assert.equal(thinkText.includes("src/prior.ts"), false);
+});
+
+test("16K 小上下文同时携带提前收尾、恢复、验收、进展与证据摘要时仍保持预算内", async () => {
+    const progress: NonNullable<StepPromptStageContext["progress"]> = {
+        consecutiveReadOnlyTurns: 1,
+        verification: "failed",
+        acceptance: [
+            {
+                id: "c1",
+                source: "user",
+                kind: "command",
+                label: "npm test",
+                status: "failed",
+                assessment: "mandatory",
+                revision: 1,
+                evidenceCount: 1,
+            },
+        ],
+        assessment: {
+            information: {
+                status: "advanced",
+                distinctObservations: 1,
+                repeatedObservations: 0,
+                latestObservation: "new",
+                latestObservationSequence: 2,
+                repeatedObservationStreak: 0,
+                newPaths: 1,
+                newErrorKinds: 0,
+                evidenceSequences: [2],
+            },
+            execution: {
+                status: "advanced",
+                successfulOperations: 1,
+                failedOperations: 0,
+                consecutiveFailedOperations: 0,
+                workspaceChanges: 1,
+                evidenceSequences: [2],
+            },
+            deliverables: {
+                requirement: "required",
+                status: "present",
+                presentPaths: 1,
+                evidenceSequences: [2],
+            },
+            verification: {
+                status: "failed",
+                passedChecks: 0,
+                failedChecks: 1,
+                unresolvedChecks: 1,
+                sourceChanged: true,
+                evidenceSequences: [2],
+            },
+            quality: {
+                status: "unchanged",
+                resolvedErrorKinds: 0,
+                unresolvedErrorKinds: 0,
+                evidenceSequences: [],
+            },
+        },
+        risk: {
+            signals: [{ code: "verification_debt", evidenceSequences: [2], count: 1 }],
+            intervention: "recommend",
+            explicitFailure: false,
+        },
+        evidenceSummary: {
+            total: 2,
+            current: 1,
+            stale: 1,
+            unknown: 0,
+            passed: 1,
+            failed: 1,
+            unverified: 0,
+            byProofKind: [
+                { proofKind: "test_result", count: 1 },
+                { proofKind: "build_result", count: 1 },
+            ],
+        },
+    };
+    const finalization: NonNullable<StepPromptStageContext["finalization"]> = {
+        priority: "verify_and_preserve",
+        remainingTimeMs: 5_000,
+        estimatedRemainingRequests: 1,
+        deliverables: { requirement: "required", status: "present", count: 1, paths: ["src/app.ts"] },
+        verification: {
+            status: "failed",
+            unresolvedChecks: 1,
+            unmetAcceptance: 1,
+            unmetConditions: [{ label: "npm test", status: "failed" }],
+        },
+    };
+    const resume: NonNullable<StepPromptStageContext["resume"]> = {
+        deliveryStatus: "partially_verified",
+        outcome: "failed",
+        terminationReason: "time_limit_exceeded",
+        deliverables: { count: 1, paths: ["src/prior.ts"] },
+        unmetAcceptance: { count: 1, items: [{ label: "npm test", status: "unverified" }] },
+        failure: { code: "EXECUTION_TIME_LIMIT_EXCEEDED", summary: "time budget exhausted" },
+    };
+    const goal = createExecutingGoal({ maxSteps: 3 });
+    const capabilities = createModelCapabilities({
+        contextWindowTokens: 16_000,
+        maxOutputTokens: 4_096,
+        tokenEstimator: resolveTokenEstimatorEncoding("cl100k_base"),
+    });
+    const plan = await buildStepRequest(
+        goal,
+        [],
+        renderer,
+        contextCompactor,
+        undefined,
+        currentWorkingMemory,
+        trajectoryContextAssembler,
+        undefined,
+        capabilities,
+        "decide",
+        { progress, finalization, resume },
+    );
+    assert.equal(plan.bundle.name, "executing_agent_decision");
+    const payload = JSON.parse(readModelMessageText(plan.request.messages.at(-1)!));
+    assert.deepEqual(payload.execution.finalization, finalization);
+    assert.deepEqual(payload.execution.resume, resume);
+    assert.deepEqual(payload.progress.acceptance, progress.acceptance);
+    assert.deepEqual(payload.progress.assessment, progress.assessment);
+    assert.deepEqual(payload.progress.risk, progress.risk);
+    assert.deepEqual(payload.progress.evidenceSummary, progress.evidenceSummary);
+    assert.equal(payload.progress.assessment.verification.status, "failed");
+    const tokens = capabilities.tokenEstimator.estimate(plan.request);
+    const inputLimit = Math.floor(16_000 * 0.95) - 4_096;
+    assert.ok(tokens <= inputLimit, `tokens ${tokens} exceed ${inputLimit}`);
+});
+
+test("没有实质进展或风险事实时省略评估对象但保留基础 progress", async () => {
+    const goal = createExecutingGoal();
+    const progress: NonNullable<StepPromptStageContext["progress"]> = {
+        consecutiveReadOnlyTurns: 0,
+        verification: "unknown",
+        assessment: {
+            information: {
+                status: "unknown",
+                distinctObservations: 0,
+                repeatedObservations: 0,
+                repeatedObservationStreak: 0,
+                newPaths: 0,
+                newErrorKinds: 0,
+                evidenceSequences: [],
+            },
+            execution: {
+                status: "unknown",
+                successfulOperations: 0,
+                failedOperations: 0,
+                consecutiveFailedOperations: 0,
+                workspaceChanges: 0,
+                evidenceSequences: [],
+            },
+            deliverables: {
+                requirement: "unknown",
+                status: "unknown",
+                presentPaths: 0,
+                evidenceSequences: [],
+            },
+            verification: {
+                status: "unknown",
+                passedChecks: 0,
+                failedChecks: 0,
+                unresolvedChecks: 0,
+                sourceChanged: false,
+                evidenceSequences: [],
+            },
+            quality: {
+                status: "unknown",
+                resolvedErrorKinds: 0,
+                unresolvedErrorKinds: 0,
+                evidenceSequences: [],
+            },
+        },
+        risk: { signals: [], intervention: "none", explicitFailure: false },
+    };
+    const plan = await buildStepRequest(
+        goal,
+        [],
+        renderer,
+        contextCompactor,
+        undefined,
+        currentWorkingMemory,
+        trajectoryContextAssembler,
+        undefined,
+        undefined,
+        "decide",
+        { progress },
+    );
+    const payload = JSON.parse(readModelMessageText(plan.request.messages.at(-1)!));
+    assert.deepEqual(payload.progress, { verification: "unknown", consecutiveReadOnlyTurns: 0 });
 });
