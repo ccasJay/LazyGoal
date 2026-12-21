@@ -548,8 +548,8 @@ function deliverableRequirement(goal: Goal, progress: ExecutionProgress | undefi
     if (NO_WRITE_PATTERN.test(text)) return "not_required";
     const criteria = progress?.criteria ?? [];
     if (criteria.some(isArtifactCriterion)) return "required";
-    const writes = WRITE_VERB_PATTERN.test(text)
-        && (WRITE_OBJECT_PATTERN.test(text) || PATH_LIKE_PATTERN.test(text));
+    const writes = text.split("\n").some(line => WRITE_VERB_PATTERN.test(line)
+        && (WRITE_OBJECT_PATTERN.test(line) || PATH_LIKE_PATTERN.test(line)));
     if (writes) return "required";
     return AUDIT_PATTERN.test(text) ? "not_required" : "unknown";
 }

@@ -94,7 +94,9 @@ test("new native calls after restart see the parse error, skip identical patches
     assert.equal(result.state.status, "completed");
     assert.equal(calls.mock.callCount(), 3);
     assert.equal(await readFile(join(root, path), "utf8"), after + "\n");
-    const receipts = requests.slice(2).map(request => {
+    assert.match(JSON.stringify(requests.at(-1)), /unknown_coverage/);
+    // 复核仍可看到最后的已提交结果，未重放补丁。
+    const receipts = requests.slice(2, -1).map(request => {
         const message = request.messages.filter(message => message.role === "tool").at(-1);
         assert.equal(message?.toolId, "apply_patch");
         return JSON.parse(message.content);

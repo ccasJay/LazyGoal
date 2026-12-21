@@ -66,3 +66,14 @@ test("首次核验复核未执行的用户命令，区分提议、缺证和已�
         assert.equal(completionReview(candidate, "u", { ...progress, criteria: [item] }, index, remaining), undefined);
     }
 });
+
+test("未声明范围的写入仍进入完成复核，纯分析与明确禁止验证不触发补测", () => {
+    const changed = { ...progress, lastChangeSequence: 3 };
+    assert.match(completionReview(goal, "u", changed, index, budget)!.issues[0]!.message, /unknown_coverage/);
+    assert.equal(completionReview(goal, "u", progress, index, budget), undefined);
+    const restricted = createGoal({
+        ...currentProtocols, id: "g", runId: "r", maxSteps: 10, promptBundleVersion: 1,
+        intent: "Update code without running tests.", profile: goal.definition.profile,
+    });
+    assert.equal(completionReview(restricted, "u", changed, index, budget), undefined);
+});

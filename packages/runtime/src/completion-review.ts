@@ -1,3 +1,5 @@
+import { isRequirementMessage } from "./acceptance";
+import { readGoalVerificationRequests } from "./goal-verification";
 import { createHash } from "node:crypto";
 import type { Goal } from "./domain";
 import type { CommittedEvidenceIndex } from "./evidence-gate";
@@ -44,24 +46,35 @@ function unresolvedAcceptance(progress: ExecutionProgress) {
     return progress.acceptance?.filter(needsAcceptanceReview) ?? [];
 }
 
-function gaps(progress: ExecutionProgress) {
-    return [...unresolvedRequests(progress), ...reviewCriteria(progress), ...unresolvedAcceptance(progress)];
+function verificationRestricted(goal: Goal): boolean {
+    for (const message of [...goal.state.messages].reverse()) {
+        if (!isRequirementMessage(message)) continue;
+        if (/\b(?:do not|don’t|don't|skip|never|no|without) (?:run |running |execute |executing )?(?:any )?(?:tests?|checks?|verification)\b|(?:不要|禁止|无需|别)(?:运行|跑|执行)?(?:测试|验证)/iu.test(message.content)) return true;
+        if (readGoalVerificationRequests(message.content).length > 0) return false;
+    }
+    return false;
 }
 
-/**
- * 判断进展中是否存在需要完成复核的必需缺口；可选的建议与不可验证条件不触发复核。
- *
- * @param progress - Runtime 重建的已提交执行进展。
- * @returns 是否存在需要复核的必需缺口。
- * @example
- * ```ts
- * const review = hasCompletionReviewGaps(progress);
- * ```
- */
-export function hasCompletionReviewGaps(progress: ExecutionProgress): boolean {
-    return unresolvedAcceptance(progress).length > 0
-        || unresolvedRequests(progress).length > 0
-        || reviewCriteria(progress).length > 0;
+function deliveryGap(goal: Goal, progress: ExecutionProgress) {
+    const delivery = progress.assessment?.deliverables;
+    if (delivery?.status === "missing") return "missing_deliverable";
+    if (progress.verification === "failed" || progress.verification === "stale") return progress.verification;
+    if (progress.lastChangeSequence === undefined || progress.verification === "passed"
+        || delivery?.requirement === "not_required") return undefined;
+    if (progress.acceptance?.some(item => item.assessment === "mandatory")) return undefined;
+    // 仅要求写入且已有交付物时，写入回执就是这次操作的证据。
+    if (delivery?.status === "present" && /^(?:write\b|写入)/iu.test(goal.definition.intent.trim())
+        && !/\b(?:verify|validate|test|check)\b|验证|测试/iu.test(goal.definition.intent)) return undefined;
+    return "unknown_coverage";
+}
+
+function gaps(goal: Goal, progress: ExecutionProgress) {
+    const delivery = deliveryGap(goal, progress);
+    if (verificationRestricted(goal)) return delivery === "missing_deliverable" ? [delivery] : [];
+    return [
+        ...unresolvedRequests(progress), ...reviewCriteria(progress), ...unresolvedAcceptance(progress),
+        ...(delivery ? [delivery] : []),
+    ];
 }
 
 /**
@@ -102,17 +115,19 @@ function canReconsider(goal: Goal, budget: ExecutionBudgetSnapshot) {
 export function completionReview(goal: Goal, executionUnitId: string, progress: ExecutionProgress,
     evidence: CommittedEvidenceIndex, budget: ExecutionBudgetSnapshot) {
     if (!canReconsider(goal, budget)) return undefined;
-    const unresolved = gaps(progress);
+    const unresolved = gaps(goal, progress);
     if (unresolved.length === 0) return undefined;
     const fingerprint = createHash("sha256").update(JSON.stringify(unresolved)).digest("hex");
     if (alreadyReviewed(evidence, fingerprint)) return undefined;
+    const reasons = unresolved.filter(item => typeof item === "string");
     return createRuntimeFeedback({
         goalId: goal.id, runId: goal.state.run.id, executionUnitId,
         stepOrdinal: goal.state.run.stepCount + 1, stage: "decide", origin: "completion_evidence",
         code: "COMPLETION_REVIEW", attempt: 1,
         issues: [{ code: fingerprint, path: ["progress"],
-            message: `${unresolved.length} checks remain unresolved. Review progress.acceptance, progress.criteria and progress.requestedChecks.` }],
+            message: `${unresolved.length} unresolved requirements. ${reasons.join(" ")} Review progress.acceptance, progress.criteria and progress.requestedChecks.` }],
         constraints: [
+            "Compare the requested outcome with observed behavior. A successful command or self-written test alone does not establish coverage. Check a counterexample or a boundary case when relevant.",
             "Use the remaining budget to fix or verify the gaps if feasible. Otherwise give a final answer identifying failures and unverified work. Do not claim unsupported success.",
         ],
     });

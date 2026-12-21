@@ -226,7 +226,7 @@ import {
     type WorkingMemoryLimitsInput,
     validateMemoryPatchPhase,
 } from "../../working-memory/src/index";
-import { completionReview, hasCompletionReviewGaps, summarizeProgressGaps } from "./completion-review";
+import { completionReview, summarizeProgressGaps } from "./completion-review";
 import { readGoalVerification } from "./verification-report";
 import {
     collectRunDeliverables,
@@ -7107,11 +7107,9 @@ class RunExecutor {
                                             stage: "decide",
                                             progress: latest,
                                         }, control);
-                                        if (hasCompletionReviewGaps(latest)) {
-                                            const review = completionReview(activeGoal, executionUnitId, latest,
-                                                session.evidenceIndex, this.executionBudgetSnapshot(activeGoal));
-                                            if (review) throw new ModelStageFeedbackError(review, "Review unresolved checks");
-                                        }
+                                        const review = completionReview(activeGoal, executionUnitId, latest,
+                                            session.evidenceIndex, this.executionBudgetSnapshot(activeGoal));
+                                        if (review) throw new ModelStageFeedbackError(review, "Review unresolved checks");
                                     }
                                     if (normalizedDecision.decision.kind === "submit_spec") {
                                         await this.validateSpecDraftForStage(

@@ -162,8 +162,8 @@ export function readStageAcceptanceCriterion(text: string): { label: string; com
     return { label, ...parsed };
 }
 
-const requestedChange = /^(?:(?:please )?(?:implement|fix|refactor|modify|patch|create|write|update|ensure|preserve|prevent|support)\b|(?:请)?(?:修复|实现|创建|写入|修改|更新|重构|确保|保证|支持|防止))/iu;
-const obligation = /\b(?:must|shall)\b|必须|不得/u;
+const requestedChange = /^(?:(?:please )?(?:implement|fix|refactor|modify|patch|create|update|ensure|preserve|prevent|support)\b|(?:请)?(?:修复|实现|创建|修改|更新|重构|确保|保证|支持|防止))/iu;
+const obligation = /\b(?:must|shall)\b|必须|不得/iu;
 
 /** 从原文取有明确义务的短句，长段和代码仍保留在原始消息中。自然语言绝不解析为待执行命令。 */
 export function* userAcceptanceLines(text: string): Generator<AcceptanceLine> {

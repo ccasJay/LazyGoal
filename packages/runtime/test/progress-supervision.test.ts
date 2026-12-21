@@ -337,7 +337,8 @@ test("后台并发活动归属的工作区变化不记作交付物", async (t) =
     });
     const result = await runner.runUntilBlocked({ goalId: goal.id, runId: goal.state.run.id });
     assert.equal(result.ok, true);
-    assert.equal(calls, 2);
+    assert.equal(calls, 3);
+    assert.equal(inputs[2]?.runtimeFeedback?.code, "COMPLETION_REVIEW");
     const progress = inputs[1]?.progress;
     assert.ok(progress?.assessment !== undefined);
     assert.ok(progress.risk !== undefined);

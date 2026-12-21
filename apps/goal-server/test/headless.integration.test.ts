@@ -841,3 +841,27 @@ test("recovery prioritizes a pending requirement and identifies the workspace bo
     assert.equal(run.result.toolCalls, 1);
     assert.equal(run.code, 0);
 });
+
+test("completion reopens an uncovered user goal once and keeps script success distinct from proof", async () => {
+    const verify: ToolReply = ["bash", { command: "cd . && node <<'JS'\nconsole.log('ALL CHECKS PASSED')\nJS" }];
+    const run = await fixture([["write_file", { path: "marker", content: "first" }], "answer", verify, "answer"],
+        { task: "Fix the module. Duplicate requests must preserve the balance.", effort: "max" });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(run.requests.length, 4);
+    assert.match(run.requests[2]!, /COMPLETION_REVIEW/);
+    assert.match(run.requests[2]!, /Duplicate requests must preserve the balance/);
+    assert.equal(run.result.deliveryStatus, "unverified");
+    assert.ok(run.result.finalization.evidenceCount >= 1);
+    assert.ok(run.result.finalization.unmetCount >= 1);
+});
+
+test("completion requests a missing deliverable and respects explicit no-test scope", async () => {
+    const missing = await fixture(["answer", "answer"], { task: "Create the file notes.md" });
+    assert.equal(missing.requests.length, 2);
+    assert.match(missing.requests[1]!, /missing_deliverable/);
+    const restricted = await fixture([["write_file", { path: "marker", content: "ok" }], "answer"],
+        { task: "Modify the file marker. Do not run tests." });
+    assert.equal(restricted.code, 0);
+    assert.equal(restricted.requests.length, 2);
+    assert.notEqual(restricted.result.deliveryStatus, "verified");
+});
