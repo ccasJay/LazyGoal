@@ -5288,7 +5288,7 @@ class RunExecutor {
                     currentGoal = this.discardPartialModelText(currentGoal, error.modelCallId);
                 }
                 requestRecovering = true;
-                let recoveryAction: string | undefined;
+                let recoveryAction: RuntimeFeedback["recoveryAction"];
                 if (truncated && willRequestModel) {
                     const allocation = this.generationBudgetAllocation(currentGoal, {
                         ...(input.progress === undefined ? {} : { progress: input.progress }),
@@ -5319,7 +5319,7 @@ class RunExecutor {
                         recoveryPlan: plan,
                         willRetry: plan.retryable,
                     }, currentGoal, stageContextOptions(true), control);
-                    recoveryAction = plan.action;
+                    if (plan.action !== "stop") recoveryAction = plan.action;
                     if (!plan.retryable) {
                         if (plan.reason === "budget_unavailable" && allocation.admission.kind === "deny") {
                             throw new ExecutionBudgetExhaustedError(
@@ -5336,11 +5336,7 @@ class RunExecutor {
                 }
                 feedback = createRuntimeFeedback({
                     ...error.feedback,
-                    ...(recoveryAction === undefined ? {} : {
-                        issues: [...error.feedback.issues, {
-                            code: recoveryAction, path: ["recovery"], message: "Apply this recovery scope to the next decision only.",
-                        }],
-                    }),
+                    ...(recoveryAction === undefined ? {} : { recoveryAction }),
                     ...(correctingTruncation && truncated ? {
                         constraints: [
                             ...(error.feedback.constraints ?? []),

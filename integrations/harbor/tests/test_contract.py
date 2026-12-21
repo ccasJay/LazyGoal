@@ -384,6 +384,27 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
             self.assertIn("pgrep", checked.await_args_list[0].args[1])
             self.assertIn("trajectory.jsonl", checked.await_args_list[1].args[1])
 
+    async def test_failed_route_collects_available_files_after_cleanup_without_masking_failure(self):
+        agent = self.agent()
+        failure = Blocked("route failed")
+        with patch.object(agent, "_run", AsyncMock(side_effect=failure)), patch("lazygoal_agent.run_checked") as checked:
+            checked.side_effect = ["", Blocked("missing result")]
+            with self.assertRaisesRegex(Blocked, "route failed"):
+                await agent.run("task", None, AgentContext())
+            self.assertIn("trajectory.jsonl", checked.await_args_list[1].args[1])
+            self.assertIsNone(agent.summary)
+
+    def test_summary_keeps_delivery_separate_from_exit_and_drops_free_text(self):
+        data = facts(deliveryStatus="unverified", finalization={
+            "status": "completed", "deliveryStatus": "unverified", "terminationReason": "completed",
+            "evidenceCount": 0, "deliverablesCount": 1, "unmetCount": 2, "ignored": "private"})
+        result = read_summary(json.dumps(data), OFFLINE, 4, 300000)
+        self.assertEqual(result["deliveryStatus"], "unverified")
+        self.assertEqual(result["finalization"]["unmetCount"], 2)
+        self.assertNotIn("private", json.dumps(result))
+        with self.assertRaises(Blocked):
+            read_summary(json.dumps(dict(data, deliveryStatus="verified")), OFFLINE, 4, 300000)
+
     def test_synchronized_logs_and_covering_usage_or_unknown(self):
         agent = self.agent()
         agent.requests = 4

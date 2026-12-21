@@ -440,3 +440,11 @@ test("derivation is deterministic and degrades gracefully when evidence or works
     const waiting = goalWith("等待", { status: "running" });
     assert.throws(() => deriveRunFinalization({ goal: waiting }), /terminal Run/u);
 });
+
+test("没有目标条件时单个成功的检查不能证明整个交付", () => {
+    const goal = goalWith("Describe the result.", { status: "completed" });
+    const finalization = deriveRunFinalization({
+        goal, evidence: { ledger: ledgerFor(goal), verificationEvidence: [evidenceOf(goal)] },
+    });
+    assert.equal(finalization.deliveryStatus, "partially_verified");
+});

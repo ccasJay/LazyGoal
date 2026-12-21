@@ -63,7 +63,10 @@ for (const preset of ["ask", "full"] as const) {
         assert.ok(saved);
         assert.equal(saved.state.run.status, "completed", JSON.stringify(saved.state.run.stopReason));
         const authorized = resolveAuthorizedToolDefinitions(saved, root.toolRegistry).map(tool => tool.id);
-        assert.equal(sent.length, 3);
+        assert.equal(sent.length, 4);
+        assert.match(sent[3]!.input, /COMPLETION_REVIEW/);
+        assert.match(sent[3]!.input, /unknown_coverage/);
+        assert.deepEqual(sent[3]!.names, sent[2]!.names);
         assert.ok(sent[0]!.input.includes(intent));
         const direct = sent[0]!.names.filter(name => authorized.includes(name));
         assert.ok(direct.includes("write_file"));

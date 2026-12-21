@@ -116,6 +116,8 @@ export interface RuntimeFeedbackIssue {
  * ```
  */
 export interface RuntimeFeedback {
+    /** 仅在已批准的截断恢复中出现，重启沿用同一请求范围。 */
+    readonly recoveryAction?: Exclude<import("./generation-policy").TruncationRecoveryAction, "stop">;
     readonly goalId: string;
     readonly runId: string;
     readonly executionUnitId: string;

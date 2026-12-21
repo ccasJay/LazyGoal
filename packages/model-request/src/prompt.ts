@@ -430,9 +430,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     const visibleTools = tools.filter((tool) => exposedToolIds.includes(tool.id));
     const attachments = renderRunAttachments(goal);
     const stageMessages = [...createStageMessages(stage, stageContext)];
-    const feedback = stageContext?.runtimeFeedback;
-    const recovery = feedback?.code === "MODEL_OUTPUT_TRUNCATED"
-        ? feedback.issues.find(issue => issue.path[0] === "recovery")?.code : undefined;
+    const recovery = stageContext?.runtimeFeedback?.recoveryAction;
     if (recovery) {
         const pending = stageContext?.progress?.acceptance?.filter(item =>
             item.assessment === "mandatory" && item.status !== "passed");
@@ -596,7 +594,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
 }
 
 /** 只收窄临时请求。保留用户消息、最新指令、压缩摘要和最近完整交换，后续正常请求重新读取历史。 */
-function recoveryView(view: ModelInferenceView, recovery?: string): ModelInferenceView {
+function recoveryView(view: ModelInferenceView, recovery?: RuntimeFeedback["recoveryAction"]): ModelInferenceView {
     const trajectory = view.trajectoryContext;
     if (!trajectory || !recovery) return view;
     const count = recovery === "minimal_complete_action" ? 1 : 2;
@@ -643,7 +641,7 @@ function renderFinalRequest<Result = AgentDecision>(
     modelContextPolicy?: ModelContextBudgetPolicy,
     attachments?: ReturnType<typeof renderRunAttachments>,
     contextState: ModelRequestContextState = { compaction: null, truncation: null },
-    recovery?: string,
+    recovery?: RuntimeFeedback["recoveryAction"],
 ): ModelOutputRequestPlan<Result> {
     const skillInput = skills ? renderSkillInput(skills) : undefined;
     const hasProtectedInput = (request: LLMRequest) =>

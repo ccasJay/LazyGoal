@@ -396,7 +396,7 @@ function deriveDeliveryStatus(
     const hasCommittedWork = deliverables.length > 0
         || records.some((record) => record.status === "passed" || record.status === "failed");
     if (run.status === "completed") {
-        if (required.every((condition) => condition.status === "passed") && substantivePassed.length > 0) {
+        if (passedRequired.length > 0 && passedRequired.length === required.length && substantivePassed.length > 0) {
             return "verified";
         }
         if (passedRequired.length > 0 || substantivePassed.length > 0) return "partially_verified";

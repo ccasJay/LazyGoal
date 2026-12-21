@@ -440,7 +440,9 @@ export class ExecutionSupervisor {
             return { kind: "Continue" };
         }
         throwIfAborted(control);
-        if (decision.kind !== "Stop") this.pendingDirective = decision;
+        // 传输重试使用同一输入，不能把连接失败当作模型已经接收的任务。
+        const transportRetry = decision.kind === "Recover" && decision.reason === "model_failure";
+        if (decision.kind !== "Stop" && !transportRetry) this.pendingDirective = decision;
         if (decision.kind === "Inform" || decision.kind === "Recommend") {
             this.guidanceRecord = {
                 kind: decision.kind,

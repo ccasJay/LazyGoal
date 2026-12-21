@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createGoal } from "../src/domain";
 import { buildCommittedEvidenceIndex } from "../src/evidence-gate";
 import { completionReview } from "../src/completion-review";
-import { currentProtocols } from "./current-fixtures";
+import { currentProtocols, testUserMessage } from "./current-fixtures";
 import { allocateImmutableEvent } from "../src/trajectory";
 
 const goal = createGoal({
@@ -76,4 +76,30 @@ test("未声明范围的写入仍进入完成复核，纯分析与明确禁止�
         intent: "Update code without running tests.", profile: goal.definition.profile,
     });
     assert.equal(completionReview(restricted, "u", changed, index, budget), undefined);
+});
+
+test("新的用户请求可恢复验证，无关消息与助手陈述不改变测试限制", () => {
+    const changed = { ...progress, lastChangeSequence: 3 };
+    const withMessages = (...messages: string[]) => ({
+        ...goal, state: { ...goal.state, messages: messages.map(text => testUserMessage(text)) },
+    });
+    assert.equal(completionReview(withMessages("Skip tests.", "Keep the API."), "u", changed, index, budget), undefined);
+    assert.ok(completionReview(withMessages("Skip tests.", "Run node --test."), "u", changed, index, budget));
+    assert.equal(completionReview(withMessages("Run node --test. Skip tests."), "u", changed, index, budget), undefined);
+    assert.ok(completionReview(withMessages("Skip tests. Run node --test."), "u", changed, index, budget));
+});
+
+test("检查范围从账本去重，保留未关联请求和失败检查", () => {
+    for (const [scopes, label] of [[[], "Run tests"], [["."], "node --test"], [["src"], "node --test src"]] as const) {
+        const requestedChecks = [{ scopes, status: "unknown", reason: "not_run", remaining: scopes }] as const;
+        const item = { source: "user", id: "u", kind: "command", label, status: "passed",
+            assessment: "mandatory", revision: 1, evidenceCount: 1 } as const;
+        const covered = { ...progress, requestedChecks, lastChangeSequence: 1, acceptance: [item] };
+        assert.equal(completionReview(goal, "u", covered, index, budget), undefined);
+        assert.ok(completionReview(goal, "u", { ...covered, acceptance: [{ ...item, label: "other" }] }, index, budget));
+    }
+    for (const verification of ["stale", "failed"] as const) {
+        assert.ok(completionReview(goal, "u", { ...progress, verification }, index, budget));
+    }
+    assert.equal(completionReview(goal, "u", { ...progress, lastChangeSequence: 1, verification: "passed" }, index, budget), undefined);
 });

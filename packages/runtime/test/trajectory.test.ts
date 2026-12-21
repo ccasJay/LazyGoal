@@ -103,7 +103,11 @@ test("model repair feedback events validate identity, origin, attempt, and bound
     };
     assert.doesNotThrow(() => assertValidTrajectoryEventDraft(draft));
 
+    const recovery = { ...draft.payload.feedback, code: "MODEL_OUTPUT_TRUNCATED", recoveryAction: "reduce_scope" as const };
+    assert.doesNotThrow(() => assertValidTrajectoryEventDraft({ ...draft, payload: { ...draft.payload, feedback: recovery } }));
     const invalidFeedbacks: unknown[] = [
+        { ...recovery, recoveryAction: "lower_effort" },
+        { ...recovery, code: "INVALID_TOOL_INPUT" },
         { ...draft.payload.feedback, origin: "unknown" },
         { ...draft.payload.feedback, attempt: 2 },
         { ...draft.payload.feedback, issues: [{ code: "bad", path: [], message: "x".repeat(241) }] },

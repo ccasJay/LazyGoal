@@ -200,11 +200,8 @@ function applyLine(active: Map<string, Criterion>, event: AcceptanceLine, runId:
     if (event.kind === "criterion") {
         const key = readAcceptanceCriterionKey(event.label, event);
         active.delete(key);
-        active.set(key, {
-            ...(event.command === undefined ? {} : { command: event.command }),
-            ...(event.target === undefined ? {} : { target: event.target }),
-            source: "user", label: event.label, afterSequence, runId,
-        });
+        const { kind: _kind, ...criterion } = event;
+        active.set(key, { ...criterion, source: "user", afterSequence, runId });
         return;
     }
     if (event.kind === "cancel_criterion") {

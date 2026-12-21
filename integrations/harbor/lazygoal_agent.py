@@ -84,6 +84,19 @@ def model_adapter_evidence(value):
     return value
 
 
+def read_finalization(raw, lifecycle):
+    final = raw["finalization"]
+    delivery = raw["deliveryStatus"]
+    counts = ("evidenceCount", "deliverablesCount", "unmetCount")
+    require(isinstance(final, dict) and final["status"] == lifecycle and final["deliveryStatus"] == delivery
+            and delivery in ("verified", "partially_verified", "unverified", "partial", "unknown")
+            and final["terminationReason"] in ("completed", "spec_completed", "agent_failed", "execution_error",
+                                                "max_steps_exceeded", "max_model_requests_exceeded", "time_limit_exceeded",
+                                                "user_interrupt", "blocked_run_settled", "cancelled")
+            and all(natural(final[key]) for key in counts), "Invalid finalization")
+    return {key: final[key] for key in ("status", "terminationReason", "deliveryStatus", *counts)}
+
+
 def read_summary(text: str, model: str, max_steps: int, timeout_ms: int, *, expected_agent=None, expected_effort=None) -> dict:
     try:
         raw = json.loads(text)
@@ -104,6 +117,9 @@ def read_summary(text: str, model: str, max_steps: int, timeout_ms: int, *, expe
                     "CLI Agent definition does not match the archive")
             result["headlessAgent"] = raw["headlessAgent"]
         require(result["runStatus"] in OUTCOMES[result["status"]]["runStatuses"], "Inconsistent Run state")
+        if "finalization" in raw or "deliveryStatus" in raw:
+            result["finalization"] = read_finalization(raw, result["runStatus"])
+            result["deliveryStatus"] = raw["deliveryStatus"]
         usage = raw.get("usage")
         if usage is not None:
             counters = ("reportedCalls", "missingCalls", "cacheMeasuredCalls")
@@ -280,8 +296,30 @@ class LazyGoalAgent(BaseInstalledAgent):
             self.model_route = gateway.evidence()
         return result
 
+    async def _archive(self, environment: BaseEnvironment):
+        await run_checked(environment, f"""
+                cd {self.home}/trial/out
+                test "$(pwd -P)" = "{self.home}/trial/out"
+                missing=0
+                for file in result.json trajectory.jsonl; do
+                    if test "$file" = result.json; then limit=2097152; else limit=268435456; fi
+                    if test -f "$file" && test ! -L "$file" && test "$(stat -c%s "$file")" -le "$limit"; then
+                        install -m 600 -- "$file" /logs/agent/ || missing=1
+                    else
+                        missing=1
+                    fi
+                done
+                for file in {' '.join(DIAGNOSTIC_FILES)}; do
+                    if test -f "$file" && test ! -L "$file" && test "$(stat -c%s "$file")" -le 2097152; then
+                        install -m 644 -- "$file" /logs/agent/ || true
+                    fi
+                done
+                test "$missing" = 0
+        """)
+
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext):
         try:
+            result = None
             try:
                 self.instruction = instruction
                 result = await self._run(instruction, environment)
@@ -302,21 +340,11 @@ class LazyGoalAgent(BaseInstalledAgent):
                     cd {self.workspace}
                     chown -hR 0:0 -- .
                 """, limit=10)
-            await run_checked(environment, f"""
-                cd {self.home}/trial/out
-                test "$(pwd -P)" = "{self.home}/trial/out"
-                for file in result.json trajectory.jsonl; do
-                    test -f "$file"; test ! -L "$file"
-                    if test "$file" = result.json; then limit=2097152; else limit=268435456; fi
-                    test "$(stat -c%s "$file")" -le "$limit"
-                    install -m 600 -- "$file" /logs/agent/
-                done
-                for file in {' '.join(DIAGNOSTIC_FILES)}; do
-                    if test -f "$file" && test ! -L "$file" && test "$(stat -c%s "$file")" -le 2097152; then
-                        install -m 644 -- "$file" /logs/agent/ || true
-                    fi
-                done
-            """)
+                try:
+                    await self._archive(environment)
+                except LazyGoalEnvironmentError:
+                    if result is not None:
+                        raise
             if result.return_code in (2, 70) or result.return_code not in CODES:
                 classify(result.return_code)
             lines = [line for line in (result.stdout or "").splitlines() if line.startswith("{")]

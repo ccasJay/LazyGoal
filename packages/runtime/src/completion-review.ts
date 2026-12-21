@@ -49,22 +49,30 @@ function unresolvedAcceptance(progress: ExecutionProgress) {
 function verificationRestricted(goal: Goal): boolean {
     for (const message of [...goal.state.messages].reverse()) {
         if (!isRequirementMessage(message)) continue;
-        if (/\b(?:do not|don’t|don't|skip|never|no|without) (?:run |running |execute |executing )?(?:any )?(?:tests?|checks?|verification)\b|(?:不要|禁止|无需|别)(?:运行|跑|执行)?(?:测试|验证)/iu.test(message.content)) return true;
-        if (readGoalVerificationRequests(message.content).length > 0) return false;
+        const latest = readGoalVerificationRequests(message.content).at(-1);
+        if (latest) return latest.kind === "cancel_tests";
     }
     return false;
+}
+
+function needsCoverageReview(progress: ExecutionProgress): boolean {
+    return progress.lastChangeSequence !== undefined && progress.verification !== "passed"
+        && progress.assessment?.deliverables.requirement !== "not_required"
+        && !progress.acceptance?.some(item => item.assessment === "mandatory");
+}
+
+function isSimpleWrite(intent: string) {
+    return /^(?:write\b|写入)/iu.test(intent.trim())
+        && !/\b(?:verify|validate|test|check)\b|验证|测试/iu.test(intent);
 }
 
 function deliveryGap(goal: Goal, progress: ExecutionProgress) {
     const delivery = progress.assessment?.deliverables;
     if (delivery?.status === "missing") return "missing_deliverable";
-    if (progress.verification === "failed" || progress.verification === "stale") return progress.verification;
-    if (progress.lastChangeSequence === undefined || progress.verification === "passed"
-        || delivery?.requirement === "not_required") return undefined;
-    if (progress.acceptance?.some(item => item.assessment === "mandatory")) return undefined;
+    if (["failed", "stale"].includes(progress.verification)) return progress.verification;
+    if (!needsCoverageReview(progress)) return undefined;
     // 仅要求写入且已有交付物时，写入回执就是这次操作的证据。
-    if (delivery?.status === "present" && /^(?:write\b|写入)/iu.test(goal.definition.intent.trim())
-        && !/\b(?:verify|validate|test|check)\b|验证|测试/iu.test(goal.definition.intent)) return undefined;
+    if (delivery?.status === "present" && isSimpleWrite(goal.definition.intent)) return undefined;
     return "unknown_coverage";
 }
 

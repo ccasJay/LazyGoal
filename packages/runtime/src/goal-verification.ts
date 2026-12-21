@@ -123,7 +123,8 @@ export function readGoalVerificationRequests(text: string): readonly GoalVerific
     const clauses = message.split(/(?:[。；！？\n]|;|[.!?](?=[ \t]|$))/u).map(part => part.trim()).filter(Boolean);
     const requests: GoalVerificationRequest[] = [];
     for (const clause of clauses) {
-        if (/^(?:(?:please\s+)?(?:skip|do not run|don't run)\s+(?:the\s+)?tests?|不(?:用|必|要)(?:再)?(?:执行|运行|跑)(?:任何)?测试|跳过(?:所有)?测试)(?:了)?(?:$|\b|[，,])/iu.test(clause)) {
+        if (/\b(?:without (?:running |executing )?|never (?:run |execute )?|no )(?:any )?(?:tests?|checks?|verification)\b|(?:不要|禁止|无需|别)(?:运行|跑|执行)?(?:测试|验证)/iu.test(clause)
+            || /^(?:(?:please\s+)?(?:skip|do not run|don't run)\s+(?:the\s+)?tests?|不(?:用|必|要)(?:再)?(?:执行|运行|跑)(?:任何)?测试|跳过(?:所有)?测试)(?:了)?(?:$|\b|[，,])/iu.test(clause)) {
             requests.push({ kind: "cancel_tests" });
             continue;
         }

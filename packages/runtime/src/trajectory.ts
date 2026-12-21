@@ -18,7 +18,8 @@ import type {
     MemoryPatchAcceptedPayload,
     ModelContextEpochState,
 } from "./domain";
-import type { RuntimeFeedback } from "./runtime-feedback";
+import { MODEL_OUTPUT_TRUNCATED, type RuntimeFeedback } from "./runtime-feedback";
+import { recoveryActions } from "./generation-policy";
 import { MAX_MODEL_REQUEST_ATTEMPTS } from "./model-request-failure";
 import type { SessionInputKind } from "./session-input";
 import type { GoalPlanPatchOperation } from "./goal-plan";
@@ -1225,7 +1226,7 @@ function assertRuntimeFeedback(value: unknown, stage: unknown, attempt: unknown)
     if (!isRecord(value)
         || Object.keys(value).some((key) => ![
             "goalId", "runId", "executionUnitId", "stepOrdinal", "stage", "origin", "code",
-            "attempt", "issues", "constraints",
+            "attempt", "issues", "constraints", "recoveryAction",
         ].includes(key))) {
         throw new TrajectoryProtocolError(`${field} has an invalid shape`);
     }
@@ -1243,6 +1244,10 @@ function assertRuntimeFeedback(value: unknown, stage: unknown, attempt: unknown)
         "completion_evidence", "completion_review", "memory_patch",
     ].includes(value.origin as string)) {
         throw new TrajectoryProtocolError(`${field}.origin is invalid`);
+    }
+    if (value.recoveryAction !== undefined) {
+        if (value.code !== MODEL_OUTPUT_TRUNCATED) throw new TrajectoryProtocolError("Unexpected recovery action");
+        assertOneOf(value.recoveryAction, recoveryActions, "Invalid recovery action");
     }
     if (!Array.isArray(value.issues) || value.issues.length > 8) {
         throw new TrajectoryProtocolError(`${field}.issues must contain at most 8 items`);

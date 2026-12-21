@@ -409,6 +409,10 @@ export function createGenerationSupervisionFacts(
     };
 }
 
+export const recoveryActions = [
+    "reduce_scope", "smaller_atomic_action", "minimal_complete_action", "continue_output", "discard_partial_then_minimal",
+] as const;
+
 /**
  * 截断恢复可执行的动作。
  *
@@ -417,13 +421,7 @@ export function createGenerationSupervisionFacts(
  * const action: TruncationRecoveryAction = "smaller_atomic_action";
  * ```
  */
-export type TruncationRecoveryAction =
-    | "reduce_scope"
-    | "smaller_atomic_action"
-    | "minimal_complete_action"
-    | "continue_output"
-    | "discard_partial_then_minimal"
-    | "stop";
+export type TruncationRecoveryAction = typeof recoveryActions[number] | "stop";
 
 /**
  * 截断恢复停止或受限的稳定原因。
