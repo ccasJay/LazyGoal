@@ -6,6 +6,16 @@ import type { CommittedEvidenceIndex } from "./evidence-gate";
 import { parseNodeTestInvocation, readGoalVerificationRequests, readNodeTestCounts, type NodeTestCounts } from "./goal-verification";
 import { trajectoryVisibility, type TrajectoryEvent, type TrajectoryStore } from "./trajectory";
 import { acceptanceCriteria, assessCriteria, isRequirementMessage, type CheckAttempt } from "./acceptance";
+import {
+    buildAcceptanceLedger,
+    type AcceptanceEvaluatedRequirement,
+    type AcceptanceLedger,
+    type AcceptanceModelEvidenceSuggestion,
+    type AcceptanceObservedCriterion,
+    type AcceptanceStageAcceptance,
+    type AcceptanceStageDeclaration,
+} from "./acceptance-ledger";
+import { discoverProjectAcceptanceCandidates, type ProjectAcceptanceDiscovery } from "./project-acceptance";
 import { verificationKind } from "./verification-kind";
 
 type GoalFileRoot = { readonly ok: true; readonly root: string } | { readonly ok: false };
@@ -31,6 +41,7 @@ type Evidence = {
 };
 type Report = {
     readonly criteria?: ReturnType<typeof assessCriteria>;
+    readonly ledger: AcceptanceLedger;
     readonly goalId: string;
     readonly currentRunId: string;
     readonly historyPartial: boolean;
@@ -109,7 +120,10 @@ function readAttempts(events: readonly TrajectoryEvent[], runId: string, runNumb
             const input = began.payload.input;
             if (!isRecord(input) || typeof input.command !== "string") continue;
             if (input.sandboxAccess === undefined && verificationKind(input.command)) {
-                checks.push({ runId, startedAt: began.sequence, sequence: event.sequence, command: input.command, observation });
+                checks.push({
+                    runId, startedAt: began.sequence, sequence: event.sequence, command: input.command, observation,
+                    runNumber, watermark, eventSequences: [ended.sequence, event.sequence],
+                });
             }
             const invocation = parseNodeTestInvocation(input.command);
             const result = readNodeTestResult(observation);
@@ -227,6 +241,9 @@ export async function readGoalVerification(
     const requested = activeRequirements(goal, runOrder);
     const criteria = acceptanceCriteria(goal);
     const checks: CheckAttempt[] = [];
+    const stageDeclarations: AcceptanceStageDeclaration[] = [];
+    const stageAcceptances: AcceptanceStageAcceptance[] = [];
+    const modelEvidenceSuggestions: AcceptanceModelEvidenceSuggestion[] = [];
     const specified = requested.filter(request => request.scopes.length > 0);
     const firstRun = Math.min(runIds.length, ...specified.map(request => request.requestedRunNumber),
         ...criteria.map(item => runOrder.get(item.runId) ?? runIds.length));
@@ -246,7 +263,42 @@ export async function readGoalVerification(
             if (committed.length === 0) {
                 missingThroughRun = runOrder.get(runId)!;
             } else {
-                attempts.push(...readAttempts(committed, runId, runOrder.get(runId)!, committedThroughSequence, checks));
+                const ordered = [...committed].sort((left, right) => left.sequence - right.sequence);
+                const runNumber = runOrder.get(runId)!;
+                let activeStage: { readonly stageId: string; readonly revision: number } | undefined;
+                for (const event of ordered) {
+                    if (event.eventType === "run_stage_declared") {
+                        const payload = event.payload;
+                        activeStage = { stageId: payload.stageId, revision: payload.revision };
+                        stageDeclarations.push({
+                            runId, runNumber, sequence: event.sequence,
+                            stageId: payload.stageId, revision: payload.revision,
+                            target: payload.target, acceptanceCriteria: [...payload.acceptanceCriteria],
+                        });
+                    } else if (event.eventType === "run_stage_accepted") {
+                        const payload = event.payload;
+                        stageAcceptances.push({
+                            runId, runNumber, sequence: event.sequence,
+                            stageId: payload.stageId, revision: payload.revision,
+                            ...(payload.evidenceSequences === undefined
+                                ? {}
+                                : { evidenceSequences: [...payload.evidenceSequences] }),
+                        });
+                    } else if (event.eventType === "decision_received" && activeStage !== undefined) {
+                        const decision = event.payload.decision as unknown;
+                        if (isRecord(decision) && decision.kind === "complete"
+                            && Array.isArray(decision.evidenceSequences)) {
+                            const sequences = decision.evidenceSequences.filter((value): value is number =>
+                                typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
+                            if (sequences.length > 0) {
+                                modelEvidenceSuggestions.push({
+                                    runId, stageId: activeStage.stageId, sequences,
+                                });
+                            }
+                        }
+                    }
+                }
+                attempts.push(...readAttempts(ordered, runId, runNumber, committedThroughSequence, checks));
             }
         } catch {
             missingThroughRun = runOrder.get(runId)!;
@@ -264,19 +316,76 @@ export async function readGoalVerification(
         scope.add(check.command);
         criteria.push({ source: "observed", label: check.command, command: check.command, afterSequence: 0, runId: currentRunId });
     }
+    const observedCriteria: AcceptanceObservedCriterion[] = criteria
+        .filter((item) => item.source === "observed")
+        .map((item) => ({
+            label: item.label,
+            ...(item.command === undefined ? {} : { command: item.command }),
+            ...(item.target === undefined ? {} : { target: item.target }),
+            runId: item.runId,
+            afterSequence: item.afterSequence,
+        }));
     const needsWorkspace = checks.some(check => scope.has(check.command)) || relevant.some(attempt => attempt.stamp !== null);
-    const root = needsWorkspace ? await resolveRoot(goalId) : undefined;
-    const workspace = root?.ok ? await readVerificationWorkspace(root.root, [], signal) : undefined;
-    const stillMounted = root?.ok && workspace !== undefined ? await resolveRoot(goalId) : undefined;
-    const currentWorkspace = stillMounted?.ok && root?.ok && stillMounted.root === root.root ? workspace : undefined;
+    let root: GoalFileRoot | undefined;
+    if (needsWorkspace) {
+        root = await resolveRoot(goalId);
+    } else {
+        try {
+            root = await resolveRoot(goalId);
+        } catch {
+            root = { ok: false };
+        }
+    }
+    const workspace = needsWorkspace && root?.ok
+        ? await readVerificationWorkspace(root.root, [], signal) : undefined;
+    const stillMounted = needsWorkspace && root?.ok && workspace !== undefined
+        ? await resolveRoot(goalId) : undefined;
+    const currentWorkspace = !needsWorkspace
+        ? undefined
+        : stillMounted?.ok && root?.ok && stillMounted.root === root.root ? workspace : undefined;
     const requirements = requested.map(requirement => evaluate(requirement, relevant, currentWorkspace, missingThroughRun));
+    const requestedById = new Map(requested.map(requirement => [requirement.id, requirement]));
     const evidence: Evidence[] = relevant.slice(-MAX_HISTORY).reverse().map(({ stamp, startedAt: _anchor, ...attempt }) => ({
         ...attempt, current: stamp !== null && stamp === currentWorkspace?.stamp,
     }));
     const assessment = assessCriteria(criteria, checks, currentWorkspace?.stamp, runOrder, missingThroughRun);
+    let project: ProjectAcceptanceDiscovery = { status: "unavailable", fingerprint: "", candidates: [] };
+    if (root?.ok && (!needsWorkspace || currentWorkspace !== undefined)) {
+        project = await discoverProjectAcceptanceCandidates(root.root, signal);
+    }
+    const evaluatedRequirements: AcceptanceEvaluatedRequirement[] = requirements.map(requirement => {
+        const anchor = requestedById.get(requirement.id);
+        return {
+            id: requirement.id,
+            scopes: requirement.scopes,
+            status: requirement.status,
+            reason: requirement.reason,
+            evidenceIds: anchor === undefined ? [] : relevant
+                .filter(attempt => afterRequest(attempt, anchor)
+                    && requirement.scopes.some(scope => relates(attempt, scope)))
+                .slice(-MAX_HISTORY)
+                .reverse()
+                .map(attempt => `ev:${attempt.runId}:${attempt.sequence}`),
+        };
+    });
+    const ledger = buildAcceptanceLedger({
+        goal,
+        checks,
+        runOrder,
+        ...(currentWorkspace?.stamp === undefined ? {} : { workspaceStamp: currentWorkspace.stamp }),
+        missingThroughRun,
+        historyPartial: missingThroughRun > 0,
+        ...(stageDeclarations.length === 0 ? {} : { stageDeclarations }),
+        ...(stageAcceptances.length === 0 ? {} : { stageAcceptances }),
+        ...(modelEvidenceSuggestions.length === 0 ? {} : { modelEvidenceSuggestions }),
+        ...(observedCriteria.length === 0 ? {} : { observedCriteria }),
+        ...(evaluatedRequirements.length === 0 ? {} : { evaluatedRequirements }),
+        project,
+    });
     return {
         goalId, currentRunId, historyPartial: missingThroughRun > 0, requirements, evidence,
         ...(assessment.length ? { criteria: assessment } : {}),
+        ledger,
     };
 }
 

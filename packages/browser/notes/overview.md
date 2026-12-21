@@ -176,4 +176,4 @@ Desktop 对已有常规文本额外提供显式编辑。编辑读取先在已核
 
 ## 验收条件查询
 
-[验收路由](../src/browser-goal-verification.ts)返回 [BrowserGoalVerification](../../web-contracts/src/wire.ts) 的可选条件列表。仅由 [Runtime](../../runtime/src/verification-report.ts) 判断证据是否仍然适用。
+[验收路由](../src/browser-goal-verification.ts)返回 [BrowserGoalVerification](../../web-contracts/src/wire.ts) 的可选条件列表。仅由 [Runtime](../../runtime/src/verification-report.ts) 判断证据是否仍然适用；Runtime 内部账本不进入 wire 响应。

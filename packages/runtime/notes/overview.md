@@ -116,7 +116,11 @@ Runtime 在工具提交后、Decide 输入、完成前与预算压力评估时�
 
 Runtime 使用工具返回的文件变更记录、成功的写入／编辑／补丁操作或可归因 Shell 源变更（`workspaceDelta`）确定最近修改。对 Bash，按动作身份关联实际命令和结果。仅识别直接调用 Node 测试、pytest、npm test、Cargo 或 Go 测试的受支持形式。明确的命令失败记作失败，成功需退出码为零且存在可识别的通过终报。复合 Shell、其他验证方式和 Bash 的文件副作用未必能识别。生成、临时、部分、批次或聚合增量不会使检查过期，也不会产生验证债。检查只描述最近一次可识别测试，不判定是否覆盖任务要求。后续已确认修改使旧结果过期。
 
-[验收归约](../src/verification-report.ts)从用户消息、当前阶段和已提交的工具观察重建检查。模型、HTTP 和 Headless 共用结果。用户指定的 Node 测试由 `progress.requestedChecks` 说明范围和缺口。其他检查由 `progress.criteria` 区分用户要求、阶段提议和本轮最近 16 个不同的直接测试或构建命令。阶段修订只能改阶段条件。命令成功只说明对应检查，不能代替其他需求或外部评分。
+[验收归约](../src/verification-report.ts)从用户消息、当前阶段和已提交的工具观察重建检查。模型、HTTP 和 Headless 共用结果。用户指定的 Node 测试由 `progress.requestedChecks` 说明范围和缺口。其他检查由 `progress.criteria` 区分用户要求、阶段提议和本轮最近 16 个不同的直接测试或构建命令。阶段修订只能改阶段条件。命令成功只说明对应检查，不能代替其他需求或外部评分。报告同时返回只读的 Goal 级[验收条件账本](../src/acceptance-ledger.ts)；账本不进入浏览器 wire 或 Goal Snapshot。
+
+[验收条件账本](../src/acceptance-ledger.ts)确定性归约用户要求、已提交阶段声明/接受与完整决定事实、已观察检查及只读项目发现。每条条件带稳定身份、来源、类型、范围、关联交付物、证据链接、状态、`revision` 与 `lastModifiedVersion`。用户条件优先级最高，修订或取消保留原修订与 `supersedes`/`supersededBy` 链接；阶段条件由模型通过已提交阶段声明提出，阶段修订保留历史并在删除时只退役模型自己的条件，同一逻辑键不覆盖用户条件；过去阶段条件保留在 Goal 账本但 `active` 为 false。通用模型条件标记为 `unverifiable`，模型提交的 `run_stage_accepted`/完成 `evidenceSequences` 只生成 `source: "model"` 建议关联，不改变条件状态。证据链接只绑定已提交检查记录与工作区版本印记；旧工作区版本过期，缺失印记或历史不完整保持未验证，编译成功不会满足其他功能条件。活跃条件、历史条件、修订、证据与标签均有界，投影只含必要字段；账本不持久化、不调用模型，也不增加模型请求。
+
+[项目验收发现](../src/project-acceptance.ts)在已授权工作区根内通过 [Sandbox 句柄校验](../../sandbox/src/verified-workspace-entry.ts)只读解析有界的 `package.json` 脚本名与 `tsconfig.json` 存在性，不读取或暴露脚本正文、配置正文与敏感值，不执行脚本、不创建子进程、不写入文件，也不授予执行授权；根缺失、链接或不匹配时失败关闭为 `unavailable`。可用候选始终为 `source: "project"`、`assessment: "advisory"`、`status: "unverified"` 且 `executionAuthorization: "not_authorized"`，不自动运行、不自动满足、不进入完成前复核，也不影响交付物或风险判断。`decisionProgress` 将活跃条件投影为 Decide Working Context 的有界 `progress.acceptance`；Think 不携带，恢复时按同一提交事实重建相同账本。
 
 [条件与指标](../src/acceptance.ts)支持单行明确命令，例如 `运行 pytest -q`、`check: test -s out.json`、`check: ./bench => speedup >= 2x`。模型可在阶段条件内采用同样格式。用户用 `取消验收：test -s out.json` 撤销对应要求。同一命令、指标、单位和比较方向的后续用户阈值取代旧值。命令按原文匹配，指标从完整标准输出中唯一的同名行读取，例如 `speedup: 2.5x`。最近有效值与前次比较，最佳值仅作参考。连续两次相等记作持平。旧版本不能证明当前状态，印记缺失、指标含糊和无法自动判定的文字条件保留为未验证。完整历史仍在已提交轨迹中。
 
@@ -238,7 +242,7 @@ Memory proposal 在模型候选边界以 `memory_patch` 来源提供字段级反
 
 [执行监督器](../src/execution-supervisor.ts)是 Runtime 内部协同组件，策略入口是[监督策略](../src/supervision-policy.ts)受限行为函数。策略只能返回 `Continue`、`Inform`、`Recommend`、`Recover`、`Finalize` 或 `Stop`，不指定文件、算法或工具参数。默认策略对普通执行与工具事件返回 `Continue`，保持既有模型请求与 Tool 次数；对暂时故障与上下文窗口重试返回 `Recover`，对输出截断按[生成恢复规划](../src/generation-policy.ts)返回 `Recover` 或 `Stop`。`Inform`/`Recommend` 只记录非持久化提示，并在评估上下文提供 `requestBudget` 时一并保存该客观请求预算快照，不改写尝试状态；`Recover` 继续既有恢复路径；`Finalize` 在完成前沿用完成复核与终态提交；`Stop` 在预算限制确已达到或请求预算拒绝映射到时间／请求预算原因时复用预算终止路径，`output_truncation` 与其他停止复用既有执行错误终态路径，不新增持久化终止码。`BeforeModelRequest`、`BudgetPressure`、`ModelRequestFailed` 的评估可见派生的 `requestBudget`（可用生成时间、保留、恢复容量、只读输出容量建议与准入）；默认策略在准入拒绝时对请求前事件返回 `Recommend`，对暂时故障、超时或上下文窗口重试仅在可负担时返回 `Recover`，对输出截断按真实请求预算可用性规划 `Recover` 或 `Stop`，普通执行仍返回 `Continue`。`AfterToolExecution`、`AfterToolBatch`、`BeforeModelRequest`、`BudgetPressure` 与 `BeforeCompletion` 可见已提交进展的 `assessment`／`risk`；默认策略仅在风险评估达到多信号或明确失败阈值时返回非持久化 `Inform`／`Recommend`（稳定提示主题由信号映射），不改变普通任务的 Continue 行为、预算准入分支或终态路径。监督器不调用模型或业务工具，也不保存第二份 Goal/Snapshot 状态。
 
-[进展评估](../src/progress-assessment.ts)与风险派生是纯函数模块；`executionProgress` 保持只含基础进展字段，`decisionProgress` 在同一提交边界补充 `assessment`，Runner 再结合预算事实附加 `risk`。工具提交路径在合并已提交事件后同步重建评估，供批次监督与下一步 Decide 共用；普通非只读触发的评估不产生额外模型调用或轨迹 I/O。
+[进展评估](../src/progress-assessment.ts)与风险派生是纯函数模块；`executionProgress` 保持只含基础进展字段，`decisionProgress` 在同一提交边界补充 `assessment` 与内存中的验收条件账本投影 `acceptance`，Runner 再结合预算事实附加 `risk`。`readGoalVerification` 返回的内部账本不进入浏览器 wire 或 Snapshot；工具提交路径在合并已提交事件后同步重建评估，供批次监督与下一步 Decide 共用；普通非只读触发的评估与账本重建不产生额外模型调用或轨迹写入。
 
 [生成恢复规划](../src/generation-policy.ts)是纯函数模块，统一终止分类（`complete`、四种截断、`context_overflow`、`request_failed` 与 `cancelled`）、每请求生成状态、已完成请求速度摘要、截断动作与请求失败可重放性。监督器从生命周期事件归约当前请求的瞬时状态与有界历史（当前与历史上限 16 项），记录请求开始、首个响应事件、首个有效输出、推理/可见正文/工具参数阶段窗口、响应耗时、供应商实报输出 Token（缺失标记为未知）、输出分类与终止分类，并通过 `SupervisionContext.generation` 提供给策略；状态只含时间与计数，不含正文、推理或参数。恢复时监督器清空这些临时事实，不从持久化数据重建计时；非流式响应只有总请求与响应时长，阶段时长保持缺省。
 

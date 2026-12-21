@@ -1,5 +1,6 @@
 import { isRecord } from "../../contracts/src/index";
 import type { Goal } from "./domain";
+import { projectAcceptanceProgress } from "./acceptance-ledger";
 import { readGoalVerification, requestedCheckProgress } from "./verification-report";
 import type { CommittedEvidenceIndex } from "./evidence-gate";
 import { workspaceDeltaHasSourceChange, assessProgress } from "./progress-assessment";
@@ -11,6 +12,8 @@ import { recordsFileChanges, type TrajectoryEvent, type TrajectoryStore } from "
 export type ExecutionProgress = {
     readonly criteria?: Readonly<NonNullable<Awaited<ReturnType<typeof readGoalVerification>>["criteria"]>>;
     readonly requestedChecks?: readonly ReturnType<typeof requestedCheckProgress>[];
+    /** 当前适用的 Goal 级验收条件摘要；仅随 Decide 投影，不持久化。 */
+    readonly acceptance?: ReturnType<typeof projectAcceptanceProgress>;
     readonly build?: { readonly command: string; readonly status: Check | "stale"; readonly sequence: number };
     readonly consecutiveReadOnlyTurns: number;
     readonly lastChangeSequence?: number;
@@ -165,10 +168,12 @@ export async function decisionProgress(
     const report = await readGoalVerification(goal, trajectory,
         async () => root === undefined ? { ok: false } : { ok: true, root },
         signal ?? new AbortController().signal, index);
+    const acceptance = projectAcceptanceProgress(report.ledger);
     const merged: ExecutionProgress = {
         ...progress,
         ...(report.criteria ? { criteria: report.criteria } : {}),
         ...(report.requirements.length ? { requestedChecks: report.requirements.map(requestedCheckProgress) } : {}),
+        ...(acceptance.length === 0 ? {} : { acceptance }),
     };
     return {
         ...merged,

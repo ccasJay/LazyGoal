@@ -14,6 +14,34 @@ export {
 export type { FileChangeRef } from "../../tool-core/src/index";
 export { readGoalVerification, readNodeTestResult } from "./verification-report";
 export { latestCheckStatus } from "./execution-progress";
+export { buildAcceptanceLedger, projectAcceptanceProgress } from "./acceptance-ledger";
+export type {
+    AcceptanceAssessment,
+    AcceptanceCondition,
+    AcceptanceConditionKind,
+    AcceptanceConditionStatus,
+    AcceptanceDeliverableLink,
+    AcceptanceEvaluatedRequirement,
+    AcceptanceEvidenceLink,
+    AcceptanceEvidenceRecord,
+    AcceptanceLedger,
+    AcceptanceLedgerInput,
+    AcceptanceModelEvidenceSuggestion,
+    AcceptanceObservedCriterion,
+    AcceptanceProgressCondition,
+    AcceptanceProjectDiscoverySummary,
+    AcceptanceRevision,
+    AcceptanceRevisionStatus,
+    AcceptanceScope,
+    AcceptanceSource,
+    AcceptanceStageAcceptance,
+    AcceptanceStageDeclaration,
+} from "./acceptance-ledger";
+export { discoverProjectAcceptanceCandidates } from "./project-acceptance";
+export type {
+    ProjectAcceptanceCandidate,
+    ProjectAcceptanceDiscovery,
+} from "./project-acceptance";
 export {
     assessProgress,
     assessProgressRisk,

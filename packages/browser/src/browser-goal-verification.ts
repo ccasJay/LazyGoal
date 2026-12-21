@@ -9,6 +9,7 @@ import type { GoalFileRoot } from "./browser-goal-files";
  * @remarks
  * 每项要求来自用户输入，不从模型的计划、命令字符串或终答推断成功。冻结旧 Run 事实，
  * 仅用仍与当前绑定工作区版本一致的结果判断当前状态。读取不启动测试，也不推进 Goal。
+ * Runtime 内部账本不进入 wire 响应，避免扩大浏览器契约。
  *
  * @example
  * ```ts
@@ -28,8 +29,16 @@ export function createBrowserGoalVerificationRoutes(
         try {
             const goal = await goals.restore(goalId);
             if (goal === undefined) return context.json({ error: "goal_not_found" }, 404);
-            const report: BrowserGoalVerification = await readGoalVerification(goal, trajectory, resolveRoot, context.req.raw.signal);
-            return context.json(report);
+            const report = await readGoalVerification(goal, trajectory, resolveRoot, context.req.raw.signal);
+            const wire: BrowserGoalVerification = {
+                ...(report.criteria === undefined ? {} : { criteria: report.criteria }),
+                goalId: report.goalId,
+                currentRunId: report.currentRunId,
+                historyPartial: report.historyPartial,
+                requirements: report.requirements,
+                evidence: report.evidence,
+            };
+            return context.json(wire);
         } catch {
             return context.json({ error: "goal_verification_unavailable" }, 503);
         }

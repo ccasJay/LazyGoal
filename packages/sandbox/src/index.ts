@@ -86,6 +86,8 @@ export {
 export {
     WorkspaceEntryError,
     readVerifiedWorkspaceBytes,
+    readVerifiedWorkspaceTextFile,
+    verifyWorkspaceRoot,
     withVerifiedWorkspaceEntry,
     type VerifiedWorkspaceEntry,
     type VerifiedWorkspaceRoot,

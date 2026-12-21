@@ -27,7 +27,7 @@ PTC 由 [ProgramSandbox](../src/program-sandbox.ts) 启动固定 [worker](../src
 
 ## 已授权工作区的普通文件句柄
 
-[句柄校验](../src/verified-workspace-entry.ts) 由工作区文件读取和正文搜索共用。调用方提供已确认的根路径和节点身份，不能从模型填写根。保护路径的所有层级，拒绝链接与非普通文件，读前读后复核节点身份；只读入口不创建文件、不提升访问权限。Linux 从已打开目录逐段解析，macOS 在打开时拒绝路径中任一符号链接。
+[句柄校验](../src/verified-workspace-entry.ts) 由工作区文件读取和正文搜索共用。调用方提供已确认的根路径和节点身份，不能从模型填写根。保护路径的所有层级，拒绝链接与非普通文件，读前读后复核节点身份；只读入口不创建文件、不提升访问权限。Linux 从已打开目录逐段解析，macOS 在打开时拒绝路径中任一符号链接。`verifyWorkspaceRoot` 只解析真实根的节点身份；`readVerifiedWorkspaceTextFile` 复用同一路径与节点复核，在 1 MiB 上限内只读解码 UTF-8 文本，拒绝保护路径、链接、二进制、私钥块、超限、取消与根不可用，返回 `undefined` 而不泄露文件系统细节或部分正文；它不授予执行权限。Runtime 的[项目验收发现](../../runtime/src/project-acceptance.ts)使用该入口解析有界项目配置。
 
 ## 工作区增量观测
 

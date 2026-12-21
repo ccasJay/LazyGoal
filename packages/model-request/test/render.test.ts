@@ -543,3 +543,28 @@ test("renderRequest 只在存在前序 Run 工具交换时提示历史工具，�
     const toolPayload = JSON.parse(readModelMessageText(toolRequest.messages.at(-1)!));
     assert.match(toolPayload.priorRunContextNote, /historical memory only/);
 });
+
+test("Working Context 序列化有界验收条件摘要并保留来源、修订与证据计数", () => {
+    const workingContext: ModelWorkingContext = {
+        phase: "executing",
+        intent: "完成示例任务",
+        execution: { stepCount: 1 },
+        progress: {
+            consecutiveReadOnlyTurns: 0,
+            verification: "unknown",
+            acceptance: [
+                {
+                    id: "u_1", source: "user", kind: "metric", label: "latency <= 20ms", status: "failed",
+                    assessment: "mandatory", revision: 2, evidenceCount: 1, latestSequence: 8,
+                },
+                {
+                    id: "p_1", source: "project", kind: "command", label: "package.json script \"test\"",
+                    status: "unverified", assessment: "advisory", revision: 1, evidenceCount: 0,
+                },
+            ],
+        },
+    };
+    const payload = JSON.parse(readModelMessageText(renderWorkingContextMessage(workingContext)));
+    assert.deepEqual(payload.progress.acceptance, workingContext.progress?.acceptance);
+    assert.equal(payload.progress.acceptance[1].assessment, "advisory");
+});

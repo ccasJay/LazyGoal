@@ -9,6 +9,7 @@
 
 export type {
     ModelBlocker,
+    ModelAcceptanceCondition,
     ModelContextControl,
     ModelContextEpochView,
     ModelContextLookupFreshness,

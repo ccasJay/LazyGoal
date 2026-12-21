@@ -8,7 +8,7 @@
 
 `ModelInferenceView` 由四部分组成：冻结版本与 Profile 的 [`PromptContext`](../src/model-inference-view.ts)、只由动态 section 消费的 `ModelDynamicContext`、保留 `sourceMessageIndex` 的真实 `conversation`，以及 `workingContext`、`workingMemory`、可选 `trajectoryContext`、可选 `contextLookupResult` 与 `contextEpoch`。`trajectoryContext.hot` 只包含连续完整的执行单元投影，`warm` 是可丢弃的有损条目；预算报告 `budget` 引用 [上下文预算](../../context-budget/README.md) 的契约。
 
-`ModelWorkingContext.progress` 只携带 [Runtime](../../runtime/notes/overview.md) 从已提交事实派生的只读轮次、可选修改与检查序号及验证状态。`progress.assessment` 镜像五个独立进展维度（信息、执行、交付物、验证、质量）的状态、有界计数与事实序号；`progress.risk` 镜像有界风险信号、干预等级与显式失败标记。所有字段只含计数、枚举与序号，不含路径、命令、文件正文或推理文本；缺失表示本次请求未派生或证据不足，不等同于失败。两字段仅随 Decide Working Context 投影，Think 不携带。
+`ModelWorkingContext.progress` 只携带 [Runtime](../../runtime/notes/overview.md) 从已提交事实派生的只读轮次、可选修改与检查序号及验证状态。`progress.assessment` 镜像五个独立进展维度（信息、执行、交付物、验证、质量）的状态、有界计数与事实序号；`progress.risk` 镜像有界风险信号、干预等级与显式失败标记；`progress.acceptance` 镜像 Goal 级验收条件的有界摘要（身份、来源、类型、截断标签、状态、必需要求或建议标记、修订与证据数量，最多 16 项），项目候选始终为建议未验证且不授权执行。`assessment`、`risk` 与 `acceptance` 只随 Decide Working Context 投影，Think 不携带；缺失表示本次请求未派生或没有活跃条件，不等同于失败。除既有条件标签外，评估与风险字段只含计数、枚举与序号，不含路径、命令、文件正文或推理文本。
 
 `ModelDynamicContext.authorizedTools` 只含本次可见的工具定义；已授权但尚未暴露的工具只在 `unexposedToolCount` 中计数，不附带 ID、描述或 Schema。
 
@@ -27,3 +27,7 @@ Decide 的工作视图将编译结果、最新测试和指定范围的验收状�
 ## progress.criteria
 
 [工作上下文](../src/model-inference-view.ts)展示 [Runtime 核验](../../runtime/src/acceptance.ts)的结果。模型只能通过阶段操作提出和修订阶段条件，无法写入验证结果。
+
+## progress.acceptance
+
+[工作上下文](../src/model-inference-view.ts)同时展示 [Runtime 验收条件账本](../../runtime/src/acceptance-ledger.ts)的有界活跃条件摘要。条件身份稳定，修订保留历史；阶段条件由模型通过已提交阶段声明提出，不能覆盖用户条件；项目发现候选标记为 `advisory` 且状态未验证，不授权执行；模型证据引用不改变状态。该字段不持久化，恢复时按同一已提交事实重建。模板只提示核对 `progress.acceptance`，不复制字段定义。

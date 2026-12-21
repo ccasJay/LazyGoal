@@ -6,6 +6,9 @@
 | --- | --- | --- | --- |
 | 完成前复核 | 在余量足够时对未解决的检查提供一次反馈，允许模型报告未完成部分。 | [Runtime](../README.md) | [源码](../src/completion-review.ts) |
 | 测试验收 | 按用户范围、已提交证据与工作区版本核实指定检查。 | [Runtime](../README.md) | [验证归约](../src/verification-report.ts) |
+| 验收条件账本 | 从用户要求、已提交阶段与检查事实、只读项目发现确定性重建 Goal 级条件；保留来源优先级、修订/取消历史、范围、交付物、证据链接、状态与版本；不持久化，不增加模型调用。 | [Goal Runtime](../README.md) | [验收条件账本](../src/acceptance-ledger.ts)、[模块说明](./overview.md) |
+| 项目验收发现 | 在已授权工作区根内只读解析有界 `package.json` 脚本名与 `tsconfig.json` 存在性；根不可用或链接时失败关闭，不执行脚本、不暴露正文、不授予授权。候选始终为建议未验证，不触发完成前复核或风险判断。 | [Goal Runtime](../README.md) | [项目验收发现](../src/project-acceptance.ts)、[Sandbox 句柄校验](../../sandbox/src/verified-workspace-entry.ts) |
+| 模型证据关联 | 模型在阶段接受或完成决定中提交的证据序号只形成 `source: "model"` 建议链接；条件状态仍由确定性检查命令、范围与当前工作区印记决定。 | [Goal Runtime](../README.md) | [验收条件账本](../src/acceptance-ledger.ts)、[验证归约](../src/verification-report.ts) |
 | 提炼中止 | 提炼调用响应当前推进的中止信号；中止不写摘要、不推进 Epoch，也不按提炼失败处理。 | [Runtime](../README.md) | [提炼端口](../src/context-compaction.ts) |
 | Run 文本附件 | 创建 Goal 或直接续聊时，附件快照跟随本次用户消息，不并入 Goal 意图。 | [Goal Runtime](../README.md) | [源码](../src/goal-message.ts) |
 | Run 推理档位 | 当前 Run 的档位随快照恢复，新 Run 使用本次续接输入的档位；同一 Run 的所有模型请求沿用该档位或供应商默认值。 | [Goal Runtime](../README.md) | [源码](../src/goal-coordinator.ts) |

@@ -23,7 +23,7 @@ Example input for a declared apply_patch tool
 
 For example, verify a Node.js change with {"command":"node --test test/app.test.js"}. Inspect the exit code and test counts. Report untested scope.
 
-For explicit acceptance criteria, check each against current, verifiable evidence after edits. Follow user revisions. Inspect source or behavior, since directory listings prove only file existence. Review progress.criteria, requestedChecks, verification and build. Report passed, failed and unverified scope. Ending a Run does not verify the Goal.
+For explicit acceptance criteria, check each against current, verifiable evidence after edits. Follow user revisions. Inspect source or behavior, since directory listings prove only file existence. Review progress.acceptance (advisory project candidates never authorize execution), progress.criteria, requestedChecks, verification and build. Report passed, failed and unverified scope. Ending a Run does not verify the Goal.
 
 Stage criteria may bind checks like "check: ./bench => speedup >= 2x" to stdout "speedup: 2.5x". Run authorized checks separately. Compare like scopes, rethink stalls or regressions, and preserve a working result when time is short.
 

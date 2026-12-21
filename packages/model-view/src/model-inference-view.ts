@@ -797,6 +797,35 @@ export interface ModelProgressRiskAssessment {
     readonly explicitFailure: boolean;
 }
 
+/**
+ * Decide 可见的 Goal 级验收条件摘要。
+ *
+ * @remarks
+ * 由 Runtime 从已提交事实确定性派生，最多 16 项；标签有界截断，只含身份、来源、
+ * 类型、状态、必需要求或建议标记、修订与证据数量。项目发现候选始终为建议且未授权，
+ * 模型证据引用不改变状态；该摘要不持久化，也不随 Think 投影。
+ *
+ * @example
+ * ```ts
+ * const condition: ModelAcceptanceCondition = {
+ *     id: "u_1234", source: "user", kind: "command", label: "pytest -q",
+ *     status: "unverified", assessment: "mandatory", revision: 1, evidenceCount: 0,
+ * };
+ * ```
+ */
+export interface ModelAcceptanceCondition {
+    readonly id: string;
+    readonly source: "user" | "stage" | "project" | "observed";
+    readonly kind: "command" | "metric" | "artifact" | "deliverable" | "requirement";
+    readonly label: string;
+    readonly status: "passed" | "failed" | "stale" | "unverified" | "unverifiable";
+    readonly assessment: "mandatory" | "advisory";
+    readonly revision: number;
+    readonly evidenceCount: number;
+    readonly stageId?: string;
+    readonly latestSequence?: number;
+}
+
 /** 当前 Step 可见的工作上下文。Runtime 派生的运行余量只指导决策，不改变执行限制。 */
 export interface ModelWorkingContext {
     /** 单轮 Decide 进展。只读按批次计数，序号指向已提交的工具结果，检查通过只表示该次检查通过。 */
@@ -834,6 +863,8 @@ export interface ModelWorkingContext {
         readonly assessment?: ModelProgressAssessment;
         /** 有界风险信号与干预等级；省略表示本次请求未派生。 */
         readonly risk?: ModelProgressRiskAssessment;
+        /** 当前适用的 Goal 级验收条件摘要；省略表示没有活跃条件或本次请求未派生。 */
+        readonly acceptance?: readonly ModelAcceptanceCondition[];
     };
     readonly phase: "executing";
     readonly intent: string;
