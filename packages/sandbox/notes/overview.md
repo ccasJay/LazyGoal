@@ -28,3 +28,13 @@ PTC 由 [ProgramSandbox](../src/program-sandbox.ts) 启动固定 [worker](../src
 ## 已授权工作区的普通文件句柄
 
 [句柄校验](../src/verified-workspace-entry.ts) 由工作区文件读取和正文搜索共用。调用方提供已确认的根路径和节点身份，不能从模型填写根。保护路径的所有层级，拒绝链接与非普通文件，读前读后复核节点身份；只读入口不创建文件、不提升访问权限。Linux 从已打开目录逐段解析，macOS 在打开时拒绝路径中任一符号链接。
+
+## 工作区增量观测
+
+[工作区增量](../src/workspace-delta.ts) 在 Sandbox 边界内提供 `captureWorkspaceBaseline` 与 `collectWorkspaceDelta`：基线只保存根节点身份、受支持普通文件和目录的身份与修改元数据，不保存正文；增量在动作后按受控分层采集变化。工具已提供经核验的逐文件引用（`WorkspaceExactChangeRef`，形状与 `FileChangeRef` 一致）时直接生成 `source: "tool"` 的结果且不扫描工作区；没有精确引用时使用元数据基线比较。调用方可捕获基线时给出受控 `WorkspaceObservationHints { paths }`，将扫描收窄到明确的相对文件或目录前缀；提示含非法、越界、受保护或排除路径时记录 `hint-rejected` 并回退完整工作区扫描。该提示仅收窄核对范围，不授予访问权限；仓库没有常驻 OS 文件事件监听器。
+
+变化种类区分创建、修改、删除、可靠重命名（删除与创建条目的文件节点 `dev/ino` 唯一配对）、生成物（`dist`、`build`、`out`、`target`、`generated`、`__generated__`、`.next` 目录约定）与无法安全判定的 `uncertain`。普通文本文件只在变更后按单文件、文件数与总字节预算计算 SHA-256 摘要；二进制、超限、不可读与预算不足以 `content.kind: "unknown"` 的显式原因记录，任何结果都不包含文件正文。受保护路径（`.git`、`.lazygoal`、凭据与私钥路径）不进入观测；`node_modules`、`coverage` 与 `.cache` 只记录目录元数据，发生变化时报告 `excluded-changed`；符号链接、非普通文件、硬链接和非法文件名跳过，变化时以 `uncertain` 条目与 `unsupported-entry` 报告。扫描受条目数、深度、耗时预算与逐目录稳定复核约束；根目录替换、扫描期间变化、预算不足或取消返回 `complete` 之外的覆盖度与原因，始终有界（最多 100 条条目、12 个唯一原因），不抛出异常或修改工作区。
+
+`collectWorkspaceDelta` 还接收调用方给出的归属上下文：重叠动作、后台活动与程序内子调用分别落入 `batch`/`program` 作用域与 `batch` 归属，覆盖不完整且无并发标记时为 `uncertain`；只有顺序执行且完整覆盖的单动作保留 `action` 归属。`aggregateProgramWorkspaceDelta` 将子调用增量汇总为 `scope: "program"`、`attribution: "aggregate"` 的外层程序摘要，消费方不得把它与子调用增量重复计数。`workspaceDeltaValidationError` 校验轨迹边界上的字段、边界与路径格式。调度与归属由 Runner 注入，详情见 [Runtime 模块说明](../../runtime/notes/overview.md)。
+
+观测范围仅包括主工作区根目录内的受支持普通文件：附加工作区根目录、工作区外路径、空目录与目录本身的增删修改、受保护路径内部以及排除目录内部都不产生条目，排除目录根元数据变化只通过 `excluded-changed` 表示可能漏检。观测不安装常驻文件事件监听器、定时器或后台轮询；动作结算后的延迟写入不会进入该次增量，而没有精确引用或受控提示时，与工具执行窗口重叠的外部并发写入只能通过顺序元数据比较被观察到，无法从内容来源上与工具副作用区分。需要严格隔离外部写入的宿主应使用精确引用、受控提示与并发/后台归属边界。

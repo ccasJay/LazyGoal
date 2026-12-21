@@ -10,6 +10,10 @@
 | Sandbox Protection Status | 平台是否实际强制文件与网络边界；未强制时给出可读原因。 | [沙箱执行](../README.md) | [能力探测](../src/macos-seatbelt.ts) |
 | Program Sandbox | 独立的程序计算执行边界。 | [沙箱执行](../README.md) | [模块说明](./overview.md) |
 | 工作区普通文件句柄 | 在已授权根内逐段校验、阻止链接与已知凭据路径；只返回复核过的读取结果。 | [Sandbox](../README.md) | [句柄校验](../src/verified-workspace-entry.ts)、[保护路径](../src/protected-workspace-file.ts) |
+| 工作区基线 | 根绑定的有界元数据快照，只含身份与修改元数据，不含正文；不完整基线不能用于创建/删除判断。 | [Sandbox](../README.md) | [工作区增量](../src/workspace-delta.ts)、[模块说明](./overview.md) |
+| 工作区增量 | 有界变化元数据：创建、修改、删除、可靠重命名、生成物与不确定条目，携带覆盖度、归属、原因与可选摘要/未知内容说明。 | [Sandbox](../README.md) | [工作区增量](../src/workspace-delta.ts)、[模块说明](./overview.md) |
+| 受控路径提示 | 调用方声明的完整相对文件或目录前缀，只收窄基线/增量核对范围；非法或受保护提示回退完整扫描并记录原因。 | [Sandbox](../README.md) | [工作区增量](../src/workspace-delta.ts)、[模块说明](./overview.md) |
+| 程序增量汇总 | 将程序子调用增量汇总为 `aggregate` 归属与 `program` 作用域的外层摘要，不独立计入单动作产物。 | [Sandbox](../README.md) | [工作区增量](../src/workspace-delta.ts)、[模块说明](./overview.md) |
 
 ## 测试证据的执行根版本
 

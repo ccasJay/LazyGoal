@@ -92,3 +92,29 @@ export {
 } from "./verified-workspace-entry";
 
 export { readVerificationWorkspace, type VerificationWorkspace } from "./verification-workspace";
+
+export {
+    WORKSPACE_DELTA_MAX_ENTRIES,
+    WORKSPACE_DELTA_MAX_REASONS,
+    aggregateProgramWorkspaceDelta,
+    captureWorkspaceBaseline,
+    collectWorkspaceDelta,
+    workspaceDeltaValidationError,
+    type WorkspaceBaseline,
+    type WorkspaceChangeHintQuery,
+    type WorkspaceChangeHintSource,
+    type WorkspaceChangeKind,
+    type WorkspaceDelta,
+    type WorkspaceDeltaAttribution,
+    type WorkspaceDeltaCollectOptions,
+    type WorkspaceDeltaContent,
+    type WorkspaceDeltaCoverage,
+    type WorkspaceDeltaEntry,
+    type WorkspaceDeltaReason,
+    type WorkspaceDeltaScope,
+    type WorkspaceDeltaSource,
+    type WorkspaceExactChangeRef,
+    type WorkspaceObservationHints,
+    type WorkspaceObservationLimits,
+    type WorkspaceObservationOptions,
+} from "./workspace-delta";
