@@ -73,13 +73,13 @@ def authorized_efforts(spec: Experiment, family: str, declared=None) -> tuple[st
     selected = spec.reasoning_effort
     if not selected:
         return ()
-    if declared is None and family == "opencode-go" and spec.model == "deepseek-v4.1-flash":
-        declared = ["high", "max"]
     if declared is None:
-        return (selected,)
+        if family == "opencode-go" and spec.model == "deepseek-v4.1-flash":
+            declared = ["high", "max"]
+        else:
+            return (selected,)
     require(isinstance(declared, list) and selected in declared, "Unsupported reasoning effort")
-    levels = ("low", "medium", "high", "xhigh", "max")
-    return tuple(level for level in levels[:levels.index(selected) + 1] if level in declared)
+    return (selected,)
 
 
 def resolve_upstream(spec: Experiment) -> Upstream:
@@ -245,7 +245,7 @@ class Gateway:
                 and body.get("stream_options", {}) in ({}, {"include_usage": True}), "Invalid model request")
         if "reasoning_effort" in body:
             require(self.upstream is not None and self.upstream.effort is not None
-                    and body["reasoning_effort"] in (self.upstream.efforts or (self.upstream.effort,)),
+                    and body["reasoning_effort"] == self.upstream.effort,
                     "Unauthorized reasoning effort")
         if body.get("stream") is not True:
             # 运行时压缩上下文时只发两条纯文本消息，且不带工具或流式选项。

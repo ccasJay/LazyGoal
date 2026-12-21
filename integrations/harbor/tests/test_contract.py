@@ -196,24 +196,41 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Blocked):
                 resolve_upstream(spec.model_copy(update={"model": "missing"}))
 
-    def test_authorized_efforts_respect_the_selected_connections_available_levels(self):
+    def test_authorized_efforts_allow_only_the_selected_connection_level(self):
         spec, _ = parse_args(["--dataset", TB, "--provider", "local", "--reasoning-effort", "max"])
         model = {"id": MODEL, "tools": True}
         connection = {"apiKey": "hidden-fixture", "models": [model]}
         with patch.dict(os.environ, {"LAZYGOAL_HOME": str(self.path)}):
-            for levels, expected in [(None, ("high", "max")), (["max"], ("max",)), (["medium", "max", "low"], ("low", "medium", "max"))]:
+            for levels in (None, ["max"], ["medium", "max", "low"]):
+                model.pop("reasoningEfforts", None)
                 if levels is not None:
                     model["reasoningEfforts"] = levels
                 (self.path / "settings.json").write_text(json.dumps({"providers": {"opencode-go": {"local": connection}}}))
-                self.assertEqual(resolve_upstream(spec).efforts, expected)
+                self.assertEqual(resolve_upstream(spec).efforts, ("max",))
+            model["reasoningEfforts"] = ["low", "high"]
+            (self.path / "settings.json").write_text(json.dumps({"providers": {"opencode-go": {"local": connection}}}))
+            with self.assertRaises(Blocked):
+                resolve_upstream(spec)
 
     def test_explicit_and_environment_connections_obey_the_same_effort_limit(self):
         spec, _ = parse_args(["--dataset", TB, "--model", MODEL, "--reasoning-effort", "max"])
         spec = spec.model_copy(update={"provider": None})
         with patch.dict(os.environ, {"OPENCODE_GO_API_KEY": "hidden-fixture"}):
-            self.assertEqual(resolve_upstream(spec).efforts, ("high", "max"))
+            self.assertEqual(resolve_upstream(spec).efforts, ("max",))
         with patch.dict(os.environ, {"OPENCODE_GO_API_KEY": "hidden-fixture"}), self.assertRaises(Blocked):
             resolve_upstream(spec.model_copy(update={"reasoning_effort": "low"}))
+
+    def test_unset_reasoning_effort_keeps_provider_default(self):
+        spec, _ = parse_args(["--dataset", TB, "--model", MODEL, "--reasoning-effort", "default"])
+        spec = spec.model_copy(update={"provider": None})
+        with patch.dict(os.environ, {"OPENCODE_GO_API_KEY": "hidden-fixture"}):
+            upstream = resolve_upstream(spec)
+        self.assertIsNone(upstream.effort)
+        self.assertEqual(upstream.efforts, ())
+        gateway = Gateway(MODEL, 1, upstream)
+        self.assertEqual(gateway.validate(body())["max_tokens"], 4096)
+        with self.assertRaises(Blocked):
+            gateway.validate(body(reasoning_effort="high"))
 
     def test_summary_reports_only_declared_verification_states_and_effort(self):
         verification = {"lastCheck": "stale", "requestedTests": "unverified"}

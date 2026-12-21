@@ -48,6 +48,14 @@ class RouteEvidence(unittest.IsolatedAsyncioTestCase):
                     response = await local.post(f"http://127.0.0.1:{port}/v1/chat/completions", json=request())
         return response, gateway.evidence()
 
+    def test_proxy_allows_only_the_configured_exact_effort(self):
+        gateway = Gateway(MODEL, 5, Upstream(MODEL, TOKEN, effort="max", efforts=("high", "max")))
+        self.assertEqual(
+            gateway.validate(json.dumps(dict(request(), reasoning_effort="max")).encode())["reasoning_effort"], "max")
+        for effort in ("high", "low", "medium", "xhigh"):
+            with self.subTest(effort=effort), self.assertRaisesRegex(LazyGoalEnvironmentError, "Unauthorized reasoning effort"):
+                gateway.validate(json.dumps(dict(request(), reasoning_effort=effort)).encode())
+
     def test_proxy_rejects_effort_above_the_experiment_limit(self):
         gateway = Gateway(MODEL, 1, FAKE_UPSTREAM)
         with self.assertRaisesRegex(LazyGoalEnvironmentError, "Unauthorized reasoning effort"):
@@ -68,13 +76,13 @@ class RouteEvidence(unittest.IsolatedAsyncioTestCase):
             }], "usage": {"completion_tokens_details": {"reasoning_tokens": 3}}})
 
         client = httpx.AsyncClient
-        gateway = Gateway(MODEL, 4, Upstream(MODEL, TOKEN, effort="max", efforts=("high", "max")))
+        gateway = Gateway(MODEL, 4, Upstream(MODEL, TOKEN, effort="max", efforts=("max",)))
         transport = httpx.MockTransport(respond)
         async with relay(["node", str(PATH)], gateway, 5000) as port:
             with patch("model_proxy.httpx.AsyncClient", side_effect=lambda **kw: client(transport=transport, **kw)):
                 async with client(trust_env=False, timeout=2) as local:
-                    for effort in ["max", "max", "max", "high"]:
-                        body = dict(request(), reasoning_effort=effort)
+                    for _ in range(4):
+                        body = dict(request(), reasoning_effort="max")
                         response = await local.post(f"http://127.0.0.1:{port}/v1/chat/completions", json=body,
                                                     headers={"X-Client-Request-Id": call_id + ".2"})
                         self.assertEqual(response.status_code, 200)
@@ -87,7 +95,7 @@ class RouteEvidence(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(row["firstOutputMs"], row["firstArgumentsMs"])
         self.assertTrue(row["reasoningFieldSeen"])
         self.assertNotIn("private", json.dumps(row))
-        self.assertEqual(sent, ["max", "max", "max", "high"])
+        self.assertEqual(sent, ["max", "max", "max", "max"])
         self.assertEqual([row["requestedEffort"] for row in gateway.evidence()], sent)
 
     async def test_transient_status_preserves_remaining_budget_and_retry_delay(self):
