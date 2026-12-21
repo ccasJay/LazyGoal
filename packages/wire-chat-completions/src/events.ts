@@ -6,6 +6,7 @@ import {
     ModelOutputTruncatedError,
     parseJsonText,
     repairJsonText,
+    reasoningUsage,
     toSafeTokenCount,
     type LLMContentBlock,
     type LLMRequest,
@@ -502,9 +503,11 @@ function extractUsage(value: unknown): NormalizedUsage | undefined {
     const outputTokens = toSafeTokenCount(readNumber(usage.completion_tokens));
     if (inputTokens === undefined || outputTokens === undefined) return undefined;
     const cachedInputTokens = toSafeTokenCount(readNumber(asRecord(usage.prompt_tokens_details)?.cached_tokens));
-    return cachedInputTokens === undefined
-        ? { inputTokens, outputTokens }
-        : { inputTokens, outputTokens, cachedInputTokens };
+    return {
+        inputTokens, outputTokens,
+        ...reasoningUsage(asRecord(usage.completion_tokens_details)?.reasoning_tokens, outputTokens),
+        ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
+    };
 }
 
 function readFirstChoice(root: Record<string, unknown>): Record<string, unknown> | undefined {

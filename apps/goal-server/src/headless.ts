@@ -215,6 +215,8 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
         usage: metrics ? {
             coverage: metrics.coverage, reportedCalls: metrics.reportedCalls, missingCalls: metrics.missingCalls,
             inputTokens: metrics.inputTokens, outputTokens: metrics.outputTokens,
+            reasoningTokens: metrics.reasoningTokens, nonReasoningOutputTokens: metrics.nonReasoningOutputTokens,
+            totalGenerationTokens: metrics.totalGenerationTokens, totalTokens: metrics.totalTokens,
             cachedInputTokens: metrics.cachedInputTokens, cacheMeasuredCalls: metrics.cacheMeasuredCalls,
         } : null,
     };

@@ -441,14 +441,18 @@ function extractUsage(value: unknown): NormalizedUsage | undefined {
     const usage = asRecord(value);
     if (usage === undefined) return undefined;
     const inputTokens = toSafeTokenCount(usage.promptTokenCount);
-    const outputTokens = toSafeTokenCount(usage.candidatesTokenCount);
+    const thoughts = toSafeTokenCount(usage.thoughtsTokenCount);
+    const candidates = toSafeTokenCount(usage.candidatesTokenCount);
+    const outputTokens = candidates === undefined ? undefined : candidates + (thoughts ?? 0);
     if (inputTokens === undefined || outputTokens === undefined) {
         return undefined;
     }
     const cachedInputTokens = toSafeTokenCount(usage.cachedContentTokenCount);
-    return cachedInputTokens === undefined
-        ? { inputTokens, outputTokens }
-        : { inputTokens, outputTokens, cachedInputTokens };
+    return {
+        inputTokens, outputTokens,
+        ...(thoughts === undefined ? {} : { reasoningTokens: thoughts }),
+        ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
+    };
 }
 
 function requireRecord(value: unknown, label: string): Record<string, unknown> {

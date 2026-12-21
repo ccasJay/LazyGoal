@@ -404,7 +404,7 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
                 errors++;
               }
               for (const key2 in data15) {
-                if (!(key2 === "source" || key2 === "inputTokens" || key2 === "outputTokens" || key2 === "cachedInputTokens")) {
+                if (!(key2 === "source" || key2 === "inputTokens" || key2 === "outputTokens" || key2 === "reasoningTokens" || key2 === "cachedInputTokens")) {
                   const err37 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/0/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
                   if (vErrors === null) {
                     vErrors = [err37];
@@ -459,10 +459,10 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
                   errors++;
                 }
               }
-              if (data15.cachedInputTokens !== void 0) {
-                let data19 = data15.cachedInputTokens;
+              if (data15.reasoningTokens !== void 0) {
+                let data19 = data15.reasoningTokens;
                 if (!(typeof data19 == "number" && isFinite(data19))) {
-                  const err42 = { instancePath: instancePath + "/usage/cachedInputTokens", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/0/properties/cachedInputTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                  const err42 = { instancePath: instancePath + "/usage/reasoningTokens", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/0/properties/reasoningTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
                   if (vErrors === null) {
                     vErrors = [err42];
                   } else {
@@ -471,31 +471,34 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
                   errors++;
                 }
               }
+              if (data15.cachedInputTokens !== void 0) {
+                let data20 = data15.cachedInputTokens;
+                if (!(typeof data20 == "number" && isFinite(data20))) {
+                  const err43 = { instancePath: instancePath + "/usage/cachedInputTokens", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/0/properties/cachedInputTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                  if (vErrors === null) {
+                    vErrors = [err43];
+                  } else {
+                    vErrors.push(err43);
+                  }
+                  errors++;
+                }
+              }
             } else {
-              const err43 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+              const err44 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/0/type", keyword: "type", params: { type: "object" }, message: "must be object" };
               if (vErrors === null) {
-                vErrors = [err43];
+                vErrors = [err44];
               } else {
-                vErrors.push(err43);
+                vErrors.push(err44);
               }
               errors++;
             }
             var _valid1 = _errs40 === errors;
             valid4 = valid4 || _valid1;
             if (!valid4) {
-              const _errs51 = errors;
+              const _errs53 = errors;
               if (data15 && typeof data15 == "object" && !Array.isArray(data15)) {
                 if (data15.source === void 0) {
-                  const err44 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
-                  if (vErrors === null) {
-                    vErrors = [err44];
-                  } else {
-                    vErrors.push(err44);
-                  }
-                  errors++;
-                }
-                if (data15.inputTokens === void 0) {
-                  const err45 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/required", keyword: "required", params: { missingProperty: "inputTokens" }, message: "must have required property 'inputTokens'" };
+                  const err45 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
                   if (vErrors === null) {
                     vErrors = [err45];
                   } else {
@@ -503,21 +506,18 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
                   }
                   errors++;
                 }
+                if (data15.inputTokens === void 0) {
+                  const err46 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/required", keyword: "required", params: { missingProperty: "inputTokens" }, message: "must have required property 'inputTokens'" };
+                  if (vErrors === null) {
+                    vErrors = [err46];
+                  } else {
+                    vErrors.push(err46);
+                  }
+                  errors++;
+                }
                 for (const key3 in data15) {
                   if (!(key3 === "source" || key3 === "inputTokens")) {
-                    const err46 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
-                    if (vErrors === null) {
-                      vErrors = [err46];
-                    } else {
-                      vErrors.push(err46);
-                    }
-                    errors++;
-                  }
-                }
-                if (data15.source !== void 0) {
-                  let data20 = data15.source;
-                  if (typeof data20 !== "string") {
-                    const err47 = { instancePath: instancePath + "/usage/source", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/properties/source/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                    const err47 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
                     if (vErrors === null) {
                       vErrors = [err47];
                     } else {
@@ -525,8 +525,11 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
                     }
                     errors++;
                   }
-                  if ("estimated" !== data20) {
-                    const err48 = { instancePath: instancePath + "/usage/source", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/properties/source/const", keyword: "const", params: { allowedValue: "estimated" }, message: "must be equal to constant" };
+                }
+                if (data15.source !== void 0) {
+                  let data21 = data15.source;
+                  if (typeof data21 !== "string") {
+                    const err48 = { instancePath: instancePath + "/usage/source", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/properties/source/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
                       vErrors = [err48];
                     } else {
@@ -534,11 +537,8 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
                     }
                     errors++;
                   }
-                }
-                if (data15.inputTokens !== void 0) {
-                  let data21 = data15.inputTokens;
-                  if (!(typeof data21 == "number" && isFinite(data21))) {
-                    const err49 = { instancePath: instancePath + "/usage/inputTokens", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/properties/inputTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                  if ("estimated" !== data21) {
+                    const err49 = { instancePath: instancePath + "/usage/source", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/properties/source/const", keyword: "const", params: { allowedValue: "estimated" }, message: "must be equal to constant" };
                     if (vErrors === null) {
                       vErrors = [err49];
                     } else {
@@ -547,44 +547,44 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
                     errors++;
                   }
                 }
+                if (data15.inputTokens !== void 0) {
+                  let data22 = data15.inputTokens;
+                  if (!(typeof data22 == "number" && isFinite(data22))) {
+                    const err50 = { instancePath: instancePath + "/usage/inputTokens", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/properties/inputTokens/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                    if (vErrors === null) {
+                      vErrors = [err50];
+                    } else {
+                      vErrors.push(err50);
+                    }
+                    errors++;
+                  }
+                }
               } else {
-                const err50 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                const err51 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err50];
+                  vErrors = [err51];
                 } else {
-                  vErrors.push(err50);
+                  vErrors.push(err51);
                 }
                 errors++;
               }
-              var _valid1 = _errs51 === errors;
+              var _valid1 = _errs53 === errors;
               valid4 = valid4 || _valid1;
               if (!valid4) {
-                const _errs58 = errors;
+                const _errs60 = errors;
                 if (data15 && typeof data15 == "object" && !Array.isArray(data15)) {
                   if (data15.source === void 0) {
-                    const err51 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/2/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
+                    const err52 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/2/required", keyword: "required", params: { missingProperty: "source" }, message: "must have required property 'source'" };
                     if (vErrors === null) {
-                      vErrors = [err51];
+                      vErrors = [err52];
                     } else {
-                      vErrors.push(err51);
+                      vErrors.push(err52);
                     }
                     errors++;
                   }
                   for (const key4 in data15) {
                     if (!(key4 === "source")) {
-                      const err52 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
-                      if (vErrors === null) {
-                        vErrors = [err52];
-                      } else {
-                        vErrors.push(err52);
-                      }
-                      errors++;
-                    }
-                  }
-                  if (data15.source !== void 0) {
-                    let data22 = data15.source;
-                    if (typeof data22 !== "string") {
-                      const err53 = { instancePath: instancePath + "/usage/source", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/2/properties/source/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                      const err53 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/2/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
                       if (vErrors === null) {
                         vErrors = [err53];
                       } else {
@@ -592,8 +592,11 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
                       }
                       errors++;
                     }
-                    if ("unavailable" !== data22) {
-                      const err54 = { instancePath: instancePath + "/usage/source", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/2/properties/source/const", keyword: "const", params: { allowedValue: "unavailable" }, message: "must be equal to constant" };
+                  }
+                  if (data15.source !== void 0) {
+                    let data23 = data15.source;
+                    if (typeof data23 !== "string") {
+                      const err54 = { instancePath: instancePath + "/usage/source", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/2/properties/source/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                       if (vErrors === null) {
                         vErrors = [err54];
                       } else {
@@ -601,26 +604,35 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
                       }
                       errors++;
                     }
+                    if ("unavailable" !== data23) {
+                      const err55 = { instancePath: instancePath + "/usage/source", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/2/properties/source/const", keyword: "const", params: { allowedValue: "unavailable" }, message: "must be equal to constant" };
+                      if (vErrors === null) {
+                        vErrors = [err55];
+                      } else {
+                        vErrors.push(err55);
+                      }
+                      errors++;
+                    }
                   }
                 } else {
-                  const err55 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                  const err56 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf/2/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                   if (vErrors === null) {
-                    vErrors = [err55];
+                    vErrors = [err56];
                   } else {
-                    vErrors.push(err55);
+                    vErrors.push(err56);
                   }
                   errors++;
                 }
-                var _valid1 = _errs58 === errors;
+                var _valid1 = _errs60 === errors;
                 valid4 = valid4 || _valid1;
               }
             }
             if (!valid4) {
-              const err56 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+              const err57 = { instancePath: instancePath + "/usage", schemaPath: "#/definitions/ModelCallMetricUsageFile/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
               if (vErrors === null) {
-                vErrors = [err56];
+                vErrors = [err57];
               } else {
-                vErrors.push(err56);
+                vErrors.push(err57);
               }
               errors++;
             } else {
@@ -635,21 +647,9 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
             }
           }
           if (data.requestDurationMs !== void 0) {
-            let data23 = data.requestDurationMs;
-            if (!(typeof data23 == "number" && isFinite(data23))) {
-              const err57 = { instancePath: instancePath + "/requestDurationMs", schemaPath: "#/anyOf/1/properties/requestDurationMs/type", keyword: "type", params: { type: "number" }, message: "must be number" };
-              if (vErrors === null) {
-                vErrors = [err57];
-              } else {
-                vErrors.push(err57);
-              }
-              errors++;
-            }
-          }
-          if (data.decodeDurationMs !== void 0) {
-            let data24 = data.decodeDurationMs;
+            let data24 = data.requestDurationMs;
             if (!(typeof data24 == "number" && isFinite(data24))) {
-              const err58 = { instancePath: instancePath + "/decodeDurationMs", schemaPath: "#/anyOf/1/properties/decodeDurationMs/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+              const err58 = { instancePath: instancePath + "/requestDurationMs", schemaPath: "#/anyOf/1/properties/requestDurationMs/type", keyword: "type", params: { type: "number" }, message: "must be number" };
               if (vErrors === null) {
                 vErrors = [err58];
               } else {
@@ -658,12 +658,24 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
               errors++;
             }
           }
+          if (data.decodeDurationMs !== void 0) {
+            let data25 = data.decodeDurationMs;
+            if (!(typeof data25 == "number" && isFinite(data25))) {
+              const err59 = { instancePath: instancePath + "/decodeDurationMs", schemaPath: "#/anyOf/1/properties/decodeDurationMs/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+              if (vErrors === null) {
+                vErrors = [err59];
+              } else {
+                vErrors.push(err59);
+              }
+              errors++;
+            }
+          }
         } else {
-          const err59 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+          const err60 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
           if (vErrors === null) {
-            vErrors = [err59];
+            vErrors = [err60];
           } else {
-            vErrors.push(err59);
+            vErrors.push(err60);
           }
           errors++;
         }
@@ -671,11 +683,11 @@ var require_ModelCallMetricFileRecord_validator = __commonJS({
         valid0 = valid0 || _valid0;
       }
       if (!valid0) {
-        const err60 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+        const err61 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
         if (vErrors === null) {
-          vErrors = [err60];
+          vErrors = [err61];
         } else {
-          vErrors.push(err60);
+          vErrors.push(err61);
         }
         errors++;
       } else {

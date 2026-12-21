@@ -18,7 +18,7 @@ test("Responses streams text and replays committed function calls with matching 
         content: [{ type: "output_text", text: "Reading files", annotations: [] }] };
     const terminal = (output: unknown[]) => ({ type: "response.completed", response: {
         id: "resp_1", status: "completed", output,
-        usage: { input_tokens: 7, output_tokens: 4, input_tokens_details: { cached_tokens: 0 } },
+        usage: { input_tokens: 7, output_tokens: 4, output_tokens_details: { reasoning_tokens: 0 }, input_tokens_details: { cached_tokens: 0 } },
     } });
     const server = createServer(async (request, response) => {
         let body = "";
@@ -55,7 +55,7 @@ test("Responses streams text and replays committed function calls with matching 
     const completed = events.at(-1);
     assert.ok(completed?.kind === "completed");
     assert.deepEqual(completed.response.providerMetadata, { requestId: "resp_1", usage: {
-        inputTokens: 7, outputTokens: 4, cachedInputTokens: 0,
+        inputTokens: 7, outputTokens: 4, reasoningTokens: 0, cachedInputTokens: 0,
     } });
     const assistant = nativeResponseMessage(completed.response);
     assert.ok(isModelAssistantMessage(assistant));

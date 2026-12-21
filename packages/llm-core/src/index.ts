@@ -68,6 +68,7 @@ export type {
 } from "./llm-config";
 
 export {
+    reasoningUsage,
     toSafeTokenCount,
     readNormalizedUsage,
 } from "./usage";

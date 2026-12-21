@@ -415,6 +415,7 @@ export class SessionMetricsService implements ModelCallMetricsRecorder {
             missingCalls,
             inputTokens,
             outputTokens,
+            ...generationTotals(inputTokens, outputTokens, reportedRuns.map(run => run.reasoningTokens)),
             coverage: coverageOf(reportedCalls, missingCalls, coverage?.historyCovered ?? false, allGaps.size > 0),
             cacheMeasuredCalls,
             cacheExcludedCalls,
@@ -697,6 +698,7 @@ function projectRunMetrics(
     let missingCalls = 0;
     let inputTokens = 0;
     let outputTokens = 0;
+    const reasoning: (number | undefined)[] = [];
     const cacheValues: { readonly inputTokens: number; readonly cachedInputTokens: number }[] = [];
     const throughputValues: { readonly outputTokens: number; readonly requestDurationMs: number }[] = [];
     const callCount = calls.size;
@@ -711,6 +713,7 @@ function projectRunMetrics(
             inputTokens = sumSafe([inputTokens, finished.usage.inputTokens], `inputTokens for ${callId}`);
             outputTokens = sumSafe([outputTokens, finished.usage.outputTokens], `outputTokens for ${callId}`);
             const usage = finished.usage;
+            reasoning.push(usage.reasoningTokens);
             if (
                 usage.cachedInputTokens !== undefined
                 && Number.isSafeInteger(usage.cachedInputTokens)
@@ -758,6 +761,7 @@ function projectRunMetrics(
             missingCalls,
             inputTokens: reportedCalls === 0 ? null : inputTokens,
             outputTokens: reportedCalls === 0 ? null : outputTokens,
+            ...generationTotals(inputTokens, reportedCalls === 0 ? null : outputTokens, reasoning),
             coverage: coverageOf(reportedCalls, missingCalls, historyCovered, gaps.length > 0),
             cacheMeasuredCalls,
             cacheExcludedCalls: callCount - cacheMeasuredCalls,
@@ -886,4 +890,15 @@ function sumOptional(values: readonly number[]): number | undefined {
 function sumFinite(values: readonly number[]): number | undefined {
     const total = values.reduce((sum, value) => sum + value, 0);
     return Number.isFinite(total) && total > 0 ? total : values.length === 0 ? 0 : undefined;
+}
+
+function generationTotals(input: number | null, output: number | null, details: readonly (number | null | undefined)[]) {
+    const reasoningTokens = details.length > 0 && details.every(value => value != null)
+        ? sumSafe(details, "reasoningTokens") : null;
+    return {
+        totalGenerationTokens: output,
+        reasoningTokens,
+        nonReasoningOutputTokens: reasoningTokens === null || output === null ? null : output - reasoningTokens,
+        totalTokens: input === null || output === null ? null : sumSafe([input, output], "totalTokens"),
+    };
 }

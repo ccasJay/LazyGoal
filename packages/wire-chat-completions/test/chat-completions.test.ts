@@ -327,7 +327,7 @@ test("只在完整 stop/tool_calls 终态交付响应并保留 reasoning 来源"
 
 test("同一响应的空重复终态只交付一次工具和用量", async () => {
     const call = { index: 0, id: "call-once", type: "function", function: { name: "read_file", arguments: "{}" } };
-    const usage = { prompt_tokens: 120, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 32 } };
+    const usage = { prompt_tokens: 120, completion_tokens: 5, completion_tokens_details: { reasoning_tokens: 4 }, prompt_tokens_details: { cached_tokens: 32 } };
     const repeat = { ...chunk({ role: "assistant", content: "", tool_calls: [], refusal: null }, "tool_calls"), usage };
     await withServer(async (incoming, outgoing) => {
         await readBody(incoming);
@@ -344,7 +344,7 @@ test("同一响应的空重复终态只交付一次工具和用量", async () =>
         assert.equal(completions.length, 1);
         assert.deepEqual(readToolCalls(completions[0]!.response).map(call => call.callId), ["call-once"]);
         assert.deepEqual(readNormalizedUsage(completions[0]!.response.providerMetadata), {
-            inputTokens: 120, outputTokens: 5, cachedInputTokens: 32,
+            inputTokens: 120, outputTokens: 5, reasoningTokens: 4, cachedInputTokens: 32,
         });
     });
 });

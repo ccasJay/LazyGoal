@@ -4,7 +4,7 @@ import {
 import {
     classifyContextWindowRejection, classifyModelOutputTruncation, classifyTransientModelFailure,
     isOpenAIResponsesItem, ModelHttpRequestError, ModelOutputTruncatedError, parseRetryAfterMs,
-    readModelAssistantText, readModelToolCalls, readServerSentEvents, sameNativeIdentity,
+    reasoningUsage, readModelAssistantText, readModelToolCalls, readServerSentEvents, sameNativeIdentity,
     type LLMContentBlock, type LLMRequest, type LLMResponse, type LLMStreamEvent,
     type LLMTextBlockFormat, type ModelOutputTruncationKind, type NativeConversationIdentity,
     type OpenAIResponsesItem,
@@ -104,7 +104,8 @@ function readUsage(value: unknown) {
     const outputTokens = count(usage?.output_tokens);
     if (inputTokens === undefined || outputTokens === undefined || (inputTokens === 0 && outputTokens === 0)) return undefined;
     const cachedInputTokens = count(record(usage?.input_tokens_details)?.cached_tokens);
-    return { inputTokens, outputTokens, ...(cachedInputTokens === undefined || cachedInputTokens > inputTokens
+    const reasoning = reasoningUsage(record(usage?.output_tokens_details)?.reasoning_tokens, outputTokens);
+    return { inputTokens, outputTokens, ...reasoning, ...(cachedInputTokens === undefined || cachedInputTokens > inputTokens
         ? {} : { cachedInputTokens }) };
 }
 

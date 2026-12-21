@@ -74,8 +74,10 @@ def model_adapter_evidence(value):
         if "usage" in row:
             usage = row["usage"]
             if (row["code"] != "CHAT_STREAM_LENGTH" or not isinstance(usage, dict)
-                    or set(usage) - {"inputTokens", "outputTokens", "cachedInputTokens"}
+                    or set(usage) - {"inputTokens", "outputTokens", "cachedInputTokens", "reasoningTokens"}
                     or not natural(usage.get("inputTokens")) or not natural(usage.get("outputTokens"))
+                    or "reasoningTokens" in usage and (not natural(usage["reasoningTokens"])
+                                                       or usage["reasoningTokens"] > usage["outputTokens"])
                     or "cachedInputTokens" in usage and not natural(usage["cachedInputTokens"])):
                 return None
         previous = row["attempt"]
@@ -123,7 +125,8 @@ def read_summary(text: str, model: str, max_steps: int, timeout_ms: int, *, expe
         usage = raw.get("usage")
         if usage is not None:
             counters = ("reportedCalls", "missingCalls", "cacheMeasuredCalls")
-            values = ("inputTokens", "cachedInputTokens", "outputTokens")
+            details = ("reasoningTokens", "nonReasoningOutputTokens", "totalGenerationTokens", "totalTokens")
+            values = ("inputTokens", "cachedInputTokens", "outputTokens", *(k for k in details if k in usage))
             require(usage["coverage"] in ("complete", "partial", "unavailable")
                     and all(natural(usage[k]) for k in counters)
                     and all(usage[k] is None or natural(usage[k]) for k in values), "Invalid CLI usage")

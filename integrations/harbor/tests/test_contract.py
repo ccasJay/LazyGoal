@@ -339,7 +339,7 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
                 run.summarize(LIVE, result, MODEL)
 
     def test_failure_usage_accepts_only_verified_counter_shape(self):
-        usage = {"inputTokens": 12, "outputTokens": 8, "cachedInputTokens": 4}
+        usage = {"inputTokens": 12, "outputTokens": 8, "reasoningTokens": 8, "cachedInputTokens": 4}
         row = {"attempt": 1, "code": "CHAT_STREAM_LENGTH", "usage": usage}
         snapshot = {"attempts": 1, "completed": 0, "omittedFailures": 0, "failures": [row]}
         self.assertEqual(model_adapter_evidence(snapshot), snapshot)

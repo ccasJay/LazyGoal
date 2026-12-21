@@ -3058,6 +3058,14 @@ export interface SessionMetricsValues {
     readonly inputTokens: number | null;
     /** 已计入调用的累计输出；没有上报样本时为 null。 */
     readonly outputTokens: number | null;
+    /** 与 outputTokens 同口径的总生成量，含推理。 */
+    readonly totalGenerationTokens?: CacheTokenCount | null;
+    /** 所有已计入样本均有推理明细时的合计。 */
+    readonly reasoningTokens?: CacheTokenCount | null;
+    /** 总生成量扣除推理，明细不全时为 null。 */
+    readonly nonReasoningOutputTokens?: CacheTokenCount | null;
+    /** 输入与总生成量之和，不重复累计缓存或推理。 */
+    readonly totalTokens?: CacheTokenCount | null;
     readonly coverage: MetricsCoverage;
     /** @asType integer
      * @maximum 9007199254740991

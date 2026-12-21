@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/web-contracts/src/wire.ts#SessionMetricsValues,MetricsCoverage,CacheTokenCount",
-    "sha256": "6c94e58239d9fbe798bda77ce943ac7d32f494958766ebabc96ed60804659dab"
+    "sha256": "b86aeba3e8f8a120b60f9061083bbe1ff15a1d808556eb02533a5d55d9d9f428"
   },
   "generator": {
     "name": "ts-json-schema-generator",

@@ -42,12 +42,17 @@ function validateMetricRecord(record: ModelCallMetricFileRecord): readonly strin
             for (const [field, value] of [
                 ["usage.inputTokens", record.usage.inputTokens],
                 ["usage.outputTokens", record.usage.source === "provider_reported" ? record.usage.outputTokens : undefined],
+                ["usage.reasoningTokens", record.usage.source === "provider_reported" ? record.usage.reasoningTokens : undefined],
                 ["usage.cachedInputTokens", record.usage.source === "provider_reported" ? record.usage.cachedInputTokens : undefined],
             ] as const) {
                 if (value !== undefined && (!Number.isInteger(value) || value < 0 || !Number.isSafeInteger(value))) {
                     issues.push(`${field} must be a non-negative safe integer`);
                 }
             }
+        }
+        if (record.usage.source === "provider_reported" && record.usage.reasoningTokens !== undefined
+            && record.usage.reasoningTokens > record.usage.outputTokens) {
+            issues.push("usage.reasoningTokens exceeds total generation");
         }
         for (const [field, value] of [
             ["requestDurationMs", record.requestDurationMs],

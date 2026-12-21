@@ -77,6 +77,8 @@ export interface ProviderReportedModelCallUsage {
     readonly source: "provider_reported";
     readonly inputTokens: number;
     readonly outputTokens: number;
+    /** 总生成量中供应商实报的推理部分，未报告时缺省。 */
+    readonly reasoningTokens?: number;
     readonly cachedInputTokens?: number;
 }
 

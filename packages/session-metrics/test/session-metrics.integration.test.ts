@@ -47,7 +47,7 @@ class BlockingReportedUsageAdapter implements LLMAdapter {
                 },
             })),
             providerMetadata: {
-                usage: { inputTokens: 120, outputTokens: 24, cachedInputTokens: 5 },
+                usage: { inputTokens: 120, outputTokens: 24, reasoningTokens: 17, cachedInputTokens: 5 },
             },
         });
     }
@@ -164,6 +164,10 @@ test("组合根的 HTTP 指标只计入重试中的成功调用，重建后不�
         const restoredSnapshot = await restoredResponse.json() as Record<string, unknown>;
         assert.equal(restoredSnapshot.inputTokens, 120);
         assert.equal(restoredSnapshot.outputTokens, 24);
+        assert.equal(restoredSnapshot.reasoningTokens, 17);
+        assert.equal(restoredSnapshot.nonReasoningOutputTokens, 7);
+        assert.equal(restoredSnapshot.totalGenerationTokens, 24);
+        assert.equal(restoredSnapshot.totalTokens, 144);
         assert.deepEqual(restoredSnapshot, persistedSnapshot);
     } finally {
         adapter.finish();

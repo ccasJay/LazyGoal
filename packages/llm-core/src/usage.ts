@@ -16,8 +16,10 @@
 export type NormalizedUsage = {
     /** 完整输入的 token 数，包含缓存读取及写入的输入。 */
     readonly inputTokens: number;
-    /** 输出侧(OpenAI completion / Gemini candidates)token 数。 */
+    /** 总生成量，已包含实报的推理部分。 */
     readonly outputTokens: number;
+    /** 总生成量中供应商实报的推理部分，未报告时缺省。 */
+    readonly reasoningTokens?: number;
     /** 输入中被缓存命中的 token 数;供应商未报告时缺省。 */
     readonly cachedInputTokens?: number;
 };
@@ -77,14 +79,23 @@ export function readNormalizedUsage(
     ) {
         return undefined;
     }
-    const record = usage as { inputTokens?: unknown; outputTokens?: unknown; cachedInputTokens?: unknown };
+    const record = usage as Record<string, unknown>;
     const inputTokens = toSafeTokenCount(record.inputTokens);
     const outputTokens = toSafeTokenCount(record.outputTokens);
     if (inputTokens === undefined || outputTokens === undefined) {
         return undefined;
     }
     const cachedInputTokens = toSafeTokenCount(record.cachedInputTokens);
-    return cachedInputTokens === undefined
-        ? { inputTokens, outputTokens }
-        : { inputTokens, outputTokens, cachedInputTokens };
+    return {
+        inputTokens, outputTokens,
+        ...reasoningUsage(record.reasoningTokens, outputTokens),
+        ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
+    };
+}
+
+/** 仅采纳总生成量范围内的实报推理计数，保留明确的零。 */
+export function reasoningUsage(value: unknown, outputTokens: number): { reasoningTokens?: number } {
+    const count = toSafeTokenCount(value);
+    return count !== undefined && Number.isSafeInteger(count) && count <= outputTokens
+        ? { reasoningTokens: count } : {};
 }

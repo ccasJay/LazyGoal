@@ -6,7 +6,7 @@ export const modelCallMetricsCoverageFileMetadata = {
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/storage/src/metrics-file.ts#ModelCallMetricUsageFile,ModelCallMetricFileRecord,ModelCallMetricsCoverageFileRecord",
-    "sha256": "0aab81739019ecf7ed444ce84604f03e1a95c4fca18486a0d6d0bd61337791e4"
+    "sha256": "acd4a2daebd57870e1d24f08ee7795dfed1db3dd20be2d270e5d82719003ba18"
   },
   "generator": {
     "name": "ts-json-schema-generator",
