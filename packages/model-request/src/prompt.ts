@@ -430,15 +430,25 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     const visibleTools = tools.filter((tool) => exposedToolIds.includes(tool.id));
     const attachments = renderRunAttachments(goal);
     const stageMessages = [...createStageMessages(stage, stageContext)];
-    const recovery = stageContext?.runtimeFeedback?.recoveryAction;
+    const assessment = stage === "decide" ? stageContext?.progress?.assessment : undefined;
+    const unresolved = assessment?.recovery;
+    const recovery = stageContext?.runtimeFeedback?.recoveryAction
+        ?? (unresolved ? "minimal_complete_action" : undefined);
     if (recovery) {
         const pending = stageContext?.progress?.acceptance?.filter(item =>
             item.assessment === "mandatory" && item.status !== "passed");
         const focus = pending?.find(item => item.status === "failed") ?? pending?.[0];
         stageMessages.push({ role: "user", content: JSON.stringify({
             source: "recovery_focus", recovery,
-            target: focus?.label ?? goal.state.run.currentStage?.target ?? "Resolve one uncertainty from the latest committed result.",
-            instruction: "Choose one independently checkable next action. Keep all user constraints. Defer the rest until the next turn.",
+            target: focus?.label ?? goal.state.run.currentStage?.target ?? "Advance the current user request.",
+            delivery: assessment?.deliverables.status,
+            verification: assessment?.verification.status,
+            repeatedObservations: assessment?.information.repeatedObservationStreak,
+            instruction: "Use committed evidence and keep all user constraints. Choose one independently checkable action. "
+                + "If an approach stalled, change it or split it into a smaller experiment. "
+                + "Repeat a read only to answer a new question or check changed data. "
+                + "For read-only work, gather new evidence or synthesize the findings. "
+                + "For implementation work, prefer a small change or a focused check when you have enough evidence.",
         }) });
     }
     const proposalInstruction: LLMMessage | undefined = goal.state.run.purpose === "architecture-proposal"
@@ -571,7 +581,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     const correction = goal.state.run.pendingModelRepair?.latestFeedbackEventId !== undefined;
     const skills = !isInitialCheckpoint && goal.state.run.purpose === undefined && !correction
         ? await readSkills?.() : undefined;
-    const scoped = recoveryView(assembled.view, recovery);
+    const scoped = recoveryView(assembled.view, recovery, assessment);
     const contextState = requestContextState(scoped, compactedDropped || scoped !== assembled.view);
     return renderFinalRequest(
         scoped,
@@ -593,21 +603,27 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     );
 }
 
-/** 只收窄临时请求。保留用户消息、最新指令、压缩摘要和最近完整交换，后续正常请求重新读取历史。 */
-function recoveryView(view: ModelInferenceView, recovery?: RuntimeFeedback["recoveryAction"]): ModelInferenceView {
+/** 按已提交证据选取完整执行单元。保留跨轮原生交换，最终容量仍由请求渲染器检查。 */
+function recoveryView(
+    view: ModelInferenceView,
+    recovery: RuntimeFeedback["recoveryAction"],
+    assessment: NonNullable<ModelWorkingContext["progress"]>["assessment"],
+): ModelInferenceView {
     const trajectory = view.trajectoryContext;
-    if (!trajectory || !recovery) return view;
-    const count = recovery === "minimal_complete_action" ? 1 : 2;
-    return {
-        ...view,
-        trajectoryContext: {
-            ...trajectory,
-            hot: trajectory.hot.slice(-count),
-            warm: [],
-            priorRunExchanges: [],
-            retainedEpochExchanges: [],
-        },
-    };
+    if (!trajectory || !recovery || !assessment) return view;
+    const evidence = new Set([
+        ...assessment.information.evidenceSequences,
+        ...assessment.deliverables.evidenceSequences,
+        ...assessment.verification.evidenceSequences,
+        ...assessment.quality.evidenceSequences,
+    ]);
+    const recent = recovery === "minimal_complete_action" ? 1 : 2;
+    const hot = trajectory.hot.filter((unit, index) =>
+        index >= trajectory.hot.length - recent || unit.events.some(event => evidence.has(event.sequence)));
+    const warm = trajectory.warm.filter(entry => entry.status === "active"
+        || entry.evidenceSequences.some(sequence => evidence.has(sequence)));
+    if (hot.length === trajectory.hot.length && warm.length === trajectory.warm.length) return view;
+    return { ...view, trajectoryContext: { ...trajectory, hot, warm } };
 }
 
 function requestContextState(

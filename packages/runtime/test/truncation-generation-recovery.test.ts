@@ -12,7 +12,8 @@ import type {
 import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
 import { ModelOutputTruncatedError } from "../../llm-core/src/index";
 import { createDefaultPromptBundleRenderer } from "../../prompt-bundle/src/index";
-import { DropOldestContextCompactor } from "../../context-budget/src/index";
+import { TrajectoryModelContextAssembler } from "../../model-context/src/index";
+import { createDefaultModelContextBudgetPolicy, DropOldestContextCompactor } from "../../context-budget/src/index";
 import { InMemoryGoalStore } from "../../storage/src/index";
 import { InMemoryToolRegistry } from "../../tool-core/src/index";
 import { createTestBinding, objectInputSchema } from "../../tool-core/test/binding-fixtures";
@@ -508,4 +509,43 @@ test("恢复只接受当前调用，工具参数纠错不会复用未提交响�
     assert.ok(repairStopReason(pending, { ...invalid, origin: "response_parse" }, true, "call"));
     assert.match(repairStopReason(pending, { ...invalid, attempt: 3 }, false, "call")!, /correction/);
     assert.match(repairStopReason(pending, { ...feedback, code: "NO_USABLE_RESULT", attempt: 3 }, false, "call")!, /continuation/);
+});
+
+test("读取与截断交替时跨 Step 保留恢复重点和前序证据，仍允许模型自主完成", async () => {
+    const goal = createExecutingGoal("recovery-after-repeat");
+    const store = new InMemoryGoalStore();
+    await store.save(goal);
+    const requests: LLMRequest[] = [];
+    const adapter: LLMAdapter = {
+        async generate(request) {
+            requests.push(request);
+            const call = requests.length;
+            if (call === 3 || call === 5) {
+                throw new ModelOutputTruncatedError({ inputTokens: 10, outputTokens: 8 }, undefined,
+                    { outputKind: "reasoning_only" });
+            }
+            if (call >= 6) return textResponse("Done");
+            return blockResponse({
+                type: "tool_call", callId: "read-" + call, toolId: "bash",
+                argumentsJson: JSON.stringify({ command: call === 1 ? "cat original.txt" : "cat latest.txt" }),
+            });
+        },
+    };
+    const runner = new Runner({
+        store, trajectoryStore: trajectoryStoreFor(store),
+        executor: new LLMStepExecutor({
+            adapter, renderer, contextCompactor,
+            trajectoryContextAssembler: new TrajectoryModelContextAssembler({
+                trajectoryStore: trajectoryStoreFor(store), policy: createDefaultModelContextBudgetPolicy(),
+            }),
+        }),
+        toolRegistry: new InMemoryToolRegistry([bashRegistration([])]),
+    });
+    await runner.runUntilBlocked({ goalId: goal.id, runId: goal.state.run.id });
+    assert.equal(requests.length, 6);
+    assert.match(requestText(requests[4]!), /recovery_focus/);
+    assert.match(requestText(requests[5]!), /minimal_complete_action/);
+    assert.match(requestText(requests[5]!), /original.txt/);
+    assert.equal(requests.every(request => request.reasoningEffort === "max"), true);
+    assert.equal((await store.restore(goal.id))?.state.run.status, "completed");
 });
