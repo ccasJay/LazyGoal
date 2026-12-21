@@ -14,6 +14,7 @@
 | 动作身份分配 | 原生/供应商/契约 actionId 的既有优先级。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | 阶段 frame | 关联 modelCallId 与原生响应的阶段结果元数据。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | 阶段上下文观察 | 阶段调用携带请求计划状态与消息来源类别，转发可选上下文估算通道。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
+| 生命周期端口转发 | 执行器把 Runtime 提供的可选模型生命周期端口转发给 callModel，只报告响应开始与内容无关进度。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | 公开正文块结果 | 混合响应中被接受后应保存为过程正文的公开正文块与块下标。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | 阶段反馈转换 | 协议错误或明确的 Decide 输出截断转换为有界 RuntimeFeedback；固定类型诊断保留期望 JSON 类型，不回传参数值、截断正文或任意错误正文。 | [模型执行协调](../README.md) | [反馈转换](../src/stage-feedback.ts) |
 | 字面量纠错提示 | 保留 Schema 期望值及 JSON 类型的有界反馈。 | [模型执行协调](../README.md) | [反馈转换](../src/stage-feedback.ts) |

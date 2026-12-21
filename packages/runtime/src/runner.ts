@@ -209,7 +209,26 @@ import {
     validateMemoryPatchPhase,
 } from "../../working-memory/src/index";
 import { completionReview } from "./completion-review";
-import { decisionProgress } from "./execution-progress";
+import { decisionProgress, type ExecutionProgress } from "./execution-progress";
+import {
+    ExecutionLifecycleEmitter,
+    type ExecutionLifecycleEvent,
+    type ExecutionLifecycleObserver,
+    type ExecutionLifecycleReport,
+    type ModelResponseLifecyclePort,
+    type ToolExecutionOutcome,
+} from "./execution-lifecycle";
+import {
+    deriveResumeSupervisionState,
+    ExecutionSupervisor,
+} from "./execution-supervisor";
+import {
+    summarizeExecutionProgress,
+    type SupervisionBatchContext,
+    type SupervisionContext,
+    type SupervisionDecision,
+    type SupervisionPolicy,
+} from "./supervision-policy";
 import { createDecisionSession, stageReviewFeedback } from "./model-session";
 import {
     deriveExecutionBudgetSnapshot,
@@ -306,6 +325,16 @@ class ProgramResourceError extends Error {
 }
 
 class PendingSteerAcceptedError extends Error {}
+class SupervisionStopError extends Error {
+    constructor(
+        readonly goal: Goal,
+        readonly decision: Extract<SupervisionDecision, { readonly kind: "Stop" }>,
+        readonly context: SupervisionContext,
+    ) {
+        super("Execution stopped by supervision policy");
+        this.name = "SupervisionStopError";
+    }
+}
 class StaleStageRequestError extends Error {
     constructor(readonly goal: Goal) {
         super("Stage state changed while the model request was in flight; the call was not applied.");
@@ -318,6 +347,18 @@ function stageRequestKey(goal: Goal): string {
         runId: id,
         stage: currentStage === undefined ? null : [currentStage.stageId, currentStage.revision, currentStage.status],
     });
+}
+
+function modelCallIdFromStageValue(value: unknown): string | undefined {
+    if (typeof value !== "object" || value === null) return undefined;
+    const record = value as {
+        readonly modelContextFrame?: { readonly modelCallId?: unknown };
+        readonly result?: { readonly modelContextFrame?: { readonly modelCallId?: unknown } };
+    };
+    const direct = record.modelContextFrame?.modelCallId;
+    if (typeof direct === "string") return direct;
+    const nested = record.result?.modelContextFrame?.modelCallId;
+    return typeof nested === "string" ? nested : undefined;
 }
 class RunInterruptAcceptedError extends Error {}
 
@@ -1216,6 +1257,18 @@ export type SettleExitedBlockedRunResult =
     | { readonly ok: true; readonly goalId: string; readonly runId: string; readonly alreadySettled: boolean }
     | { readonly ok: false; readonly error: "RUN_NOT_FOUND" | "RUN_NOT_WAITING" | "RUN_NOT_BLOCKED" };
 
+/**
+ * 创建 Runner 所需的快照存储、执行器与可选执行端口。
+ *
+ * @remarks
+ * 生命周期观察者与监督策略都只影响旁路观察或既有执行路径的受限决定，
+ * 不会为普通执行制造额外模型请求或业务工具调用。
+ *
+ * @example
+ * ```ts
+ * const dependencies: RunnerDependencies = { store, executor };
+ * ```
+ */
 export interface RunnerDependencies {
     /** 无人值守时投影执行进展并省略问卷。始终检查显式证据引用。 */
     readonly unattended?: boolean;
@@ -1276,6 +1329,10 @@ export interface RunnerDependencies {
     readonly contextLookupPort?: ContextLookupPort;
     /** 可选的 Goal/Run 实时事件发布端口；发布故障不得改变执行语义。 */
     readonly executionStream?: ExecutionStreamPublisher;
+    /** 可选的统一执行生命周期观察者；只接收身份、计时与结果事实，故障不影响执行。 */
+    readonly lifecycleObserver?: ExecutionLifecycleObserver;
+    /** 可选的内部监督策略；省略时使用保守 Continue 策略，不改变默认执行行为。 */
+    readonly supervisionPolicy?: SupervisionPolicy;
     /**
      * 可选的沙箱执行计划解析器。
      *
@@ -1344,6 +1401,8 @@ class RunExecutor {
     private readonly executionStream: ExecutionStreamPublisher | undefined;
     private readonly traceSink: DiagnosticTraceSink | undefined;
     private readonly contextCompaction: RunnerDependencies["contextCompaction"];
+    private readonly lifecycle: ExecutionLifecycleEmitter;
+    private readonly supervisionPolicy: SupervisionPolicy | undefined;
     private readonly unattended: boolean;
     private readonly coreToolIds: ReadonlySet<string>;
     private readonly budgetSessions = new Map<string, {
@@ -1395,6 +1454,10 @@ class RunExecutor {
         this.executionStream = dependencies.executionStream;
         this.traceSink = dependencies.traceSink;
         this.contextCompaction = dependencies.contextCompaction;
+        this.lifecycle = new ExecutionLifecycleEmitter({
+            ...(dependencies.lifecycleObserver === undefined ? {} : { observer: dependencies.lifecycleObserver }),
+        });
+        this.supervisionPolicy = dependencies.supervisionPolicy;
         this.unattended = dependencies.unattended === true;
         this.coreToolIds = new Set(dependencies.coreToolIds);
         this.checkpointCommitter = dependencies.checkpointCommitter
@@ -1428,12 +1491,193 @@ class RunExecutor {
         }
     }
 
+    private createSupervisor(): ExecutionSupervisor {
+        return new ExecutionSupervisor({
+            ...(this.supervisionPolicy === undefined ? {} : { policy: this.supervisionPolicy }),
+        });
+    }
+
+    private reportLifecycle(
+        supervision: ExecutionSupervisor | undefined,
+        report: ExecutionLifecycleReport,
+    ): ExecutionLifecycleEvent {
+        const event = this.lifecycle.report(report);
+        supervision?.observe(event);
+        return event;
+    }
+
+    private createModelLifecyclePort(supervision: ExecutionSupervisor): ModelResponseLifecyclePort {
+        return {
+            started: (identity) => {
+                this.reportLifecycle(supervision, {
+                    kind: "ModelResponseStarted",
+                    ...identity,
+                });
+            },
+            progress: (identity, progress) => {
+                this.reportLifecycle(supervision, {
+                    kind: "ModelResponseProgress",
+                    ...identity,
+                    ...progress,
+                });
+            },
+        };
+    }
+
+    private supervisionContext(
+        goal: Goal,
+        options: {
+            readonly executionUnitId?: string;
+            readonly stage?: ModelContextStage;
+            readonly progress?: ExecutionProgress;
+            readonly batch?: SupervisionBatchContext;
+        } = {},
+    ): SupervisionContext {
+        const run = goal.state.run;
+        const pendingSteerCount = (run.steerInputs ?? []).filter((input) => input.status === "pending").length;
+        const budget = this.executionBudgetSnapshot(goal);
+        const batch = options.batch;
+        return {
+            goalId: goal.id,
+            runId: run.id,
+            stepIndex: run.stepCount + 1,
+            stepCount: run.stepCount,
+            status: run.status,
+            ...(options.executionUnitId === undefined ? {} : { executionUnitId: options.executionUnitId }),
+            ...(options.stage === undefined ? {} : { stage: options.stage }),
+            budget,
+            pendingSteerCount,
+            interruptionPending: run.interruption?.status === "requested",
+            ...(batch === undefined ? {} : { batch }),
+            ...(options.progress === undefined
+                ? {}
+                : { progress: summarizeExecutionProgress(options.progress) }),
+        };
+    }
+
+    private async isSupervisionStageCurrent(
+        goal: Goal,
+        control?: ExecutionControl,
+    ): Promise<boolean> {
+        throwIfAborted(control);
+        if (goal.state.run.interruption?.status === "requested") return false;
+        if ((goal.state.run.steerInputs ?? []).some((input) => input.status === "pending")) return false;
+        try {
+            const latest = await this.store.restore(goal.id);
+            throwIfAborted(control);
+            if (latest === undefined || latest.state.run.id !== goal.state.run.id) return false;
+            if (latest.state.run.status !== goal.state.run.status) return false;
+            if (latest.state.run.interruption?.status === "requested") return false;
+            if ((latest.state.run.steerInputs ?? []).some((input) => input.status === "pending")) return false;
+            return true;
+        } catch (error) {
+            if (isExecutionAbortedError(error)) throw error;
+            return false;
+        }
+    }
+
+    private async assessLifecycle(
+        supervision: ExecutionSupervisor,
+        report: ExecutionLifecycleReport,
+        goal: Goal,
+        contextOptions: {
+            readonly executionUnitId?: string;
+            readonly stage?: ModelContextStage;
+            readonly progress?: ExecutionProgress;
+            readonly batch?: SupervisionBatchContext;
+        },
+        control?: ExecutionControl,
+    ): Promise<{
+        readonly event: ExecutionLifecycleEvent;
+        readonly decision: SupervisionDecision;
+        readonly context: SupervisionContext;
+    }> {
+        throwIfAborted(control);
+        const context = this.supervisionContext(goal, contextOptions);
+        const event = this.reportLifecycle(supervision, report);
+        const decision = await supervision.assess(
+            event,
+            context,
+            control,
+            async () => this.isSupervisionStageCurrent(goal, control),
+        );
+        return { event, decision, context };
+    }
+
+    private async superviseOrThrow(
+        supervision: ExecutionSupervisor,
+        report: ExecutionLifecycleReport,
+        goal: Goal,
+        contextOptions: {
+            readonly executionUnitId?: string;
+            readonly stage?: ModelContextStage;
+            readonly progress?: ExecutionProgress;
+            readonly batch?: SupervisionBatchContext;
+        },
+        control?: ExecutionControl,
+    ): Promise<{
+        readonly event: ExecutionLifecycleEvent;
+        readonly context: SupervisionContext;
+    }> {
+        const assessed = await this.assessLifecycle(supervision, report, goal, contextOptions, control);
+        if (assessed.decision.kind === "Stop") {
+            throw new SupervisionStopError(goal, assessed.decision, assessed.context);
+        }
+        return { event: assessed.event, context: assessed.context };
+    }
+
+    private stopWithSupervision(
+        goal: Goal,
+        decision: Extract<SupervisionDecision, { readonly kind: "Stop" }>,
+        context: SupervisionContext,
+        control: ExecutionControl | undefined,
+        supervision: ExecutionSupervisor | undefined,
+    ): Promise<RunnerResult> {
+        throwIfAborted(control);
+        const reachedLimit: ExecutionBudgetStopReason | undefined =
+            context.budget.remainingTimeMs === 0
+                ? "time_limit_exceeded"
+                : context.budget.remainingSteps === 0
+                    ? "max_steps_exceeded"
+                    : context.budget.remainingModelRequests === 0
+                        ? "max_model_requests_exceeded"
+                        : undefined;
+        if (reachedLimit !== undefined
+            && (decision.reason === undefined || decision.reason === reachedLimit)) {
+            return this.stopWithBudgetExhausted(goal, reachedLimit, control, supervision);
+        }
+        return this.stopWithExecutionError(
+            goal,
+            new RunnerExecutionError(
+                "INVALID_AGENT_DECISION",
+                "Execution stopped by supervision policy",
+            ),
+            control,
+            supervision,
+        );
+    }
+
+    private async stopForSupervisionStopError(
+        error: SupervisionStopError,
+        control: ExecutionControl | undefined,
+        supervision: ExecutionSupervisor,
+    ): Promise<RunnerResult> {
+        throwIfAborted(control);
+        return this.stopWithSupervision(
+            error.goal,
+            error.decision,
+            error.context,
+            control,
+            supervision,
+        );
+    }
+
     /** 在同一模型阶段内执行一次调用与最多五次自动重试；只有适配器分类的暂时故障会重试。 */
     private async executeModelStage<T>(
         operation: () => Promise<T>,
         control?: ExecutionControl,
         onTransientFailure?: (attempt: number, error: TransientModelRequestFailure) => Promise<void>,
-        beforeRetry?: () => void,
+        beforeRetry?: () => void | Promise<void>,
     ): Promise<T> {
         const failures: ModelRequestAttemptFailure[] = [];
         for (let attempt = 1; attempt <= MAX_MODEL_REQUEST_ATTEMPTS; attempt += 1) {
@@ -1456,7 +1700,7 @@ class RunExecutor {
                 await onTransientFailure?.(attempt, error);
                 if (attempt === MAX_MODEL_REQUEST_ATTEMPTS) throw new ModelRequestRetriesExhaustedError(failures);
                 throwIfAborted(control);
-                beforeRetry?.();
+                await beforeRetry?.();
                 const exponentialDelay = 250 * 2 ** (attempt - 1);
                 await waitForRetry(Math.min(30_000, Math.max(exponentialDelay, error.retryAfterMs ?? 0)), control);
             }
@@ -1471,6 +1715,7 @@ class RunExecutor {
         attempt: number,
         error: TransientModelRequestFailure,
         control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
     ): Promise<Goal> {
         const detail = sanitizeModelFailureDetail(error.detail);
         const draft: TrajectoryEventDraft = {
@@ -1497,6 +1742,24 @@ class RunExecutor {
         const committed = { goal: savedGoal, events: [event] };
         this.publishCommittedEvents(committed);
         this.publishCheckpointCommitted(committed, [draft]);
+        if (supervision !== undefined) {
+            await this.superviseOrThrow(supervision, {
+                kind: "ModelRequestFailed",
+                goalId: savedGoal.id,
+                runId: savedGoal.state.run.id,
+                stepIndex: savedGoal.state.run.stepCount + 1,
+                ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                stage,
+                attempt,
+                failureKind: "transient",
+                reason: error.reason,
+                ...(error.status === undefined ? {} : { status: error.status }),
+                willRetry: attempt < MAX_MODEL_REQUEST_ATTEMPTS,
+            }, savedGoal, {
+                ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                stage,
+            }, control);
+        }
         return savedGoal;
     }
 
@@ -1579,6 +1842,7 @@ class RunExecutor {
         control?: ExecutionControl,
     ): Promise<RunnerResult> {
         const effectiveControl = resolveExecutionControl(options, control);
+        const supervisor = this.createSupervisor();
         if (effectiveControl?.signal?.aborted
             && effectiveControl.signal.reason === "user_cancel_program") {
             const pending = await this.restore(ref);
@@ -1596,12 +1860,33 @@ class RunExecutor {
         }
 
         if (goal.state.run.interruption !== undefined) {
-            return this.resumeInterruptedRun(goal, control);
+            return this.resumeInterruptedRun(goal, control, supervisor);
         }
 
         this.validateGoalProtocol(goal);
 
         if (goal.state.run.status === "running") {
+            const resumeState = await this.restoreSupervisionState(goal, effectiveControl);
+            supervisor.restore(resumeState);
+            const facts = resumeState.facts;
+            const assessed = await this.assessLifecycle(supervisor, {
+                kind: "OnResume",
+                goalId: facts.goalId,
+                runId: facts.runId,
+                stepIndex: facts.stepCount + 1,
+                resumeKind: facts.resumeKind,
+                committedThroughSequence: facts.committedThroughSequence,
+                stepCount: facts.stepCount,
+                pendingSteerCount: facts.pendingSteerCount,
+                interruptionPending: facts.interruptionPending,
+                ...(facts.pendingActionId === undefined ? {} : { pendingActionId: facts.pendingActionId }),
+                ...(facts.pendingActionStatus === undefined ? {} : { pendingActionStatus: facts.pendingActionStatus }),
+                ...(facts.pendingBatchId === undefined ? {} : { pendingBatchId: facts.pendingBatchId }),
+                ...(facts.pendingProgramId === undefined ? {} : { pendingProgramId: facts.pendingProgramId }),
+            }, goal, {}, effectiveControl);
+            if (assessed.decision.kind === "Stop") {
+                return this.stopWithSupervision(goal, assessed.decision, assessed.context, effectiveControl, supervisor);
+            }
             const blocked = await this.checkArchitectureApproval(goal, effectiveControl);
             if (blocked !== undefined) return blocked;
         }
@@ -1610,7 +1895,7 @@ class RunExecutor {
             goal.state.run.status === "running"
             && goal.state.run.pendingSpecSubmission !== undefined
         ) {
-            return this.resumePendingSpecSubmission(goal, effectiveControl);
+            return this.resumePendingSpecSubmission(goal, effectiveControl, supervisor);
         }
 
         if (
@@ -1618,7 +1903,7 @@ class RunExecutor {
             && goal.state.run.pendingAction?.status === "approved"
             && options.authorizedActionId === undefined
         ) {
-            return this.recoverPendingAction(goal, effectiveControl);
+            return this.recoverPendingAction(goal, effectiveControl, supervisor);
         }
 
         if (!this.hasMatchingTransientAuthorization(goal, options)) {
@@ -1675,6 +1960,7 @@ class RunExecutor {
                 contextLookupResult,
                 undefined,
                 options.sandboxExecutionPlan,
+                supervisor,
             );
         }
 
@@ -1688,7 +1974,28 @@ class RunExecutor {
             contextLookupResult,
             undefined,
             options.sandboxExecutionPlan,
+            supervisor,
         );
+    }
+
+    private async restoreSupervisionState(
+        goal: Goal,
+        control?: ExecutionControl,
+    ) {
+        const run = goal.state.run;
+        const needsTrajectory = this.trajectoryStore !== undefined
+            && run.committedThroughSequence > 0
+            && (run.pendingAction !== undefined
+                || run.pendingActionBatch !== undefined
+                || run.pendingProgram !== undefined);
+        const committed = needsTrajectory
+            ? (await this.recoveryReader.readTrajectory(
+                { goalId: goal.id, runId: run.id },
+                trajectoryVisibility(goal, run.id),
+                control,
+            )).committed
+            : [];
+        return deriveResumeSupervisionState(goal, committed);
     }
 
     /**
@@ -1941,6 +2248,14 @@ class RunExecutor {
                 },
                 ...(closed === undefined ? [] : [closed]),
             ];
+            this.reportLifecycle(undefined, {
+                kind: "BeforeTermination",
+                goalId: goal.id,
+                runId: run.id,
+                stepIndex: run.stepCount + 1,
+                outcome: "cancelled",
+                reason: "blocked_run_settled",
+            });
             const committed = await this.checkpointCommitter.commit(settledGoal, { facts });
             this.publishCommittedEvents(committed);
             this.publishCheckpointCommitted(committed, facts);
@@ -1963,7 +2278,11 @@ class RunExecutor {
         });
     }
 
-    private async resumeInterruptedRun(goal: Goal, control?: ExecutionControl): Promise<RunnerResult> {
+    private async resumeInterruptedRun(
+        goal: Goal,
+        control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
+    ): Promise<RunnerResult> {
         return withGoalMutationGate(this.store, goal.id, async () => {
             const latest = await this.restore({ goalId: goal.id, runId: goal.state.run.id }, control);
             if (latest === undefined) return { ok: true, state: goal.state.run };
@@ -1979,7 +2298,7 @@ class RunExecutor {
                     ...(pending?.status === "approved" && (pending.attemptsStarted ?? 0) > 0 ? [pending.action] : []),
                     ...(program === undefined ? [] : [program.action]),
                 ].filter((action, index, actions) => actions.findIndex((candidate) => candidate.actionId === action.actionId) === index);
-                if (unknownActions.length === 0) return this.cancelInterruptedRun(latest, control);
+                if (unknownActions.length === 0) return this.cancelInterruptedRun(latest, control, [], supervision);
                 const attempt = pending?.attemptsStarted ?? Math.max(1, program?.nextCallIndex ?? 1);
                 const nextInterruption: RunInterruption = {
                     ...interruption,
@@ -2016,13 +2335,18 @@ class RunExecutor {
                         },
                     ];
                 });
-                return this.cancelInterruptedRun(nextGoalWithRun, control, facts);
+                return this.cancelInterruptedRun(nextGoalWithRun, control, facts, supervision);
             }
-            return this.cancelInterruptedRun(latest, control);
+            return this.cancelInterruptedRun(latest, control, [], supervision);
         });
     }
 
-    private async cancelInterruptedRun(goal: Goal, control?: ExecutionControl, interruptedFacts: readonly TrajectoryEventDraft[] = []): Promise<RunnerResult> {
+    private async cancelInterruptedRun(
+        goal: Goal,
+        control?: ExecutionControl,
+        interruptedFacts: readonly TrajectoryEventDraft[] = [],
+        supervision?: ExecutionSupervisor,
+    ): Promise<RunnerResult> {
         const interruption = goal.state.run.interruption;
         if (interruption === undefined) return { ok: true, state: goal.state.run };
         if (goal.state.run.status === "cancelled" || interruption.status === "finished") {
@@ -2039,6 +2363,14 @@ class RunExecutor {
             { goalId: goal.id, runId: goal.state.run.id, phase: "executing", eventType: "run_cancelled", payload: { type: "run_cancelled", reason: "user_interrupt" } },
             ...(closed === undefined ? [] : [closed]),
         ];
+        this.reportLifecycle(supervision, {
+            kind: "BeforeTermination",
+            goalId: goal.id,
+            runId: goal.state.run.id,
+            stepIndex: goal.state.run.stepCount + 1,
+            outcome: "cancelled",
+            reason: "user_interrupt",
+        });
         const committed = await this.checkpointCommitter.commit(cancelledGoal, {
             facts,
             ...(control === undefined ? {} : { control }),
@@ -3439,6 +3771,7 @@ class RunExecutor {
         decision: Extract<AgentDecision, { readonly kind: "submit_spec" }>,
         executionUnitId: string,
         control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
     ): Promise<
         | { readonly kind: "completed"; readonly goal: Goal }
         | { readonly kind: "failed"; readonly result: RunnerResult }
@@ -3471,7 +3804,7 @@ class RunExecutor {
             undefined,
             control,
         );
-        return this.settlePendingSpecSubmission(store, recorded, pending, control);
+        return this.settlePendingSpecSubmission(store, recorded, pending, control, supervision);
     }
 
     /**
@@ -3484,6 +3817,7 @@ class RunExecutor {
     private async resumePendingSpecSubmission(
         goal: Goal,
         control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
     ): Promise<RunnerResult> {
         const pending = goal.state.run.pendingSpecSubmission;
         if (pending === undefined) {
@@ -3493,7 +3827,7 @@ class RunExecutor {
         if (store === undefined) {
             return this.specWritingUnavailable(goal, control);
         }
-        const settled = await this.settlePendingSpecSubmission(store, goal, pending, control);
+        const settled = await this.settlePendingSpecSubmission(store, goal, pending, control, supervision);
         return settled.kind === "failed"
             ? settled.result
             : { ok: true, state: settled.goal.state.run };
@@ -3505,6 +3839,7 @@ class RunExecutor {
         goal: Goal,
         pending: PendingSpecSubmission,
         control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
     ): Promise<
         | { readonly kind: "completed"; readonly goal: Goal }
         | { readonly kind: "failed"; readonly result: RunnerResult }
@@ -3545,7 +3880,7 @@ class RunExecutor {
         }
         return {
             kind: "completed",
-            goal: await this.commitCompletedSpecDraft(goal, pending, published, control),
+            goal: await this.commitCompletedSpecDraft(goal, pending, published, control, supervision),
         };
     }
 
@@ -3555,6 +3890,7 @@ class RunExecutor {
         pending: PendingSpecSubmission,
         published: { readonly digest: string; readonly bytes: number },
         control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
     ): Promise<Goal> {
         const { pendingSpecSubmission: _pending, ...run } = goal.state.run;
         const artifact: RunSpecArtifact = {
@@ -3595,6 +3931,14 @@ class RunExecutor {
         ): boolean => draft.executionUnitId !== undefined
             && event.executionUnitId === draft.executionUnitId
             && event.eventType === draft.eventType;
+        this.reportLifecycle(supervision, {
+            kind: "BeforeTermination",
+            goalId: goal.id,
+            runId: goal.state.run.id,
+            stepIndex: goal.state.run.stepCount + 1,
+            outcome: "completed",
+            reason: "run_completed",
+        });
         try {
             return await this.commitDecision(completedGoal, facts, undefined, control, undefined, undefined, {
                 claimUncommittedFact,
@@ -4216,7 +4560,9 @@ class RunExecutor {
         validate: (goal: Goal, value: T) => U | Promise<U>,
         control?: ExecutionControl,
         preserveRejectedText?: (goal: Goal, value: T) => Goal,
+        supervision?: ExecutionSupervisor,
     ): Promise<{ readonly goal: Goal; readonly result: U }> {
+        const activeSupervision = supervision ?? this.createSupervisor();
         let currentGoal = goal;
         let pending = currentGoal.state.run.pendingModelRepair;
         if (pending !== undefined && pending.stage !== stage) {
@@ -4238,6 +4584,40 @@ class RunExecutor {
         };
         while (true) {
             throwIfAborted(control);
+            const queuedBatch = stage === "decide"
+                && currentGoal.state.run.pendingAction === undefined
+                && currentGoal.state.run.pendingActionBatch?.remaining[0] !== undefined;
+            const willRequestModel = !queuedBatch;
+            const contextOptions = {
+                ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                stage,
+            } as const;
+            if (willRequestModel) {
+                const budget = this.executionBudgetSnapshot(currentGoal);
+                if (budget.prioritizeVerification) {
+                    await this.superviseOrThrow(activeSupervision, {
+                        kind: "BudgetPressure",
+                        goalId: currentGoal.id,
+                        runId: currentGoal.state.run.id,
+                        stepIndex: currentGoal.state.run.stepCount + 1,
+                        ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                        ...(budget.remainingSteps === undefined ? {} : { remainingSteps: budget.remainingSteps }),
+                        ...(budget.remainingModelRequests === undefined ? {} : { remainingModelRequests: budget.remainingModelRequests }),
+                        ...(budget.remainingTimeMs === undefined ? {} : { remainingTimeMs: budget.remainingTimeMs }),
+                        ...(budget.estimatedRemainingRequests === undefined ? {} : { estimatedRemainingRequests: budget.estimatedRemainingRequests }),
+                        prioritizeVerification: budget.prioritizeVerification,
+                    }, currentGoal, contextOptions, control);
+                }
+                await this.superviseOrThrow(activeSupervision, {
+                    kind: "BeforeModelRequest",
+                    goalId: currentGoal.id,
+                    runId: currentGoal.state.run.id,
+                    stepIndex: currentGoal.state.run.stepCount + 1,
+                    ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                    stage,
+                    repair: feedback !== undefined,
+                }, currentGoal, contextOptions, control);
+            }
             const started = await this.appendRepairAttempt(
                 currentGoal,
                 input,
@@ -4249,55 +4629,174 @@ class RunExecutor {
             );
             currentGoal = started.goal;
             pending = started.pending;
+            const requestAttempt = started.pending.attemptsStarted;
             let rejectedValue: { readonly value: T } | undefined;
             const correctingTruncation = feedback?.code === MODEL_OUTPUT_TRUNCATED;
             try {
-                // 这次纠错只发一次请求，不叠加网络退避重试或超窗重发。
-                const value = correctingTruncation
-                    ? await operation(currentGoal, feedback, persistStreamedText, requestMeter)
-                    : await this.executeModelStage(
-                        async () => {
-                            try {
-                                return await operation(currentGoal, feedback, persistStreamedText, requestMeter);
-                            } catch (error) {
-                                if (!(error instanceof ContextWindowRejectedError)) throw error;
-                                if (contextRecoveryUsed) throw this.contextWindowExceeded(currentGoal);
-                                contextRecoveryUsed = true;
-                                const recovered = await this.recoverContextWindow(currentGoal, control);
-                                if (recovered === undefined) {
-                                    throw new RunnerExecutionError(
-                                        "CONTEXT_WINDOW_RECOVERY_FAILED",
-                                        "Provider rejected the request because it exceeds the context window, and the working window could not be compacted",
-                                        undefined,
-                                        currentGoal,
-                                    );
-                                }
-                                currentGoal = recovered;
+                const requestStartedAt = performance.now();
+                let value: T;
+                try {
+                    // 这次纠错只发一次请求，不叠加网络退避重试或超窗重发。
+                    value = correctingTruncation
+                        ? await operation(currentGoal, feedback, persistStreamedText, requestMeter)
+                        : await this.executeModelStage(
+                            async () => {
                                 try {
                                     return await operation(currentGoal, feedback, persistStreamedText, requestMeter);
-                                } catch (retryError) {
-                                    if (retryError instanceof ContextWindowRejectedError) {
-                                        throw this.contextWindowExceeded(currentGoal);
+                                } catch (error) {
+                                    if (!(error instanceof ContextWindowRejectedError)) throw error;
+                                    if (contextRecoveryUsed) throw this.contextWindowExceeded(currentGoal);
+                                    contextRecoveryUsed = true;
+                                    if (willRequestModel) {
+                                        await this.superviseOrThrow(activeSupervision, {
+                                            kind: "ModelRequestFailed",
+                                            goalId: currentGoal.id,
+                                            runId: currentGoal.state.run.id,
+                                            stepIndex: currentGoal.state.run.stepCount + 1,
+                                            ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                                            stage,
+                                            attempt: requestAttempt,
+                                            failureKind: "context_window",
+                                            ...(error.status === undefined ? {} : { status: error.status }),
+                                            willRetry: true,
+                                            durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
+                                        }, currentGoal, contextOptions, control);
                                     }
-                                    throw retryError;
+                                    const recovered = await this.recoverContextWindow(currentGoal, control);
+                                    if (recovered === undefined) {
+                                        throw new RunnerExecutionError(
+                                            "CONTEXT_WINDOW_RECOVERY_FAILED",
+                                            "Provider rejected the request because it exceeds the context window, and the working window could not be compacted",
+                                            undefined,
+                                            currentGoal,
+                                        );
+                                    }
+                                    currentGoal = recovered;
+                                    if (willRequestModel) {
+                                        await this.superviseOrThrow(activeSupervision, {
+                                            kind: "BeforeModelRequest",
+                                            goalId: currentGoal.id,
+                                            runId: currentGoal.state.run.id,
+                                            stepIndex: currentGoal.state.run.stepCount + 1,
+                                            ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                                            stage,
+                                            repair: feedback !== undefined,
+                                        }, currentGoal, contextOptions, control);
+                                    }
+                                    try {
+                                        return await operation(currentGoal, feedback, persistStreamedText, requestMeter);
+                                    } catch (retryError) {
+                                        if (retryError instanceof ContextWindowRejectedError) {
+                                            if (willRequestModel) {
+                                                await this.superviseOrThrow(activeSupervision, {
+                                                    kind: "ModelRequestFailed",
+                                                    goalId: currentGoal.id,
+                                                    runId: currentGoal.state.run.id,
+                                                    stepIndex: currentGoal.state.run.stepCount + 1,
+                                                    ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                                                    stage,
+                                                    attempt: requestAttempt,
+                                                    failureKind: "context_window",
+                                                    ...(retryError.status === undefined ? {} : { status: retryError.status }),
+                                                    willRetry: false,
+                                                }, currentGoal, contextOptions, control);
+                                            }
+                                            throw this.contextWindowExceeded(currentGoal);
+                                        }
+                                        throw retryError;
+                                    }
                                 }
-                            }
-                        },
-                        control,
-                        async (attempt, error) => {
-                            currentGoal = await this.recordModelRequestFailure(currentGoal, input, stage, attempt, error, control);
-                        },
-                        () => this.assertModelRequestBudget(currentGoal, 1, control),
-                    );
+                            },
+                            control,
+                            async (attempt, error) => {
+                                currentGoal = await this.recordModelRequestFailure(
+                                    currentGoal,
+                                    input,
+                                    stage,
+                                    attempt,
+                                    error,
+                                    control,
+                                    activeSupervision,
+                                );
+                            },
+                            async () => {
+                                this.assertModelRequestBudget(currentGoal, 1, control);
+                                await this.superviseOrThrow(activeSupervision, {
+                                    kind: "BeforeModelRequest",
+                                    goalId: currentGoal.id,
+                                    runId: currentGoal.state.run.id,
+                                    stepIndex: currentGoal.state.run.stepCount + 1,
+                                    ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                                    stage,
+                                    repair: feedback !== undefined,
+                                }, currentGoal, contextOptions, control);
+                            },
+                        );
+                } catch (error) {
+                    if (isExecutionAbortedError(error) || control?.signal?.aborted) throw error;
+                    if (error instanceof SupervisionStopError
+                        || error instanceof ModelStageFeedbackError
+                        || error instanceof ModelRequestRetriesExhaustedError
+                        || error instanceof RunnerExecutionError
+                        || error instanceof TrajectoryAppendError
+                        || error instanceof TrajectoryCommitMarkerError
+                        || error instanceof StageCheckpointFailure
+                        || error instanceof StaleStageRequestError) {
+                        throw error;
+                    }
+                    if (willRequestModel) {
+                        const failureKind = error instanceof ContextWindowRejectedError
+                            ? "context_window"
+                            : error instanceof ModelRequestFailure
+                                ? "request_failure"
+                                : "unknown";
+                        await this.superviseOrThrow(activeSupervision, {
+                            kind: "ModelRequestFailed",
+                            goalId: currentGoal.id,
+                            runId: currentGoal.state.run.id,
+                            stepIndex: currentGoal.state.run.stepCount + 1,
+                            ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                            stage,
+                            attempt: requestAttempt,
+                            failureKind,
+                            ...(error instanceof ContextWindowRejectedError && error.status !== undefined ? { status: error.status } : {}),
+                            willRetry: false,
+                            durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
+                        }, currentGoal, contextOptions, control);
+                    }
+                    throw error;
+                }
                 // 模型调用可能在用户中断已经落下后才返回；提交任何事实前必须再次观察取消。
                 throwIfAborted(control);
+                if (willRequestModel) {
+                    const modelCallId = modelCallIdFromStageValue(value);
+                    await this.superviseOrThrow(activeSupervision, {
+                        kind: "AfterModelResponse",
+                        goalId: currentGoal.id,
+                        runId: currentGoal.state.run.id,
+                        stepIndex: currentGoal.state.run.stepCount + 1,
+                        ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                        stage,
+                        ...(modelCallId === undefined ? {} : { modelCallId }),
+                        repair: feedback !== undefined,
+                        durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
+                    }, currentGoal, contextOptions, control);
+                }
                 let result: U;
                 try {
                     result = await this.executeModelStage(
                         async () => validate(currentGoal, value),
                         control,
                         async (attempt, error) => {
-                            currentGoal = await this.recordModelRequestFailure(currentGoal, input, stage, attempt, error, control);
+                            currentGoal = await this.recordModelRequestFailure(
+                                currentGoal,
+                                input,
+                                stage,
+                                attempt,
+                                error,
+                                control,
+                                activeSupervision,
+                            );
                         },
                     );
                 } catch (error) {
@@ -4308,8 +4807,24 @@ class RunExecutor {
                 return { goal: currentGoal, result };
             } catch (error) {
                 if (isExecutionAbortedError(error)) throw error;
+                if (error instanceof SupervisionStopError) throw error;
                 if (error instanceof StageCheckpointFailure) throw error;
                 if (error instanceof StaleStageRequestError) throw error;
+                if (error instanceof ModelStageFeedbackError
+                    && error.feedback.code === MODEL_OUTPUT_TRUNCATED
+                    && willRequestModel) {
+                    await this.superviseOrThrow(activeSupervision, {
+                        kind: "ModelRequestFailed",
+                        goalId: currentGoal.id,
+                        runId: currentGoal.state.run.id,
+                        stepIndex: currentGoal.state.run.stepCount + 1,
+                        ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                        stage,
+                        attempt: requestAttempt,
+                        failureKind: "output_truncated",
+                        willRetry: true,
+                    }, currentGoal, contextOptions, control);
+                }
                 if (!(error instanceof ModelStageFeedbackError)) {
                     throw new StageExecutionFailure(
                         error,
@@ -4483,6 +4998,7 @@ class RunExecutor {
         baseBoundary: PendingThink["inputBoundary"],
         thinkHistory: ThinkExchange[],
         control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
     ): Promise<{ readonly goal: Goal; readonly exchange: ThinkExchange }> {
         const repairBoundary = this.createRepairInputBoundary(
             baseBoundary,
@@ -4520,6 +5036,8 @@ class RunExecutor {
                 return result;
             },
             control,
+            undefined,
+            supervision,
         );
         const output = executed.result.output.trim();
         const completedFact: TrajectoryEventDraft = {
@@ -4865,6 +5383,7 @@ class RunExecutor {
     private async recoverPendingAction(
         goal: Goal,
         control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
     ): Promise<RunnerResult> {
         throwIfAborted(control);
         const pendingAction = goal.state.run.pendingAction;
@@ -4903,7 +5422,7 @@ class RunExecutor {
         }
 
         if (goal.state.run.pendingProgram !== undefined && pendingAction.attemptsStarted === undefined) {
-            return this.runLoop(goal, pendingAction.action.actionId, control);
+            return this.runLoop(goal, pendingAction.action.actionId, control, undefined, undefined, undefined, supervision);
         }
 
         if (validated.registration.replayPolicy === "safe"
@@ -4914,6 +5433,8 @@ class RunExecutor {
                 control,
                 undefined,
                 validated,
+                undefined,
+                supervision,
             );
         }
 
@@ -4987,6 +5508,7 @@ class RunExecutor {
         goal: Goal,
         error: RunnerExecutionError,
         control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
     ): Promise<RunnerResult> {
         throwIfAborted(control);
         const lifecyclePatch = await this.createTerminalLifecyclePatch(
@@ -5018,6 +5540,15 @@ class RunExecutor {
         });
         const failedGoal = this.withRun(goal, failedRun);
         const closedEpochFact = this.contextEpochClosedFact(failedGoal, "run_failed");
+        throwIfAborted(control);
+        this.reportLifecycle(supervision, {
+            kind: "BeforeTermination",
+            goalId: goal.id,
+            runId: goal.state.run.id,
+            stepIndex: goal.state.run.stepCount + 1,
+            outcome: "failed",
+            reason: error.code,
+        });
 
         const checkpoint = await this.commitDecision(
             failedGoal,
@@ -5070,6 +5601,70 @@ class RunExecutor {
             "Architecture approval expired before implementation. Re-scan and confirm a new proposal. This Run did not edit the workspace."), control);
     }
 
+    private async superviseToolCompletion(
+        supervision: ExecutionSupervisor | undefined,
+        goal: Goal,
+        details: {
+            readonly executionUnitId: string;
+            readonly actionId: string;
+            readonly toolId: string;
+            readonly outcome: ToolExecutionOutcome;
+            readonly code?: string;
+            readonly retryable?: boolean;
+            readonly attemptsStarted?: number;
+            readonly durationMs?: number;
+            readonly sourceSequence?: number;
+            readonly program?: { readonly programId: string; readonly callIndex: number };
+        },
+        control?: ExecutionControl,
+        options: { readonly allowSupervisionStop?: boolean } = {},
+    ): Promise<SupervisionStopError | undefined> {
+        if (supervision === undefined) return undefined;
+        const stepIndex = Math.max(1, goal.state.run.stepCount);
+        const assessed = await this.assessLifecycle(supervision, {
+            kind: "AfterToolExecution",
+            goalId: goal.id,
+            runId: goal.state.run.id,
+            stepIndex,
+            executionUnitId: details.executionUnitId,
+            actionId: details.actionId,
+            toolId: details.toolId,
+            outcome: details.outcome,
+            ...(details.code === undefined ? {} : { code: details.code }),
+            ...(details.retryable === undefined ? {} : { retryable: details.retryable }),
+            ...(details.attemptsStarted === undefined ? {} : { attemptsStarted: details.attemptsStarted }),
+            ...(details.durationMs === undefined ? {} : { durationMs: details.durationMs }),
+            ...(details.sourceSequence === undefined ? {} : { sourceSequence: details.sourceSequence }),
+            ...(details.program === undefined ? {} : { program: details.program }),
+        }, goal, { executionUnitId: details.executionUnitId }, control);
+        if (assessed.decision.kind === "Stop" && options.allowSupervisionStop !== false) {
+            return new SupervisionStopError(goal, assessed.decision, assessed.context);
+        }
+        const summary = supervision.recordToolOutcome(details.actionId, details.outcome);
+        if (summary === undefined) return undefined;
+        const batchAssessed = await this.assessLifecycle(supervision, {
+            kind: "AfterToolBatch",
+            goalId: goal.id,
+            runId: goal.state.run.id,
+            stepIndex,
+            executionUnitId: details.executionUnitId,
+            batchId: summary.batchId,
+            toolCallCount: summary.toolCallCount,
+            outcomes: summary.outcomes,
+        }, goal, {
+            executionUnitId: details.executionUnitId,
+            batch: {
+                batchId: summary.batchId,
+                toolCallCount: summary.toolCallCount,
+                settledCount: summary.toolCallCount,
+            },
+        }, control);
+        if (batchAssessed.decision.kind === "Stop" && options.allowSupervisionStop !== false) {
+            return new SupervisionStopError(goal, batchAssessed.decision, batchAssessed.context);
+        }
+        return undefined;
+    }
+
     private async executeToolAndObserve(
         goal: Goal,
         prepared: PreparedToolAction,
@@ -5078,6 +5673,8 @@ class RunExecutor {
         plan?: SandboxExecutionPlan,
         program?: { readonly programId: string; readonly callIndex: number },
         committedEvents?: Iterable<TrajectoryEvent>,
+        supervision?: ExecutionSupervisor,
+        options: { readonly allowSupervisionStop?: boolean } = {},
     ): Promise<
         | {
             readonly kind: "observed";
@@ -5106,6 +5703,8 @@ class RunExecutor {
             workspaceRoot: effectivePlan?.workspaceRoot ?? this.workspaceRoot,
             scope: effectivePlan?.scope ?? goal.state.run.pendingAction?.effectiveSandboxScope,
         };
+        const executionStartedAt = performance.now();
+        let attemptsStarted: number | undefined;
         while (observation === undefined) {
             throwIfAborted(control);
             const pending = goal.state.run.pendingAction;
@@ -5158,6 +5757,7 @@ class RunExecutor {
             });
             const attemptCommit = await this.commitToolProgressPreservingSteers(attemptGoal, [attemptFact], control);
             goal = attemptCommit.goal;
+            attemptsStarted = attempt;
 
             try {
                 await this.appendTrajectory({
@@ -5355,6 +5955,20 @@ class RunExecutor {
         const sourceSequence = committed.events.find((event) =>
             event.eventType === "observation_recorded"
             && event.actionId === prepared.action.actionId)?.sequence;
+        const stop = await this.superviseToolCompletion(supervision, checkpoint, {
+            executionUnitId,
+            actionId: prepared.action.actionId,
+            toolId: prepared.action.toolId,
+            outcome: observation.kind === "success" ? "success" : "failure",
+            ...(observation.kind === "failure"
+                ? { code: observation.code, retryable: observation.retryable }
+                : {}),
+            ...(attemptsStarted === undefined ? {} : { attemptsStarted }),
+            durationMs: Math.max(0, Math.round(performance.now() - executionStartedAt)),
+            ...(sourceSequence === undefined ? {} : { sourceSequence }),
+            ...(program === undefined ? {} : { program }),
+        }, control, options);
+        if (stop !== undefined) throw stop;
         return {
             kind: "observed",
             ...(revision === undefined ? {} : { revision }),
@@ -5422,10 +6036,12 @@ class RunExecutor {
         initialContextLookupResult?: ContextLookupResult,
         initialPreparedAction?: PreparedToolAction,
         initialSandboxPlan?: SandboxExecutionPlan,
+        supervision?: ExecutionSupervisor,
     ): Promise<RunnerResult> {
+        const activeSupervision = supervision ?? this.createSupervisor();
         const snapshot = this.executionBudgetSnapshot(initialGoal);
         if (snapshot.remainingTimeMs === 0) {
-            return this.stopWithBudgetExhausted(initialGoal, "time_limit_exceeded");
+            return this.stopWithBudgetExhausted(initialGoal, "time_limit_exceeded", undefined, activeSupervision);
         }
         if (snapshot.remainingTimeMs === undefined) {
             return this.runLoopBody(
@@ -5435,6 +6051,7 @@ class RunExecutor {
                 initialContextLookupResult,
                 initialPreparedAction,
                 initialSandboxPlan,
+                activeSupervision,
             );
         }
         const parentSignal = control?.signal;
@@ -5451,6 +6068,7 @@ class RunExecutor {
                 initialContextLookupResult,
                 initialPreparedAction,
                 initialSandboxPlan,
+                activeSupervision,
             );
         } catch (error) {
             if (budgetController.signal.aborted && !parentSignal?.aborted) {
@@ -5458,13 +6076,13 @@ class RunExecutor {
                     goalId: initialGoal.id,
                     runId: initialGoal.state.run.id,
                 }).catch(() => undefined);
-                return this.stopWithBudgetExhausted(latest ?? initialGoal, "time_limit_exceeded");
+                return this.stopWithBudgetExhausted(latest ?? initialGoal, "time_limit_exceeded", undefined, activeSupervision);
             }
             if (error instanceof ExecutionBudgetExhaustedError) {
-                return this.stopWithBudgetExhausted(initialGoal, error.reason);
+                return this.stopWithBudgetExhausted(initialGoal, error.reason, undefined, activeSupervision);
             }
             if (error instanceof StageExecutionFailure && error.original instanceof ExecutionBudgetExhaustedError) {
-                return this.stopWithBudgetExhausted(error.committedGoal ?? initialGoal, error.original.reason);
+                return this.stopWithBudgetExhausted(error.committedGoal ?? initialGoal, error.original.reason, undefined, activeSupervision);
             }
             throw error;
         } finally {
@@ -5479,6 +6097,7 @@ class RunExecutor {
         initialContextLookupResult?: ContextLookupResult,
         initialPreparedAction?: PreparedToolAction,
         initialSandboxPlan?: SandboxExecutionPlan,
+        supervision: ExecutionSupervisor = this.createSupervisor(),
     ): Promise<RunnerResult> {
         let transientAuthorization = authorizedActionId;
         let transientSandboxPlan = initialSandboxPlan;
@@ -5491,8 +6110,9 @@ class RunExecutor {
         const recovery: Pick<LoopOperations, "resumeProgram" | "resumeAction"> = {
             resumeProgram: async (goal, pendingProgram) => {
                 try {
-                    goal = await this.continueProgram(goal, control);
+                    goal = await this.continueProgram(goal, control, supervision);
                 } catch (error) {
+                    if (error instanceof SupervisionStopError) throw error;
                     if (!(error instanceof Error) || error.message !== "PTC_REPLAY_MISMATCH") {
                         throw error;
                     }
@@ -5581,17 +6201,51 @@ class RunExecutor {
                     // 审批等待检查点已经消费该批次项；此处只接手已暂存的程序。
                     const blocked = await this.checkArchitectureApproval(goal, control);
                     if (blocked !== undefined) return blocked;
+                    await this.superviseOrThrow(supervision, {
+                        kind: "BeforeToolExecution",
+                        goalId: goal.id,
+                        runId: goal.state.run.id,
+                        stepIndex: goal.state.run.stepCount + 1,
+                        executionUnitId,
+                        actionId: validated.action.actionId,
+                        toolId: validated.action.toolId,
+                        ...(goal.state.run.pendingActionBatch === undefined
+                            ? {}
+                            : { batchId: goal.state.run.pendingActionBatch.batchId }),
+                        ...(pendingAction.attemptsStarted === undefined
+                            ? {}
+                            : { attempt: pendingAction.attemptsStarted + 1 }),
+                    }, goal, { executionUnitId }, control);
                     goal = await this.beginProgram(goal, validated.action, executionUnitId, undefined, control);
                     transientAuthorization = undefined;
                     return goal;
                 }
 
+                const executionUnitId = pendingAction.executionUnitId ?? createExecutionUnitId();
+                await this.superviseOrThrow(supervision, {
+                    kind: "BeforeToolExecution",
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    stepIndex: goal.state.run.stepCount + 1,
+                    executionUnitId,
+                    actionId: validated.action.actionId,
+                    toolId: validated.action.toolId,
+                    ...(goal.state.run.pendingActionBatch === undefined
+                        ? {}
+                        : { batchId: goal.state.run.pendingActionBatch.batchId }),
+                    ...(pendingAction.attemptsStarted === undefined
+                        ? {}
+                        : { attempt: pendingAction.attemptsStarted + 1 }),
+                }, goal, { executionUnitId }, control);
                 const outcome = await this.executeToolAndObserve(
                     goal,
                     validated,
-                    pendingAction.executionUnitId ?? createExecutionUnitId(),
+                    executionUnitId,
                     control,
                     effectivePlan,
+                    undefined,
+                    undefined,
+                    supervision,
                 );
                 transientAuthorization = undefined;
                 transientSandboxPlan = undefined;
@@ -5665,6 +6319,7 @@ class RunExecutor {
                             ? {}
                             : { toolDiscoveryResult }),
                         executionUnitId,
+                        modelLifecycle: this.createModelLifecyclePort(supervision),
                         ...(this.executionStream === undefined
                             ? {}
                             : { executionStream: this.executionStream }),
@@ -5696,6 +6351,7 @@ class RunExecutor {
                                 thinkInputBoundary,
                                 thinkHistory,
                                 control,
+                                supervision,
                             );
                             goal = recoveredThink.goal;
                             thinkHistory.push(recoveredThink.exchange);
@@ -5813,6 +6469,20 @@ class RunExecutor {
                                     this.validateDecisionPatchForStage(
                                         activeGoal, normalizedDecision.decision, session, executionUnitId,
                                     );
+                                    if (normalizedDecision.decision.kind === "complete") {
+                                        await this.superviseOrThrow(supervision, {
+                                            kind: "BeforeCompletion",
+                                            goalId: activeGoal.id,
+                                            runId: activeGoal.state.run.id,
+                                            stepIndex: activeGoal.state.run.stepCount + 1,
+                                            executionUnitId,
+                                            decisionKind: "complete",
+                                        }, activeGoal, {
+                                            executionUnitId,
+                                            stage: "decide",
+                                            ...(stepInput.progress === undefined ? {} : { progress: stepInput.progress }),
+                                        }, control);
+                                    }
                                     if (normalizedDecision.decision.kind === "complete"
                                         && (stepInput.progress?.criteria || stepInput.progress?.requestedChecks)) {
                                         const latest = await refreshProgress();
@@ -5858,6 +6528,7 @@ class RunExecutor {
                                         executionUnitId,
                                     );
                                 },
+                                supervision,
                             );
                             goal = decided.goal;
                             const stageResult = decided.result.stageResult;
@@ -5929,6 +6600,7 @@ class RunExecutor {
                                     thinkInputBoundary,
                                     thinkHistory,
                                     control,
+                                    supervision,
                                 );
                                 goal = completedThink.goal;
                                 thinkHistory.push(completedThink.exchange);
@@ -5997,6 +6669,9 @@ class RunExecutor {
                         goal = error.committedGoal;
                     }
                     if (isExecutionAbortedError(error)) {
+                        throw error;
+                    }
+                    if (error instanceof SupervisionStopError) {
                         throw error;
                     }
 
@@ -6085,6 +6760,15 @@ class RunExecutor {
                     );
 
                     const closedEpochFact = this.contextEpochClosedFact(nextGoal, "run_failed");
+                    this.reportLifecycle(supervision, {
+                        kind: "BeforeTermination",
+                        goalId: goal.id,
+                        runId: goal.state.run.id,
+                        stepIndex: goal.state.run.stepCount + 1,
+                        executionUnitId,
+                        outcome: "failed",
+                        reason: "EXECUTOR_FAILURE",
+                    });
                     goal = await this.commitDecision(
                         nextGoal,
                         [
@@ -6380,6 +7064,28 @@ class RunExecutor {
                         },
                     }, control);
 
+                    const actionBatchId = decidedBatch?.batchId
+                        ?? (consumedFromBatch ? goal.state.run.pendingActionBatch?.batchId : undefined);
+                    await this.superviseOrThrow(supervision, {
+                        kind: "BeforeToolExecution",
+                        goalId: goal.id,
+                        runId: goal.state.run.id,
+                        stepIndex: goal.state.run.stepCount + 1,
+                        executionUnitId,
+                        actionId: validated.action.actionId,
+                        toolId: validated.action.toolId,
+                        ...(actionBatchId === undefined ? {} : { batchId: actionBatchId }),
+                    }, goal, { executionUnitId }, control);
+                    if (decidedBatch !== undefined) {
+                        supervision.registerToolBatch({
+                            batchId: decidedBatch.batchId,
+                            actionIds: [
+                                validated.action.actionId,
+                                ...decidedBatch.remaining.map((action) => action.actionId),
+                            ],
+                        });
+                    }
+
                     if (validated.registration.kind === "program") {
                         if (this.trajectoryStore === undefined) {
                             return this.stopWithExecutionError(goal, new RunnerExecutionError(
@@ -6397,6 +7103,7 @@ class RunExecutor {
                                 batchPatch: this.pendingBatchPatch(goal, decidedBatch, consumedFromBatch),
                                 acceptedPatch,
                                 extraFacts: contextNoteDrafts,
+                                supervision,
                             })).goal;
                             return goal;
                         }
@@ -6451,6 +7158,7 @@ class RunExecutor {
                             batchPatch: this.pendingBatchPatch(goal, decidedBatch, consumedFromBatch),
                             acceptedPatch,
                             extraFacts: contextNoteDrafts,
+                            supervision,
                         })).goal;
                         contextLookupResult = undefined;
                         contextLookupChainCount = 0;
@@ -6553,6 +7261,7 @@ class RunExecutor {
                         effectivePlan,
                         undefined,
                         session.evidenceIndex.events.values(),
+                        supervision,
                     );
 
                     if (outcome.kind === "stopped") {
@@ -6831,6 +7540,7 @@ class RunExecutor {
                         normalized.decision,
                         executionUnitId,
                         control,
+                        supervision,
                     );
                     if (settled.kind === "failed") return settled.result;
                     goal = settled.goal;
@@ -6936,6 +7646,26 @@ class RunExecutor {
                         },
                     }
                     : undefined;
+                if (normalized.decision.kind === "complete" || normalized.decision.kind === "fail") {
+                    const assessed = await this.assessLifecycle(supervision, {
+                        kind: "BeforeTermination",
+                        goalId: goal.id,
+                        runId: goal.state.run.id,
+                        stepIndex: goal.state.run.stepCount + 1,
+                        executionUnitId,
+                        outcome: normalized.decision.kind === "complete" ? "completed" : "failed",
+                        reason: normalized.decision.kind === "complete" ? "run_completed" : "AGENT_DECISION_FAILED",
+                    }, goal, { executionUnitId }, control);
+                    if (assessed.decision.kind === "Stop") {
+                        return this.stopWithSupervision(
+                            goal,
+                            assessed.decision,
+                            assessed.context,
+                            control,
+                            supervision,
+                        );
+                    }
+                }
                 try {
                     goal = await this.commitDecision(
                         nextGoal,
@@ -6992,14 +7722,26 @@ class RunExecutor {
             return goal;
         };
 
-        return runAgentLoop(initialGoal, {
-            budget: goal => this.executionBudgetSnapshot(goal),
-            stop: (goal, reason) => this.stopWithBudgetExhausted(goal, reason, reason === "time_limit_exceeded" ? undefined : control),
-            steer: goal => this.applyPendingSteers(goal, control),
-            prepareContext: async goal => this.maybeCompactContext(await this.populateHistoricalContext(goal, control), control),
-            ...recovery,
-            decideAndDispatch,
-        }, control);
+        try {
+            return await runAgentLoop(initialGoal, {
+                budget: goal => this.executionBudgetSnapshot(goal),
+                stop: (goal, reason) => this.stopWithBudgetExhausted(
+                    goal,
+                    reason,
+                    reason === "time_limit_exceeded" ? undefined : control,
+                    supervision,
+                ),
+                steer: goal => this.applyPendingSteers(goal, control),
+                prepareContext: async goal => this.maybeCompactContext(await this.populateHistoricalContext(goal, control), control),
+                ...recovery,
+                decideAndDispatch,
+            }, control);
+        } catch (error) {
+            if (error instanceof SupervisionStopError) {
+                return this.stopForSupervisionStopError(error, control, supervision);
+            }
+            throw error;
+        }
     }
 
     private async findProgramExecutionUnit(goal: Goal, actionId: string, control?: ExecutionControl): Promise<string> {
@@ -7103,7 +7845,11 @@ class RunExecutor {
         }], acceptedPatch, control);
     }
 
-    private async continueProgram(goal: Goal, control?: ExecutionControl): Promise<Goal> {
+    private async continueProgram(
+        goal: Goal,
+        control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
+    ): Promise<Goal> {
         if (goal.state.run.purpose === "architecture-proposal") {
             throw new RunnerExecutionError("TOOL_NOT_AUTHORIZED", "Programs cannot run in an architecture proposal");
         }
@@ -7132,6 +7878,7 @@ class RunExecutor {
                     outcome = await this.executeToolAndObserve(
                         goal, prepared, `${program.executionUnitId}:call:${callIndex}`,
                         control, plan, { programId: program.programId, callIndex },
+                        undefined, supervision, { allowSupervisionStop: false },
                     );
                 } catch (error) {
                     if (error instanceof ProgramResourceError) {
@@ -7158,7 +7905,7 @@ class RunExecutor {
                 code: program.pendingStop.code,
                 message: program.pendingStop.message,
                 retryable: false,
-            }, control);
+            }, control, supervision);
         }
         const code = (program.action.input as { readonly code: string }).code;
         if (program.codeHash !== createHash("sha256").update(code).digest("hex")
@@ -7337,6 +8084,18 @@ class RunExecutor {
                         throw new Error("PTC_REPLAY_MISMATCH");
                     }
                     const childExecutionUnitId = `${program.executionUnitId}:call:${callIndex}`;
+                    if (supervision !== undefined) {
+                        await this.superviseOrThrow(supervision, {
+                            kind: "BeforeToolExecution",
+                            goalId: goal.id,
+                            runId: goal.state.run.id,
+                            stepIndex: goal.state.run.stepCount + 1,
+                            executionUnitId: childExecutionUnitId,
+                            actionId,
+                            toolId: prepared.action.toolId,
+                            program: { programId: program.programId, callIndex },
+                        }, goal, { executionUnitId: childExecutionUnitId }, toolControl);
+                    }
                     let pending = goal.state.run.pendingAction;
                     if (pending !== undefined && pending.action.actionId !== actionId) {
                         throw new Error("PTC_REPLAY_MISMATCH");
@@ -7351,6 +8110,8 @@ class RunExecutor {
                                 reason: authorization.reason,
                                 control: toolControl,
                                 program: { programId: program.programId, callIndex },
+                                supervision,
+                                allowSupervisionStop: false,
                             });
                             goal = denied.goal;
                             return createProgramCallEnvelope(
@@ -7422,6 +8183,9 @@ class RunExecutor {
                         toolControl,
                         plan,
                         { programId: program.programId, callIndex },
+                        undefined,
+                        supervision,
+                        { allowSupervisionStop: false },
                     );
                     if (outcome.kind === "stopped") {
                         const restored = await this.restore(
@@ -7443,6 +8207,7 @@ class RunExecutor {
         } catch (error) {
             if (error instanceof ProgramWaitingError) return goal;
             if (error instanceof ProgramReservationError) throw error;
+            if (error instanceof SupervisionStopError) throw error;
             if (error instanceof ProgramSandboxAbortedError || control?.signal?.aborted) {
                 if (control?.signal?.reason === "user_cancel_program") {
                     return this.stopProgram(goal, "PTC_CANCELLED", "Program cancelled.");
@@ -7475,7 +8240,7 @@ class RunExecutor {
                 retryable: false,
             };
         }
-        return this.settleProgram(goal, observation, control);
+        return this.settleProgram(goal, observation, control, supervision);
     }
 
     private async stopProgram(
@@ -7540,6 +8305,7 @@ class RunExecutor {
         goal: Goal,
         observation: ToolObservation,
         control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
     ): Promise<Goal> {
         const program = goal.state.run.pendingProgram;
         if (program === undefined || goal.state.run.pendingAction !== undefined) {
@@ -7551,7 +8317,7 @@ class RunExecutor {
             stepCount: run.stepCount + 1,
             lastStep: { kind: "action", action: program.action, observation },
         });
-        return this.commitDecision(settled, [{
+        const committed = await this.commitDecision(settled, [{
             goalId: goal.id,
             runId: run.id,
             phase: "executing",
@@ -7591,6 +8357,17 @@ class RunExecutor {
                 observation,
             },
         }], undefined, control);
+        const stop = await this.superviseToolCompletion(supervision, committed, {
+            executionUnitId: program.executionUnitId,
+            actionId: program.action.actionId,
+            toolId: program.action.toolId,
+            outcome: observation.kind === "success" ? "success" : "failure",
+            ...(observation.kind === "failure"
+                ? { code: observation.code, retryable: observation.retryable }
+                : {}),
+        }, control);
+        if (stop !== undefined) throw stop;
+        return committed;
     }
 
     private async prepareParallelRead(goal: Goal, action: ToolCallAction, control?: ExecutionControl) {
@@ -7784,6 +8561,8 @@ class RunExecutor {
         readonly batchPatch?: { readonly pendingActionBatch?: PendingActionBatch | undefined } | undefined;
         readonly acceptedPatch?: AcceptedMemoryPatchInput | undefined;
         readonly extraFacts?: readonly TrajectoryEventDraft[] | undefined;
+        readonly supervision?: ExecutionSupervisor | undefined;
+        readonly allowSupervisionStop?: boolean | undefined;
     }): Promise<{
         readonly goal: Goal;
         readonly observation: ToolObservation;
@@ -7886,6 +8665,19 @@ class RunExecutor {
         this.publishCheckpointCommitted(committed, [stagedFact, settleFact]);
         const sourceSequence = committed.events.find((event) =>
             event.eventType === "observation_recorded" && event.actionId === actionId)?.sequence;
+        const stop = await this.superviseToolCompletion(input.supervision, committed.goal, {
+            executionUnitId: input.executionUnitId,
+            actionId,
+            toolId: input.prepared.action.toolId,
+            outcome: "rejected",
+            code: "TOOL_NOT_AUTHORIZED",
+            retryable: false,
+            ...(sourceSequence === undefined ? {} : { sourceSequence }),
+            ...(input.program === undefined ? {} : { program: input.program }),
+        }, input.control, input.allowSupervisionStop === undefined
+            ? {}
+            : { allowSupervisionStop: input.allowSupervisionStop });
+        if (stop !== undefined) throw stop;
         return {
             goal: committed.goal,
             observation,
@@ -8025,6 +8817,7 @@ class RunExecutor {
         goal: Goal,
         reason: ExecutionBudgetStopReason,
         control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
     ): Promise<RunnerResult> {
         const effective = control?.signal?.aborted ? undefined : control;
         if (effective !== undefined) throwIfAborted(effective);
@@ -8039,6 +8832,28 @@ class RunExecutor {
             : reason === "max_model_requests_exceeded"
                 ? { code: "MAX_MODEL_REQUESTS_EXCEEDED", message: "The configured maximum model request count was exceeded" }
                 : { code: "EXECUTION_TIME_LIMIT_EXCEEDED", message: "The configured execution time budget was exceeded" };
+        const budget = this.executionBudgetSnapshot(goal);
+        if (budget.prioritizeVerification) {
+            this.reportLifecycle(supervision, {
+                kind: "BudgetPressure",
+                goalId: goal.id,
+                runId: goal.state.run.id,
+                stepIndex: goal.state.run.stepCount + 1,
+                ...(budget.remainingSteps === undefined ? {} : { remainingSteps: budget.remainingSteps }),
+                ...(budget.remainingModelRequests === undefined ? {} : { remainingModelRequests: budget.remainingModelRequests }),
+                ...(budget.remainingTimeMs === undefined ? {} : { remainingTimeMs: budget.remainingTimeMs }),
+                ...(budget.estimatedRemainingRequests === undefined ? {} : { estimatedRemainingRequests: budget.estimatedRemainingRequests }),
+                prioritizeVerification: budget.prioritizeVerification,
+            });
+        }
+        this.reportLifecycle(supervision, {
+            kind: "BeforeTermination",
+            goalId: goal.id,
+            runId: goal.state.run.id,
+            stepIndex: goal.state.run.stepCount + 1,
+            outcome: "failed",
+            reason,
+        });
         const checkpoint = await this.commitDecision(
             failedGoal,
             [{

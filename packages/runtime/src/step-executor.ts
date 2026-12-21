@@ -15,6 +15,7 @@ import type { ExecutionStreamPublisher } from "../../execution-stream/src/index"
 import type { ModelContextFramePayload, ModelResponseForm } from "./trajectory";
 import type { ExecutionProgress } from "./execution-progress";
 import type { ExecutionBudgetSnapshot, ModelRequestMeter } from "./execution-budget";
+import type { ModelResponseLifecyclePort } from "./execution-lifecycle";
 import type { RuntimeFeedback } from "./runtime-feedback";
 import type { ToolDiscoveryResult } from "./tool-discovery";
 
@@ -174,7 +175,8 @@ export interface ThinkStageResult {
  * `goal` 是已恢复的完整快照；`authorizedTools` 是 Runtime 解析出的授权工具
  * 描述；`workingMemory` 是当前 structured@1 协议的临时投影；`toolDiscoveryResult` 是
  * Runtime 上一轮发现的瞬时反馈；`control` 是当前调用的瞬时中止控制。
- * `persistStreamedText` 是 Runtime 提供的窄回调，只能将普通正文增量交给当前 Goal 的消息提交边界。
+ * `persistStreamedText` 是 Runtime 提供的窄回调，只能将普通正文增量交给当前 Goal 的消息提交边界；
+ * `modelLifecycle` 是 Runtime 提供的窄观察端口，只报告响应开始与内容无关进度。
  *
  * @example
  * ```ts
@@ -230,6 +232,8 @@ export interface StepExecutionInput {
     readonly executionBudget?: ExecutionBudgetSnapshot;
     /** Runtime 提供的模型请求准入与耗时计量端口；省略时不计量。 */
     readonly modelRequestMeter?: ModelRequestMeter;
+    /** Runtime 提供的窄生命周期端口；低层执行器只报告响应开始与内容无关进度。 */
+    readonly modelLifecycle?: ModelResponseLifecyclePort;
 }
 
 /**

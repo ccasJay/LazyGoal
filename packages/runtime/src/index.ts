@@ -675,3 +675,46 @@ export type { ModelInputMessage, ModelInputRecord, ModelInputStore } from "./mod
 export type { ModelPreference, ModelPreferenceStore } from "./model-preference";
 
 export { hasArchitectureProposalAuthorization, isArchitectureProposalActive } from "./tool";
+
+export { ExecutionLifecycleEmitter } from "./execution-lifecycle";
+export type {
+    ExecutionLifecycleEventKind,
+    ExecutionLifecycleEvent,
+    ExecutionLifecycleObserver,
+    ExecutionLifecycleEmitterOptions,
+    ExecutionLifecycleReport,
+    ExecutionLifecycleStamp,
+    ExecutionResumeKind,
+    ModelRequestFailureKind,
+    ModelResponseLifecycleIdentity,
+    ModelResponseLifecyclePort,
+    ModelResponseProgressFact,
+    ModelResponseProgressPhase,
+    ToolExecutionOutcome,
+} from "./execution-lifecycle";
+export {
+    defaultSupervisionPolicy,
+    summarizeExecutionProgress,
+} from "./supervision-policy";
+export type {
+    SupervisionBatchContext,
+    SupervisionContext,
+    SupervisionDecision,
+    SupervisionFinalizeReason,
+    SupervisionGuidance,
+    SupervisionGuidanceRecord,
+    SupervisionPolicy,
+    SupervisionProgressSummary,
+    SupervisionRecoveryReason,
+} from "./supervision-policy";
+export {
+    deriveResumeSupervisionState,
+    ExecutionSupervisor,
+} from "./execution-supervisor";
+export type {
+    ExecutionSupervisorOptions,
+    ResumeSupervisionFacts,
+    ResumeSupervisionState,
+    ResumedToolBatch,
+    ToolBatchSummary,
+} from "./execution-supervisor";

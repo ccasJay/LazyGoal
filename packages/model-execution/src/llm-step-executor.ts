@@ -541,6 +541,7 @@ export class LLMStepExecutor implements StepExecutor {
                 ...(selection.maxOutputTokens === undefined ? {} : { maxOutputTokens: selection.maxOutputTokens }),
                 ...(control === undefined ? {} : { control }),
                 ...(input.persistStreamedText === undefined ? {} : { persistPublicTextDelta: input.persistStreamedText }),
+                ...(input.modelLifecycle === undefined ? {} : { modelLifecycle: input.modelLifecycle }),
             });
         } finally {
             input.modelRequestMeter?.recordDuration(Math.max(0, performance.now() - requestStartedAt));

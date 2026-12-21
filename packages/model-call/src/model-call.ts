@@ -41,6 +41,11 @@ import type {
     DiagnosticTraceSink,
     ModelCallMetricsRecorder,
 } from "../../runtime/src/index";
+import type {
+    ModelResponseLifecycleIdentity,
+    ModelResponseLifecyclePort,
+    ModelResponseProgressFact,
+} from "../../runtime/src/execution-lifecycle";
 import type { ExecutionStreamEventDraft, ExecutionStreamPublisher } from "../../execution-stream/src/index";
 import { LLMResponseProtocolError } from "../../model-response/src/index";
 import { recordLlmError, recordLlmRequest, recordLlmResponse } from "./llm-diagnostic-trace";
@@ -216,6 +221,10 @@ export interface ModelCallDependencies {
 /**
  * 单次调用的输入。
  *
+ * @remarks
+ * 可选的 `modelLifecycle` 端口只接收响应开始与内容无关进度；其异常被隔离，
+ * 不改变请求、流消费或取消结果。
+ *
  * @example
  * ```ts
  * const input: ModelCallInput = { context, request, stage: "decide" };
@@ -251,6 +260,13 @@ export interface ModelCallInput {
         readonly startOffset: number;
         readonly text: string;
     }) => Promise<void>;
+    /**
+     * 可选的窄生命周期端口；只报告响应开始与内容无关进度。
+     *
+     * @remarks
+     * 端口不得接收推理正文、流式正文或工具参数；其异常被隔离，不改变模型调用结果。
+     */
+    readonly modelLifecycle?: ModelResponseLifecyclePort;
 }
 
 /**
@@ -274,6 +290,31 @@ export async function callModel(
     throwIfAborted(control);
     const startedAt = Date.now();
     const callId = randomUUID();
+    const lifecycleIdentity: ModelResponseLifecycleIdentity = {
+        goalId: context.goalId,
+        runId: context.runId,
+        stepIndex: context.stepIndex,
+        ...(context.executionUnitId === undefined ? {} : { executionUnitId: context.executionUnitId }),
+        stage,
+        modelCallId: callId,
+    };
+    let lifecycleStarted = false;
+    const reportStarted = (): void => {
+        if (lifecycleStarted) return;
+        lifecycleStarted = true;
+        try {
+            input.modelLifecycle?.started(lifecycleIdentity);
+        } catch {
+            // 生命周期观察是旁路，不得改变模型调用结果。
+        }
+    };
+    const reportProgress = (progress: ModelResponseProgressFact): void => {
+        try {
+            input.modelLifecycle?.progress(lifecycleIdentity, progress);
+        } catch {
+            // 生命周期观察是旁路，不得改变模型调用结果。
+        }
+    };
     const metricIdentity = {
         goalId: context.goalId,
         runId: context.runId,
@@ -351,12 +392,18 @@ export async function callModel(
     const observation: ModelStreamObservation = {};
     try {
         if (dependencies.adapter.stream === undefined) {
+            reportStarted();
             publishModelStarted(dependencies, context, callId, stage);
             requestStartedAt = performance.now();
             response = await dependencies.adapter.generate(providerRequest, control);
             const elapsedMs = performance.now() - requestStartedAt;
             if (Number.isFinite(elapsedMs) && elapsedMs > 0) requestDurationMs = elapsedMs;
             publishWholeResponseEvents(dependencies, context, callId, response);
+            reportProgress({
+                phase: "response_completed",
+                size: response.blocks.length,
+                hasToolCalls: readToolCalls(response).length > 0,
+            });
         } else {
             requestStartedAt = performance.now();
             const streamed = await consumeModelStream(
@@ -368,6 +415,8 @@ export async function callModel(
                 observation,
                 stage,
                 input.persistPublicTextDelta,
+                reportStarted,
+                reportProgress,
             );
             response = streamed.response;
             decodeDurationMs = streamed.decodeDurationMs;
@@ -448,11 +497,19 @@ async function consumeModelStream(
     observation: ModelStreamObservation,
     stage: ModelCallInput["stage"],
     persistPublicTextDelta: ModelCallInput["persistPublicTextDelta"],
+    reportStarted: () => void,
+    reportProgress: (progress: ModelResponseProgressFact) => void,
 ): Promise<{ readonly response: LLMResponse; readonly decodeDurationMs?: number }> {
     if (dependencies.adapter.stream === undefined) {
+        reportStarted();
         publishModelStarted(dependencies, context, callId, stage);
         const response = await dependencies.adapter.generate(request, control);
         publishWholeResponseEvents(dependencies, context, callId, response);
+        reportProgress({
+            phase: "response_completed",
+            size: response.blocks.length,
+            hasToolCalls: readToolCalls(response).length > 0,
+        });
         return { response };
     }
 
@@ -500,6 +557,7 @@ async function consumeModelStream(
             if (next.done === true) break;
             const event = next.value;
             throwIfAborted(control);
+            reportStarted();
             tracker.accept(event);
             if (event.kind === "content_block_started" && event.blockType === "text") {
                 textFormats.set(event.index, request.structuredOutput === undefined ? event.format : "json");
@@ -529,7 +587,7 @@ async function consumeModelStream(
                 }
                 pendingTextLength += event.delta.length;
             }
-            publishModelStreamEvent(dependencies, context, callId, event, stage, blockStartOffset, textFormat);
+            publishModelStreamEvent(dependencies, context, callId, event, stage, blockStartOffset, textFormat, reportProgress);
             if (blockStartOffset !== undefined && event.kind === "content_block_delta") {
                 publicBlockLengths.set(event.index, blockStartOffset + event.delta.length);
                 if (event.deltaKind === "text" && textFormat !== "json") {
@@ -655,12 +713,18 @@ function publishModelStreamEvent(
     stage: ModelCallInput["stage"],
     textStartOffset: number | undefined,
     textFormat: LLMTextBlockFormat | undefined,
+    reportProgress: (progress: ModelResponseProgressFact) => void,
 ): void {
     switch (event.kind) {
         case "started":
             publishModelStarted(dependencies, context, callId, stage);
             return;
         case "content_block_started":
+            reportProgress({
+                phase: "block_started",
+                blockIndex: event.index,
+                blockType: event.blockType,
+            });
             publishExecutionEvent(dependencies, context, {
                 kind: "model_block_started",
                 visibility: blockVisibility(event.blockType, event.format),
@@ -676,6 +740,12 @@ function publishModelStreamEvent(
             });
             return;
         case "content_block_delta":
+            reportProgress({
+                phase: "block_delta",
+                blockIndex: event.index,
+                deltaKind: event.deltaKind,
+                size: event.delta.length,
+            });
             publishExecutionEvent(dependencies, context, {
                 kind: "model_block_delta",
                 visibility: blockVisibility(event.deltaKind === "tool_arguments" ? "tool_call" : event.deltaKind, textFormat),
@@ -692,6 +762,11 @@ function publishModelStreamEvent(
             });
             return;
         case "content_block_completed":
+            reportProgress({
+                phase: "block_completed",
+                blockIndex: event.block.index,
+                blockType: event.block.type,
+            });
             publishExecutionEvent(dependencies, context, blockEventDraft(
                 callId,
                 "completed",
@@ -700,6 +775,11 @@ function publishModelStreamEvent(
             ));
             return;
         case "completed":
+            reportProgress({
+                phase: "response_completed",
+                size: event.response.blocks.length,
+                hasToolCalls: readToolCalls(event.response).length > 0,
+            });
             publishExecutionEvent(dependencies, context, {
                 kind: "model_completed",
                 visibility: "public",

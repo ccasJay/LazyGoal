@@ -223,6 +223,14 @@ Memory proposal 在模型候选边界以 `memory_patch` 来源提供字段级反
 
 阶段声明是可选的；中间阶段工具仅记录模型明确提交的工作组织信息，不审核其内容。
 
+## 统一执行生命周期与监督
+
+[执行生命周期](../src/execution-lifecycle.ts)定义 `BeforeModelRequest`、`ModelResponseStarted`、`ModelResponseProgress`、`AfterModelResponse`、`ModelRequestFailed`、`BeforeToolExecution`、`AfterToolExecution`、`AfterToolBatch`、`BeforeCompletion`、`BudgetPressure`、`BeforeTermination` 与 `OnResume`。事件由 Runner 以及经 `StepExecutionInput.modelLifecycle` 下传的窄模型响应端口发射，携带稳定 Goal/Run/Step 身份、单调序号与时间；载荷只含阶段、计数、耗时、结果分类和稳定错误码，不含模型正文、推理、工具参数、工具输出或原始异常消息。事件不持久化，也不改变既有模型调用次数或 Tool 授权。
+
+[执行监督器](../src/execution-supervisor.ts)是 Runtime 内部协同组件，策略入口是[监督策略](../src/supervision-policy.ts)受限行为函数。策略只能返回 `Continue`、`Inform`、`Recommend`、`Recover`、`Finalize` 或 `Stop`，不指定文件、算法或工具参数；默认策略始终 `Continue`。`Inform`/`Recommend` 只记录非持久化提示；`Recover` 继续既有恢复路径；`Finalize` 在完成前沿用完成复核与终态提交；`Stop` 在预算限制确已达到时复用预算终止路径，否则复用既有执行错误终态路径，不新增持久化终止码。监督器不调用模型或业务工具，也不保存第二份 Goal/Snapshot 状态。
+
+策略评估前检查中止信号；异步策略返回后若信号已中止、Interrupt 待处理、Steer 待应用或最新 Snapshot 已变化，非 `Continue` 决定被丢弃并分别继续既有中止、中断结算或 Steer 重采样路径，取消不会转成监督 Stop 或普通失败。恢复时 `OnResume` 从已提交 Snapshot 与 Trajectory 重建临时监督状态（含未结算的多调用工具批次）；恢复不重新暂存或重复已提交动作。多调用批次在全部动作结算后只产生一次 `AfterToolBatch` 评估，不额外请求模型。
+
 ## 批次调度与失败预算
 
 Decide 返回值可以是 `decision`、`request_think`、`assistant_message` 或 `batch`。Runner 对 `batch` 的处理：队首走既有单决策校验与暂存路径，其余按模型返回顺序写入 `Run.pendingActionBatch.remaining`（仅业务 Action）。队首结果提交后，Runner 直接把队列中下一条作为本次 Decide 结果继续，不重新请求模型，因此多个 Action 在一次模型往返内按顺序结算。队首是 `execute_program` 时，程序开始检查点与消费队首共用同一次提交：新批次写入剩余项，既有批次切片，末项消费后清除游标；父级审批等待检查点已经消费当前项，批准启动只接手已暂存的程序。

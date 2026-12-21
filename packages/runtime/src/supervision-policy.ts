@@ -1,0 +1,175 @@
+import type { RunStatus } from "./domain";
+import type { ExecutionBudgetSnapshot, ExecutionBudgetStopReason } from "./execution-budget";
+import type { ExecutionLifecycleEvent } from "./execution-lifecycle";
+import type { ExecutionProgress } from "./execution-progress";
+import type { ModelContextStage } from "./trajectory";
+
+/** 监督提示可引用的稳定、内容无关主题。 */
+export type SupervisionGuidance =
+    | "budget_pressure"
+    | "unresolved_checks"
+    | "tool_failure"
+    | "model_failure"
+    | "resume_context"
+    | "completion";
+
+/** 监督恢复可引用的稳定原因类别。 */
+export type SupervisionRecoveryReason =
+    | "model_failure"
+    | "tool_failure"
+    | "resume_context"
+    | "budget_pressure";
+
+/** 监督收尾可引用的稳定原因类别。 */
+export type SupervisionFinalizeReason = "completion_candidate" | "budget_pressure";
+
+/**
+ * 监督器允许返回的受限决定集合。
+ *
+ * @remarks
+ * 决定只表达高层处置，不规定具体文件、算法或工具参数。`Inform` 与 `Recommend` 只记录
+ * 非持久化提示；`Recover`、`Finalize` 与 `Stop` 必须由 Runner 映射到既有反馈、恢复、
+ * 完成复核或终态路径，监督器自身不调用模型或业务工具。`Stop` 在预算限制确已达到时
+ * 复用既有预算终止路径，否则复用既有执行错误终态路径；不新增持久化终止码。
+ *
+ * @example
+ * ```ts
+ * const decision: SupervisionDecision = { kind: "Continue" };
+ * ```
+ */
+export type SupervisionDecision =
+    | { readonly kind: "Continue" }
+    | { readonly kind: "Inform"; readonly guidance?: SupervisionGuidance }
+    | { readonly kind: "Recommend"; readonly guidance?: SupervisionGuidance }
+    | { readonly kind: "Recover"; readonly reason?: SupervisionRecoveryReason }
+    | { readonly kind: "Finalize"; readonly reason?: SupervisionFinalizeReason }
+    | { readonly kind: "Stop"; readonly reason?: ExecutionBudgetStopReason };
+
+/**
+ * 监督器实际记录的非持久化提示。
+ *
+ * @example
+ * ```ts
+ * const guidance: SupervisionGuidanceRecord = { kind: "Inform", guidance: "budget_pressure" };
+ * ```
+ */
+export interface SupervisionGuidanceRecord {
+    readonly kind: "Inform" | "Recommend";
+    readonly guidance?: SupervisionGuidance;
+}
+
+/**
+ * 由已提交进展派生的内容无关摘要。
+ *
+ * @remarks
+ * 只包含计数与验证时效类别，不包含检查命令、路径或用户原文。
+ *
+ * @example
+ * ```ts
+ * const summary: SupervisionProgressSummary = {
+ *     verification: "unknown", consecutiveReadOnlyTurns: 0,
+ *     criteriaCount: 0, requestedCheckCount: 0,
+ * };
+ * ```
+ */
+export interface SupervisionProgressSummary {
+    readonly verification: ExecutionProgress["verification"];
+    readonly consecutiveReadOnlyTurns: number;
+    readonly criteriaCount: number;
+    readonly requestedCheckCount: number;
+    readonly lastChangeSequence?: number;
+    readonly lastVerificationSequence?: number;
+}
+
+/**
+ * 工具批次评估时可用的批次身份与规模。
+ *
+ * @example
+ * ```ts
+ * const batch: SupervisionBatchContext = { batchId: "batch-1", toolCallCount: 3, settledCount: 3 };
+ * ```
+ */
+export interface SupervisionBatchContext {
+    readonly batchId: string;
+    readonly toolCallCount: number;
+    readonly settledCount: number;
+}
+
+/**
+ * 监督策略评估一项生命周期事件时可见的只读上下文。
+ *
+ * @remarks
+ * 上下文只含身份、预算快照、待处理输入计数、中断标记和有界进展摘要；不复制 Goal
+ * Snapshot 的可变部分，也不包含模型正文、工具参数或输出。策略实现不得修改上下文。
+ *
+ * @example
+ * ```ts
+ * const context: SupervisionContext = {
+ *     goalId: "goal-1", runId: "run-1", stepIndex: 1, stepCount: 0,
+ *     status: "running", budget: { prioritizeVerification: false },
+ *     pendingSteerCount: 0, interruptionPending: false,
+ * };
+ * ```
+ */
+export interface SupervisionContext {
+    readonly goalId: string;
+    readonly runId: string;
+    readonly stepIndex: number;
+    readonly stepCount: number;
+    readonly status: RunStatus;
+    readonly executionUnitId?: string;
+    readonly stage?: ModelContextStage;
+    readonly budget: ExecutionBudgetSnapshot;
+    readonly pendingSteerCount: number;
+    readonly interruptionPending: boolean;
+    readonly batch?: SupervisionBatchContext;
+    readonly progress?: SupervisionProgressSummary;
+}
+
+/**
+ * 监督行为函数：根据当前生命周期事件与只读上下文返回受限决定。
+ *
+ * @remarks
+ * 该函数是 Runtime 内部唯一策略入口，不是通用插件系统；只允许返回
+ * {@link SupervisionDecision}。抛错或返回被取消、待 Steer、待 Interrupt 淘汰的决定时，
+ * Supervisor 按保守 `Continue` 处理，由既有执行路径继续裁决。
+ */
+export type SupervisionPolicy = (
+    event: ExecutionLifecycleEvent,
+    context: SupervisionContext,
+) => SupervisionDecision | Promise<SupervisionDecision>;
+
+/**
+ * 将已提交执行进展压缩为内容无关的监督摘要。
+ *
+ * @param progress - Runtime 重建的已提交进展。
+ * @returns 只含计数、序号与验证时效类别的摘要。
+ *
+ * @example
+ * ```ts
+ * const summary = summarizeExecutionProgress(progress);
+ * ```
+ */
+export function summarizeExecutionProgress(progress: ExecutionProgress): SupervisionProgressSummary {
+    return {
+        verification: progress.verification,
+        consecutiveReadOnlyTurns: progress.consecutiveReadOnlyTurns,
+        criteriaCount: progress.criteria?.length ?? 0,
+        requestedCheckCount: progress.requestedChecks?.length ?? 0,
+        ...(progress.lastChangeSequence === undefined ? {} : { lastChangeSequence: progress.lastChangeSequence }),
+        ...(progress.lastVerificationSequence === undefined ? {} : { lastVerificationSequence: progress.lastVerificationSequence }),
+    };
+}
+
+/**
+ * 默认保守监督策略：对所有生命周期事件返回 `Continue`。
+ *
+ * @remarks
+ * 默认策略不增加模型调用、不改变工具授权或重试、不写入额外事实，保持既有执行行为。
+ *
+ * @example
+ * ```ts
+ * const decision = defaultSupervisionPolicy(event, context);
+ * ```
+ */
+export const defaultSupervisionPolicy: SupervisionPolicy = () => ({ kind: "Continue" });
