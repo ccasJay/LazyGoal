@@ -116,6 +116,16 @@ class RouteEvidence(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gateway.requests, 3)
         self.assertEqual([row["httpStatus"] for row in gateway.evidence()], [429, 503, 200])
 
+    async def test_rejected_compaction_records_the_rule_without_request_text(self):
+        request = {"model": MODEL, "messages": [{"role": "user", "content": "private-input"}]}
+        for extra, rule in [({}, "summary_shape"), ({"reasoning_effort": "low"}, "effort")]:
+            gateway = Gateway(MODEL, 2, FAKE_UPSTREAM)
+            with self.assertRaisesRegex(ModelRouteError, "REQUEST_REJECTED"):
+                await gateway.respond(json.dumps({**request, **extra}).encode(), None)
+            row, = gateway.evidence()
+            self.assertEqual(row["rejectionRule"], rule)
+            self.assertNotIn("private-input", json.dumps(row))
+
     async def test_compaction_uses_a_bounded_json_response_without_tools(self):
         payload = {"model": MODEL, "choices": [{"message": {"role": "assistant", "content": "summary"},
                                               "finish_reason": "stop"}]}

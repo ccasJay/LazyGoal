@@ -1,6 +1,6 @@
 import { isRecord } from "../../contracts/src/index";
 import type { Goal, GoalMessage, Observation } from "./domain";
-import { parseNodeTestInvocation, readGoalVerificationRequests } from "./goal-verification";
+import { instructionLines, parseNodeTestInvocation, readGoalVerificationRequests } from "./goal-verification";
 import { buildStatus, checkResult, verificationKind } from "./verification-kind";
 
 /**
@@ -167,15 +167,7 @@ const obligation = /\b(?:must|shall)\b|必须|不得/iu;
 
 /** 从原文取有明确义务的短句，长段和代码仍保留在原始消息中。自然语言绝不解析为待执行命令。 */
 export function* userAcceptanceLines(text: string): Generator<AcceptanceLine> {
-    let fence: string | undefined;
-    for (const raw of text.split("\n")) {
-        const line = raw.trim();
-        const marker = /^(?:```|~~~)/u.exec(line)?.[0];
-        if (marker) {
-            fence = fence === marker ? undefined : fence ?? marker;
-            continue;
-        }
-        if (fence || !line || line.startsWith(">")) continue;
+    for (const line of instructionLines(text)) {
         const explicit = readAcceptanceLine(line);
         if (explicit) {
             yield explicit;

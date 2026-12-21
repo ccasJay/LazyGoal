@@ -12,15 +12,19 @@
 
 Decide 在 Working Context 末尾重申当前 Run 最近一条已应用的 Steer，提醒模型完成补充要求，或在目标和验收条件变化时修订阶段。历史消息和原生交换保留原位。重申参与同一次请求的预算，不写入 Conversation，也不额外增加模型调用。Decide 将 Runtime 派生的统一预算快照（Step、时间与请求余量，Step、时间与请求消耗比例，近期请求均值、可用次数估计与验证优先提示）写入本轮 Working Context 的 execution。已启用的运行进展单独放在 progress，其中可携带 Runtime 从已提交事实派生的 `assessment`（五维进展）、`risk`（有界风险与干预等级）、`acceptance`（Goal 级活跃验收条件的有界摘要，项目候选为建议未验证）与 `evidenceSummary`（验证证据的有界状态/证明类型计数）；没有实质进展、验收或风险事实时省略 `assessment` 与 `risk`，只保留基础 progress 字段以保持紧凑。`execution` 在预算/资源压力存在时还可携带 `finalization`（提前收尾客观事实：优先提示、可选剩余时间/预计请求数、交付物与验证缺口的至多 4 条安全路径或短标签），以及来自最新归档终结报告的 `resume`（先前交付状态、终态/终止原因、交付物与未满足条件摘要、最近失败与恢复提示）。这些字段只含有界计数、枚举、有界标签/路径与序号，不引入额外模型调用，也按同一紧凑 JSON 计入预算；`finalization` 与 `resume` 不改变推理档位、`maxOutputTokens` 或执行限制，Think 不发送任何 progress 或这两个字段。
 
-Chat Completions 的原生 Decide 只随已结算的原生交换回放模型过程正文。被拒候选保留在公开过程记录中，纠错时只追加反馈，不能将其复制为缺少原生字段的助手消息。裁剪或切换身份时不单独补回旧过程正文。用户输入和独立最终回答保留原索引。
+Chat Completions 的原生 Decide 只随已结算的原生交换回放模型过程正文。被拒候选保留在公开过程记录中，普通协议纠错追加反馈，不能将其复制为缺少原生字段的助手消息。裁剪或切换身份时不单独补回旧过程正文。用户输入和独立最终回答保留原索引。
 
 [过程正文去重](../src/process-message-dedup.ts) 在分层组装之后、预算裁剪之前生效：只有本次请求实际包含的同身份已结算原生交换（含同 Epoch 前序 Run 的 `priorRunExchanges` 、压缩边界保留的 `retainedEpochExchanges` 与当前 Run `hot` 中的原生交换）可以覆盖同源过程正文，覆盖以模型调用身份关联而不是比较正文字符串，因此同文的用户消息、其他调用与独立答案都不受影响。除前述 Chat 原生路径外，交换未结算、被预算淘汰、协议身份切换或不存在时，过程正文按原顺序继续参与预算与裁剪。渲染请求时先按归档顺序拼接 `priorRunExchanges`、压缩边界保留的交换及当前 Run 排序后的原生交换并按全局消息位置交错插入会话，同时从尾部 `WorkingContext` JSON 中剥离 `priorRunExchanges`，并且只在存在前序 Run 工具交换时附带历史工具不构成完成证据的提示。
 
 通过身份筛选的 OpenAI-compatible assistant 历史以 blocks-only 消息原样进入 `LLMRequest.messages`；请求组装不再复制文本、reasoning 或工具调用字段。Adapter 负责按 Chat Completions 结构投影，诊断输入则由模型调用边界单独转换。
 
-Decide 挂载工具时沿用同一组授权声明和参数 Schema；常规 OpenAI-compatible Goal 设置 `toolChoice: "auto"` 并允许 `stop` 或 `tool_calls` 结束，不发送顶层结构化 Schema、工具 `strict`、`parallel_tool_calls` 或 `stream_options.include_usage`。普通 Decide 支持直接回答、单一调用或独立业务工具批次。系统控制调用独立提交，检查点使用专门指令。`prompt_only` 非原生路径在请求内提供 `responseShapeGuide`。Think 不挂载工具与结构化输出。原生路径（`nativeConversationIdentity`）由执行器传入，动态授权 Section 的 Schema 去重规则由 Renderer/默认 Bundle 决定。
+Decide 挂载工具时沿用同一组授权声明和参数 Schema；常规 OpenAI-compatible Goal 设置 `toolChoice: "auto"` 并允许 `stop` 或 `tool_calls` 结束，不发送顶层结构化 Schema、工具 `strict`，常规请求省略 `parallel_tool_calls` 和 `stream_options.include_usage`。普通 Decide 支持直接回答、单一调用或独立业务工具批次。系统控制调用独立提交，检查点使用专门指令。`prompt_only` 非原生路径在请求内提供 `responseShapeGuide`。Think 不挂载工具与结构化输出。原生路径（`nativeConversationIdentity`）由执行器传入，动态授权 Section 的 Schema 去重规则由 Renderer/默认 Bundle 决定。
 
 Working Context 使用紧凑 JSON，避免重复缩进消耗窗口。当提供 `modelCapabilities` 时，候选请求把原生工具声明与响应形式指引计入硬预算；按 Warm、前序 Run 原生交换、压缩边界交换、压缩证据、旧 Conversation、当前 Run Hot 的顺序回退，必要时把契约切换为 `context_checkpoint_result` 并在请求中标记 `checkpointRequired`；必需输入仍超限时在调用模型前抛出 `MODEL_CONTEXT_HARD_OVERFLOW`。
+
+### 截断后的请求
+
+[请求构造](../src/prompt.ts)读取已提交的恢复动作，优先聚焦未解决条件或当前阶段。恢复请求不并行调用工具，临时移除较早 Run、压缩边界交换和 Warm 历史，保留最近两组 Hot 交换，最小动作保留一组。用户消息、压缩摘要和原生工具配对仍受原有上下文预算与协议约束。下一次正常决策从原始轨迹构建，推理档位不变。
 
 ## Section 更新计划
 

@@ -52,8 +52,8 @@ export type SupervisionStopReason = ExecutionBudgetStopReason | "output_truncati
  * 监督器允许返回的受限决定集合。
  *
  * @remarks
- * 决定只表达高层处置，不规定具体文件、算法或工具参数。`Inform` 与 `Recommend` 只记录
- * 非持久化提示；`Recover`、`Finalize` 与 `Stop` 必须由 Runner 映射到既有反馈、恢复、
+ * 决定只表达高层处置，不规定具体文件、算法或工具参数。`Inform` 与 `Recommend` 传递
+ * 一次性提示；`Recover`、`Finalize` 与 `Stop` 必须由 Runner 映射到既有反馈、恢复、
  * 完成复核或终态路径，监督器自身不调用模型或业务工具。`Stop` 在预算限制确已达到时
  * 复用既有预算终止路径；`output_truncation` 与其余停止复用既有执行错误终态路径，
  * 不新增持久化终止码。

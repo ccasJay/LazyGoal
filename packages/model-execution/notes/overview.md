@@ -27,3 +27,7 @@ Decide 与 Think 传递请求计划中的诊断替换位置和摘要。调用层
 仅普通工作 Agent 的 Decide / Think 请求调用宿主提供的 Skill 读取入口。可发现的工具要经过 Profile 与冻结授权，已选 Skill 的正文在每次模型请求前按当前 Goal 重新读取。模型名称摘要、上下文压缩等独立调用不消费该入口。
 
 [无人值守决策](../src/llm-step-executor.ts)。执行器传递无人值守属性，无人值守时不声明额外 Think。交互请求保留可选 Think。
+
+### 监督提示
+
+Decide 透传单次监督提示与恢复反馈。网络重试复用输入，截断恢复由请求层重组上下文。具体范围见[模型请求准备](../../model-request/notes/overview.md)。

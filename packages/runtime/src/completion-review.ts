@@ -1,6 +1,6 @@
+import { createHash } from "node:crypto";
 import { isRequirementMessage } from "./acceptance";
 import { readGoalVerificationRequests } from "./goal-verification";
-import { createHash } from "node:crypto";
 import type { Goal } from "./domain";
 import type { CommittedEvidenceIndex } from "./evidence-gate";
 import type { ExecutionBudgetSnapshot } from "./execution-budget";

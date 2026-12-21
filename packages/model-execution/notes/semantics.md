@@ -20,3 +20,4 @@
 | 阶段反馈转换 | 协议错误或 Decide／Think 输出截断转换为有界 RuntimeFeedback；按截断类型给出分类约束与问题码，固定类型诊断保留期望 JSON 类型，不回传参数值、截断正文或任意错误正文。 | [模型执行协调](../README.md) | [反馈转换](../src/stage-feedback.ts) |
 | 字面量纠错提示 | 保留 Schema 期望值及 JSON 类型的有界反馈。 | [模型执行协调](../README.md) | [反馈转换](../src/stage-feedback.ts) |
 | 无人值守决策 | 执行器传递无人值守属性，无人值守时不声明额外 Think。交互请求保留可选 Think。 | [model-execution](../README.md) | [源码](../src/llm-step-executor.ts) |
+| 监督提示 | Decide 透传单次监督提示与恢复反馈。网络重试复用输入，截断恢复由请求层重组上下文。 | [model-execution](../README.md) | [源码](../src/llm-step-executor.ts) |

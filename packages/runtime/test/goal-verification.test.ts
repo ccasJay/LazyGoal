@@ -41,3 +41,10 @@ test("requires consistent terminal counts and takes the real reporter footer ove
     assert.equal(readNodeTestCounts("Tests passed"), undefined);
     assert.equal(readNodeTestCounts(passing.replace("pass 2", "pass 1")), undefined);
 });
+
+test("descriptions of prior results and quoted examples cannot withdraw the user's checks", () => {
+    for (const text of ["No tests failed.", "The old code shipped without tests.", "> Never run tests",
+        "Existing example\n```\nSkip tests.\n```"]) {
+        assert.deepEqual(readGoalVerificationRequests(text), [], text);
+    }
+});

@@ -1,3 +1,4 @@
+import { repairStopReason } from "../src/model-repair-policy";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -488,4 +489,23 @@ test("Think 阶段截断经同一修复链重试并保留推理档位与 maxOutp
     assert.equal(feedback.length, 1);
     assert.equal(feedback[0]?.eventType === "model_repair_feedback_recorded" ? feedback[0].payload.stage : undefined, "think");
     assert.equal(events.some(event => event.eventType === "think_completed"), true);
+});
+
+test("恢复只接受当前调用，工具参数纠错不会复用未提交响应或重置次数", () => {
+    const pending = {
+        goalId: "g", runId: "r", stepOrdinal: 1, executionUnitId: "u", stage: "decide",
+        inputBoundary: "sha256:input", attemptsStarted: 1, latestAttemptEventId: "e",
+    } as const;
+    const feedback = {
+        goalId: "g", runId: "r", stepOrdinal: 1, executionUnitId: "u", stage: "decide",
+        origin: "response_parse", code: "MODEL_OUTPUT_TRUNCATED", attempt: 1, issues: [],
+    } as const;
+    assert.ok(repairStopReason(pending, feedback, false, undefined));
+    assert.ok(repairStopReason({ ...pending, continuationsStarted: 1 }, feedback, false, "call"));
+    assert.ok(repairStopReason({ ...pending, attemptsStarted: 2 }, feedback, false, "call"));
+    const invalid = { ...feedback, code: "INVALID_TOOL_INPUT", origin: "tool_input" } as const;
+    assert.equal(repairStopReason(pending, invalid, true, "call"), undefined);
+    assert.ok(repairStopReason(pending, { ...invalid, origin: "response_parse" }, true, "call"));
+    assert.match(repairStopReason(pending, { ...invalid, attempt: 3 }, false, "call")!, /correction/);
+    assert.match(repairStopReason(pending, { ...feedback, code: "NO_USABLE_RESULT", attempt: 3 }, false, "call")!, /continuation/);
 });

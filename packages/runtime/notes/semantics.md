@@ -4,7 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
-| 完成前复核 | 在余量足够时对必需缺口提供一次反馈并按缺口摘要去重；项目建议、模型关联与通用不可验证条件不单独触发，允许模型报告未完成部分。 | [Runtime](../README.md) | [源码](../src/completion-review.ts) |
+| 完成前复核 | 在余量足够时对缺失交付物、范围不明或未解决的必需条件按缺口摘要复核；项目建议、模型关联与通用不可验证条件不单独触发，允许模型报告未完成部分。 | [Runtime](../README.md) | [源码](../src/completion-review.ts) |
 | 测试验收 | 按用户范围、已提交证据与工作区版本核实指定检查，并暴露有界验证证据与账本。 | [Runtime](../README.md) | [验证归约](../src/verification-report.ts) |
 | 验收条件账本 | 从用户要求、已提交阶段与检查事实、验证证据、只读项目发现确定性重建 Goal 级条件；保留来源优先级、修订/取消历史、范围、交付物、证据链接、状态、时效与版本；不持久化，不增加模型调用。 | [Goal Runtime](../README.md) | [验收条件账本](../src/acceptance-ledger.ts)、[模块说明](./overview.md) |
 | 验证证据 | 内容无关的 `VerificationEvidenceRecord`：证明类型、适配器、客观状态、稳定原因、有界范围/计数、Run/动作身份、印记、时效与来源；构建/测试/文件/指标/行为各自只证明自身范围，模型关联始终未验证。 | [Goal Runtime](../README.md) | [验证证据](../src/verification-evidence.ts)、[参考](./verification-evidence.md) |
@@ -21,7 +21,7 @@
 | Goal 目录扫描 | 正式快照目录的摘要边界：历史扫描返回可解码摘要与不可解码快照数量，可恢复扫描保持损坏即拒绝。 | [Goal Runtime](../README.md) | [Goal Store 端口](../src/goal-store.ts) |
 | Agent Loop | 按已提交状态选择恢复或新决策，遇到阻塞或终态交还控制。 | [Goal Runtime](../README.md) | [执行循环](../src/agent-loop.ts) |
 | 执行生命周期事件 | 12 类内容无关事件覆盖模型请求/响应/进度/失败、工具执行/批次、完成前、预算压力、终止前与恢复；完成进度可带实报 `outputTokens`，失败可带调用身份、输出分类与实报用量；带单调序号与时间但不持久化。 | [Goal Runtime](../README.md) | [生命周期契约](../src/execution-lifecycle.ts)、[模块说明](./overview.md) |
-| 执行监督决定 | 只允许 Continue／Inform／Recommend／Recover／Finalize／Stop；策略不指定文件或算法，Runner 映射到既有恢复、完成复核与终态路径；默认策略对普通任务保持 Continue，对暂时故障、超窗重试与可继续截断返回 Recover，对不可继续截断返回 Stop；当进展风险评估达到多信号或明确失败阈值时对工具批次、请求前、预算压力与完成前事件返回非持久化 Inform／Recommend，不终止 Run。 | [Goal Runtime](../README.md) | [监督器](../src/execution-supervisor.ts)、[监督策略](../src/supervision-policy.ts) |
+| 执行监督决定 | 下一次模型决策消费最新瞬时建议，批内动作不消耗。只允许 Continue／Inform／Recommend／Recover／Finalize／Stop；策略不指定文件或算法，Runner 映射到既有恢复、完成复核与终态路径；默认策略对普通任务保持 Continue，对暂时故障、超窗重试与可继续截断返回 Recover，对不可继续截断返回 Stop；当进展风险评估达到多信号或明确失败阈值时对工具批次、请求前、预算压力与完成前事件返回非持久化 Inform／Recommend，不终止 Run。 | [Goal Runtime](../README.md) | [监督器](../src/execution-supervisor.ts)、[监督策略](../src/supervision-policy.ts) |
 | 生成状态 | 单次模型请求的瞬时内容无关计时、阶段窗口、输出 Token、输出分类与终止分类；恢复时清空，不重建计时。 | [Goal Runtime](../README.md) | [生成恢复规划](../src/generation-policy.ts)、[监督器](../src/execution-supervisor.ts) |
 | 生成终止分类 | 统一区分完成、推理/工具参数/可见正文/未知截断、上下文超窗、请求失败与取消。 | [Goal Runtime](../README.md) | [生成恢复规划](../src/generation-policy.ts) |
 | 截断恢复规划 | 按截断类型选择范围缩减、更小原子动作、最小完整动作、显式能力续写、丢弃部分正文或停止；检查重复条件、策略变化与预算接缝，不改变推理档位或输出上限。 | [Goal Runtime](../README.md) | [生成恢复规划](../src/generation-policy.ts)、[执行器](../src/runner.ts) |
@@ -143,3 +143,4 @@
 | 请求期限与超时 | 每次实际模型请求获得独立期限控制；到期只中止该调用并把 `ModelRequestFailed` 记为 `timeout`，耗时仍计入请求与最近样本；后续重试仅在预算可负担时继续，外部取消、中断与总预算中止优先。 | [Runtime](../README.md) | [请求期限](../../execution-control/notes/overview.md)、[执行器](../src/runner.ts)、[模型执行](../../model-execution/notes/overview.md) |
 | 请求预算监督事实 | `SupervisionContext.requestBudget` 提供派生请求分配；默认策略用真实准入判断压力提示与恢复，`Inform`／`Recommend` 记录的预算快照不持久化且不修改尝试，预算停止映射到既有时间或请求终止路径。 | [Runtime](../README.md) | [监督策略](../src/supervision-policy.ts)、[监督器](../src/execution-supervisor.ts) |
 | 上下文提炼模型选择 | 提炼输入携带当前 Goal 模型选择；提炼请求沿用所选 `reasoningEffort`（未配置时省略）与 `maxOutputTokens`，受同一请求预算与期限约束，超时按既有提炼失败语义收敛。 | [Runtime](../README.md) | [提炼输入](../src/context-compaction.ts)、[Runner](../src/runner.ts)、[装配](../../../apps/goal-server/src/runtime/composition.ts) |
+| 恢复动作 | 截断的恢复动作随已提交纠错反馈保存，重启时从同一事件恢复。 | [runtime](../README.md) | [源码](../src/runtime-feedback.ts) |

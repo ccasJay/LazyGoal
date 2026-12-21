@@ -121,6 +121,7 @@ class _Attempt:
     repairAttempt: int | None = None
     httpStatus: int | None = None
     requestedEffort: str | None = None
+    rejectionRule: str | None = None
     stream: bool | None = None
     firstOutputMs: int | None = None
     firstTextMs: int | None = None
@@ -272,7 +273,15 @@ class Gateway:
         try:
             try:
                 body = self.validate(line)
-            except (LazyGoalEnvironmentError, ValueError):
+            except (LazyGoalEnvironmentError, ValueError) as exc:
+                row.rejectionRule = {
+                    "Unauthorized reasoning effort": "effort",
+                    "Invalid summary request": "summary_shape",
+                    "Invalid model request": "request_shape",
+                    "Invalid output budget": "output_limit",
+                    "Output token limit is disabled": "output_disabled",
+                    "Model request budget exhausted": "budget",
+                }.get(str(exc), "invalid_json")
                 code = REQUEST_BUDGET_EXHAUSTED if (
                     self.requests > self.limit or len(line) > MAX_REQUEST or self.bytes > self.total_limit
                 ) else "REQUEST_REJECTED"
