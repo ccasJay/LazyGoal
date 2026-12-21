@@ -6,7 +6,8 @@
 | --- | --- | --- | --- |
 | progress.criteria | 向模型展示条件来源、验证状态、观察位置和同范围指标。 | [模型视图](../README.md) | [源码](../src/model-inference-view.ts) |
 | progress.acceptance | 向模型展示 Goal 级活跃验收条件的有界摘要：身份、来源、类型、截断标签、状态、必需要求或建议标记、修订与证据数量；项目候选为建议未验证，不授权执行。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 验收条件账本](../../runtime/src/acceptance-ledger.ts) |
-| progress.assessment | 向模型展示五个独立进展维度的状态、有界计数与事实序号；无统一分数，证据不足为 `unknown`，不含路径、命令或正文。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 进展评估](../../runtime/src/progress-assessment.ts) |
+| progress.assessment | 向模型展示五个独立进展维度的状态、有界计数、证据时效计数与事实序号；无统一分数，证据不足为 `unknown`，不含路径、命令或正文。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 进展评估](../../runtime/src/progress-assessment.ts) |
+| progress.evidenceSummary | 向模型展示验证证据的有界计数：总数、当前/过期/未知、通过/失败/未验证与按证明类型计数；不含原始输出或报告正文。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 验证证据](../../runtime/src/verification-evidence.ts) |
 | progress.risk | 向模型展示有界风险信号、干预等级与显式失败标记；只指导决策，不限制探索轮次或改变预算与推理档位。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 风险派生](../../runtime/src/progress-assessment.ts) |
 | requestedChecks | 正式用户要求的验证范围、时效与缺口。 | [模型视图](../README.md) | [工作上下文](../src/model-inference-view.ts) |
 | ModelInferenceView | 一次模型推理的完整只读输入投影。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |

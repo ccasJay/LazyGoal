@@ -10,7 +10,7 @@
 
 `createStageMessages` 生成带 `source` 标记的临时阶段消息：Think 历史、Think 目标、工具发现结果与 Runtime 反馈；反馈始终移动到请求末尾，且不进入真实 Conversation。
 
-Decide 在 Working Context 末尾重申当前 Run 最近一条已应用的 Steer，提醒模型完成补充要求，或在目标和验收条件变化时修订阶段。历史消息和原生交换保留原位。重申参与同一次请求的预算，不写入 Conversation，也不额外增加模型调用。Decide 将 Runtime 派生的统一预算快照（Step、时间与请求余量，Step、时间与请求消耗比例，近期请求均值、可用次数估计与验证优先提示）写入本轮 Working Context 的 execution。已启用的运行进展单独放在 progress，其中可携带 Runtime 从已提交事实派生的 `assessment`（五维进展）、`risk`（有界风险与干预等级）与 `acceptance`（Goal 级活跃验收条件的有界摘要，项目候选为建议未验证）；字段只含有界计数、枚举、有界标签与序号，不引入额外模型调用，也按同一紧凑 JSON 计入预算。Think 不发送这些字段。
+Decide 在 Working Context 末尾重申当前 Run 最近一条已应用的 Steer，提醒模型完成补充要求，或在目标和验收条件变化时修订阶段。历史消息和原生交换保留原位。重申参与同一次请求的预算，不写入 Conversation，也不额外增加模型调用。Decide 将 Runtime 派生的统一预算快照（Step、时间与请求余量，Step、时间与请求消耗比例，近期请求均值、可用次数估计与验证优先提示）写入本轮 Working Context 的 execution。已启用的运行进展单独放在 progress，其中可携带 Runtime 从已提交事实派生的 `assessment`（五维进展）、`risk`（有界风险与干预等级）、`acceptance`（Goal 级活跃验收条件的有界摘要，项目候选为建议未验证）与 `evidenceSummary`（验证证据的有界状态/证明类型计数）；字段只含有界计数、枚举、有界标签与序号，不引入额外模型调用，也按同一紧凑 JSON 计入预算。Think 不发送这些字段。
 
 Chat Completions 的原生 Decide 只随已结算的原生交换回放模型过程正文。被拒候选保留在公开过程记录中，纠错时只追加反馈，不能将其复制为缺少原生字段的助手消息。裁剪或切换身份时不单独补回旧过程正文。用户输入和独立最终回答保留原索引。
 

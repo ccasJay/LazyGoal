@@ -747,6 +747,16 @@ export interface ModelProgressAssessment {
         readonly latestCheckSequence?: number;
         readonly lastChangeSequence?: number;
         readonly sourceChanged: boolean;
+        /** 有界验证证据计数摘要；无证据时省略。 */
+        readonly evidence?: {
+            readonly total: number;
+            readonly current: number;
+            readonly stale: number;
+            readonly unknown: number;
+            readonly passed: number;
+            readonly failed: number;
+            readonly unverified: number;
+        };
         readonly evidenceSequences: readonly number[];
     };
     readonly quality: {
@@ -865,6 +875,17 @@ export interface ModelWorkingContext {
         readonly risk?: ModelProgressRiskAssessment;
         /** 当前适用的 Goal 级验收条件摘要；省略表示没有活跃条件或本次请求未派生。 */
         readonly acceptance?: readonly ModelAcceptanceCondition[];
+        /** 验证证据的有界计数摘要；省略表示没有证据或本次请求未派生。 */
+        readonly evidenceSummary?: {
+            readonly total: number;
+            readonly current: number;
+            readonly stale: number;
+            readonly unknown: number;
+            readonly passed: number;
+            readonly failed: number;
+            readonly unverified: number;
+            readonly byProofKind: readonly { readonly proofKind: string; readonly count: number }[];
+        };
     };
     readonly phase: "executing";
     readonly intent: string;

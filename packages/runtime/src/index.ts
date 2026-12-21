@@ -38,6 +38,45 @@ export type {
     AcceptanceStageDeclaration,
 } from "./acceptance-ledger";
 export { discoverProjectAcceptanceCandidates } from "./project-acceptance";
+export {
+    VERIFICATION_REPORT_PROTOCOL,
+    VERIFICATION_EVIDENCE_MAX_RECORDS,
+    extractVerificationEvidence,
+    parseBuildDiagnostics,
+    parseJUnitReport,
+    parseStructuredVerificationReport,
+    summarizeVerificationEvidence,
+} from "./verification-evidence";
+export type {
+    JUnitCounts,
+    JUnitParseResult,
+    NodeTestReceipt,
+    StructuredArtifactCheck,
+    StructuredBehaviorCheck,
+    StructuredBuildCheck,
+    StructuredMetricCheck,
+    StructuredTestCheck,
+    StructuredVerificationCheck,
+    StructuredVerificationReportResult,
+    StructuredVerificationScope,
+    VerificationArtifactSummary,
+    VerificationEvidenceAdapter,
+    VerificationEvidenceCounts,
+    VerificationEvidenceFreshness,
+    VerificationEvidenceInput,
+    VerificationEvidenceModelAssociation,
+    VerificationEvidenceProofKind,
+    VerificationEvidenceProvenance,
+    VerificationEvidenceReason,
+    VerificationEvidenceRecord,
+    VerificationEvidenceRun,
+    VerificationEvidenceScope,
+    VerificationEvidenceStatus,
+    VerificationEvidenceSummary,
+    VerificationFreshnessReason,
+    VerificationMetricObservation,
+} from "./verification-evidence";
+
 export type {
     ProjectAcceptanceCandidate,
     ProjectAcceptanceDiscovery,

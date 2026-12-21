@@ -1,6 +1,7 @@
 import { isRecord } from "../../contracts/src/index";
 import type { Goal } from "./domain";
 import { projectAcceptanceProgress } from "./acceptance-ledger";
+import { summarizeVerificationEvidence, type VerificationEvidenceSummary } from "./verification-evidence";
 import { readGoalVerification, requestedCheckProgress } from "./verification-report";
 import type { CommittedEvidenceIndex } from "./evidence-gate";
 import { workspaceDeltaHasSourceChange, assessProgress } from "./progress-assessment";
@@ -14,6 +15,8 @@ export type ExecutionProgress = {
     readonly requestedChecks?: readonly ReturnType<typeof requestedCheckProgress>[];
     /** 当前适用的 Goal 级验收条件摘要；仅随 Decide 投影，不持久化。 */
     readonly acceptance?: ReturnType<typeof projectAcceptanceProgress>;
+    /** 当前验证证据的有界计数摘要；只含枚举与计数，不持久化。 */
+    readonly evidenceSummary?: VerificationEvidenceSummary;
     readonly build?: { readonly command: string; readonly status: Check | "stale"; readonly sequence: number };
     readonly consecutiveReadOnlyTurns: number;
     readonly lastChangeSequence?: number;
@@ -169,11 +172,13 @@ export async function decisionProgress(
         async () => root === undefined ? { ok: false } : { ok: true, root },
         signal ?? new AbortController().signal, index);
     const acceptance = projectAcceptanceProgress(report.ledger);
+    const evidenceSummary = summarizeVerificationEvidence(report.verificationEvidence);
     const merged: ExecutionProgress = {
         ...progress,
         ...(report.criteria ? { criteria: report.criteria } : {}),
         ...(report.requirements.length ? { requestedChecks: report.requirements.map(requestedCheckProgress) } : {}),
         ...(acceptance.length === 0 ? {} : { acceptance }),
+        ...(report.verificationEvidence.length === 0 ? {} : { evidenceSummary }),
     };
     return {
         ...merged,

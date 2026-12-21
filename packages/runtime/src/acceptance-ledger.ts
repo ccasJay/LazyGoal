@@ -18,6 +18,14 @@ import {
 import { readGoalVerificationRequests } from "./goal-verification";
 import type { ProjectAcceptanceDiscovery } from "./project-acceptance";
 import { buildStatus, checkResult, verificationKind } from "./verification-kind";
+import {
+    VERIFICATION_EVIDENCE_MAX_RECORDS,
+    summarizeVerificationEvidence,
+    type VerificationEvidenceFreshness,
+    type VerificationEvidenceProofKind,
+    type VerificationEvidenceRecord,
+    type VerificationEvidenceSummary,
+} from "./verification-evidence";
 
 /**
  * Goal 级验收条件的权威来源。阶段条件由模型通过已提交阶段声明提出。
@@ -132,6 +140,10 @@ export interface AcceptanceEvidenceRecord {
 /**
  * 条件与证据之间的有界关联。模型引用只保留为建议，不直接改变条件状态。
  *
+ * @remarks
+ * 确定性链接绑定已提交检查或验证证据记录；`proofKind` 与 `freshness` 仅在关联
+ * 新验证证据时存在，模型建议链接始终为 `source: "model"` 且不改变条件状态。
+ *
  * @example
  * ```ts
  * const link: AcceptanceEvidenceLink = {
@@ -147,12 +159,14 @@ export interface AcceptanceEvidenceLink {
     readonly evidenceId: string;
     /** `deterministic` 由 Runtime 规则匹配；`model` 来自模型已提交证据引用建议。 */
     readonly source: "deterministic" | "model";
-    readonly relation: "command_match" | "scope_match" | "model_suggestion";
+    readonly relation: "command_match" | "scope_match" | "model_suggestion" | "artifact_match" | "metric_match" | "behavior_match";
     readonly status: "passed" | "failed" | "stale" | "unverified";
     readonly runId: string;
     readonly sequence: number;
     readonly workspaceVersion?: string;
     readonly current: boolean;
+    readonly proofKind?: VerificationEvidenceProofKind;
+    readonly freshness?: VerificationEvidenceFreshness;
 }
 
 /**
@@ -161,7 +175,8 @@ export interface AcceptanceEvidenceLink {
  * @remarks
  * 身份 `id` 在同一逻辑条件上稳定；内容、阈值或取消产生新 `revision` 并记录
  * `supersedes`。用户条件始终优先于阶段或项目来源，阶段条件不能覆盖或删除用户条件。
- * 项目候选保持建议与未验证状态，不触发执行授权或完成复核。
+ * 项目候选保持建议与未验证状态，不触发执行授权或完成复核。`freshness` 反映关联验证证据
+ * 相对当前工作区与后续源变更的时效；过期证据可见但不能使条件通过。
  *
  * @example
  * ```ts
@@ -205,6 +220,7 @@ export interface AcceptanceCondition {
     readonly latestRunId?: string;
     readonly latestSequence?: number;
     readonly reason?: string;
+    readonly freshness?: VerificationEvidenceFreshness;
     readonly executionAuthorization?: "not_authorized";
 }
 
@@ -377,6 +393,10 @@ export interface AcceptanceLedger {
     readonly links: readonly AcceptanceEvidenceLink[];
     readonly projectDiscovery: AcceptanceProjectDiscoverySummary;
     readonly historyPartial: boolean;
+    /** 按已提交事实提取的内容无关验证证据；仅在有输入时出现。 */
+    readonly verificationEvidence?: readonly VerificationEvidenceRecord[];
+    /** 验证证据的有界计数摘要；仅在有输入时出现。 */
+    readonly evidenceSummary?: VerificationEvidenceSummary;
     /** 活跃条件、历史条件、修订或证据超出有界上限时为 true。 */
     readonly truncated: boolean;
 }
@@ -401,6 +421,7 @@ export interface AcceptanceLedgerInput {
     readonly modelEvidenceSuggestions?: readonly AcceptanceModelEvidenceSuggestion[];
     readonly observedCriteria?: readonly AcceptanceObservedCriterion[];
     readonly evaluatedRequirements?: readonly AcceptanceEvaluatedRequirement[];
+    readonly verificationEvidence?: readonly VerificationEvidenceRecord[];
     readonly project?: ProjectAcceptanceDiscovery;
 }
 
@@ -714,6 +735,171 @@ function stringCompare(left: string, right: string): number {
     return left < right ? -1 : left > right ? 1 : 0;
 }
 
+
+type VerificationEvidenceMatch = {
+    readonly record: VerificationEvidenceRecord;
+    readonly relation: "command_match" | "scope_match" | "artifact_match" | "metric_match" | "behavior_match";
+    readonly conditionStatus: "passed" | "failed" | "stale" | "unverified";
+};
+
+function resolvedEvidenceStatus(
+    record: VerificationEvidenceRecord,
+    override?: "passed" | "failed",
+): "passed" | "failed" | "stale" | "unverified" {
+    if (record.freshness === "stale") return "stale";
+    if (record.freshness === "unknown") return "unverified";
+    return override ?? record.status;
+}
+
+function normalizedConditionName(value: string): string {
+    return value.trim().toLowerCase();
+}
+
+function evidenceInConditionScope(
+    record: VerificationEvidenceRecord,
+    state: InternalState,
+    currentRunId: string,
+    runOrder: ReadonlyMap<string, number>,
+): boolean {
+    const conditionRunId = state.runId ?? currentRunId;
+    const conditionRunNumber = sortKey(runOrder, conditionRunId);
+    const afterSequence = state.afterSequence ?? 0;
+    if (record.runNumber > conditionRunNumber) return true;
+    if (record.runNumber < conditionRunNumber) return false;
+    if (record.runId !== conditionRunId) return false;
+    const began = record.startedSequence ?? record.sequence;
+    return began > afterSequence;
+}
+
+function matchEvidenceRecord(
+    state: InternalState,
+    record: VerificationEvidenceRecord,
+): Omit<VerificationEvidenceMatch, "record"> | undefined {
+    if (record.adapter === "model" || record.proofKind === "model_association") return undefined;
+    if (state.kind === "metric" && state.target !== undefined) {
+        if (record.proofKind !== "numeric_metric") return undefined;
+        if (state.command !== undefined && !(record.scope.commands ?? []).includes(state.command)) return undefined;
+        const metric = (record.metrics ?? []).find((item) => item.name === state.target!.name);
+        if (metric === undefined) return undefined;
+        if (metric.unit !== state.target.unit) {
+            return {
+                relation: "metric_match",
+                conditionStatus: record.freshness === "current" ? "unverified" : resolvedEvidenceStatus(record),
+            };
+        }
+        if (record.freshness !== "current") {
+            return { relation: "metric_match", conditionStatus: resolvedEvidenceStatus(record) };
+        }
+        if (metric.status === "passed" || metric.status === "failed") {
+            return { relation: "metric_match", conditionStatus: metric.status };
+        }
+        if (metric.operator !== undefined && metric.target !== undefined) {
+            const meets = metric.operator === ">=" ? metric.value >= metric.target : metric.value <= metric.target;
+            return { relation: "metric_match", conditionStatus: meets ? "passed" : "failed" };
+        }
+        const meets = state.target.operator === ">=" ? metric.value >= state.target.target : metric.value <= state.target.target;
+        return { relation: "metric_match", conditionStatus: meets ? "passed" : "failed" };
+    }
+    if (state.kind === "artifact") {
+        if (record.proofKind !== "artifact_exists" && record.proofKind !== "artifact_content") return undefined;
+        const required = state.deliverables.map((item) => item.path);
+        const recordPaths = [...(record.scope.paths ?? []), ...(record.artifact === undefined ? [] : [record.artifact.path])];
+        if (required.length > 0) {
+            if (!required.every((path) => recordPaths.some((candidate) => scopeCoversPath(candidate, path)))) return undefined;
+        } else if (state.command === undefined || !(record.scope.commands ?? []).includes(state.command)) {
+            return undefined;
+        }
+        return { relation: "artifact_match", conditionStatus: resolvedEvidenceStatus(record) };
+    }
+    if (state.command === undefined) {
+        if (state.kind !== "requirement" || record.proofKind !== "behavior_result") return undefined;
+        const targetNames = new Set([normalizedConditionName(state.label), normalizedConditionName(state.id)]);
+        if (!(record.scope.names ?? []).some((name) => targetNames.has(normalizedConditionName(name)))) return undefined;
+        return { relation: "behavior_match", conditionStatus: resolvedEvidenceStatus(record) };
+    }
+    if (!(record.scope.commands ?? []).includes(state.command)) return undefined;
+    if (!["tool_executed", "artifact_exists", "artifact_content", "build_result", "test_result", "behavior_result"].includes(record.proofKind)) {
+        return undefined;
+    }
+    if (state.scope.kind === "paths" && (state.scope.paths?.length ?? 0) > 0) {
+        const coverage = [...(record.scope.paths ?? []), ...(record.scope.tests ?? [])];
+        if (coverage.length === 0) return undefined;
+        if (!state.scope.paths!.every((path) => coverage.some((candidate) => scopeCoversPath(candidate, path)))) return undefined;
+    }
+    const relation = record.proofKind === "behavior_result" ? "behavior_match" : "command_match";
+    return { relation, conditionStatus: resolvedEvidenceStatus(record) };
+}
+
+function scopeCoversPath(recordPath: string, requiredPath: string): boolean {
+    return recordPath === requiredPath || recordPath.startsWith(`${requiredPath}/`)
+        || requiredPath.startsWith(`${recordPath}/`);
+}
+
+function matchedEvidence(
+    state: InternalState,
+    records: readonly VerificationEvidenceRecord[] | undefined,
+    currentRunId: string,
+    runOrder: ReadonlyMap<string, number>,
+): readonly VerificationEvidenceMatch[] {
+    if (records === undefined) return [];
+    const matches: VerificationEvidenceMatch[] = [];
+    for (const record of records) {
+        if (!evidenceInConditionScope(record, state, currentRunId, runOrder)) continue;
+        const matched = matchEvidenceRecord(state, record);
+        if (matched === undefined) continue;
+        matches.push({ record, ...matched });
+    }
+    return matches.sort((left, right) =>
+        left.record.runNumber - right.record.runNumber
+        || left.record.sequence - right.record.sequence
+        || left.record.id.localeCompare(right.record.id));
+}
+
+function appendVerificationLinks(
+    links: AcceptanceEvidenceLink[],
+    conditionId: string,
+    conditionRevision: number,
+    matches: readonly VerificationEvidenceMatch[],
+): void {
+    for (const match of matches) {
+        links.push(compact({
+            conditionId,
+            conditionRevision,
+            evidenceId: match.record.id,
+            source: "deterministic" as const,
+            relation: match.relation,
+            status: match.conditionStatus,
+            runId: match.record.runId,
+            sequence: match.record.sequence,
+            workspaceVersion: match.record.workspaceVersion,
+            current: match.record.freshness === "current",
+            proofKind: match.record.proofKind,
+            freshness: match.record.freshness,
+        }));
+    }
+}
+
+function metricFromMatches(
+    target: AcceptanceTarget,
+    matches: readonly VerificationEvidenceMatch[],
+): AcceptanceCondition["metric"] | undefined {
+    const values: number[] = [];
+    for (const match of matches) {
+        if (match.record.proofKind !== "numeric_metric") continue;
+        const metric = (match.record.metrics ?? []).find((item) => item.name === target.name && item.unit === target.unit);
+        if (metric !== undefined && Number.isFinite(metric.value)) values.push(metric.value);
+    }
+    if (values.length === 0) return undefined;
+    const current = values.at(-1)!;
+    const previous = values.at(-2);
+    const increasing = target.operator === ">=";
+    const best = values.reduce((value, next) => increasing ? Math.max(value, next) : Math.min(value, next), current);
+    const trend = previous === undefined ? "initial" as const
+        : previous === current ? "plateau" as const
+            : (increasing ? current > previous : current < previous) ? "improved" as const : "regressed" as const;
+    return { ...target, current, best, trend };
+}
+
 function addModelSuggestionsForCondition(
     links: AcceptanceEvidenceLink[],
     condition: AcceptanceCondition,
@@ -755,6 +941,7 @@ function conditionStateOutput(
         readonly latestSequence?: number | undefined;
         readonly lastModifiedVersion?: string | undefined;
         readonly reason?: string | undefined;
+        readonly freshness?: VerificationEvidenceFreshness | undefined;
     },
 ): AcceptanceCondition {
     const evidenceLinks = fields.evidenceLinks.slice(-MAX_LINKS_PER_CONDITION);
@@ -786,6 +973,7 @@ function conditionStateOutput(
         latestRunId: fields.latestRunId,
         latestSequence: fields.latestSequence,
         reason,
+        freshness: fields.freshness,
         executionAuthorization: state.executionAuthorization,
     });
 }
@@ -1234,6 +1422,12 @@ export function buildAcceptanceLedger(input: AcceptanceLedgerInput): AcceptanceL
         (input.evaluatedRequirements ?? []).map((requirement) => [requirement.id, requirement]),
     );
 
+    const suppliedEvidence = input.verificationEvidence === undefined ? undefined
+        : [...input.verificationEvidence].sort((left, right) =>
+            left.runNumber - right.runNumber || left.sequence - right.sequence || left.id.localeCompare(right.id));
+    const verificationEvidence = suppliedEvidence === undefined ? undefined
+        : suppliedEvidence.slice(-VERIFICATION_EVIDENCE_MAX_RECORDS);
+    const evidenceSummary = verificationEvidence === undefined ? undefined : summarizeVerificationEvidence(verificationEvidence);
     const selection = selectStates([...conditionStates.values()]);
     const conditionOutputs: AcceptanceCondition[] = [];
     const allLinks: AcceptanceEvidenceLink[] = [];
@@ -1302,19 +1496,32 @@ export function buildAcceptanceLedger(input: AcceptanceLedgerInput): AcceptanceL
             continue;
         }
         if (state.command === undefined) {
-            const status: AcceptanceConditionStatus = state.source === "stage" ? "unverifiable" : "unverified";
+            const matches = matchedEvidence(state, verificationEvidence, currentRunId, runOrder);
+            const latestMatch = matches.at(-1);
+            const baseStatus: AcceptanceConditionStatus = state.source === "stage" ? "unverifiable" : "unverified";
+            const status: AcceptanceConditionStatus = latestMatch === undefined ? baseStatus : latestMatch.conditionStatus;
+            const reason = latestMatch === undefined
+                ? (state.source === "stage" ? "unsupported_condition" : undefined)
+                : status === "unverified" ? latestMatch.record.reason : undefined;
+            appendVerificationLinks(links, state.id, state.revision, matches.slice(-4));
             const condition = conditionStateOutput(state, {
                 status,
                 active,
                 evidenceLinks: links,
-                reason: state.source === "stage" ? "unsupported_condition" : undefined,
+                reason,
+                freshness: latestMatch?.record.freshness,
+                latestRunId: latestMatch?.record.runId,
+                latestSequence: latestMatch?.record.sequence,
             });
             addModelSuggestionsForCondition(links, condition, state, pendingModelSuggestions, recordsByAlias, workspaceStamp);
             const finalCondition = conditionStateOutput(state, {
                 status,
                 active,
                 evidenceLinks: links,
-                reason: state.source === "stage" ? "unsupported_condition" : undefined,
+                reason,
+                freshness: latestMatch?.record.freshness,
+                latestRunId: latestMatch?.record.runId,
+                latestSequence: latestMatch?.record.sequence,
             });
             conditionOutputs.push(finalCondition);
             allLinks.push(...finalCondition.evidenceLinks);
@@ -1329,7 +1536,6 @@ export function buildAcceptanceLedger(input: AcceptanceLedgerInput): AcceptanceL
             runId: state.runId ?? currentRunId,
         });
         const assessed = assessCriteria([criterion], [...orderedChecks], workspaceStamp, runOrder, missingThroughRun)[0]!;
-        const status: AcceptanceConditionStatus = assessed.status;
         for (const check of orderedChecks) {
             if (check.command !== state.command) continue;
             if (!isAcceptanceAttemptInScope(check, criterion, runOrder, missingThroughRun)) continue;
@@ -1351,18 +1557,25 @@ export function buildAcceptanceLedger(input: AcceptanceLedgerInput): AcceptanceL
                 current: record.current,
             }));
         }
-        const metric = assessed.metric ?? null;
-        const version = state.source === "observed" && assessed.sequence !== undefined
-            ? `run:${assessed.runId ?? state.runId ?? currentRunId}:seq:${assessed.sequence}`
+        const matches = matchedEvidence(state, verificationEvidence, currentRunId, runOrder);
+        const latestMatch = matches.at(-1);
+        const status: AcceptanceConditionStatus = latestMatch === undefined ? assessed.status : latestMatch.conditionStatus;
+        appendVerificationLinks(links, state.id, state.revision, matches.slice(-4));
+        const metric = (state.target === undefined ? undefined : metricFromMatches(state.target, matches)) ?? assessed.metric ?? null;
+        const latestRunId = latestMatch?.record.runId ?? assessed.runId;
+        const latestSequence = latestMatch?.record.sequence ?? assessed.sequence;
+        const version = state.source === "observed" && latestSequence !== undefined
+            ? `run:${latestMatch?.record.runId ?? assessed.runId ?? state.runId ?? currentRunId}:seq:${latestSequence}`
             : state.lastModifiedVersion;
         const baseCondition = conditionStateOutput(state, {
             status,
             active,
             evidenceLinks: links,
             metric,
-            latestRunId: assessed.runId,
-            latestSequence: assessed.sequence,
+            latestRunId,
+            latestSequence,
             lastModifiedVersion: version,
+            freshness: latestMatch?.record.freshness,
         });
         addModelSuggestionsForCondition(links, baseCondition, state, pendingModelSuggestions, recordsByAlias, workspaceStamp);
         const finalCondition = conditionStateOutput(state, {
@@ -1370,9 +1583,10 @@ export function buildAcceptanceLedger(input: AcceptanceLedgerInput): AcceptanceL
             active,
             evidenceLinks: links,
             metric,
-            latestRunId: assessed.runId,
-            latestSequence: assessed.sequence,
+            latestRunId,
+            latestSequence,
             lastModifiedVersion: version,
+            freshness: latestMatch?.record.freshness,
         });
         conditionOutputs.push(finalCondition);
         allLinks.push(...finalCondition.evidenceLinks);
@@ -1389,9 +1603,12 @@ export function buildAcceptanceLedger(input: AcceptanceLedgerInput): AcceptanceL
         links: allLinks.slice(-MAX_LINKS_PER_CONDITION * MAX_ACTIVE_CONDITIONS),
         projectDiscovery: projectSummary,
         historyPartial: input.historyPartial ?? missingThroughRun > 0,
+        ...(verificationEvidence === undefined ? {} : { verificationEvidence }),
+        ...(evidenceSummary === undefined ? {} : { evidenceSummary }),
         truncated: selection.truncated || revisionResult.truncated || omittedInactive
             || (input.stageDeclarations?.length ?? 0) > MAX_STAGE_DECLARATIONS
-            || checks.length > MAX_EVIDENCE_RECORDS,
+            || checks.length > MAX_EVIDENCE_RECORDS
+            || (suppliedEvidence?.length ?? 0) > VERIFICATION_EVIDENCE_MAX_RECORDS,
     };
 }
 

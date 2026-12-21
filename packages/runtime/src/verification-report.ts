@@ -3,9 +3,9 @@ import { isRecord } from "../../contracts/src/index";
 import { readVerificationWorkspace, type VerificationWorkspace } from "../../sandbox/src/index";
 import type { Goal, Observation } from "./domain";
 import type { CommittedEvidenceIndex } from "./evidence-gate";
-import { parseNodeTestInvocation, readGoalVerificationRequests, readNodeTestCounts, type NodeTestCounts } from "./goal-verification";
+import { parseNodeTestInvocation, readGoalVerificationRequests, type NodeTestCounts } from "./goal-verification";
 import { trajectoryVisibility, type TrajectoryEvent, type TrajectoryStore } from "./trajectory";
-import { acceptanceCriteria, assessCriteria, isRequirementMessage, type CheckAttempt } from "./acceptance";
+import { acceptanceCriteria, assessCriteria, isRequirementMessage, readStageAcceptanceCriterion, type CheckAttempt } from "./acceptance";
 import {
     buildAcceptanceLedger,
     type AcceptanceEvaluatedRequirement,
@@ -17,6 +17,12 @@ import {
 } from "./acceptance-ledger";
 import { discoverProjectAcceptanceCandidates, type ProjectAcceptanceDiscovery } from "./project-acceptance";
 import { verificationKind } from "./verification-kind";
+import {
+    extractVerificationEvidence,
+    readNodeTestResult,
+    type VerificationEvidenceModelAssociation,
+    type VerificationEvidenceRecord,
+} from "./verification-evidence";
 
 type GoalFileRoot = { readonly ok: true; readonly root: string } | { readonly ok: false };
 type Check = {
@@ -42,6 +48,7 @@ type Evidence = {
 type Report = {
     readonly criteria?: ReturnType<typeof assessCriteria>;
     readonly ledger: AcceptanceLedger;
+    readonly verificationEvidence: readonly VerificationEvidenceRecord[];
     readonly goalId: string;
     readonly currentRunId: string;
     readonly historyPartial: boolean;
@@ -57,42 +64,7 @@ const MAX_RUNS = 16;
 const MAX_CHECKS = 16;
 const MAX_HISTORY = 12;
 
-function countResult(value: unknown): NodeTestCounts | null {
-    if (!isRecord(value)) return null;
-    const { tests, passed, failed, skipped, cancelled, todo } = value;
-    if (typeof tests !== "number" || typeof passed !== "number" || typeof failed !== "number"
-        || typeof skipped !== "number" || typeof cancelled !== "number" || typeof todo !== "number"
-        || ![tests, passed, failed, skipped, cancelled, todo].every(n => n >= 0 && Number.isSafeInteger(n))
-        || passed + failed + skipped + cancelled + todo !== tests) return null;
-    return { tests, passed, failed, skipped, cancelled, todo };
-}
-
-/** 从工具收据读取测试终报，缺少工作区印记的历史结果不能证明当前文件已通过。 */
-export function readNodeTestResult(observation: Observation): Pick<Attempt, "exitCode" | "counts" | "stamp"> | undefined {
-    const data = observation.kind === "success" ? observation.output
-        : observation.kind === "failure" && observation.code === "COMMAND_FAILED" ? observation.details : undefined;
-    if (isRecord(data) && isRecord(data.nodeTestResult)) {
-        const { exitCode, counts, workspaceStamp } = data.nodeTestResult;
-        if (typeof exitCode !== "number" || !Number.isSafeInteger(exitCode) || exitCode < 0 || exitCode > 255
-            || (observation.kind === "success") !== (exitCode === 0)) return undefined;
-        const stamp = typeof workspaceStamp === "string" && /^workspace-v1:[0-9a-f]{64}$/u.test(workspaceStamp)
-            ? workspaceStamp : null;
-        return { exitCode, counts: countResult(counts), stamp };
-    }
-    // 老记录可作为真实历史查看，但没有工作区版本印记，不能用于宣称当前验证通过。
-    if (observation.kind === "success" && isRecord(observation.output) && observation.output.exitCode === 0) {
-        const stdout = observation.output.stdout;
-        return { exitCode: 0, counts: typeof stdout === "string" ? readNodeTestCounts(stdout) ?? null : null, stamp: null };
-    }
-    if (observation.kind === "failure" && observation.code === "COMMAND_FAILED") {
-        const status = /^Command exited with code ([1-9][0-9]{0,2})(?:$|: )/u.exec(observation.message);
-        const exitCode = status === null ? 0 : Number(status[1]);
-        if (exitCode !== 0 && exitCode <= 255) {
-            return { exitCode, counts: readNodeTestCounts(observation.message) ?? null, stamp: null };
-        }
-    }
-    return undefined;
-}
+export { readNodeTestResult } from "./verification-evidence";
 
 function readAttempts(events: readonly TrajectoryEvent[], runId: string, runNumber: number, watermark: number, checks: CheckAttempt[]): readonly Attempt[] {
     const starts = new Map<string, Started>();
@@ -244,6 +216,11 @@ export async function readGoalVerification(
     const stageDeclarations: AcceptanceStageDeclaration[] = [];
     const stageAcceptances: AcceptanceStageAcceptance[] = [];
     const modelEvidenceSuggestions: AcceptanceModelEvidenceSuggestion[] = [];
+    const evidenceRuns: {
+        readonly runId: string;
+        readonly runNumber: number;
+        readonly events: readonly TrajectoryEvent[];
+    }[] = [];
     const specified = requested.filter(request => request.scopes.length > 0);
     const firstRun = Math.min(runIds.length, ...specified.map(request => request.requestedRunNumber),
         ...criteria.map(item => runOrder.get(item.runId) ?? runIds.length));
@@ -265,6 +242,7 @@ export async function readGoalVerification(
             } else {
                 const ordered = [...committed].sort((left, right) => left.sequence - right.sequence);
                 const runNumber = runOrder.get(runId)!;
+                evidenceRuns.push({ runId, runNumber, events: ordered });
                 let activeStage: { readonly stageId: string; readonly revision: number } | undefined;
                 for (const event of ordered) {
                     if (event.eventType === "run_stage_declared") {
@@ -304,6 +282,23 @@ export async function readGoalVerification(
             missingThroughRun = runOrder.get(runId)!;
         }
     }
+    const modelAssociations: VerificationEvidenceModelAssociation[] = [];
+    for (const acceptance of stageAcceptances) {
+        if (acceptance.evidenceSequences === undefined) continue;
+        const runNumber = runOrder.get(acceptance.runId) ?? 1;
+        for (const sequence of acceptance.evidenceSequences) {
+            if (modelAssociations.length >= 16) break;
+            modelAssociations.push({ runId: acceptance.runId, runNumber, sequence, stageId: acceptance.stageId });
+        }
+    }
+    for (const suggestion of modelEvidenceSuggestions) {
+        if (modelAssociations.length >= 16) break;
+        const runNumber = runOrder.get(suggestion.runId) ?? 1;
+        for (const sequence of suggestion.sequences) {
+            if (modelAssociations.length >= 16) break;
+            modelAssociations.push({ runId: suggestion.runId, runNumber, sequence, stageId: suggestion.stageId });
+        }
+    }
     const relevant = attempts.filter(attempt => specified.some(request => afterRequest(attempt, request)
         && request.scopes.some(scope => relates(attempt, scope))));
     const scope = new Set(criteria.map(item => item.command));
@@ -325,7 +320,20 @@ export async function readGoalVerification(
             runId: item.runId,
             afterSequence: item.afterSequence,
         }));
-    const needsWorkspace = checks.some(check => scope.has(check.command)) || relevant.some(attempt => attempt.stamp !== null);
+    const artifactPaths = new Set<string>();
+    for (const item of criteria) {
+        const match = /^test -[efs] ([\w./-]+)$/u.exec(item.command ?? "");
+        if (match?.[1] !== undefined) artifactPaths.add(match[1]);
+    }
+    for (const declaration of stageDeclarations) {
+        for (const criterionText of declaration.acceptanceCriteria) {
+            const parsed = readStageAcceptanceCriterion(criterionText);
+            const match = /^test -[efs] ([\w./-]+)$/u.exec(parsed.command ?? "");
+            if (match?.[1] !== undefined) artifactPaths.add(match[1]);
+        }
+    }
+    const needsWorkspace = checks.some(check => scope.has(check.command)) || relevant.some(attempt => attempt.stamp !== null)
+        || artifactPaths.size > 0;
     let root: GoalFileRoot | undefined;
     if (needsWorkspace) {
         root = await resolveRoot(goalId);
@@ -336,19 +344,29 @@ export async function readGoalVerification(
             root = { ok: false };
         }
     }
-    const workspace = needsWorkspace && root?.ok
+    const workspace = root?.ok
         ? await readVerificationWorkspace(root.root, [], signal) : undefined;
-    const stillMounted = needsWorkspace && root?.ok && workspace !== undefined
+    const stillMounted = root?.ok && workspace !== undefined
         ? await resolveRoot(goalId) : undefined;
-    const currentWorkspace = !needsWorkspace
-        ? undefined
-        : stillMounted?.ok && root?.ok && stillMounted.root === root.root ? workspace : undefined;
+    const currentWorkspace = stillMounted?.ok && root?.ok && stillMounted.root === root.root ? workspace : undefined;
     const requirements = requested.map(requirement => evaluate(requirement, relevant, currentWorkspace, missingThroughRun));
     const requestedById = new Map(requested.map(requirement => [requirement.id, requirement]));
     const evidence: Evidence[] = relevant.slice(-MAX_HISTORY).reverse().map(({ stamp, startedAt: _anchor, ...attempt }) => ({
         ...attempt, current: stamp !== null && stamp === currentWorkspace?.stamp,
     }));
     const assessment = assessCriteria(criteria, checks, currentWorkspace?.stamp, runOrder, missingThroughRun);
+    const verificationEvidence = await extractVerificationEvidence({
+        currentRunId,
+        checks,
+        runs: evidenceRuns,
+        rootPath: root?.ok ? root.root : undefined,
+        workspaceStamp: currentWorkspace?.stamp,
+        signal,
+        artifactPaths: [...artifactPaths],
+        modelAssociations,
+        missingThroughRun,
+        historyPartial: missingThroughRun > 0,
+    });
     let project: ProjectAcceptanceDiscovery = { status: "unavailable", fingerprint: "", candidates: [] };
     if (root?.ok && (!needsWorkspace || currentWorkspace !== undefined)) {
         project = await discoverProjectAcceptanceCandidates(root.root, signal);
@@ -380,10 +398,12 @@ export async function readGoalVerification(
         ...(modelEvidenceSuggestions.length === 0 ? {} : { modelEvidenceSuggestions }),
         ...(observedCriteria.length === 0 ? {} : { observedCriteria }),
         ...(evaluatedRequirements.length === 0 ? {} : { evaluatedRequirements }),
+        ...(verificationEvidence.length === 0 ? {} : { verificationEvidence }),
         project,
     });
     return {
         goalId, currentRunId, historyPartial: missingThroughRun > 0, requirements, evidence,
+        verificationEvidence,
         ...(assessment.length ? { criteria: assessment } : {}),
         ledger,
     };

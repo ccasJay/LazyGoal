@@ -97,4 +97,4 @@ Activity 页的 `stages` 按 Run 与阶段身份提供已提交声明的有界 `
 
 ## 验收条件投影
 
-`BrowserGoalVerification.criteria` 可携带 [Runtime 验收归约](../../runtime/src/verification-report.ts)的条件和观测值。可选的 Run 身份与序号定位已提交观察。没有指标时不填充数值。Runtime 内部的 Goal 级验收条件账本不进入该 wire 契约，浏览器路由只投影既有字段。
+`BrowserGoalVerification.criteria` 可携带 [Runtime 验收归约](../../runtime/src/verification-report.ts)的条件和观测值。可选的 Run 身份与序号定位已提交观察。没有指标时不填充数值。Runtime 内部的 Goal 级验收条件账本与验证证据记录不进入该 wire 契约，浏览器路由只投影既有字段。

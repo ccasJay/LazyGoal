@@ -101,10 +101,23 @@ export interface SupervisionGuidanceRecord {
  * ```
  */
 export interface SupervisionProgressSummary {
+    /** 最近一次已提交检查或验收条件的验证时效类别。 */
     readonly verification: ExecutionProgress["verification"];
     readonly consecutiveReadOnlyTurns: number;
     readonly criteriaCount: number;
     readonly requestedCheckCount: number;
+    /** 当前活跃验收条件数量。 */
+    readonly acceptanceCount: number;
+    /** 需要复核的必需验收缺口数量；建议与不可验证条件不计入。 */
+    readonly acceptanceGaps: number;
+    /** 已提取验证证据总数；未派生时省略。 */
+    readonly evidenceTotal?: number;
+    /** 当前仍适用的验证证据数量；未派生时省略。 */
+    readonly evidenceCurrent?: number;
+    /** 已过期验证证据数量；未派生时省略。 */
+    readonly evidenceStale?: number;
+    /** 时效未知的验证证据数量；未派生时省略。 */
+    readonly evidenceUnknown?: number;
     readonly lastChangeSequence?: number;
     readonly lastVerificationSequence?: number;
 }
@@ -187,11 +200,22 @@ export type SupervisionPolicy = (
  * ```
  */
 export function summarizeExecutionProgress(progress: ExecutionProgress): SupervisionProgressSummary {
+    const acceptance = progress.acceptance ?? [];
+    const acceptanceGaps = acceptance.filter((item) => item.assessment === "mandatory"
+        && (item.status === "failed" || item.status === "stale" || item.status === "unverified")).length;
     return {
         verification: progress.verification,
         consecutiveReadOnlyTurns: progress.consecutiveReadOnlyTurns,
         criteriaCount: progress.criteria?.length ?? 0,
         requestedCheckCount: progress.requestedChecks?.length ?? 0,
+        acceptanceCount: acceptance.length,
+        acceptanceGaps,
+        ...(progress.evidenceSummary === undefined ? {} : {
+            evidenceTotal: progress.evidenceSummary.total,
+            evidenceCurrent: progress.evidenceSummary.current,
+            evidenceStale: progress.evidenceSummary.stale,
+            evidenceUnknown: progress.evidenceSummary.unknown,
+        }),
         ...(progress.lastChangeSequence === undefined ? {} : { lastChangeSequence: progress.lastChangeSequence }),
         ...(progress.lastVerificationSequence === undefined ? {} : { lastVerificationSequence: progress.lastVerificationSequence }),
     };

@@ -226,7 +226,7 @@ import {
     type WorkingMemoryLimitsInput,
     validateMemoryPatchPhase,
 } from "../../working-memory/src/index";
-import { completionReview, summarizeProgressGaps } from "./completion-review";
+import { completionReview, hasCompletionReviewGaps, summarizeProgressGaps } from "./completion-review";
 import {
     decisionProgress,
     executionProgressFromEvents,
@@ -1644,22 +1644,70 @@ class RunExecutor {
         };
     }
 
-    private progressAfterToolCommit(
+    private async progressAfterToolCommit(
         goal: Goal,
         priorEvents: Iterable<TrajectoryEvent> | undefined,
         committedEvents: readonly Readonly<TrajectoryEvent>[],
-    ): ExecutionProgress | undefined {
-        if (priorEvents === undefined) return undefined;
+        control?: ExecutionControl,
+    ): Promise<ExecutionProgress | undefined> {
         const merged = new Map<number, Readonly<TrajectoryEvent>>();
-        for (const event of priorEvents) merged.set(event.sequence, event);
+        if (priorEvents !== undefined) {
+            for (const event of priorEvents) merged.set(event.sequence, event);
+        }
         for (const event of committedEvents) merged.set(event.sequence, event);
-        const ordered = [...merged.values()].sort((left, right) => left.sequence - right.sequence);
+        let ordered = [...merged.values()].sort((left, right) => left.sequence - right.sequence);
+        if (this.trajectoryStore !== undefined) {
+            if (priorEvents === undefined) {
+                try {
+                    ordered = (await this.recoveryReader.readTrajectory(
+                        { goalId: goal.id, runId: goal.state.run.id },
+                        trajectoryVisibility(goal, goal.state.run.id),
+                        control,
+                    )).committed as Readonly<TrajectoryEvent>[];
+                } catch (error) {
+                    if (isExecutionAbortedError(error)) throw error;
+                }
+            }
+            if (ordered.length > 0) {
+                const index = buildCommittedEvidenceIndex({
+                    goalId: goal.id,
+                    runId: goal.state.run.id,
+                    committedThroughSequence: goal.state.run.committedThroughSequence,
+                    events: [...ordered],
+                });
+                return decisionProgress(goal, index, this.trajectoryStore, this.workspaceRoot, control?.signal);
+            }
+        }
         if (ordered.length === 0) return undefined;
         const base = executionProgressFromEvents(ordered);
         return {
             ...base,
             assessment: assessProgress({ goal, evidence: ordered, progress: base }),
         };
+    }
+
+    private async progressAtCommittedBoundary(
+        goal: Goal,
+        control?: ExecutionControl,
+    ): Promise<ExecutionProgress | undefined> {
+        if (this.trajectoryStore === undefined) return undefined;
+        try {
+            const { committed } = await this.recoveryReader.readTrajectory(
+                { goalId: goal.id, runId: goal.state.run.id },
+                trajectoryVisibility(goal, goal.state.run.id),
+                control,
+            );
+            const index = buildCommittedEvidenceIndex({
+                goalId: goal.id,
+                runId: goal.state.run.id,
+                committedThroughSequence: goal.state.run.committedThroughSequence,
+                events: [...committed],
+            });
+            return await decisionProgress(goal, index, this.trajectoryStore, this.workspaceRoot, control?.signal);
+        } catch (error) {
+            if (isExecutionAbortedError(error)) throw error;
+            return undefined;
+        }
     }
 
     private supervisionContext(
@@ -2065,6 +2113,7 @@ class RunExecutor {
             const resumeState = await this.restoreSupervisionState(goal, effectiveControl);
             supervisor.restore(resumeState);
             const facts = resumeState.facts;
+            const resumeProgress = await this.progressAtCommittedBoundary(goal, effectiveControl);
             const assessed = await this.assessLifecycle(supervisor, {
                 kind: "OnResume",
                 goalId: facts.goalId,
@@ -2079,7 +2128,7 @@ class RunExecutor {
                 ...(facts.pendingActionStatus === undefined ? {} : { pendingActionStatus: facts.pendingActionStatus }),
                 ...(facts.pendingBatchId === undefined ? {} : { pendingBatchId: facts.pendingBatchId }),
                 ...(facts.pendingProgramId === undefined ? {} : { pendingProgramId: facts.pendingProgramId }),
-            }, goal, {}, effectiveControl);
+            }, goal, resumeProgress === undefined ? {} : { progress: resumeProgress }, effectiveControl);
             if (assessed.decision.kind === "Stop") {
                 return this.stopWithSupervision(goal, assessed.decision, assessed.context, effectiveControl, supervisor);
             }
@@ -6435,11 +6484,11 @@ class RunExecutor {
         const sourceSequence = committed.events.find((event) =>
             event.eventType === "observation_recorded"
             && event.actionId === prepared.action.actionId)?.sequence;
-        const progress = this.progressAfterToolCommit(checkpoint, committedEvents, [
+        const progress = await this.progressAfterToolCommit(checkpoint, committedEvents, [
             ...committed.events,
             ...(startedEvent === undefined ? [] : [startedEvent]),
             ...(finishedEvent === undefined ? [] : [finishedEvent]),
-        ]);
+        ], control);
         const stop = await this.superviseToolCompletion(supervision, checkpoint, {
             executionUnitId,
             actionId: prepared.action.actionId,
@@ -6961,6 +7010,7 @@ class RunExecutor {
                                         activeGoal, normalizedDecision.decision, session, executionUnitId,
                                     );
                                     if (normalizedDecision.decision.kind === "complete") {
+                                        const latest = await refreshProgress();
                                         await this.superviseOrThrow(supervision, {
                                             kind: "BeforeCompletion",
                                             goalId: activeGoal.id,
@@ -6971,15 +7021,13 @@ class RunExecutor {
                                         }, activeGoal, {
                                             executionUnitId,
                                             stage: "decide",
-                                            ...(stepInput.progress === undefined ? {} : { progress: stepInput.progress }),
+                                            progress: latest,
                                         }, control);
-                                    }
-                                    if (normalizedDecision.decision.kind === "complete"
-                                        && (stepInput.progress?.criteria || stepInput.progress?.requestedChecks)) {
-                                        const latest = await refreshProgress();
-                                        const review = completionReview(activeGoal, executionUnitId, latest,
-                                            session.evidenceIndex, this.executionBudgetSnapshot(activeGoal));
-                                        if (review) throw new ModelStageFeedbackError(review, "Review unresolved checks");
+                                        if (hasCompletionReviewGaps(latest)) {
+                                            const review = completionReview(activeGoal, executionUnitId, latest,
+                                                session.evidenceIndex, this.executionBudgetSnapshot(activeGoal));
+                                            if (review) throw new ModelStageFeedbackError(review, "Review unresolved checks");
+                                        }
                                     }
                                     if (normalizedDecision.decision.kind === "submit_spec") {
                                         await this.validateSpecDraftForStage(

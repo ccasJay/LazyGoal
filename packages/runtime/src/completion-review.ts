@@ -14,16 +14,54 @@ function unresolvedCheck(item: NonNullable<ExecutionProgress["requestedChecks"]>
     return ["failed", "stale", "partial"].includes(item.status) || item.reason === "not_run";
 }
 
+function requestedCheckLabel(item: NonNullable<ExecutionProgress["requestedChecks"]>[number]): string {
+    return item.scopes.length === 0 ? "Run tests"
+        : item.scopes.length === 1 && item.scopes[0] === "." ? "node --test"
+            : `node --test ${item.scopes.join(" ")}`;
+}
+
 function unresolvedRequests(progress: ExecutionProgress) {
-    return progress.requestedChecks?.filter(unresolvedCheck) ?? [];
+    const legacy = progress.requestedChecks?.filter(unresolvedCheck) ?? [];
+    if (!progress.acceptance?.length) return legacy;
+    return legacy.filter((item) => !progress.acceptance?.some((condition) =>
+        condition.source === "user" && condition.label === requestedCheckLabel(item)));
 }
 
 function reviewCriteria(progress: ExecutionProgress) {
-    return progress.criteria?.filter(needsReview) ?? [];
+    const legacy = progress.criteria?.filter(needsReview) ?? [];
+    if (!progress.acceptance?.length) return legacy;
+    return legacy.filter((item) => !progress.acceptance?.some((condition) =>
+        condition.source === item.source && condition.label === item.label));
+}
+
+function needsAcceptanceReview(item: NonNullable<ExecutionProgress["acceptance"]>[number]) {
+    return item.assessment === "mandatory"
+        && (item.status === "failed" || item.status === "stale"
+            || (item.status === "unverified" && item.source === "user"));
+}
+
+function unresolvedAcceptance(progress: ExecutionProgress) {
+    return progress.acceptance?.filter(needsAcceptanceReview) ?? [];
 }
 
 function gaps(progress: ExecutionProgress) {
-    return [...unresolvedRequests(progress), ...reviewCriteria(progress)];
+    return [...unresolvedRequests(progress), ...reviewCriteria(progress), ...unresolvedAcceptance(progress)];
+}
+
+/**
+ * 判断进展中是否存在需要完成复核的必需缺口；可选的建议与不可验证条件不触发复核。
+ *
+ * @param progress - Runtime 重建的已提交执行进展。
+ * @returns 是否存在需要复核的必需缺口。
+ * @example
+ * ```ts
+ * const review = hasCompletionReviewGaps(progress);
+ * ```
+ */
+export function hasCompletionReviewGaps(progress: ExecutionProgress): boolean {
+    return unresolvedAcceptance(progress).length > 0
+        || unresolvedRequests(progress).length > 0
+        || reviewCriteria(progress).length > 0;
 }
 
 /**
@@ -41,12 +79,14 @@ function gaps(progress: ExecutionProgress) {
 export function summarizeProgressGaps(progress: ExecutionProgress): {
     readonly unresolvedCriteria: number;
     readonly unresolvedChecks: number;
+    readonly unresolvedAcceptance: number;
 } {
     const requested = unresolvedRequests(progress);
     const criteria = reviewCriteria(progress);
     return {
         unresolvedCriteria: criteria.length,
         unresolvedChecks: requested.length,
+        unresolvedAcceptance: unresolvedAcceptance(progress).length,
     };
 }
 
@@ -71,7 +111,7 @@ export function completionReview(goal: Goal, executionUnitId: string, progress: 
         stepOrdinal: goal.state.run.stepCount + 1, stage: "decide", origin: "completion_evidence",
         code: "COMPLETION_REVIEW", attempt: 1,
         issues: [{ code: fingerprint, path: ["progress"],
-            message: `${unresolved.length} checks remain unresolved. Review progress.criteria and progress.requestedChecks.` }],
+            message: `${unresolved.length} checks remain unresolved. Review progress.acceptance, progress.criteria and progress.requestedChecks.` }],
         constraints: [
             "Use the remaining budget to fix or verify the gaps if feasible. Otherwise give a final answer identifying failures and unverified work. Do not claim unsupported success.",
         ],

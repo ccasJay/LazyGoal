@@ -35,6 +35,8 @@ export interface GenerationProgressFacts {
     readonly unresolvedCriteria: number;
     /** 仍未解决的显式请求检查数量。 */
     readonly unresolvedChecks: number;
+    /** 仍需复核的 Goal 级必需验收条件数量；省略表示未派生。 */
+    readonly unresolvedAcceptance?: number;
     /** 已知的未完成交付物数量；没有该事实时省略。 */
     readonly unresolvedDeliverables?: number;
 }
@@ -214,6 +216,7 @@ function positiveLimit(value: number | undefined): number | undefined {
 
 function hasVerificationGap(progress: GenerationProgressFacts): boolean {
     if (progress.unresolvedCriteria > 0 || progress.unresolvedChecks > 0) return true;
+    if ((progress.unresolvedAcceptance ?? 0) > 0) return true;
     if ((progress.unresolvedDeliverables ?? 0) > 0) return true;
     return progress.verification === "failed" || progress.verification === "stale";
 }

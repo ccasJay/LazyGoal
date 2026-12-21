@@ -181,6 +181,16 @@ export interface VerificationProgress {
     readonly lastChangeSequence?: number;
     /** 当前 Run 是否存在已提交的源代码或工作区变更。 */
     readonly sourceChanged: boolean;
+    /** 有界验证证据计数摘要；无证据时省略。 */
+    readonly evidence?: {
+        readonly total: number;
+        readonly current: number;
+        readonly stale: number;
+        readonly unknown: number;
+        readonly passed: number;
+        readonly failed: number;
+        readonly unverified: number;
+    };
     /** 最近至多 4 个验证相关已提交事实序号，按升序排列。 */
     readonly evidenceSequences: readonly number[];
 }
@@ -609,15 +619,22 @@ export function assessProgress(input: ProgressAssessmentInput): ProgressAssessme
                 ? "missing"
                 : "unknown";
 
+    const mandatoryAcceptance = (progress?.acceptance ?? []).filter((item) => item.assessment === "mandatory");
+    const acceptanceFailed = mandatoryAcceptance.some((item) => item.status === "failed");
+    const acceptanceStale = mandatoryAcceptance.some((item) => item.status === "stale");
+    const acceptancePassed = mandatoryAcceptance.length > 0
+        && mandatoryAcceptance.every((item) => item.status === "passed");
     const verificationStatus: VerificationProgress["status"] = progress === undefined
         ? "unknown"
-        : progress.verification === "failed" || progress.build?.status === "failed"
+        : progress.verification === "failed" || progress.build?.status === "failed" || acceptanceFailed
             ? "failed"
             : progress.verification === "stale"
                 || (progress.verification === "unknown" && progress.build?.status === "stale")
+                || acceptanceStale
                 ? "stale"
                 : progress.verification === "passed"
                     || (progress.verification === "unknown" && progress.build?.status === "passed")
+                    || (progress.verification === "unknown" && acceptancePassed)
                     ? "passed"
                     : "unknown";
     let passedChecks = 0;
@@ -630,10 +647,14 @@ export function assessProgress(input: ProgressAssessmentInput): ProgressAssessme
         if (item.status === "passed") passedChecks += 1;
         if (item.status === "failed") failedChecks += 1;
     }
+    for (const item of mandatoryAcceptance) {
+        if (item.status === "passed") passedChecks += 1;
+        if (item.status === "failed") failedChecks += 1;
+    }
     const gaps = progress === undefined
-        ? { unresolvedCriteria: 0, unresolvedChecks: 0 }
+        ? { unresolvedCriteria: 0, unresolvedChecks: 0, unresolvedAcceptance: 0 }
         : summarizeProgressGaps(progress);
-    const unresolvedChecks = gaps.unresolvedCriteria + gaps.unresolvedChecks;
+    const unresolvedChecks = gaps.unresolvedCriteria + gaps.unresolvedChecks + gaps.unresolvedAcceptance;
     const latestCheckSequence = [progress?.lastVerificationSequence, progress?.build?.sequence]
         .filter((value): value is number => value !== undefined)
         .sort((left, right) => left - right)
@@ -709,6 +730,15 @@ export function assessProgress(input: ProgressAssessmentInput): ProgressAssessme
         ...(latestCheckSequence === undefined ? {} : { latestCheckSequence }),
         ...(progress?.lastChangeSequence === undefined ? {} : { lastChangeSequence: progress.lastChangeSequence }),
         sourceChanged,
+        ...(progress?.evidenceSummary === undefined ? {} : { evidence: {
+            total: progress.evidenceSummary.total,
+            current: progress.evidenceSummary.current,
+            stale: progress.evidenceSummary.stale,
+            unknown: progress.evidenceSummary.unknown,
+            passed: progress.evidenceSummary.passed,
+            failed: progress.evidenceSummary.failed,
+            unverified: progress.evidenceSummary.unverified,
+        } }),
         evidenceSequences: verificationSequences,
     };
     const quality: QualityProgress = {

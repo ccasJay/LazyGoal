@@ -4,11 +4,14 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
-| 完成前复核 | 在余量足够时对未解决的检查提供一次反馈，允许模型报告未完成部分。 | [Runtime](../README.md) | [源码](../src/completion-review.ts) |
-| 测试验收 | 按用户范围、已提交证据与工作区版本核实指定检查。 | [Runtime](../README.md) | [验证归约](../src/verification-report.ts) |
-| 验收条件账本 | 从用户要求、已提交阶段与检查事实、只读项目发现确定性重建 Goal 级条件；保留来源优先级、修订/取消历史、范围、交付物、证据链接、状态与版本；不持久化，不增加模型调用。 | [Goal Runtime](../README.md) | [验收条件账本](../src/acceptance-ledger.ts)、[模块说明](./overview.md) |
+| 完成前复核 | 在余量足够时对必需缺口提供一次反馈并按缺口摘要去重；项目建议、模型关联与通用不可验证条件不单独触发，允许模型报告未完成部分。 | [Runtime](../README.md) | [源码](../src/completion-review.ts) |
+| 测试验收 | 按用户范围、已提交证据与工作区版本核实指定检查，并暴露有界验证证据与账本。 | [Runtime](../README.md) | [验证归约](../src/verification-report.ts) |
+| 验收条件账本 | 从用户要求、已提交阶段与检查事实、验证证据、只读项目发现确定性重建 Goal 级条件；保留来源优先级、修订/取消历史、范围、交付物、证据链接、状态、时效与版本；不持久化，不增加模型调用。 | [Goal Runtime](../README.md) | [验收条件账本](../src/acceptance-ledger.ts)、[模块说明](./overview.md) |
+| 验证证据 | 内容无关的 `VerificationEvidenceRecord`：证明类型、适配器、客观状态、稳定原因、有界范围/计数、Run/动作身份、印记、时效与来源；构建/测试/文件/指标/行为各自只证明自身范围，模型关联始终未验证。 | [Goal Runtime](../README.md) | [验证证据](../src/verification-evidence.ts)、[参考](./verification-evidence.md) |
+| 结构化验证报告 | `lazygoal-verification@1` 显式 JSON 协议：有界的 test/build/artifact/behavior/metric 检查与计数/指标/作用域校验；拒绝未知版本、未知字段、非有限数值、越界、畸形或计数不一致报告；只能由已提交非文件写入工具产出的报告产物进入证据。 | [Goal Runtime](../README.md) | [验证证据](../src/verification-evidence.ts)、[参考](./verification-evidence.md) |
+| 证据时效 | 精确工作区印记保持当前；后续生成/临时变化不使证据过期；未知依赖范围遇后续源变更保守过期；明确声明范围与变更不相交或目标文件摘要/存在核验可保持当前；缺失历史、根不可用、过期证据保持可见但不能通过条件。 | [Goal Runtime](../README.md) | [验证证据](../src/verification-evidence.ts)、[账本](../src/acceptance-ledger.ts) |
 | 项目验收发现 | 在已授权工作区根内只读解析有界 `package.json` 脚本名与 `tsconfig.json` 存在性；根不可用或链接时失败关闭，不执行脚本、不暴露正文、不授予授权。候选始终为建议未验证，不触发完成前复核或风险判断。 | [Goal Runtime](../README.md) | [项目验收发现](../src/project-acceptance.ts)、[Sandbox 句柄校验](../../sandbox/src/verified-workspace-entry.ts) |
-| 模型证据关联 | 模型在阶段接受或完成决定中提交的证据序号只形成 `source: "model"` 建议链接；条件状态仍由确定性检查命令、范围与当前工作区印记决定。 | [Goal Runtime](../README.md) | [验收条件账本](../src/acceptance-ledger.ts)、[验证归约](../src/verification-report.ts) |
+| 模型证据关联 | 模型在阶段接受或完成决定中提交的证据序号只形成 `source: "model"` 建议链接与未验证 `model_association` 记录；条件状态仍由确定性命令、结构化报告、文件、指标或行为证据与当前时效决定。 | [Goal Runtime](../README.md) | [验收条件账本](../src/acceptance-ledger.ts)、[验证证据](../src/verification-evidence.ts) |
 | 提炼中止 | 提炼调用响应当前推进的中止信号；中止不写摘要、不推进 Epoch，也不按提炼失败处理。 | [Runtime](../README.md) | [提炼端口](../src/context-compaction.ts) |
 | Run 文本附件 | 创建 Goal 或直接续聊时，附件快照跟随本次用户消息，不并入 Goal 意图。 | [Goal Runtime](../README.md) | [源码](../src/goal-message.ts) |
 | Run 推理档位 | 当前 Run 的档位随快照恢复，新 Run 使用本次续接输入的档位；同一 Run 的所有模型请求沿用该档位或供应商默认值。 | [Goal Runtime](../README.md) | [源码](../src/goal-coordinator.ts) |
@@ -110,7 +113,7 @@
 | 执行进展 | 提交边界内的连续只读轮次、最新修改和验证时效；Shell 可归因源变更通过工作区增量使检查过期，生成与临时产物不会。这些事实用于决策提示，测试验收独立于执行终态。 | [Goal Runtime](../README.md) | [进展派生](../src/execution-progress.ts)、[完成检查](../src/runner.ts) |
 | 进展评估 | 从同一已提交证据索引、验收结果与工作区增量确定性重建信息、执行、交付物、验证和质量五个独立维度；只含状态、有界计数和事实序号，证据不足保持 `unknown`，不提供统一分数或正文／路径。 | [Goal Runtime](../README.md) | [进展评估](../src/progress-assessment.ts)、[模块说明](./overview.md) |
 | 风险信号与干预 | 由五维评估与预算事实组合重复观察、无新证据、缺失交付物、重复失败、验证债、回归和预算压力；仅多信号或明确失败证据提升 `Inform`／`Recommend`，不设探索轮次上限、不强制只读任务写入、不改变预算保留或推理档位。 | [Goal Runtime](../README.md) | [进展评估](../src/progress-assessment.ts)、[监督策略](../src/supervision-policy.ts) |
-| 进展与风险投影 | `decisionProgress` 在同一提交边界补充 `assessment`，Runner 结合预算附加 `risk`；二者随 `ExecutionProgress` 进入监督上下文与 Decide Working Context，Think 不携带，也不持久化。 | [Goal Runtime](../README.md) | [执行进展](../src/execution-progress.ts)、[Runner](../src/runner.ts) |
+| 进展与风险投影 | `decisionProgress` 在同一提交边界补充 `assessment`、验证证据计数摘要 `evidenceSummary` 与有界验收条件投影；Runner 结合预算附加 `risk`，并把验收缺口数与证据计数放入监督摘要；随 `ExecutionProgress` 进入监督上下文与 Decide Working Context，Think 不携带，也不持久化。 | [Goal Runtime](../README.md) | [执行进展](../src/execution-progress.ts)、[Runner](../src/runner.ts)、[监督策略](../src/supervision-policy.ts) |
 | 交付物归因 | 只承认归属 `action`、作用域 `action`、覆盖 `complete` 且未省略的增量条目或精确文件引用；生成、临时、部分、不确定、并发／后台批次与聚合汇总不记作交付物。只读审计保持 `not_required`，缺少写入不产生缺失交付物。 | [Goal Runtime](../README.md) | [进展评估](../src/progress-assessment.ts)、[工作区增量](../../sandbox/src/workspace-delta.ts) |
 | 输出截断恢复 | Decide 与 Think 明确达到输出上限时按输出分类隔离未完成过程正文与工具调用，复用同一阶段恢复检查点并升级约束；未知截断仅一次重试，相同已知类型最多三次尝试，不重放此前动作、不改变推理档位或输出上限。 | [Goal Runtime](../README.md) | [阶段反馈](../src/runtime-feedback.ts)、[生成恢复规划](../src/generation-policy.ts)、[执行器](../src/runner.ts) |
 | 模型请求失败 | 适配边界确认的请求错误以 `MODEL_REQUEST_FAILED` 结算，不进入协议纠错。 | [Goal Runtime](../README.md) | [错误分类](../src/runner.ts) |

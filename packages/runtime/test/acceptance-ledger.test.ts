@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Goal, GoalMessage, Observation } from "../src/domain";
 import { createGoal } from "../src/domain";
-import type { CheckAttempt, AcceptanceStageDeclaration, AcceptanceStageAcceptance } from "../src/acceptance-ledger";
+import type { AcceptanceStageDeclaration, AcceptanceStageAcceptance } from "../src/acceptance-ledger";
+import type { CheckAttempt } from "../src/acceptance";
 import { buildAcceptanceLedger, projectAcceptanceProgress } from "../src/acceptance-ledger";
 import type { ProjectAcceptanceDiscovery } from "../src/project-acceptance";
 import type { RunStageState } from "../src/run-stage";
@@ -445,7 +446,7 @@ test("紧凑模型投影只包含有界活跃条件并保留来源、修订和�
     const compact = projectAcceptanceProgress(ledger);
     assert.ok(compact.length <= 16);
     assert.ok(compact.every((item) => item.label.length <= 96));
-    assert.ok(compact.every((item) => item.status !== "cancelled" && item.status !== "superseded"));
+    assert.ok(compact.every((item) => !["cancelled", "superseded"].includes(item.status)));
     const metric = compact.find((item) => item.kind === "metric");
     assert.equal(metric?.status, "passed");
     assert.equal(metric?.revision, 1);

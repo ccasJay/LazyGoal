@@ -34,7 +34,7 @@ function shellEvents(input: {
     readonly startedSequence: number;
 }): readonly TrajectoryEvent[] {
     const tool = { actionId: input.actionId, toolId: "bash" };
-    const observation = { kind: "success" as const, summary: "ok", output: input.observation };
+    const observation = { kind: "success" as const, summary: "ok", output: input.observation as never };
     return [
         event({
             ...ref, eventType: "tool_started", actionId: input.actionId,
