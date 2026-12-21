@@ -11,7 +11,7 @@
 | 在线发现 | 各供应商端点、认证与分页；成功映射为 `ProviderModel`，失败映射为脱敏目录错误。 | [供应商适配层](../README.md) | [在线发现](../src/catalog-fetchers.ts) |
 | 目录降级 | 目录算法在允许的故障下回退静态或配置来源。 | [模型目录](../../model-catalog/README.md) | [目录算法](../../model-catalog/src/model-catalog.ts) |
 | OpenCode Go 执行登记 | 已知模型的容量、能力与协议回退；已登记回退为 Chat Completions；在线目录优先选择 Go 模型直接声明的 Chat Completions 或 Responses 协议，并携带已公布的推理档位。 | [供应商适配层](../README.md) | [目录来源](../src/catalog-sources.ts) |
-| 适配错误诊断码 | 只分类已知请求和线格式错误，未知值固定为 `ADAPTER_ERROR`；不调整原异常或重试。 | [供应商适配层](../README.md) | [分类](../src/diagnostic-code.ts) |
+| 适配错误诊断码 | 只分类已知请求和线格式错误，保留既有协议截断码并将其他类型化截断归为 `MODEL_OUTPUT_TRUNCATED`，未知值固定为 `ADAPTER_ERROR`；不调整原异常或重试。 | [供应商适配层](../README.md) | [分类](../src/diagnostic-code.ts) |
 | 协议实现清单 | 已实现 wire 的协议集合；分发前校验，未实现时明确失败。 | [供应商适配层](../README.md) | [协议清单](../src/protocols.ts) |
 | 执行适配器 | 以线格式实现供应商调用的入口；七家内置供应商全部接入。 | [供应商适配层](../README.md) | [默认注册表](../src/default-registry.ts) |
 | 开放注册表 | 供应商标识、协议、目录来源与执行工厂的开放声明。 | [供应商适配层](../README.md) | [注册表](../src/registry.ts) |

@@ -8,7 +8,7 @@
 
 ## 职责
 
-- [输出截断](../src/output-truncation.ts) 只携带已核验的用量、可选调用身份及已观察的输出类型。没有类型时不能推断截断发生在哪一段。
+- [输出截断](../src/output-truncation.ts) 只携带已核验的用量、可选调用身份及已确认的输出类型（`reasoning_only`、`tool_arguments`、`visible_text` 或缺省未知）。分类只依据已观察到的工具调用块、可见正文或推理证据，优先级为工具参数、可见正文、仅推理、未知；没有证据时返回未知，不根据结束原因或请求契约猜测。
 
 - [LLMAdapter](../src/adapter.ts) 定义供应商无关的最小调用边界；生成约束由单次请求表达，由 `LLMRequest` 提供 `structuredOutput`、`toolChoice`、结束原因和可选推理档位。省略档位沿用供应商默认值。显式档位由模型和连接能力校验。
 - [LLMRequest / LLMResponse / LLMStreamEvent](../src/types.ts) 以 `ModelConversationMessage` 表示请求历史，以共享 `ModelContentBlock` 表示响应正文、受限 reasoning 与工具调用；响应仍由有序 `blocks` 作为唯一权威并承载协议续接字段。
@@ -32,4 +32,4 @@
 
 首个 Goal 的模型预选区分「可手选」与「已确认可用于 Agent」：只有目录明确支持文本生成及工具调用才给出 `agentCapabilitiesConfirmed`，未知能力不会投影为已确认。
 
-[模型输出截断](../src/output-truncation.ts)由本模块承载中性错误与实报用量事实；只有供应商明确报告达到输出上限时，适配器与调用层才传播可纠错截断。
+[模型输出截断](../src/output-truncation.ts)由本模块承载中性错误、实报用量事实与内容无关的截断类型分类；只有供应商明确报告达到输出上限时，适配器与调用层才传播可纠错截断。

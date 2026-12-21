@@ -1,7 +1,11 @@
 import {
     ContextWindowRejectedError, ModelRequestFailure, TransientModelRequestFailure, isExecutionAbortedError,
 } from "../../execution-control/src/index";
-import { LLMRequestModeMismatchError, LLMStreamProtocolError } from "../../llm-core/src/index";
+import {
+    LLMRequestModeMismatchError,
+    LLMStreamProtocolError,
+    readModelOutputTruncation,
+} from "../../llm-core/src/index";
 import { ChatCompletionsIncompleteError, ChatCompletionsRefusalError } from "../../wire-chat-completions/src/index";
 
 /**
@@ -29,5 +33,6 @@ export function classifyModelAdapterFailure(error: unknown): string {
     if (error instanceof ModelRequestFailure) return "REQUEST_REJECTED";
     if (error instanceof LLMRequestModeMismatchError) return "REQUEST_MODE_MISMATCH";
     if (isExecutionAbortedError(error)) return "REQUEST_CANCELLED";
+    if (readModelOutputTruncation(error) !== undefined) return "MODEL_OUTPUT_TRUNCATED";
     return "ADAPTER_ERROR";
 }

@@ -7,6 +7,69 @@ export type RuntimeFeedbackStage = "decide" | "think";
 /** 达到模型输出上限；未完成响应不得作为决策或工具调用提交。 */
 export const MODEL_OUTPUT_TRUNCATED = "MODEL_OUTPUT_TRUNCATED";
 
+/**
+ * 阶段反馈中携带的截断输出类型。
+ *
+ * @remarks
+ * 与协议层输出类型一一对应；缺省表示供应商只报告达到长度上限而没有可确认的内容证据。
+ *
+ * @example
+ * ```ts
+ * const kind: RuntimeOutputTruncationKind = "tool_arguments";
+ * ```
+ */
+export type RuntimeOutputTruncationKind = "reasoning_only" | "tool_arguments" | "visible_text";
+
+/**
+ * 把截断输出类型映射为稳定阶段反馈问题码。
+ *
+ * @param kind - 已确认的截断输出类型；未知截断时缺省。
+ * @returns 有界的稳定问题码，供诊断与恢复动作规划读取。
+ *
+ * @example
+ * ```ts
+ * const code = modelOutputTruncationIssueCode("visible_text");
+ * // "output_limit_visible_text"
+ * ```
+ */
+export function modelOutputTruncationIssueCode(kind: RuntimeOutputTruncationKind | undefined): string {
+    switch (kind) {
+        case "reasoning_only":
+            return "output_limit_reasoning_only";
+        case "tool_arguments":
+            return "output_limit_tool_arguments";
+        case "visible_text":
+            return "output_limit_visible_text";
+        default:
+            return "output_limit";
+    }
+}
+
+/**
+ * 从截断阶段反馈读取输出类型。
+ *
+ * @param feedback - 已提交或待提交的阶段反馈。
+ * @returns 截断反馈中确认的输出类型；未知截断或非截断反馈返回 `undefined`。
+ *
+ * @example
+ * ```ts
+ * const kind = readModelOutputTruncationKind(feedback);
+ * ```
+ */
+export function readModelOutputTruncationKind(feedback: RuntimeFeedback): RuntimeOutputTruncationKind | undefined {
+    if (feedback.code !== MODEL_OUTPUT_TRUNCATED) return undefined;
+    switch (feedback.issues[0]?.code) {
+        case "output_limit_reasoning_only":
+            return "reasoning_only";
+        case "output_limit_tool_arguments":
+            return "tool_arguments";
+        case "output_limit_visible_text":
+            return "visible_text";
+        default:
+            return undefined;
+    }
+}
+
 /** 触发纠错的具体校验边界。 */
 export type RuntimeFeedbackOrigin =
     | "response_parse"
@@ -98,11 +161,20 @@ export class ModelStageFeedbackError extends Error {
     readonly modelCallId?: string | undefined;
 
     /**
+     * 截断响应由供应商报告的输出 Token 数；缺失表示未知，不补零。
+     *
+     * @remarks
+     * 只用于进程内生成状态与诊断，不进入模型可见反馈文本，也不包含任何文本或推理正文。
+     */
+    readonly outputTokens?: number | undefined;
+
+    /**
      * @param feedback - 已移除原始输出的模型修复反馈。
      * @param message - 仅供进程内诊断的简短错误标题。
      * @param cause - 原始异常；不能转发到模型可见消息。
      * @param assistantMessageText - 与本次反馈一同产生的零调用正文。
      * @param modelCallId - 产生该正文的模型调用身份。
+     * @param outputTokens - 截断响应实报的输出 Token 数；缺失表示未知。
      */
     constructor(
         readonly feedback: RuntimeFeedback,
@@ -110,11 +182,13 @@ export class ModelStageFeedbackError extends Error {
         cause?: unknown,
         assistantMessageText?: string,
         modelCallId?: string,
+        outputTokens?: number,
     ) {
         super(message);
         this.name = "ModelStageFeedbackError";
         this.assistantMessageText = assistantMessageText;
         this.modelCallId = modelCallId;
+        this.outputTokens = outputTokens;
         this.cause = cause;
     }
 }

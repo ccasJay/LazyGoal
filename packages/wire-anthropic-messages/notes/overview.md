@@ -15,7 +15,7 @@
 1. `buildAnthropicMessagesRequest` 把 `LLMRequest` 与历史消息编码为请求体：system 合并为顶层 `system`，assistant 原生续接块原样回放，tool 结果映射为 `tool_result` 块；
 2. `generateAnthropicMessages` 用 `fetch` 发起非流式调用，归一化为 `LLMResponse`；
 3. `streamAnthropicMessages` 消费 SSE 响应体，经 `llm-core` 的 SSE 分帧器逐条映射为 `LLMStreamEvent`，由 `AnthropicMessagesStreamAssembler` 校验终态并产出唯一 `completed`；
-4. 协议特有失败（`max_tokens` 截断、拒绝、缺少终态、未知事件、缺少签名或调用身份）在这里以稳定分类拒绝；通用传输分类复用 `llm-core`。
+4. 协议特有失败（`max_tokens` 截断、拒绝、缺少终态、未知事件、缺少签名或调用身份）在这里以稳定分类拒绝；`max_tokens` 通过错误 `cause` 携带类型化截断事实、已确认输出类型（`tool_arguments`／`visible_text`／`reasoning_only`／未知）与实报用量，通用传输分类复用 `llm-core`。
 
 ## thinking 签名续接
 

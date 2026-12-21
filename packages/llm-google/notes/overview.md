@@ -10,4 +10,4 @@
 
 ## 依赖与限制
 
-本包只依赖 `llm-core`、`wire-google-generate-content` 与 `execution-control`；不含任何供应商 SDK。暂时故障由 [llm-core](../../llm-core/notes/overview.md) 的结构化分类识别后原样传播。长度截断、安全阻断、未知 Part 与无正常结束的 EOF 在 wire 层以 `GeminiIncompleteResponseError` 拒绝，不降级为非流式重发。当前不支持参数分片、多模态 Part、OAuth 或云身份认证。
+本包只依赖 `llm-core`、`wire-google-generate-content` 与 `execution-control`；不含任何供应商 SDK。暂时故障由 [llm-core](../../llm-core/notes/overview.md) 的结构化分类识别后原样传播。长度截断、安全阻断、未知 Part 与无正常结束的 EOF 在 wire 层以 `GeminiIncompleteResponseError` 拒绝；`MAX_TOKENS` 错误携带类型化截断原因、输出分类与用量，不降级为非流式重发。当前不支持参数分片、多模态 Part、OAuth 或云身份认证。

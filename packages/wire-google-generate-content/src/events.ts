@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import {
+    classifyModelOutputTruncation,
     isModelAssistantMessage,
+    ModelOutputTruncatedError,
     readModelAssistantText,
     sameNativeIdentity,
     toSafeTokenCount,
@@ -13,6 +15,7 @@ import {
     type LLMTextBlockFormat,
     type LLMToolCall,
     type ModelContinuation,
+    type ModelOutputTruncationKind,
     type NativeConversationIdentity,
     type NormalizedUsage,
 } from "../../llm-core/src/index";
@@ -69,10 +72,15 @@ export function toGenerateContentResponse(body: unknown, options: GenerateConten
     const finishReason = candidate?.finishReason === undefined || candidate?.finishReason === null
         ? undefined
         : String(candidate.finishReason);
-    assertAcceptedGeminiFinishReason(finishReason, { requireKnownReason: false });
-    assertNotBlocked(asRecord(root.promptFeedback)?.blockReason);
     const parts = asRecord(candidate?.content)?.parts;
     const rawParts = readArray(parts) ?? [];
+    const usage = extractUsage(root.usageMetadata);
+    assertAcceptedGeminiFinishReason(finishReason, {
+        requireKnownReason: false,
+        usage,
+        outputKind: classifyGeminiTruncation(rawParts),
+    });
+    assertNotBlocked(asRecord(root.promptFeedback)?.blockReason);
 
     const blocks: LLMContentBlock[] = [];
     const toolCalls: LLMToolCall[] = [];
@@ -98,7 +106,6 @@ export function toGenerateContentResponse(body: unknown, options: GenerateConten
         },
     });
 
-    const usage = extractUsage(root.usageMetadata);
     const continuation = continuationOf(options.identity, rawParts);
     const message = {
         role: "assistant" as const,
@@ -243,7 +250,11 @@ export class GenerateContentStreamAssembler {
         for (const event of this.sealReasoning()) events.push(event);
         for (const event of this.sealText()) events.push(event);
         assertNotBlocked(this.blockedReason);
-        assertAcceptedGeminiFinishReason(this.finishReason, { requireKnownReason: true });
+        assertAcceptedGeminiFinishReason(this.finishReason, {
+            requireKnownReason: true,
+            usage: this.usage,
+            outputKind: classifyGeminiTruncation(this.continuationParts),
+        });
 
         const blocks = [...this.sealed].sort((left, right) => left.index - right.index);
         const continuation: ModelContinuation = {
@@ -311,14 +322,40 @@ export class GenerateContentStreamAssembler {
 
 function assertAcceptedGeminiFinishReason(
     finishReason: string | undefined,
-    options: { readonly requireKnownReason: boolean },
+    options: {
+        readonly requireKnownReason: boolean;
+        readonly usage?: NormalizedUsage | undefined;
+        readonly outputKind?: ModelOutputTruncationKind | undefined;
+    },
 ): void {
     if (finishReason === undefined) {
         if (!options.requireKnownReason) return;
         throw new GeminiIncompleteResponseError("Gemini response ended without a finish reason");
     }
     if (finishReason === "STOP") return;
+    if (finishReason === "MAX_TOKENS") {
+        throw new GeminiIncompleteResponseError("Gemini response reached its output token limit", {
+            cause: new ModelOutputTruncatedError(options.usage, undefined, { outputKind: options.outputKind }),
+        });
+    }
     throw new GeminiIncompleteResponseError(`Gemini response did not complete normally (${finishReason})`);
+}
+
+/** 按已确认的 Part 证据推断截断位置；不根据结束原因或请求猜测。 */
+function classifyGeminiTruncation(parts: readonly unknown[]): ModelOutputTruncationKind | undefined {
+    let toolCallsStarted = false;
+    let visibleText = false;
+    let reasoning = false;
+    for (const raw of parts) {
+        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
+        const part = raw as { readonly text?: unknown; readonly thought?: unknown; readonly functionCall?: unknown };
+        if (part.functionCall !== undefined) toolCallsStarted = true;
+        if (typeof part.text === "string" && part.text.length > 0) {
+            if (part.thought === true) reasoning = true;
+            else visibleText = true;
+        }
+    }
+    return classifyModelOutputTruncation({ toolCallsStarted, visibleText, reasoning });
 }
 
 /** 被安全策略阻断的提示词不属于成功响应。 */

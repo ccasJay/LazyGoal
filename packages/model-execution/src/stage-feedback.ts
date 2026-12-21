@@ -2,9 +2,11 @@ import {
     createRuntimeFeedback,
     MODEL_OUTPUT_TRUNCATED,
     ModelStageFeedbackError,
+    modelOutputTruncationIssueCode,
     type RuntimeFeedback,
     type RuntimeFeedbackOrigin,
     type RuntimeFeedbackStage,
+    type RuntimeOutputTruncationKind,
 } from "../../runtime/src/runtime-feedback";
 import type { Goal } from "../../runtime/src/domain";
 import { ModelOutputTruncatedError } from "../../llm-core/src/index";
@@ -19,7 +21,7 @@ export function toModelStageFeedback(
     input: { readonly goal: Goal; readonly executionUnitId?: string },
     stage: RuntimeFeedbackStage,
 ): unknown {
-    if (error instanceof ModelOutputTruncatedError && stage === "decide") {
+    if (error instanceof ModelOutputTruncatedError) {
         const feedback = createRuntimeFeedback({
             goalId: input.goal.id,
             runId: input.goal.state.run.id,
@@ -30,19 +32,30 @@ export function toModelStageFeedback(
             code: MODEL_OUTPUT_TRUNCATED,
             attempt: 1,
             issues: [{
-                code: error.outputKind === undefined ? "output_limit" : `output_limit_${error.outputKind}`,
+                code: modelOutputTruncationIssueCode(error.outputKind),
                 path: [],
-                message: "The previous response reached the output limit before any decision or tool call from it was applied.",
+                message: stage === "think"
+                    ? "The previous response reached the output limit before a complete Think result was applied."
+                    : "The previous response reached the output limit before any decision or tool call from it was applied.",
             }],
             constraints: [
-                "Continue from the already committed results. Produce just one small, complete next decision or authorized tool call.",
-                ...(error.outputKind === "tool_arguments"
-                    ? ["Tool arguments were cut off. Make one local edit or send one independently usable part."]
-                    : []),
-                "Do not continue the unfinished response or repeat any earlier completed action. Split large work across later steps.",
+                stage === "think"
+                    ? "Continue from the already committed results. Produce one concise, complete Think result without tool calls."
+                    : "Continue from the already committed results. Produce just one small, complete next decision or authorized tool call.",
+                truncationRecoveryConstraint(error.outputKind),
+                stage === "think"
+                    ? "Keep the requested Think goal; do not continue the unfinished response or include Tool calls."
+                    : "Do not continue the unfinished response or repeat any earlier completed action. Split large work across later steps.",
             ],
         });
-        return new ModelStageFeedbackError(feedback, "Decide response reached the output limit", error, undefined, error.modelCallId);
+        return new ModelStageFeedbackError(
+            feedback,
+            `${stage === "think" ? "Think" : "Decide"} response reached the output limit`,
+            error,
+            undefined,
+            error.modelCallId,
+            error.usage?.outputTokens,
+        );
     }
     if (!(error instanceof LLMResponseProtocolError)) return error;
 
@@ -89,6 +102,19 @@ export function toModelStageFeedback(
         ],
     });
     return new ModelStageFeedbackError(feedback, `${stage} output failed validation`, error);
+}
+
+function truncationRecoveryConstraint(kind: RuntimeOutputTruncationKind | undefined): string {
+    switch (kind) {
+        case "tool_arguments":
+            return "Tool arguments were cut off. Make one local edit or send one independently usable part.";
+        case "reasoning_only":
+            return "Reasoning reached the output limit. Produce one minimal complete action without changing the model or reasoning effort, and omit long explanations.";
+        case "visible_text":
+            return "Visible text reached the output limit. Discard the partial text and produce one minimal complete action or authorized tool call using only committed results.";
+        default:
+            return "The output limit was reached without a confirmed output kind. Do not repeat the same response; reduce scope to one minimal complete action using only committed results.";
+    }
 }
 
 function classifyOrigin(codes: readonly string[], stage: RuntimeFeedbackStage): RuntimeFeedbackOrigin {

@@ -9,4 +9,4 @@
 | 原生 Parts 与签名续接 | 按顺序保存与回放 Gemini 原始 Parts、签名及函数调用 ID。 | [Google GenerateContent 线格式](../../wire-google-generate-content/README.md) | [请求构造](../../wire-google-generate-content/src/request.ts) |
 | strict Schema 投影与哨兵 | 联合打平、nullable 与 absent 哨兵编码及响应逆向投影。 | [Google GenerateContent 线格式](../../wire-google-generate-content/README.md) | [Schema 投影](../../wire-google-generate-content/src/schema.ts) |
 | Gemini 用量提取 | `usageMetadata` 到归一化用量的转换；缺失不补零。 | [Google GenerateContent 线格式](../../wire-google-generate-content/README.md) | [事件映射](../../wire-google-generate-content/src/events.ts) |
-| generateContent 流 | 真实 Part 增量与整块交付；strict 投影完成后才交付规范块，截断与阻断明确拒绝。 | [Google GenerateContent 线格式](../../wire-google-generate-content/README.md) | [事件映射](../../wire-google-generate-content/src/events.ts) |
+| generateContent 流 | 真实 Part 增量与整块交付；strict 投影完成后才交付规范块，`MAX_TOKENS` 携带类型化截断原因、输出分类与用量，阻断明确拒绝。 | [Google GenerateContent 线格式](../../wire-google-generate-content/README.md) | [事件映射](../../wire-google-generate-content/src/events.ts) |

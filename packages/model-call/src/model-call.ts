@@ -403,6 +403,7 @@ export async function callModel(
                 phase: "response_completed",
                 size: response.blocks.length,
                 hasToolCalls: readToolCalls(response).length > 0,
+                ...completedOutputTokens(response),
             });
         } else {
             requestStartedAt = performance.now();
@@ -509,6 +510,7 @@ async function consumeModelStream(
             phase: "response_completed",
             size: response.blocks.length,
             hasToolCalls: readToolCalls(response).length > 0,
+            ...completedOutputTokens(response),
         });
         return { response };
     }
@@ -779,6 +781,7 @@ function publishModelStreamEvent(
                 phase: "response_completed",
                 size: event.response.blocks.length,
                 hasToolCalls: readToolCalls(event.response).length > 0,
+                ...completedOutputTokens(event.response),
             });
             publishExecutionEvent(dependencies, context, {
                 kind: "model_completed",
@@ -789,6 +792,12 @@ function publishModelStreamEvent(
             });
             return;
     }
+}
+
+/** 完成响应实报输出 Token 的事实投影；缺失时省略字段，不补零。 */
+function completedOutputTokens(response: LLMResponse): { readonly outputTokens?: number } {
+    const outputTokens = readNormalizedUsage(response.providerMetadata)?.outputTokens;
+    return outputTokens === undefined ? {} : { outputTokens };
 }
 
 function blockEventDraft(

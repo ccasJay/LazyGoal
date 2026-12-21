@@ -2,11 +2,12 @@ import {
     ExecutionAbortedError, ModelRequestFailure, TransientModelRequestFailure, throwIfAborted, type ExecutionControl,
 } from "../../execution-control/src/index";
 import {
-    classifyContextWindowRejection, classifyTransientModelFailure, isOpenAIResponsesItem,
-    ModelHttpRequestError, parseRetryAfterMs, readModelAssistantText, readModelToolCalls,
-    readServerSentEvents, sameNativeIdentity,
+    classifyContextWindowRejection, classifyModelOutputTruncation, classifyTransientModelFailure,
+    isOpenAIResponsesItem, ModelHttpRequestError, ModelOutputTruncatedError, parseRetryAfterMs,
+    readModelAssistantText, readModelToolCalls, readServerSentEvents, sameNativeIdentity,
     type LLMContentBlock, type LLMRequest, type LLMResponse, type LLMStreamEvent,
-    type LLMTextBlockFormat, type NativeConversationIdentity, type OpenAIResponsesItem,
+    type LLMTextBlockFormat, type ModelOutputTruncationKind, type NativeConversationIdentity,
+    type OpenAIResponsesItem,
 } from "../../llm-core/src/index";
 
 /**
@@ -286,7 +287,17 @@ function chatGPTUsageFailure(code: unknown, retryAfterMs?: number): Error | unde
     return undefined;
 }
 
-function streamFailure(event: Record<string, unknown>, connection: OpenAIResponsesConnection): Error {
+interface ResponsesTruncationEvidence {
+    readonly toolCallsStarted?: boolean;
+    readonly visibleText?: boolean;
+    readonly reasoning?: boolean;
+}
+
+function streamFailure(
+    event: Record<string, unknown>,
+    connection: OpenAIResponsesConnection,
+    observed: ResponsesTruncationEvidence,
+): Error {
     const response = record(event.response);
     const code = event.type === "error" ? event.code : record(response?.error)?.code;
     if (connection.chatGPTPlan === true) {
@@ -295,11 +306,35 @@ function streamFailure(event: Record<string, unknown>, connection: OpenAIRespons
     }
     if (event.type === "response.incomplete") {
         const reason = record(response?.incomplete_details)?.reason;
-        if (reason === "max_output_tokens") return new ModelRequestFailure("OpenAI stopped before completing the response because it reached the output limit.");
+        if (reason === "max_output_tokens") {
+            return new ModelOutputTruncatedError(readUsage(response?.usage), undefined, {
+                outputKind: classifyResponsesTruncation(observed, response?.output),
+            });
+        }
         if (reason === "content_filter") return new ModelRequestFailure("OpenAI stopped before completing the response because of its content filter.");
         return new ModelRequestFailure("OpenAI returned an incomplete response.");
     }
     return new ResponsesProtocolError("Responses stream ended in failure");
+}
+
+function classifyResponsesTruncation(
+    observed: ResponsesTruncationEvidence,
+    output: unknown,
+): ModelOutputTruncationKind | undefined {
+    const items = Array.isArray(output) ? output : [];
+    return classifyModelOutputTruncation({
+        toolCallsStarted: observed.toolCallsStarted === true
+            || items.some(item => record(item)?.type === "function_call"),
+        visibleText: observed.visibleText === true || items.some(item => {
+            if (record(item)?.type !== "message") return false;
+            const content = record(item)?.content;
+            return Array.isArray(content) && content.some(part => {
+                const text = record(part)?.text;
+                return typeof text === "string" && text.length > 0;
+            });
+        }),
+        reasoning: observed.reasoning === true || items.some(item => record(item)?.type === "reasoning"),
+    });
 }
 
 async function httpFailure(response: Response, connection: OpenAIResponsesConnection): Promise<Error> {
@@ -354,6 +389,9 @@ export async function* streamOpenAIResponses(
         if (response.body === null) throw new ResponsesProtocolError("Responses stream has no body");
 
         const format = request.structuredOutput === undefined ? "plain" : "json";
+        const observed: { toolCallsStarted: boolean; visibleText: boolean; reasoning: boolean } = {
+            toolCallsStarted: false, visibleText: false, reasoning: false,
+        };
         const live = new Map<string, LiveBlock>();
         const calls = new Map<string, LiveCall>();
         const reasoning = new Map<number, ReasoningState>();
@@ -367,11 +405,12 @@ export async function* streamOpenAIResponses(
             if (event.type === "response.completed") {
                 terminal = readOutput(event.response, format, allowText, reasoning);
             } else if (event.type === "error" || event.type === "response.failed" || event.type === "response.incomplete") {
-                throw streamFailure(event, connection);
+                throw streamFailure(event, connection, observed);
             } else if (event.type === "response.output_item.added" && record(event.item)?.type === "function_call") {
                 const item = record(event.item);
                 const index = count(event.output_index);
                 if (index === undefined || reasoning.has(index)) throw new ResponsesProtocolError("Invalid Responses function item index");
+                observed.toolCallsStarted = true;
                 // 调用身份与工具名先登记：后续参数片段只按 `output_index` 归属，交错到达也不会串段。
                 const call: LiveCall = {
                     index: order.reserve(String(index), index),
@@ -390,6 +429,7 @@ export async function* streamOpenAIResponses(
                     || reasoning.has(index) || calls.has(String(index))) {
                     throw new ResponsesProtocolError("Invalid Responses reasoning item identity");
                 }
+                observed.reasoning = true;
                 reasoning.set(index, { id: item.id });
             } else if (event.type === "response.output_item.done" && record(event.item)?.type === "reasoning") {
                 const index = count(event.output_index);
@@ -417,6 +457,7 @@ export async function* streamOpenAIResponses(
                 }
                 let block = state.live;
                 if (delta.length === 0 || (block !== undefined && block.source !== source)) continue;
+                observed.reasoning = true;
                 const nextPart = block?.parts.length ?? 0;
                 if (part !== nextPart && part !== nextPart - 1) {
                     throw new ResponsesProtocolError("Invalid Responses reasoning part order");
@@ -461,6 +502,7 @@ export async function* streamOpenAIResponses(
                     });
                 }
                 if (text.length > 0) {
+                    observed.visibleText = true;
                     block.delta += text;
                     yield* order.publish({ kind: "content_block_delta", index: block.index, deltaKind: "text", delta: text });
                 }

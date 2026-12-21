@@ -14,7 +14,7 @@
 2. Schema 先经 `prepareGeminiSchema`（本地投影），再由 `toGeminiWireSchema` 序列化为 Google 词表（`type` 大写、`anyOf` 折叠、`additionalProperties` 不上线）；
 3. `generateGenerateContent` 用 `fetch` 发起非流式调用，归一化为 `LLMResponse`；严格结构化正文在归一前经 `restoreGeminiResponseProjection` 逆向还原哨兵与联合分支；
 4. `streamGenerateContent` 消费 `?alt=sse` 响应体，逐 chunk 映射为 `LLMStreamEvent`，由 `GenerateContentStreamAssembler` 校验终态并产出唯一 `completed`；
-5. 截断、安全阻断、未知 Part 与无结束原因的 EOF 以 `GeminiIncompleteResponseError` 拒绝；通用传输分类复用 `llm-core`。
+5. 截断、安全阻断、未知 Part 与无结束原因的 EOF 以 `GeminiIncompleteResponseError` 拒绝；`MAX_TOKENS` 通过错误 `cause` 携带类型化截断事实、已确认输出类型（`tool_arguments`／`visible_text`／`reasoning_only`／未知）与实报用量；通用传输分类复用 `llm-core`。
 
 ## 迁移边界
 

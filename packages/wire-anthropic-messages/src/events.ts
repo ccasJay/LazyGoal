@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import {
+    classifyModelOutputTruncation,
     extractJsonText,
+    ModelOutputTruncatedError,
     parseJsonText,
     repairJsonText,
     toSafeTokenCount,
@@ -11,6 +13,7 @@ import {
     type LLMStreamEvent,
     type LLMTextBlockFormat,
     type ModelContinuation,
+    type ModelOutputTruncationKind,
     type NativeConversationIdentity,
     type NormalizedUsage,
 } from "../../llm-core/src/index";
@@ -74,8 +77,11 @@ export function toAnthropicMessagesResponse(body: unknown, options: AnthropicMes
         missingIds: options.toolCallIds.generateMissing === "reject",
         message: "non-stream",
     });
-    assertAcceptedStopReason(stopReason, options.request, toolCalls.length);
     const usage = normalizeUsage(readUsageParts(root.usage));
+    assertAcceptedStopReason(stopReason, options.request, toolCalls.length, {
+        usage,
+        outputKind: classifyAnthropicTruncation(nativeBlocks),
+    });
 
     const blocks = toNormalizedBlocks(nativeBlocks, options);
     const requestId = readOptionalString(root.id);
@@ -293,10 +299,13 @@ export class AnthropicMessagesStreamAssembler {
         if (this.stopReason === null) {
             throw new AnthropicMessagesIncompleteError("Anthropic Messages stream ended without a stop reason", "missing_stop_reason");
         }
-        assertAcceptedStopReason(this.stopReason, this.options.request, this.toolUseCount());
+        const usage = normalizeUsage(this.usageParts);
+        assertAcceptedStopReason(this.stopReason, this.options.request, this.toolUseCount(), {
+            usage,
+            outputKind: classifyAnthropicTruncation(this.nativeBlocks),
+        });
 
         const blocks = toNormalizedBlocks(this.nativeBlocks, this.options);
-        const usage = normalizeUsage(this.usageParts);
         const events: LLMStreamEvent[] = blocks.map(block => ({
             kind: "content_block_completed" as const, delivery: "incremental" as const, block,
         }));
@@ -332,12 +341,18 @@ function assertAcceptedStopReason(
     stopReason: string | null,
     request: LLMRequest,
     toolCallCount: number,
+    truncation: {
+        readonly usage?: NormalizedUsage | undefined;
+        readonly outputKind?: ModelOutputTruncationKind | undefined;
+    },
 ): void {
     if (stopReason === null) {
         throw new AnthropicMessagesIncompleteError("Anthropic Messages response ended without a stop reason", "missing_stop_reason");
     }
     if (stopReason === "max_tokens") {
-        throw new AnthropicMessagesIncompleteError("Anthropic Messages response hit its output token limit", "max_tokens");
+        throw new AnthropicMessagesIncompleteError("Anthropic Messages response hit its output token limit", "max_tokens", {
+            cause: new ModelOutputTruncatedError(truncation.usage, undefined, { outputKind: truncation.outputKind }),
+        });
     }
     if (!ACCEPTED_STOP_REASONS.has(stopReason)) {
         throw new AnthropicMessagesIncompleteError(`Anthropic Messages response did not complete normally (${stopReason})`, "refusal" === stopReason ? "refusal" : "provider_error");
@@ -346,6 +361,23 @@ function assertAcceptedStopReason(
     if (expectsTool && toolCallCount === 0 && stopReason !== "tool_use") {
         throw new AnthropicMessagesIncompleteError(`Anthropic Messages response ended with "${stopReason}" but a tool call was required`, "provider_error");
     }
+}
+
+/** 按已确认的原生块证据推断截断位置；不依据请求或终态猜测。 */
+function classifyAnthropicTruncation(
+    blocks: readonly {
+        readonly kind: "text" | "thinking" | "redacted_thinking" | "tool_use";
+        readonly text?: string;
+        readonly thinking?: string;
+        readonly data?: string;
+    }[],
+): ModelOutputTruncationKind | undefined {
+    return classifyModelOutputTruncation({
+        toolCallsStarted: blocks.some(block => block.kind === "tool_use"),
+        visibleText: blocks.some(block => block.kind === "text" && (block.text?.length ?? 0) > 0),
+        reasoning: blocks.some(block => block.kind === "thinking" && (block.thinking?.length ?? 0) > 0)
+            || blocks.some(block => block.kind === "redacted_thinking" && (block.data?.length ?? 0) > 0),
+    });
 }
 
 /** 把原生块序列映射为供应商无关有序块；正文按文本转 JSON 兜底收敛。 */

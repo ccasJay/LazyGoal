@@ -75,7 +75,10 @@ export type {
 } from "./model-request-failure";
 export {
     createRuntimeFeedback,
+    MODEL_OUTPUT_TRUNCATED,
     ModelStageFeedbackError,
+    modelOutputTruncationIssueCode,
+    readModelOutputTruncationKind,
 } from "./runtime-feedback";
 export {
     deriveExecutionBudgetSnapshot,
@@ -93,6 +96,7 @@ export type {
     RuntimeFeedbackIssue,
     RuntimeFeedbackOrigin,
     RuntimeFeedbackStage,
+    RuntimeOutputTruncationKind,
 } from "./runtime-feedback";
 export {
     CHECKPOINT_GATE_FROZEN_CODE,

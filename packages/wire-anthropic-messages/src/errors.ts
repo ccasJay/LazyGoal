@@ -3,7 +3,8 @@
  *
  * @remarks
  * 输出上限截断、内容过滤、缺少终态、空流、无法归一化的内容与协议违规都在协议边界
- * 以本错误拒绝；适配器不做内部重试，也不降级到其它协议。
+ * 以本错误拒绝；长度截断通过 `cause` 携带类型化截断事实与实报用量。适配器不做内部重试，
+ * 也不降级到其它协议。
  *
  * @example
  * ```ts
@@ -20,9 +21,10 @@ export class AnthropicMessagesIncompleteError extends Error {
     /**
      * @param message - 不含响应正文的诊断信息。
      * @param reason - 终态或响应协议失败类别。
+     * @param options - 可选的进程内原因；长度截断时携带类型化截断事实与用量。
      */
-    constructor(message: string, reason: AnthropicMessagesIncompleteReason) {
-        super(message);
+    constructor(message: string, reason: AnthropicMessagesIncompleteReason, options?: ErrorOptions) {
+        super(message, options);
         this.name = "AnthropicMessagesIncompleteError";
         this.reason = reason;
     }

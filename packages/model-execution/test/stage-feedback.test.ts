@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createGoal, DEFAULT_GOAL_MODEL_SELECTION, ModelStageFeedbackError } from "../../runtime/src/index";
+import {
+    createGoal,
+    DEFAULT_GOAL_MODEL_SELECTION,
+    ModelStageFeedbackError,
+    MODEL_OUTPUT_TRUNCATED,
+    readModelOutputTruncationKind,
+} from "../../runtime/src/index";
 import { LLMResponseProtocolError, decodeToolCallOutcome } from "../../model-response/src/index";
 import {
     createBoundRunStageToolDeclarations,
@@ -134,17 +140,49 @@ test("未授权或未知系统工具调用生成清晰提示切换合法工具",
     );
 });
 
-test("Decide 输出截断只反馈该阶段，其他阶段和其他未完成响应保留原错误", () => {
+test("Decide 与 Think 输出截断反馈保留类型化问题码、约束与用量，其他未完成响应保留原错误", () => {
     const input = { goal, executionUnitId: "unit" };
-    const truncated = new ModelOutputTruncatedError(undefined, "call-1");
-    const mapped = toModelStageFeedback(truncated, input, "decide");
-    assert.ok(mapped instanceof ModelStageFeedbackError);
-    assert.equal(mapped.feedback.code, "MODEL_OUTPUT_TRUNCATED");
-    assert.equal(mapped.feedback.origin, "response_parse");
-    assert.equal(mapped.feedback.executionUnitId, "unit");
-    assert.equal(mapped.feedback.stage, "decide");
-    assert.equal(mapped.modelCallId, "call-1");
-    assert.equal(toModelStageFeedback(truncated, input, "think"), truncated);
+    const cases: readonly {
+        readonly stage: "decide" | "think";
+        readonly kind: "reasoning_only" | "tool_arguments" | "visible_text" | undefined;
+        readonly issueCode: string;
+        readonly constraint: RegExp;
+    }[] = [
+        { stage: "decide", kind: undefined, issueCode: "output_limit", constraint: /without a confirmed output kind/ },
+        { stage: "decide", kind: "reasoning_only", issueCode: "output_limit_reasoning_only", constraint: /without changing the model or reasoning effort/ },
+        { stage: "decide", kind: "tool_arguments", issueCode: "output_limit_tool_arguments", constraint: /one local edit/ },
+        { stage: "decide", kind: "visible_text", issueCode: "output_limit_visible_text", constraint: /Discard the partial text/ },
+        { stage: "think", kind: undefined, issueCode: "output_limit", constraint: /without a confirmed output kind/ },
+        { stage: "think", kind: "reasoning_only", issueCode: "output_limit_reasoning_only", constraint: /without changing the model or reasoning effort/ },
+        { stage: "think", kind: "tool_arguments", issueCode: "output_limit_tool_arguments", constraint: /one local edit/ },
+        { stage: "think", kind: "visible_text", issueCode: "output_limit_visible_text", constraint: /Discard the partial text/ },
+    ];
+    for (const current of cases) {
+        const truncated = new ModelOutputTruncatedError(
+            { inputTokens: 20, outputTokens: 128 },
+            "call-1",
+            { outputKind: current.kind },
+        );
+        const mapped = toModelStageFeedback(truncated, input, current.stage);
+        assert.ok(mapped instanceof ModelStageFeedbackError, `${current.stage}:${current.kind ?? "unknown"}`);
+        assert.equal(mapped.feedback.code, MODEL_OUTPUT_TRUNCATED);
+        assert.equal(mapped.feedback.origin, "response_parse");
+        assert.equal(mapped.feedback.executionUnitId, "unit");
+        assert.equal(mapped.feedback.stage, current.stage);
+        assert.equal(mapped.modelCallId, "call-1");
+        assert.equal(mapped.outputTokens, 128);
+        assert.equal(mapped.feedback.issues[0]?.code, current.issueCode);
+        assert.equal(mapped.feedback.issues[0]?.path.length, 0);
+        assert.equal(readModelOutputTruncationKind(mapped.feedback), current.kind);
+        assert.equal(mapped.feedback.stage === "think"
+            ? mapped.feedback.constraints?.some(line => /Think result without tool calls/.test(line))
+            : mapped.feedback.constraints?.some(line => /one small, complete next decision/.test(line)), true);
+        assert.ok(mapped.feedback.constraints?.some(line => current.constraint.test(line)), JSON.stringify(mapped.feedback.constraints));
+        assert.ok(mapped.feedback.constraints?.every(line => line.length <= 240));
+        const serialized = JSON.stringify(mapped.feedback);
+        assert.equal(serialized.includes("Model output reached its length limit"), false);
+        assert.equal(serialized.includes("PRIVATE"), false);
+    }
     const filtered = new ChatCompletionsIncompleteError("Filtered", "content_filter");
     assert.equal(toModelStageFeedback(filtered, input, "decide"), filtered);
 });
