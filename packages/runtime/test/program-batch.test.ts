@@ -558,3 +558,59 @@ test("程序开始检查点保存后、worker 启动前中断时以同一检查�
     assert.equal(fixture.writes(), 1);
     assert.deepEqual(fixture.calls, ["write:child", "read:b"]);
 });
+
+for (const invalidIndex of [0, 1, 2]) {
+    test(`批次第 ${invalidIndex + 1} 项参数无效时独立结算，保留其余调用`, async () => {
+        const fixture = createBatchFixture();
+        const goal = programGoal("invalid-batch", "run-invalid-batch");
+        await fixture.store.save(goal);
+        const ref = { goalId: goal.id, runId: goal.state.run.id };
+        const calls = ["a", "b", "c"].map((id, index) => ({
+            kind: "tool_call" as const,
+            action: index === invalidIndex ? { actionId: id, toolId: "read_file", input: { path: 7 } } : readAction(id, id),
+        }));
+        let modelCalls = 0;
+        const runner = new Runner({
+            workspaceRoot: boundaryWorkspaceRoot,
+            store: fixture.store, trajectoryStore: fixture.trajectoryStore, toolRegistry: fixture.registry,
+            executor: scriptedExecutor((input, call) => {
+                modelCalls = call;
+                return call === 1 ? batchDecision(...calls) : completeDecision("Done", input, fixture.trajectoryStore);
+            }),
+            toolPolicy: { evaluate: () => "allow" },
+        });
+        await runner.runUntilBlocked(ref);
+        const events = await fixture.trajectoryStore.read(ref);
+        const results = events.filter(event => event.eventType === "observation_recorded");
+        assert.deepEqual(results.map(event => event.actionId), ["a", "b", "c"]);
+        const failure = results[invalidIndex]?.payload.observation;
+        assert.equal(failure?.kind === "failure" && failure.code, "INVALID_TOOL_INPUT");
+        assert.equal(events.filter(event => event.eventType === "model_repair_attempt_started").length, 2);
+        assert.equal(modelCalls, 2);
+        assert.deepEqual(fixture.calls, ["read:a", "read:b", "read:c"].filter((_, i) => i !== invalidIndex));
+        const saved = await fixture.store.restore(goal.id);
+        assert.equal(saved?.state.run.pendingActionBatch, undefined);
+        assert.equal(saved?.state.run.status, "completed");
+    });
+}
+
+test("批次内身份重复时在任何副作用之前交还模型纠正", async () => {
+    const fixture = createBatchFixture();
+    const goal = programGoal("duplicate", "duplicate-run");
+    await fixture.store.save(goal);
+    const runner = new Runner({
+        workspaceRoot: boundaryWorkspaceRoot,
+        store: fixture.store, trajectoryStore: fixture.trajectoryStore, toolRegistry: fixture.registry,
+        executor: scriptedExecutor((input, call) => {
+            if (call === 1) return batchDecision(
+                { kind: "tool_call", action: readAction("a", "first") },
+                { kind: "tool_call", action: readAction("a", "second") },
+            );
+            if (call === 2) return { kind: "decision", decision: { kind: "tool_call", action: readAction("b", "fixed") } };
+            return completeDecision("Done", input, fixture.trajectoryStore);
+        }),
+        toolPolicy: { evaluate: () => "allow" },
+    });
+    await runner.runUntilBlocked({ goalId: goal.id, runId: goal.state.run.id });
+    assert.deepEqual(fixture.calls, ["read:fixed"]);
+});

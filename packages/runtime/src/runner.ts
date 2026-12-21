@@ -507,6 +507,7 @@ type NormalizedExecution = {
     readonly decision: AgentDecision;
     readonly thought?: string;
     readonly preparedToolAction?: PreparedToolAction;
+    readonly rejectedTool?: RunnerExecutionError;
     readonly acceptedContextNotes?: readonly RuntimeContextNote[];
     /** 本次 Decide 实际产生的模型调用身份；缺省表示执行方没有报告。 */
     readonly modelCallId?: string;
@@ -3649,6 +3650,7 @@ class RunExecutor {
         executionUnitId: string,
         control?: ExecutionControl,
         session?: WorkingMemorySession,
+        batch = false,
     ): NormalizedExecution {
         let decision: AgentDecision;
         try {
@@ -3840,6 +3842,10 @@ class RunExecutor {
                 && (error.code === "TOOL_NOT_AUTHORIZED"
                     || error.code === "TOOL_NOT_FOUND"
                     || error.code === "INVALID_TOOL_INPUT")) {
+                if (batch && !isSystemTool) {
+                    validateActionLifecycle(goal, decision.action);
+                    return { decision, rejectedTool: error };
+                }
                 throw createRunnerFeedbackError(
                     error,
                     goal,
@@ -4953,46 +4959,47 @@ class RunExecutor {
             const queuedBatch = stage === "decide"
                 && currentGoal.state.run.pendingAction === undefined
                 && currentGoal.state.run.pendingActionBatch?.remaining[0] !== undefined;
-            const willRequestModel = !queuedBatch;
-            if (willRequestModel) {
-                throwIfAborted(control);
-                const requestBudget = this.generationBudgetAllocation(currentGoal, {
-                    ...(input.progress === undefined ? {} : { progress: input.progress }),
-                    supervision: activeSupervision,
-                    recovery: requestRecovering,
-                    minimumRequests: 1,
-                });
-                if (requestBudget.admission.kind === "deny") {
-                    throw new StageExecutionFailure(
-                        new ExecutionBudgetExhaustedError(generationBudgetStopReason(requestBudget.admission.reason)),
-                        currentGoal,
-                    );
-                }
-                const budget = this.executionBudgetSnapshot(currentGoal);
-                if (budget.prioritizeVerification) {
-                    await this.superviseOrThrow(activeSupervision, {
-                        kind: "BudgetPressure",
-                        goalId: currentGoal.id,
-                        runId: currentGoal.state.run.id,
-                        stepIndex: currentGoal.state.run.stepCount + 1,
-                        ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
-                        ...(budget.remainingSteps === undefined ? {} : { remainingSteps: budget.remainingSteps }),
-                        ...(budget.remainingModelRequests === undefined ? {} : { remainingModelRequests: budget.remainingModelRequests }),
-                        ...(budget.remainingTimeMs === undefined ? {} : { remainingTimeMs: budget.remainingTimeMs }),
-                        ...(budget.estimatedRemainingRequests === undefined ? {} : { estimatedRemainingRequests: budget.estimatedRemainingRequests }),
-                        prioritizeVerification: budget.prioritizeVerification,
-                    }, currentGoal, stageContextOptions(requestRecovering), control);
-                }
+            if (queuedBatch) {
+                // 已接受的队列项只结算工具结果，不生成新的模型尝试或纠错记录。
+                const value = await operation(currentGoal, undefined, persistStreamedText, requestMeter);
+                return { goal: currentGoal, result: await validate(currentGoal, value) };
+            }
+            const requestBudget = this.generationBudgetAllocation(currentGoal, {
+                ...(input.progress === undefined ? {} : { progress: input.progress }),
+                supervision: activeSupervision,
+                recovery: requestRecovering,
+                minimumRequests: 1,
+            });
+            if (requestBudget.admission.kind === "deny") {
+                throw new StageExecutionFailure(
+                    new ExecutionBudgetExhaustedError(generationBudgetStopReason(requestBudget.admission.reason)),
+                    currentGoal,
+                );
+            }
+            const budget = this.executionBudgetSnapshot(currentGoal);
+            if (budget.prioritizeVerification) {
                 await this.superviseOrThrow(activeSupervision, {
-                    kind: "BeforeModelRequest",
+                    kind: "BudgetPressure",
                     goalId: currentGoal.id,
                     runId: currentGoal.state.run.id,
                     stepIndex: currentGoal.state.run.stepCount + 1,
                     ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
-                    stage,
-                    repair: feedback !== undefined,
+                    ...(budget.remainingSteps === undefined ? {} : { remainingSteps: budget.remainingSteps }),
+                    ...(budget.remainingModelRequests === undefined ? {} : { remainingModelRequests: budget.remainingModelRequests }),
+                    ...(budget.remainingTimeMs === undefined ? {} : { remainingTimeMs: budget.remainingTimeMs }),
+                    ...(budget.estimatedRemainingRequests === undefined ? {} : { estimatedRemainingRequests: budget.estimatedRemainingRequests }),
+                    prioritizeVerification: budget.prioritizeVerification,
                 }, currentGoal, stageContextOptions(requestRecovering), control);
             }
+            await this.superviseOrThrow(activeSupervision, {
+                kind: "BeforeModelRequest",
+                goalId: currentGoal.id,
+                runId: currentGoal.state.run.id,
+                stepIndex: currentGoal.state.run.stepCount + 1,
+                ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                stage,
+                repair: feedback !== undefined,
+            }, currentGoal, stageContextOptions(requestRecovering), control);
             const started = await this.appendRepairAttempt(
                 currentGoal,
                 input,
@@ -5026,21 +5033,19 @@ class RunExecutor {
                                     if (contextRecoveryUsed) throw this.contextWindowExceeded(currentGoal);
                                     contextRecoveryUsed = true;
                                     requestRecovering = true;
-                                    if (willRequestModel) {
-                                        await this.superviseOrThrow(activeSupervision, {
-                                            kind: "ModelRequestFailed",
-                                            goalId: currentGoal.id,
-                                            runId: currentGoal.state.run.id,
-                                            stepIndex: currentGoal.state.run.stepCount + 1,
-                                            ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
-                                            stage,
-                                            attempt: requestAttempt,
-                                            failureKind: "context_window",
-                                            ...(error.status === undefined ? {} : { status: error.status }),
-                                            willRetry: true,
-                                            durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
-                                        }, currentGoal, stageContextOptions(true), control);
-                                    }
+                                    await this.superviseOrThrow(activeSupervision, {
+                                        kind: "ModelRequestFailed",
+                                        goalId: currentGoal.id,
+                                        runId: currentGoal.state.run.id,
+                                        stepIndex: currentGoal.state.run.stepCount + 1,
+                                        ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                                        stage,
+                                        attempt: requestAttempt,
+                                        failureKind: "context_window",
+                                        ...(error.status === undefined ? {} : { status: error.status }),
+                                        willRetry: true,
+                                        durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
+                                    }, currentGoal, stageContextOptions(true), control);
                                     const recovery = await this.recoverContextWindow(currentGoal, control, {
                                         ...(input.progress === undefined ? {} : { progress: input.progress }),
                                         supervision: activeSupervision,
@@ -5055,35 +5060,31 @@ class RunExecutor {
                                         );
                                     }
                                     currentGoal = recovery.compacted;
-                                    if (willRequestModel) {
-                                        await this.superviseOrThrow(activeSupervision, {
-                                            kind: "BeforeModelRequest",
-                                            goalId: currentGoal.id,
-                                            runId: currentGoal.state.run.id,
-                                            stepIndex: currentGoal.state.run.stepCount + 1,
-                                            ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
-                                            stage,
-                                            repair: feedback !== undefined,
-                                        }, currentGoal, stageContextOptions(true), control);
-                                    }
+                                    await this.superviseOrThrow(activeSupervision, {
+                                        kind: "BeforeModelRequest",
+                                        goalId: currentGoal.id,
+                                        runId: currentGoal.state.run.id,
+                                        stepIndex: currentGoal.state.run.stepCount + 1,
+                                        ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                                        stage,
+                                        repair: feedback !== undefined,
+                                    }, currentGoal, stageContextOptions(true), control);
                                     try {
                                         return await operation(currentGoal, feedback, persistStreamedText, requestMeter);
                                     } catch (retryError) {
                                         if (retryError instanceof ContextWindowRejectedError) {
-                                            if (willRequestModel) {
-                                                await this.superviseOrThrow(activeSupervision, {
-                                                    kind: "ModelRequestFailed",
-                                                    goalId: currentGoal.id,
-                                                    runId: currentGoal.state.run.id,
-                                                    stepIndex: currentGoal.state.run.stepCount + 1,
-                                                    ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
-                                                    stage,
-                                                    attempt: requestAttempt,
-                                                    failureKind: "context_window",
-                                                    ...(retryError.status === undefined ? {} : { status: retryError.status }),
-                                                    willRetry: false,
-                                                }, currentGoal, stageContextOptions(true), control);
-                                            }
+                                            await this.superviseOrThrow(activeSupervision, {
+                                                kind: "ModelRequestFailed",
+                                                goalId: currentGoal.id,
+                                                runId: currentGoal.state.run.id,
+                                                stepIndex: currentGoal.state.run.stepCount + 1,
+                                                ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                                                stage,
+                                                attempt: requestAttempt,
+                                                failureKind: "context_window",
+                                                ...(retryError.status === undefined ? {} : { status: retryError.status }),
+                                                willRetry: false,
+                                            }, currentGoal, stageContextOptions(true), control);
                                             throw this.contextWindowExceeded(currentGoal);
                                         }
                                         throw retryError;
@@ -5175,34 +5176,6 @@ class RunExecutor {
                             supervision: activeSupervision,
                             recovery: true,
                         });
-                        if (willRequestModel) {
-                            await this.superviseOrThrow(activeSupervision, {
-                                kind: "ModelRequestFailed",
-                                goalId: currentGoal.id,
-                                runId: currentGoal.state.run.id,
-                                stepIndex: currentGoal.state.run.stepCount + 1,
-                                ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
-                                stage,
-                                attempt: requestAttempt,
-                                failureKind: "timeout",
-                                reason: "timeout",
-                                willRetry: false,
-                                durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
-                            }, currentGoal, stageContextOptions(true), control);
-                        }
-                        if (allocation.admission.kind === "deny") {
-                            throw new ExecutionBudgetExhaustedError(
-                                generationBudgetStopReason(allocation.admission.reason),
-                            );
-                        }
-                        throw error;
-                    }
-                    if (willRequestModel) {
-                        const failureKind = error instanceof ContextWindowRejectedError
-                            ? "context_window"
-                            : error instanceof ModelRequestFailure
-                                ? "request_failure"
-                                : "unknown";
                         await this.superviseOrThrow(activeSupervision, {
                             kind: "ModelRequestFailed",
                             goalId: currentGoal.id,
@@ -5211,30 +5184,52 @@ class RunExecutor {
                             ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
                             stage,
                             attempt: requestAttempt,
-                            failureKind,
-                            ...(error instanceof ContextWindowRejectedError && error.status !== undefined ? { status: error.status } : {}),
+                            failureKind: "timeout",
+                            reason: "timeout",
                             willRetry: false,
                             durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
-                        }, currentGoal, stageContextOptions(requestRecovering), control);
+                        }, currentGoal, stageContextOptions(true), control);
+                        if (allocation.admission.kind === "deny") {
+                            throw new ExecutionBudgetExhaustedError(
+                                generationBudgetStopReason(allocation.admission.reason),
+                            );
+                        }
+                        throw error;
                     }
-                    throw error;
-                }
-                // 模型调用可能在用户中断已经落下后才返回；提交任何事实前必须再次观察取消。
-                throwIfAborted(control);
-                if (willRequestModel) {
-                    const modelCallId = modelCallIdFromStageValue(value);
+                    const failureKind = error instanceof ContextWindowRejectedError
+                        ? "context_window"
+                        : error instanceof ModelRequestFailure
+                            ? "request_failure"
+                            : "unknown";
                     await this.superviseOrThrow(activeSupervision, {
-                        kind: "AfterModelResponse",
+                        kind: "ModelRequestFailed",
                         goalId: currentGoal.id,
                         runId: currentGoal.state.run.id,
                         stepIndex: currentGoal.state.run.stepCount + 1,
                         ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
                         stage,
-                        ...(modelCallId === undefined ? {} : { modelCallId }),
-                        repair: feedback !== undefined,
+                        attempt: requestAttempt,
+                        failureKind,
+                        ...(error instanceof ContextWindowRejectedError && error.status !== undefined ? { status: error.status } : {}),
+                        willRetry: false,
                         durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
                     }, currentGoal, stageContextOptions(requestRecovering), control);
+                    throw error;
                 }
+                // 模型调用可能在用户中断已经落下后才返回；提交任何事实前必须再次观察取消。
+                throwIfAborted(control);
+                const modelCallId = modelCallIdFromStageValue(value);
+                await this.superviseOrThrow(activeSupervision, {
+                    kind: "AfterModelResponse",
+                    goalId: currentGoal.id,
+                    runId: currentGoal.state.run.id,
+                    stepIndex: currentGoal.state.run.stepCount + 1,
+                    ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                    stage,
+                    ...(modelCallId === undefined ? {} : { modelCallId }),
+                    repair: feedback !== undefined,
+                    durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
+                }, currentGoal, stageContextOptions(requestRecovering), control);
                 let result: U;
                 try {
                     result = await this.executeModelStage(
@@ -5289,7 +5284,7 @@ class RunExecutor {
                 }
                 requestRecovering = true;
                 let recoveryAction: RuntimeFeedback["recoveryAction"];
-                if (truncated && willRequestModel) {
+                if (truncated) {
                     const allocation = this.generationBudgetAllocation(currentGoal, {
                         ...(input.progress === undefined ? {} : { progress: input.progress }),
                         supervision: activeSupervision,
@@ -7060,17 +7055,22 @@ class RunExecutor {
                                         executionUnitId,
                                         control,
                                         session,
+                                        fromBatch || result.kind === "batch",
                                     );
                                     if (normalizedDecision.decision.kind === "tool_call" && session !== undefined) {
-                                        // 已提交结果的 Action 不得重放：同一 actionId 只能暂存一次。
-                                        const actionId = normalizedDecision.decision.action.actionId;
-                                        const alreadyStaged = [...session.evidenceIndex.events.values()].some(event =>
-                                            event.eventType === "action_staged" && event.actionId === actionId);
-                                        if (alreadyStaged) {
+                                        const seen = new Set([...session.evidenceIndex.events.values()]
+                                            .flatMap(event => event.eventType === "action_staged" ? [event.actionId] : []));
+                                        const conflict = [normalizedDecision.decision.action, ...businessQueue].find(action => {
+                                            if (seen.has(action.actionId)) return true;
+                                            seen.add(action.actionId);
+                                            return false;
+                                        });
+                                        if (conflict) {
+                                            const actionId = conflict.actionId;
                                             throw createRunnerFeedbackError(
                                                 new RunnerExecutionError(
                                                     "INVALID_AGENT_DECISION",
-                                                    `Action ${actionId} already produced a committed result and must not be replayed`,
+                                                    `Action ${actionId} is duplicated or already committed and must not be replayed`,
                                                 ),
                                                 activeGoal,
                                                 executionUnitId,
@@ -7120,6 +7120,7 @@ class RunExecutor {
                                             kind: "decision" as const,
                                             decision: normalizedDecision.decision,
                                         },
+                                        rejectedTool: normalizedDecision.rejectedTool,
                                         ...(normalizedDecision.preparedToolAction === undefined
                                             ? {}
                                             : { preparedToolAction: normalizedDecision.preparedToolAction }),
@@ -7245,6 +7246,7 @@ class RunExecutor {
                                 ...(stageResult.modelContextFrame?.modelCallId === undefined
                                     ? {}
                                     : { modelCallId: stageResult.modelContextFrame.modelCallId }),
+                                ...(!("rejectedTool" in decided.result) || decided.result.rejectedTool === undefined ? {} : { rejectedTool: decided.result.rejectedTool }),
                                 ...(!("preparedToolAction" in decided.result)
                                     || decided.result.preparedToolAction === undefined
                                     ? {}
@@ -7649,6 +7651,62 @@ class RunExecutor {
 
                 if (normalized.decision.kind === "tool_call") {
                     const validated = normalized.preparedToolAction;
+                    const action = normalized.decision.action;
+                    await this.appendTrajectory({
+                        goalId: goal.id,
+                        runId: goal.state.run.id,
+                        phase: "executing",
+                        executionUnitId,
+                        eventType: "decision_received",
+                        payload: {
+                            type: "decision_received",
+                            decision: {
+                                ...normalized.decision,
+                                action,
+                            },
+                            ...(normalized.thought !== undefined ? { thought: normalized.thought } : {}),
+                        },
+                    }, control);
+
+                    const actionBatchId = decidedBatch?.batchId
+                        ?? (consumedFromBatch ? goal.state.run.pendingActionBatch?.batchId : undefined);
+                    await this.superviseOrThrow(supervision, {
+                        kind: "BeforeToolExecution",
+                        goalId: goal.id,
+                        runId: goal.state.run.id,
+                        stepIndex: goal.state.run.stepCount + 1,
+                        executionUnitId,
+                        actionId: action.actionId,
+                        toolId: action.toolId,
+                        ...(actionBatchId === undefined ? {} : { batchId: actionBatchId }),
+                    }, goal, { executionUnitId }, control);
+                    if (decidedBatch !== undefined) {
+                        supervision.registerToolBatch({
+                            batchId: decidedBatch.batchId,
+                            actionIds: [
+                                action.actionId,
+                                ...decidedBatch.remaining.map((action) => action.actionId),
+                            ],
+                        });
+                    }
+
+                    if (normalized.rejectedTool !== undefined) {
+                        goal = (await this.settleDeniedToolAction({
+                            goal,
+                            prepared: { action },
+                            executionUnitId,
+                            code: normalized.rejectedTool.code,
+                            reason: normalized.rejectedTool.message,
+                            control,
+                            batchPatch: this.pendingBatchPatch(goal, decidedBatch, consumedFromBatch),
+                            acceptedPatch,
+                            extraFacts: contextNoteDrafts,
+                            supervision,
+                        })).goal;
+                        contextLookupResult = undefined;
+                        contextLookupChainCount = 0;
+                        return goal;
+                    }
                     if (validated === undefined) {
                         return this.stopWithExecutionError(
                             goal,
@@ -7673,44 +7731,6 @@ class RunExecutor {
                             );
 
                         return this.stopWithExecutionError(goal, stableError, control);
-                    }
-
-                    await this.appendTrajectory({
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        phase: "executing",
-                        executionUnitId,
-                        eventType: "decision_received",
-                        payload: {
-                            type: "decision_received",
-                            decision: {
-                                ...normalized.decision,
-                                action: validated.action,
-                            },
-                            ...(normalized.thought !== undefined ? { thought: normalized.thought } : {}),
-                        },
-                    }, control);
-
-                    const actionBatchId = decidedBatch?.batchId
-                        ?? (consumedFromBatch ? goal.state.run.pendingActionBatch?.batchId : undefined);
-                    await this.superviseOrThrow(supervision, {
-                        kind: "BeforeToolExecution",
-                        goalId: goal.id,
-                        runId: goal.state.run.id,
-                        stepIndex: goal.state.run.stepCount + 1,
-                        executionUnitId,
-                        actionId: validated.action.actionId,
-                        toolId: validated.action.toolId,
-                        ...(actionBatchId === undefined ? {} : { batchId: actionBatchId }),
-                    }, goal, { executionUnitId }, control);
-                    if (decidedBatch !== undefined) {
-                        supervision.registerToolBatch({
-                            batchId: decidedBatch.batchId,
-                            actionIds: [
-                                validated.action.actionId,
-                                ...decidedBatch.remaining.map((action) => action.actionId),
-                            ],
-                        });
                     }
 
                     if (validated.registration.kind === "program") {
@@ -9200,12 +9220,12 @@ class RunExecutor {
     }
 
     /**
-     * 以一次失败 Observation 结算被权限边界拒绝的 Action。
+     * 以一次失败 Observation 结算被校验或权限边界拒绝的 Action。
      *
      * @remarks
      * 拒绝发生在 Tool 执行之前：调用本方法的路径不会调用 Tool，也不产生
      * `tool_started`、`tool_attempt_started` 或 `tool_finished`。`action_staged` 与
-     * `observation_recorded` 在同一提交写入，Observation 的 `code` 为
+     * `observation_recorded` 在同一提交写入，Observation 的 `code` 保留原始拒绝原因，缺省为
      * `TOOL_NOT_AUTHORIZED`，Run 保持 running，模型在下一步读取该反馈。
      *
      * @param input - 被拒绝的 Action、实际拒绝依据与同一提交的附加内容。
@@ -9214,7 +9234,8 @@ class RunExecutor {
      */
     private async settleDeniedToolAction(input: {
         readonly goal: Goal;
-        readonly prepared: PreparedToolAction;
+        readonly prepared: Pick<PreparedToolAction, "action">;
+        readonly code?: ExecutionErrorCode;
         readonly executionUnitId: string;
         readonly reason: string;
         readonly control?: ExecutionControl | undefined;
@@ -9235,7 +9256,7 @@ class RunExecutor {
             : { programId: input.program.programId, callIndex: input.program.callIndex };
         const observation: ToolObservation = {
             kind: "failure",
-            code: "TOOL_NOT_AUTHORIZED",
+            code: input.code ?? "TOOL_NOT_AUTHORIZED",
             message: input.reason,
             retryable: false,
         };
@@ -9331,7 +9352,7 @@ class RunExecutor {
             actionId,
             toolId: input.prepared.action.toolId,
             outcome: "rejected",
-            code: "TOOL_NOT_AUTHORIZED",
+            code: input.code ?? "TOOL_NOT_AUTHORIZED",
             retryable: false,
             ...(sourceSequence === undefined ? {} : { sourceSequence }),
             ...(input.program === undefined ? {} : { program: input.program }),
