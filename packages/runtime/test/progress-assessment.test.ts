@@ -619,3 +619,36 @@ test("Shell 增删改重命名与程序聚合增量按归因计数且不重复",
     assert.equal(aggregate.deliverables.presentPaths, 0);
     assert.equal(aggregate.execution.workspaceChanges, 0);
 });
+
+test("恢复从提交边界重建，区分重复读取、只读发现和实际修改", () => {
+    const truncated: TrajectoryEventDraft = {
+        ...ref, executionUnitId: "u", stepIndex: 2, eventType: "model_repair_feedback_recorded",
+        payload: {
+            type: "model_repair_feedback_recorded", stage: "decide", attempt: 1,
+            feedback: {
+                goalId: ref.goalId, runId: ref.runId, executionUnitId: "u", stepOrdinal: 2,
+                stage: "decide", origin: "response_parse", code: "MODEL_OUTPUT_TRUNCATED", attempt: 1,
+                recoveryAction: "reduce_scope",
+                issues: [{ code: "output_limit_reasoning_only", path: [], message: "Reduce scope." }],
+            },
+        },
+    };
+    const write = goalOf("Write the result to out.txt.");
+    const audit = goalOf("Audit the repository and report findings.");
+    const read = toolResult("read_file", "a", success("first"));
+    const events = eventsOf([
+        read, truncated, toolResult("read_file", "b", success("first")), truncated,
+        toolResult("read_file", "c", success("new")),
+        toolResult("write_file", "d", success(), {
+            fileChanges: [{ path: "out.txt", before: null, after: digest("done") }],
+        }),
+    ]);
+    const at = (goal: Goal, end: number) => assessProgress({ goal, evidence: indexOf(events, end) }).recovery;
+    assert.equal(at(write, 1), undefined);
+    assert.equal(at(write, 3)?.truncations, 1);
+    assert.equal(at(audit, 3)?.truncations, 1);
+    assert.equal(at(write, 4)?.truncations, 2);
+    assert.equal(at(audit, 5), undefined);
+    assert.equal(at(write, 5)?.truncations, 2);
+    assert.equal(at(write, 6), undefined);
+});

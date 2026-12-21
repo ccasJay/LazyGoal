@@ -5292,6 +5292,7 @@ class RunExecutor {
                     });
                     const plan = planTruncationRecovery({
                         termination: classifyTruncationTermination(truncationKind),
+                        unresolvedTruncation: stage === "decide" && input.progress?.assessment?.recovery !== undefined,
                         ...(previousTruncationTermination === undefined
                             ? {}
                             : { previousTermination: previousTruncationTermination }),

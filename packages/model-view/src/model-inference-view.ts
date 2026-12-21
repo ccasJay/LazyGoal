@@ -713,6 +713,11 @@ export interface ModelRunStageView {
  * ```
  */
 export interface ModelProgressAssessment {
+    /** 当前目标自最近有效进展以来尚未解除的截断，仅含计数与已提交序号。 */
+    readonly recovery?: {
+        readonly truncations: number;
+        readonly lastTruncationSequence: number;
+    };
     readonly information: {
         readonly status: "advanced" | "unchanged" | "unknown";
         readonly distinctObservations: number;

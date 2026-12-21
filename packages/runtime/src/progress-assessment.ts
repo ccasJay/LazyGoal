@@ -234,6 +234,11 @@ export interface QualityProgress {
  * ```
  */
 export interface ProgressAssessment {
+    /** 当前目标自最近有效进展以来尚未解除的截断，仅含计数与已提交序号。 */
+    readonly recovery?: {
+        readonly truncations: number;
+        readonly lastTruncationSequence: number;
+    };
     readonly information: InformationIncrement;
     readonly execution: ExecutionIncrement;
     readonly deliverables: DeliverableProgress;
@@ -588,6 +593,8 @@ export function assessProgress(input: ProgressAssessmentInput): ProgressAssessme
     events.sort((left, right) => left.sequence - right.sequence);
     const progress = input.progress;
 
+    const requirement = deliverableRequirement(input.goal, progress);
+    let recovery: ProgressAssessment["recovery"];
     const fingerprints = new Set<string>();
     const observationFlags: { readonly sequence: number; readonly repeated: boolean; readonly added: boolean }[] = [];
     let distinctObservations = 0;
@@ -611,6 +618,13 @@ export function assessProgress(input: ProgressAssessmentInput): ProgressAssessme
     const lastSuccessByTool = new Map<string, number>();
 
     for (const event of events) {
+        if (event.eventType === "steer_input_applied" || event.eventType === "run_stage_accepted") {
+            recovery = undefined;
+        }
+        if (event.eventType === "model_repair_feedback_recorded" && event.payload.stage === "decide"
+            && event.payload.feedback.code === "MODEL_OUTPUT_TRUNCATED") {
+            recovery = { truncations: (recovery?.truncations ?? 0) + 1, lastTruncationSequence: event.sequence };
+        }
         if (event.eventType !== "tool_finished") continue;
         if (event.workspaceDelta?.attribution === "aggregate") continue;
         const changes = creditedChanges(event);
@@ -671,6 +685,9 @@ export function assessProgress(input: ProgressAssessmentInput): ProgressAssessme
         latestObservationSequence = event.sequence;
         observationFlags.push({ sequence: event.sequence, repeated: fingerprintRepeated, added });
         if (added) newInfoSequences.push(event.sequence);
+        if (changes.length > 0 || (requirement === "not_required" && added && observation.kind === "success")) {
+            recovery = undefined;
+        }
     }
 
     let repeatedObservationStreak = 0;
@@ -688,7 +705,6 @@ export function assessProgress(input: ProgressAssessmentInput): ProgressAssessme
         ? (observationFlags.at(-1)!.repeated ? "repeated" as const : "new" as const)
         : undefined;
 
-    const requirement = deliverableRequirement(input.goal, progress);
     const criteria = progress?.criteria;
     const artifactPassed = (criteria ?? []).some((item) => isArtifactCriterion(item) && item.status === "passed");
     const deliverablePresent = presentPaths.size > 0 || artifactPassed;
@@ -829,7 +845,15 @@ export function assessProgress(input: ProgressAssessmentInput): ProgressAssessme
         unresolvedErrorKinds,
         evidenceSequences: recentSequences(qualitySequences),
     };
-    return { information, execution, deliverables, verification, quality };
+    if (recovery && hasVerificationProgress(progress, recovery.lastTruncationSequence)) recovery = undefined;
+    return { information, execution, deliverables, verification, quality, ...(recovery ? { recovery } : {}) };
+}
+
+function hasVerificationProgress(progress: ExecutionProgress | undefined, after: number): boolean {
+    if (progress?.verification === "passed" && (progress.lastVerificationSequence ?? 0) > after) return true;
+    if (progress?.build?.status === "passed" && progress.build.sequence > after) return true;
+    return progress?.criteria?.some(item => (item.sequence ?? 0) > after
+        && (item.status === "passed" || item.metric?.trend === "improved")) === true;
 }
 
 function isEvidenceIndex(

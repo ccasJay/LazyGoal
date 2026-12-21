@@ -453,6 +453,8 @@ export type TruncationRecoveryStopReason =
  * ```
  */
 export interface TruncationRecoveryInput {
+    /** 更早决策尚未获得有效进展，只影响动作范围，不消耗本阶段重试次数。 */
+    readonly unresolvedTruncation?: boolean;
     readonly termination: GenerationTruncationKind;
     readonly previousTermination?: GenerationTruncationKind;
     readonly attemptsStarted: number;
@@ -519,12 +521,12 @@ export function planTruncationRecovery(input: TruncationRecoveryInput): Truncati
     const repeated = input.previousTermination === input.termination;
     switch (input.termination) {
         case "reasoning_truncated":
-            if (repeated && input.attemptsStarted >= 2) {
+            if (input.unresolvedTruncation || (repeated && input.attemptsStarted >= 2)) {
                 return { action: "minimal_complete_action", retryable: true, strategyChanged: true };
             }
             return { action: "reduce_scope", retryable: true, strategyChanged: true };
         case "tool_arguments_truncated":
-            if (repeated && input.attemptsStarted >= 2) {
+            if (input.unresolvedTruncation || (repeated && input.attemptsStarted >= 2)) {
                 return { action: "minimal_complete_action", retryable: true, strategyChanged: true };
             }
             return { action: "smaller_atomic_action", retryable: true, strategyChanged: true };
