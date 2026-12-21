@@ -119,15 +119,15 @@ class RouteEvidence(unittest.IsolatedAsyncioTestCase):
     async def test_compaction_uses_a_bounded_json_response_without_tools(self):
         payload = {"model": MODEL, "choices": [{"message": {"role": "assistant", "content": "summary"},
                                               "finish_reason": "stop"}]}
-        body = {"model": MODEL, "messages": [{"role": "system", "content": "compact"},
+        body = {"model": MODEL, "reasoning_effort": "max", "messages": [{"role": "system", "content": "compact"},
                                              {"role": "user", "content": "summarize"}]}
         def summary(req):
-            self.assertNotIn("reasoning_effort", json.loads(req.content))
+            self.assertEqual(json.loads(req.content)["reasoning_effort"], "max")
             return httpx.Response(200, json=payload)
 
         transport = httpx.MockTransport(summary)
         client = httpx.AsyncClient
-        gateway = Gateway(MODEL, 2, FAKE_UPSTREAM)
+        gateway = Gateway(MODEL, 2, Upstream(MODEL, TOKEN, effort="max"))
         async with relay(["node", str(PATH)], gateway, 2000) as port:
             with patch("model_proxy.httpx.AsyncClient", side_effect=lambda **kw: client(transport=transport, **kw)):
                 async with client(trust_env=False, timeout=2) as local:
@@ -138,7 +138,7 @@ class RouteEvidence(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["terminals"], ["stop"])
         self.assertFalse(row["stream"])
         self.assertFalse(row["reasoningFieldSeen"])
-        self.assertIsNone(row["requestedEffort"])
+        self.assertEqual(row["requestedEffort"], "max")
         self.assertIsNone(row["firstArgumentsMs"])
         self.assertEqual(gateway.requests, 1)
 

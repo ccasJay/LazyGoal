@@ -369,6 +369,21 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Blocked):
                 run.summarize(stage, trial(stage, score), MODEL)
 
+    def test_budget_outcome_preserves_runtime_lifecycle(self):
+        for status in ("timeout", "request_limit"):
+            for lifecycle in ("failed", "cancelled"):
+                data = facts(status=status, reason=status, runStatus=lifecycle)
+                self.assertEqual(read_summary(json.dumps(data), OFFLINE, 4, 300000), data)
+
+    async def test_archive_precedes_rejected_summary(self):
+        agent = self.agent()
+        result = SimpleNamespace(return_code=1, stdout="invalid")
+        with patch.object(agent, "_run", AsyncMock(return_value=result)), patch("lazygoal_agent.run_checked") as checked:
+            with self.assertRaisesRegex(Blocked, "Expected exactly one"):
+                await agent.run("task", None, AgentContext())
+            self.assertIn("pgrep", checked.await_args_list[0].args[1])
+            self.assertIn("trajectory.jsonl", checked.await_args_list[1].args[1])
+
     def test_synchronized_logs_and_covering_usage_or_unknown(self):
         agent = self.agent()
         agent.requests = 4

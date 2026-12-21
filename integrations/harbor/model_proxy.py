@@ -251,7 +251,7 @@ class Gateway:
             # 运行时压缩上下文时只发两条纯文本消息，且不带工具或流式选项。
             messages = body["messages"]
             require(self.upstream is not None and self.guard is None
-                    and set(body) <= {"model", "messages", "max_tokens"}
+                    and set(body) <= {"model", "messages", "max_tokens", "reasoning_effort"}
                     and [m.get("role") for m in messages] == ["system", "user"]
                     and all(set(m) == {"role", "content"} and isinstance(m["content"], str) for m in messages),
                     "Invalid summary request")
@@ -313,7 +313,7 @@ class Gateway:
     async def _request(self, body, send, row):
         # 题目只能提供模型输入；上游地址、认证与传输设置由宿主独立控制。
         row.stream = body.get("stream") is True
-        if row.stream and self.upstream.effort:
+        if self.upstream.effort:
             row.requestedEffort = body.setdefault("reasoning_effort", self.upstream.effort)
         headers = {"Authorization": f"Bearer {self.upstream.key}", "User-Agent": "LazyGoal"}
         if self.upstream.provider == "opencode-go":

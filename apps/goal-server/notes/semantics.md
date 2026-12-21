@@ -75,3 +75,4 @@
 | 上下文提炼模型选择 | 提炼请求使用当前 Goal 模型选择的 `reasoningEffort`（未配置时省略）与 `maxOutputTokens`，适配器仍校验档位能力，并受 Runtime 请求预算与期限约束。 | [Goal Server](../README.md) | [运行时装配](../src/runtime/composition.ts)、[Runtime 提炼输入](../../../packages/runtime/src/context-compaction.ts) |
 
 架构工具由宿主按当前 Goal 与 Run 装配，经正常工具发现和授权使用，不依赖打开 Architecture 页面。它复用 Browser 扫描器，但不会向工作区执行测试、采集指标或授予读写范围；Headless 和 File Search 的工具边界不变。
+| Headless 退出协议 | CLI 退出码与可接受的 Run 状态 | Goal Server | [退出表](../src/headless-outcomes.json) |

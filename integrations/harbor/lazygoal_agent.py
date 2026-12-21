@@ -27,8 +27,8 @@ HOST_ADAPTER_CONTRACT = 2
 INSTALL = "/installed-agent/lazygoal"
 USER = "61000:61000"
 PROXY = "61001:61001"
-CODES = {0: "completed", 1: "failed", 2: "invalid_input", 3: "waiting", 4: "step_limit",
-         5: "authentication", 6: "model_error", 7: "request_limit", 70: "environment_error", 124: "timeout", 130: "cancelled"}
+OUTCOMES = json.loads((BASE.parents[1] / "apps/goal-server/src/headless-outcomes.json").read_text())
+CODES = {outcome["exitCode"]: name for name, outcome in OUTCOMES.items()}
 
 MODEL_ADAPTER_CODES = frozenset({
     "CHAT_STREAM_LENGTH", "CHAT_STREAM_CONTENT_FILTER", "CHAT_STREAM_PROVIDER_ERROR", "CHAT_STREAM_EMPTY_STREAM",
@@ -103,8 +103,7 @@ def read_summary(text: str, model: str, max_steps: int, timeout_ms: int, *, expe
             require(result["profile"] == expected_agent["id"] and raw.get("headlessAgent") == expected_agent,
                     "CLI Agent definition does not match the archive")
             result["headlessAgent"] = raw["headlessAgent"]
-        expected = {"completed": "completed", "waiting": "waiting", "cancelled": "cancelled", "timeout": "cancelled", "request_limit": "cancelled"}
-        require(result["runStatus"] == expected.get(result["status"], "failed"), "Inconsistent Run state")
+        require(result["runStatus"] in OUTCOMES[result["status"]]["runStatuses"], "Inconsistent Run state")
         usage = raw.get("usage")
         if usage is not None:
             counters = ("reportedCalls", "missingCalls", "cacheMeasuredCalls")
@@ -303,16 +302,6 @@ class LazyGoalAgent(BaseInstalledAgent):
                     cd {self.workspace}
                     chown -hR 0:0 -- .
                 """, limit=10)
-            if result.return_code in (2, 70) or result.return_code not in CODES:
-                classify(result.return_code)
-            lines = [line for line in (result.stdout or "").splitlines() if line.startswith("{")]
-            require(len(lines) == 1, "Expected exactly one CLI summary")
-            summary = read_summary(lines[0], self.model_name, self.steps, self.timeout,
-                                   expected_effort=self.effort, expected_agent=self.artifact.manifest.get("headlessAgent"))
-            require(summary["status"] == CODES[result.return_code], "Inconsistent CLI exit")
-            if self.model_name == CANCEL:
-                await run_checked(environment, "test -f .lg-cancel-start; test ! -e .lg-cancel-late; rm -- .lg-cancel-start",
-                                  cwd=self.workspace)
             await run_checked(environment, f"""
                 cd {self.home}/trial/out
                 test "$(pwd -P)" = "{self.home}/trial/out"
@@ -328,6 +317,16 @@ class LazyGoalAgent(BaseInstalledAgent):
                     fi
                 done
             """)
+            if result.return_code in (2, 70) or result.return_code not in CODES:
+                classify(result.return_code)
+            lines = [line for line in (result.stdout or "").splitlines() if line.startswith("{")]
+            require(len(lines) == 1, "Expected exactly one CLI summary")
+            summary = read_summary(lines[0], self.model_name, self.steps, self.timeout,
+                                   expected_effort=self.effort, expected_agent=self.artifact.manifest.get("headlessAgent"))
+            require(summary["status"] == CODES[result.return_code], "Inconsistent CLI exit")
+            if self.model_name == CANCEL:
+                await run_checked(environment, "test -f .lg-cancel-start; test ! -e .lg-cancel-late; rm -- .lg-cancel-start",
+                                  cwd=self.workspace)
             self.summary = summary
         except LazyGoalEnvironmentError:
             raise

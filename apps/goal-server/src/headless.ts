@@ -12,11 +12,9 @@ import { observeHeadlessAdapter, writeTrialDiagnostics } from "./headless-diagno
 import type { ModelContextObservation } from "../../../packages/model-call/src/index";
 import { createRuntimeComposition, type RuntimeComposition } from "./runtime";
 
-const exitCodes = {
-    completed: 0, failed: 1, invalid_input: 2, waiting: 3, step_limit: 4, authentication: 5,
-    model_error: 6, request_limit: 7, environment_error: 70, timeout: 124, cancelled: 130,
-} as const;
-type Status = keyof typeof exitCodes;
+import outcomes from "./headless-outcomes.json" with { type: "json" };
+
+type Status = keyof typeof outcomes;
 type Stop = "timeout" | "cancelled" | "request_limit";
 class InvalidInput extends Error {}
 
@@ -318,5 +316,5 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
     }
     if (result.status !== "completed") writeError("Headless run: " + result.reason);
     writeOutput(JSON.stringify({ ...result, ...modelDiagnostics, elapsedMs }));
-    return exitCodes[result.status];
+    return outcomes[result.status].exitCode;
 }

@@ -296,3 +296,7 @@ Check that the public behavior described in the notes matches the change.
 ## 单任务验收摘要
 
 [Headless](../src/headless.ts) 在存在通用条件时输出 `acceptance` 数组。仅保留来源、状态和可选观察序号，省略条件正文、命令及输出。Node 范围核对沿用 `verification.requestedTests`。两者均来自 [Runtime](../../../packages/runtime/src/verification-report.ts)。
+
+### Headless 退出协议
+
+[退出表](../src/headless-outcomes.json)按 CLI 状态声明退出码和可接受的 Run 生命周期。Runtime 的预算拒绝会产生 failed，外部计时或请求中断可产生 cancelled。接入方按表校验，不从退出码反推唯一生命周期。交付状态由 Run 终结报告独立给出。
