@@ -153,6 +153,13 @@ export function createStageMessages(
             }),
         });
     }
+    if (context?.runtimeFeedback?.origin === "tool_input"
+        && context.runtimeFeedback.issues.some(issue => issue.path.includes("path"))) {
+        messages.push({ role: "user", content: JSON.stringify({
+            source: "runtime_tool_boundary",
+            instruction: "For workspace-relative paths use . as the root, without parent segments. Inspect available paths or choose a different authorized action.",
+        }) });
+    }
     if (context?.runtimeFeedback !== undefined) {
         messages.push({
             role: "user",
@@ -422,7 +429,20 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
 ): Promise<ModelOutputRequestPlan<Result>> {
     const visibleTools = tools.filter((tool) => exposedToolIds.includes(tool.id));
     const attachments = renderRunAttachments(goal);
-    const stageMessages = createStageMessages(stage, stageContext);
+    const stageMessages = [...createStageMessages(stage, stageContext)];
+    const feedback = stageContext?.runtimeFeedback;
+    const recovery = feedback?.code === "MODEL_OUTPUT_TRUNCATED"
+        ? feedback.issues.find(issue => issue.path[0] === "recovery")?.code : undefined;
+    if (recovery) {
+        const pending = stageContext?.progress?.acceptance?.filter(item =>
+            item.assessment === "mandatory" && item.status !== "passed");
+        const focus = pending?.find(item => item.status === "failed") ?? pending?.[0];
+        stageMessages.push({ role: "user", content: JSON.stringify({
+            source: "recovery_focus", recovery,
+            target: focus?.label ?? goal.state.run.currentStage?.target ?? "Resolve one uncertainty from the latest committed result.",
+            instruction: "Choose one independently checkable next action. Keep all user constraints. Defer the rest until the next turn.",
+        }) });
+    }
     const proposalInstruction: LLMMessage | undefined = goal.state.run.purpose === "architecture-proposal"
         ? { role: "system", content: "Architecture Proposal-only Run: do not edit source or invoke side-effecting tools. "
             + "Discover read_architecture and propose_architecture. First read the current static dependency index "
@@ -553,9 +573,10 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     const correction = goal.state.run.pendingModelRepair?.latestFeedbackEventId !== undefined;
     const skills = !isInitialCheckpoint && goal.state.run.purpose === undefined && !correction
         ? await readSkills?.() : undefined;
-    const contextState = requestContextState(assembled.view, compactedDropped);
+    const scoped = recoveryView(assembled.view, recovery);
+    const contextState = requestContextState(scoped, compactedDropped || scoped !== assembled.view);
     return renderFinalRequest(
-        assembled.view,
+        scoped,
         renderer,
         initialBundle,
         toolDeclarations,
@@ -570,7 +591,25 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         modelContextPolicy,
         attachments,
         contextState,
+        recovery,
     );
+}
+
+/** 只收窄临时请求。保留用户消息、最新指令、压缩摘要和最近完整交换，后续正常请求重新读取历史。 */
+function recoveryView(view: ModelInferenceView, recovery?: string): ModelInferenceView {
+    const trajectory = view.trajectoryContext;
+    if (!trajectory || !recovery) return view;
+    const count = recovery === "minimal_complete_action" ? 1 : 2;
+    return {
+        ...view,
+        trajectoryContext: {
+            ...trajectory,
+            hot: trajectory.hot.slice(-count),
+            warm: [],
+            priorRunExchanges: [],
+            retainedEpochExchanges: [],
+        },
+    };
 }
 
 function requestContextState(
@@ -604,6 +643,7 @@ function renderFinalRequest<Result = AgentDecision>(
     modelContextPolicy?: ModelContextBudgetPolicy,
     attachments?: ReturnType<typeof renderRunAttachments>,
     contextState: ModelRequestContextState = { compaction: null, truncation: null },
+    recovery?: string,
 ): ModelOutputRequestPlan<Result> {
     const skillInput = skills ? renderSkillInput(skills) : undefined;
     const hasProtectedInput = (request: LLMRequest) =>
@@ -657,6 +697,7 @@ function renderFinalRequest<Result = AgentDecision>(
                         parametersSchema: declaration.parametersSchema,
                     })),
                     toolChoice: "auto" as const,
+                    ...(recovery ? { parallelToolCalls: false } : {}),
                 }
                 : {}),
             ...(stage === "decide" && !declaresTools && nativeIdentity === undefined

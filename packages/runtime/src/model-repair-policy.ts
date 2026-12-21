@@ -13,12 +13,12 @@ export function repairStopReason(
     modelCallId: string | undefined,
 ): string | undefined {
     const truncated = feedback.code === MODEL_OUTPUT_TRUNCATED;
-    if (truncated || correctingTruncation) {
-        const retry = truncated && modelCallId !== undefined
-            && (pending.continuationsStarted ?? 0) === 0
-            && (pending.attemptsStarted === 1 || (correctingTruncation && pending.attemptsStarted === 2));
-        if (!retry) return "Model output limit correction did not produce a usable decision";
+    if (truncated) {
+        if (modelCallId && !pending.continuationsStarted && (pending.attemptsStarted === 1 || correctingTruncation)) {
+            return undefined;
+        }
     }
+    if (truncated || (correctingTruncation && feedback.origin !== "tool_input")) return "Model output limit correction did not produce a usable decision";
     if (feedback.attempt < 3) return undefined;
     const operation = isNonAdvancingFeedback(feedback) ? "continuation" : "correction";
     return `Model output ${operation} exhausted after three ${feedback.stage} attempts (${feedback.code})`;

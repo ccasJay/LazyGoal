@@ -136,6 +136,8 @@ export type ExecutionLifecycleReport =
         readonly reason?: TransientModelFailureReason;
         readonly status?: number;
         readonly willRetry: boolean;
+        /** 已按本次提交的失败及预算规划，供监督器复用。 */
+        readonly recoveryPlan?: import("./generation-policy").TruncationRecoveryPlan;
         readonly durationMs?: number;
         /** 失败请求的本地调用身份；仅执行方报告时存在。 */
         readonly modelCallId?: string;

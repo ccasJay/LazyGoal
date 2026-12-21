@@ -259,7 +259,7 @@ export const defaultSupervisionPolicy: SupervisionPolicy = (event, context) => {
         : requestBudget.admission.kind === "admit";
     if (event.failureKind === "output_truncated") {
         const previousTermination = truncationKindOf(context.generation?.previousTermination);
-        const plan = planTruncationRecovery({
+        const plan = event.recoveryPlan ?? planTruncationRecovery({
             termination: classifyTruncationTermination(event.outputKind),
             ...(previousTermination === undefined ? {} : { previousTermination }),
             attemptsStarted: event.attempt,

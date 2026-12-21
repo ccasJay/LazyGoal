@@ -487,6 +487,26 @@ test("rejected batches never replay their text or reasoning as accepted history"
     }
 });
 
+test("recovery narrows committed exchanges, preserves the user and restores normal tool batching", async () => {
+    const cut: Reply = { calls: [], tail: "length" };
+    const run = await fixture([readA, readA, readA, cut, cut, readA, "answer"], { effort: "max", readFixtures: true });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    const requests = run.requests.map(line => JSON.parse(line));
+    for (const [index, pairs] of [[4, 2], [5, 1]] as const) {
+        const request = requests[index];
+        assert.equal(request.parallel_tool_calls, false);
+        assert.equal(request.reasoning_effort, "max");
+        assert.match(run.requests[index]!, /task-text-canary/);
+        const roles = request.messages.map((message: { role: string }) => message.role);
+        assert.equal(roles.filter((role: string) => role === "tool").length, pairs);
+        assert.equal(roles.filter((role: string) => role === "assistant").length, pairs);
+        assert.match(run.requests[index]!, /probe-3-0/);
+        assert.doesNotMatch(run.requests[index]!, /probe-1-0|opaque-[45]/);
+    }
+    assert.notEqual(requests[6].parallel_tool_calls, false);
+    assert.match(run.requests[6]!, /probe-1-0/);
+});
+
 test("headless keeps the selected effort across truncations and rejects unsupported effort", async () => {
     const run = await fixture([findRead, truncatedRead, truncatedRead, readA, "answer"],
         { effort: "max", readFixtures: true });
@@ -811,4 +831,13 @@ test("review is not repeated after unrelated reads", async () => {
     assert.equal(run.requests.length, 3);
     assert.equal(run.result.decisionEvidence.repairFeedback, 1);
     assert.equal(run.result.acceptance[0].status, "unverified");
+});
+
+test("recovery prioritizes a pending requirement and identifies the workspace boundary after invalid paths", async () => {
+    const run = await fixture([{ calls: [], tail: "length" }, ["read_file", { path: "../a.txt" }], readA, "answer"],
+        { task: "Check the project.\ncheck: test -s a.txt", effort: "max", readFixtures: true, maxRequests: "4" });
+    assert.match(run.requests[1]!, /recovery_focus/);
+    assert.match(run.requests[2]!, /workspace-relative/);
+    assert.equal(run.result.toolCalls, 1);
+    assert.equal(run.code, 0);
 });
