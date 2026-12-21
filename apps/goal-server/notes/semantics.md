@@ -33,6 +33,7 @@
 | CRAP 刷新命令 | 按实际工作区根解析数据目录，调用 ArchViewer 采集测试覆盖并原子写入所选范围的快照；支持 `packages/<name>`、`apps/goal-server` 与 `apps/goal-board`，各范围都用锁定的 c8，Goal Board 还要求报告关联自身源码，失败保留该范围上一份成功结果。 | [Goal Server](../README.md) | [CLI 装配](../src/cli.ts)、[ArchViewer 刷新](../../../packages/browser/src/archviewer/crap-refresh.ts) |
 | Trigger 本地传输 | loopback 凭据映射到可信 Worker generation、externalId 或 Supervisor Actor；Supervisor 严格校验来源与 Goal 目标，Worker-target 控制消息经 WorkerScheduler 路由，Worker 间没有直接连接。 | [Goal Server](../README.md) | [传输组件](../src/runtime/trigger-wire-server.ts)、[认证与接收](../../../packages/storage/src/trigger-ingress.ts) |
 | 启动连接解析 | 显式环境变量或注入 Adapter 可绑定启动模型；Desktop 从 Home 读取连接声明与目录，执行时以 Goal 选型解析。 | [Goal Server](../README.md) | [Composition Root](../src/composition-root.ts) |
+| 启动模型绑定对齐 | 共享启动入口与命令在推进前按请求选型（省略时用实例默认选型）对齐模型执行绑定，使容量、估算器与上下文预算在首次调用前生效；不可服务的选择在创建 Goal 前拒绝。 | [Goal Server](../README.md) | [运行时装配](../src/runtime/composition.ts) |
 | 桌面 Goal 模型选择 | 候选来自 Home 的连接声明；blocked 等待点提交带会话修订并交给当前 Worker Runtime，终态只在 Scheduler 已释放 Goal 后预选；等待点选择不写 Home 默认值。 | [Goal Server](../README.md) | [项目 Goal API](../src/project-goal-api.ts)、[管理服务](../../../packages/browser/src/browser-goal-command-service.ts) |
 | 连接删除 | 宿主按家族和连接名匹配 GEPA 选型，与连接一并原子删除。 | [Goal Server](../README.md) | [宿主设置端口](../src/host-settings-ports.ts) |
 | Provider 动作端点 | 在线列模型按目录策略返回可用候选；连接测试必须取得非空在线目录，不以静态回退判定连通。按连接名从设置文件取凭据，请求取消会结束在线查询，不写入设置文件。 | [Goal Server](../README.md) | [宿主设置端口](../src/host-settings-ports.ts) |

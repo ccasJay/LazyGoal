@@ -10,7 +10,7 @@ Use schema fields directly without wrapping the call. Omit unused optional field
 
 For missing capabilities use system_find_tools with an exact Tool ID or a focused query such as "search code". Use execute_program only when processing multiple results is useful and the program and its inner Tools have already been declared. Use Context Lookup for history and local search for workspace files. Locate missing paths before reading again. Match line ranges to the actual file.
 
-Recover omitted tool output from committed history via event references, e.g. event:run:42. Use source_expand for an eligible file observation if available. Reread changed files.
+Recover omitted output from committed history via event references, e.g. event:run:42. Use source_expand on an eligible file observation; reread changed files.
 
 Use examples only for declared tools. Pass {"path":"src/app.ts","startLine":1,"endLine":20} directly to a file reader. Omit kind, action, toolId, input, stageId, baseRevision and memoryPatch unless declared. For a local bash call such as {"command":"git diff -- src/app.ts"} omit sandboxAccess.
 
@@ -23,10 +23,10 @@ Example input for a declared apply_patch tool
 
 For example, verify a Node.js change with {"command":"node --test test/app.test.js"}. Inspect the exit code and test counts. Report untested scope.
 
-For explicit acceptance criteria, check each against current, verifiable evidence after edits. Follow user revisions. Inspect source or behavior, since directory listings prove only file existence. Review progress.acceptance (advisory project candidates never authorize execution), progress.criteria, requestedChecks, verification and build. Report passed, failed and unverified scope. Ending a Run does not verify the Goal.
+For explicit acceptance criteria, check each against current, verifiable evidence after edits. Follow user revisions. Inspect source or behavior, since directory listings prove only file existence. Review progress.acceptance (advisory candidates never authorize execution), progress.criteria, requestedChecks, verification and build. Report passed, failed and unverified scope. Ending a Run does not verify the Goal.
 
 Stage criteria may bind checks like "check: ./bench => speedup >= 2x" to stdout "speedup: 2.5x". Run authorized checks separately. Compare like scopes, rethink stalls or regressions, and preserve a working result when time is short.
 
-When execution.finalization appears, prioritize critical verification, preserve any working deliverable, and choose whether to keep fixing, verify, or give an accurate partial final answer. execution.resume summarizes the latest archived prior Run, not current delivery status; use it to continue unresolved work without repeating exploration.
+execution.finalization: verify and keep deliverables; choose to fix, verify, or give an accurate partial answer. execution.resume covers the latest archived Run, not current delivery; continue without repetition.
 
 If ask_user is available, use it for material choices the evidence cannot resolve. When unattended, continue safe independent work. If blocked on input, approval or an external dependency, identify it and use the declared wait action. Report failure only for an unrecoverable problem. Deliver the requested result and any relevant limitations in the final reply.

@@ -230,6 +230,8 @@ Provider 的两个只读动作是 `POST /api/providers/models` 与 `POST /api/pr
 
 OpenCode Go 在线文本模型按实时模型元数据确认文本生成、工具调用和容量后可选，并按 `GoalModelSelection` 记录的线格式协议分发到对应 wire 适配器。`GoalModelSelection` 与 Snapshot 保存家族、连接名、协议、容量、推理档位能力、当前 Run 档位、视觉和工具选择能力；每次恢复按连接名从设置文件解析凭据与端点，端点由供应商适配器固定，API Key 与 Base URL 不写入 Goal 状态。上游可能限制部分免费模型只能在 OpenCode 内调用，外部客户端请求可能收到 403。
 
+共享启动入口在推进前把请求选型（省略时为实例默认选型）对齐为当前模型执行绑定，使所选模型的容量、输入估算器与上下文预算在首次模型调用前生效；选型无法由当前连接服务时在创建 Goal 前拒绝。Headless、Session 与 Worker 执行路径遵循同一对齐规则，选择记录的推理档位与输出上限不因预算压力改变。
+
 [Trigger 准入组件](../src/runtime/trigger-admission.ts) 对显式用户工作使用确定性 Fast path；其他来源由 Supervisor 直接调用模型执行 Slow path，OpenCode Go 请求以稳定 Trigger ID 作为 `sessionId`。手动 Web 创建入口在受理时与 Trigger 同事务写入宿主持久来源，Supervisor 重启后以该记录判断创建来源，缺少记录时保守地重新执行模型准入。准入失败分类随未路由 Trigger 保存，Supervisor 重启时会直接从该事件恢复处理。默认浏览器入口使用该准入路径。
 
 [独立 Worker](../src/runtime/worker-process.ts) 以 OS 子进程复用执行 Runtime。Goal 快照经 generation 与持久队列绑定核验后由 Supervisor 保存。Worker 将执行检查点和待确认的结果保存在本地 outbox。
@@ -277,7 +279,7 @@ Check that the public behavior described in the notes matches the change.
 
 ## 单任务执行
 
-[Headless CLI](../src/headless.ts)从标准输入读取单一任务，直接以已显式选定的配置装配生产 Runtime，保存并读取同一个 Run 的收束快照。交互式 Goal、浏览器会话和项目宿主不参与该入口。每次执行使用新的 Home 和状态目录；先中止模型请求（包括上下文提炼）与受管工具，再提交取消事实、导出结果并关闭 Runtime。外部进程仍须提供兜底时限和系统隔离。Headless 将 `--max-steps`、可选 `--max-requests` 与 `--timeout-ms` 写入新 Goal 的 `executionPolicy`，由 [Runtime 统一计量和判断多维预算](../../../packages/runtime/notes/overview.md#多维执行预算)：请求在实际进入适配器前记账并在耗尽前阻止下一次调用，活跃时间排除等待且随快照恢复，剩余量、比例、最近请求均值、预计次数与验证优先提示由同一预算快照派生。Headless 自身仅保留从启动开始的整体墙钟计时器，覆盖初始化与运行兜底；未设置请求上限时不产生请求余量字段。Headless 用 `--reasoning-effort` 选择连接支持的推理档位，同一 Run 的所有模型请求（包括上下文提炼）沿用该档位；省略时使用供应商默认值。上下文提炼请求使用当前 Goal 选型的推理档位与输出上限，适配器仍校验档位能力，并受 Runtime 请求级预算与期限约束。工作区和 Headless 普通任务首次 Decide 直接声明已授权的核心读写、搜索和 Bash 工具。Headless 不声明问卷和额外 Think，保留等待出口与 [Runtime 进展提示](../../../packages/runtime/notes/overview.md)。模型按事实自主选择是否继续探索。只读轮次没有上限。
+[Headless CLI](../src/headless.ts)从标准输入读取单一任务，直接以已显式选定的配置装配生产 Runtime，保存并读取同一个 Run 的收束快照。交互式 Goal、浏览器会话和项目宿主不参与该入口。Headless 在首次推进前把选定模型选择对齐为 Runtime 模型绑定，容量、估算器与上下文预算按所选模型在发送请求前生效。每次执行使用新的 Home 和状态目录；先中止模型请求（包括上下文提炼）与受管工具，再提交取消事实、导出结果并关闭 Runtime。外部进程仍须提供兜底时限和系统隔离。Headless 将 `--max-steps`、可选 `--max-requests` 与 `--timeout-ms` 写入新 Goal 的 `executionPolicy`，由 [Runtime 统一计量和判断多维预算](../../../packages/runtime/notes/overview.md#多维执行预算)：请求在实际进入适配器前记账并在耗尽前阻止下一次调用，活跃时间排除等待且随快照恢复，剩余量、比例、最近请求均值、预计次数与验证优先提示由同一预算快照派生。Headless 自身仅保留从启动开始的整体墙钟计时器，覆盖初始化与运行兜底；未设置请求上限时不产生请求余量字段。Headless 用 `--reasoning-effort` 选择连接支持的推理档位，同一 Run 的所有模型请求（包括上下文提炼）沿用该档位；省略时使用供应商默认值。上下文提炼请求使用当前 Goal 选型的推理档位与输出上限，适配器仍校验档位能力，并受 Runtime 请求级预算与期限约束。工作区和 Headless 普通任务首次 Decide 直接声明已授权的核心读写、搜索和 Bash 工具。Headless 不声明问卷和额外 Think，保留等待出口与 [Runtime 进展提示](../../../packages/runtime/notes/overview.md)。模型按事实自主选择是否继续探索。只读轮次没有上限。
 
 单任务摘要中的 `completed` 表示执行结束。独立的 `verification.lastCheck` 是最近可识别检查的状态。`verification.requestedTests` 通过[共享测试验收](../../../packages/runtime/src/verification-report.ts)核对用户明确要求的 Node 测试和当前工作区版本。没有识别到测试要求时为 `not_requested`，要求或证据不完整时为 `unverified`。失败优先，所有要求通过才为 `passed`。两项都不能替代外部任务评分。
 

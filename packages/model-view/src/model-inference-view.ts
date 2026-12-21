@@ -984,9 +984,9 @@ export interface ModelWorkingContext {
         readonly lastChangeSequence?: number;
         readonly lastVerificationSequence?: number;
         readonly verification: "unknown" | "passed" | "failed" | "stale";
-        /** 由已提交事实重建的五个独立进展维度；省略表示本次请求未派生。 */
+        /** 由已提交事实重建的五个独立进展维度；省略表示本次请求未派生或没有可投影的实质进展事实。 */
         readonly assessment?: ModelProgressAssessment;
-        /** 有界风险信号与干预等级；省略表示本次请求未派生。 */
+        /** 有界风险信号与干预等级；省略表示本次请求未派生或没有需要投射的风险事实。 */
         readonly risk?: ModelProgressRiskAssessment;
         /** 当前适用的 Goal 级验收条件摘要；省略表示没有活跃条件或本次请求未派生。 */
         readonly acceptance?: readonly ModelAcceptanceCondition[];

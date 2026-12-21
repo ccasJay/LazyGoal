@@ -700,11 +700,24 @@ export interface RuntimeComposition {
     readonly resources: ManagedResourceRegistry;
     readonly abortController: AbortController;
     readonly lifecycle: RuntimeLifecycle;
-    /** 调用方需要的执行与控制命令；写控制已纳入实例受理与关闭结算边界。 */
+    /**
+     * 调用方需要的执行与控制命令；写控制已纳入实例受理与关闭结算边界。
+     *
+     * @remarks
+     * `launch` 在推进前把请求的选型（省略时为实例默认选型）对齐为当前模型执行绑定，
+     * 使 Goal 选型与上下文预算、适配器能力一致；选型无法由当前连接服务时拒绝。
+     */
     readonly commands: ExecutionCommands;
+    /**
+     * 无界面宿主使用的启动入口。
+     *
+     * @remarks
+     * 与 `commands.launch` 共用同一选型对齐、默认选型与生命周期受理边界。
+     */
     readonly launcher: {
         launch: (request: Parameters<typeof launch>[0], control?: Parameters<typeof launch>[2]) => ReturnType<typeof launch>;
     };
+    /** 浏览器宿主使用的启动入口；要求显式选型，创建失败时恢复原模型绑定。 */
     readonly browserLauncher: {
         launch: (request: Parameters<typeof launch>[0], control?: Parameters<typeof launch>[2]) => ReturnType<typeof launch>;
     };
@@ -1547,23 +1560,30 @@ async function assembleRuntimeComposition(
         }
     };
     /**
-     * 为未指定选型的启动请求补上本实例的默认选型。
+     * 把启动请求的选型对齐为当前模型绑定，并补上实例默认选择。
      *
-     * @remarks 没有启动连接时保持请求原样：由 Goal 快照或调用方决定工作模型，不填充占位值。
+     * @remarks
+     * 无显式选择且没有启动连接时保持原样，由 Goal 快照决定工作模型；
+     * 选择无法由当前连接服务时在保存 Goal 或调用模型前拒绝。
      */
-    const withDefaultModelSelection = (
+    const resolveLaunchRequest = (
         request: Parameters<typeof launch>[0],
     ): Parameters<typeof launch>[0] => {
         if (request.modelSelection !== undefined) return request;
         const fallback = bootModelSelection;
         return fallback === undefined ? request : { ...request, modelSelection: fallback };
     };
+    const launchWithAlignedBinding = (
+        request: Parameters<typeof launch>[0],
+        control?: Parameters<typeof launch>[2],
+    ): ReturnType<typeof launch> => {
+        const resolved = resolveLaunchRequest(request);
+        if (resolved.modelSelection !== undefined) alignModelBinding(resolved.modelSelection);
+        return rawCommands.launch(resolved, control);
+    };
     const commands: ExecutionCommands = {
         launch: (request, control) =>
-            runTrackedOperation("launch", () => rawCommands.launch(
-                withDefaultModelSelection(request),
-                control,
-            )),
+            runTrackedOperation("launch", () => launchWithAlignedBinding(request, control)),
         advance: (ref, control) =>
             runTrackedOperation("advance", () => rawCommands.advance(ref, control)),
         resume: (request, control) =>
@@ -1616,7 +1636,7 @@ async function assembleRuntimeComposition(
                     // 覆盖标记旁路失败忽略
                 }
                 // 未指定选择时冻结本实例真正服务的默认选择，避免记录无法在本实例执行的占位值。
-                return rawCommands.launch(withDefaultModelSelection(request), control);
+                return launchWithAlignedBinding(request, control);
             });
         },
     };

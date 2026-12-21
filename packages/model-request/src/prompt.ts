@@ -242,6 +242,35 @@ function readLatestAppliedSteer(goal: Goal): string | undefined {
     return latest;
 }
 
+function compactProgress(
+    progress: NonNullable<ModelWorkingContext["progress"]>,
+): NonNullable<ModelWorkingContext["progress"]> {
+    const assessment = progress.assessment;
+    if (assessment === undefined) return progress;
+    const substantive = progress.criteria !== undefined
+        || progress.requestedChecks !== undefined
+        || progress.acceptance !== undefined
+        || progress.evidenceSummary !== undefined
+        || progress.build !== undefined
+        || progress.lastChangeSequence !== undefined
+        || progress.lastVerificationSequence !== undefined
+        || progress.consecutiveReadOnlyTurns > 0
+        || progress.verification !== "unknown"
+        || assessment.information.status !== "unknown"
+        || assessment.execution.status !== "unknown"
+        || assessment.deliverables.requirement !== "unknown"
+        || assessment.deliverables.status !== "unknown"
+        || assessment.verification.status !== "unknown"
+        || assessment.verification.sourceChanged
+        || assessment.quality.status !== "unknown"
+        || (progress.risk?.signals.length ?? 0) > 0
+        || (progress.risk?.intervention !== undefined && progress.risk.intervention !== "none")
+        || progress.risk?.explicitFailure === true;
+    if (substantive) return progress;
+    const { assessment: _assessment, risk: _risk, ...rest } = progress;
+    return rest;
+}
+
 /** 仅取当前 Epoch 的完整 Conversation 单元；旧 Epoch 仍由 Cold Lookup 提供。 */
 function currentEpochConversationUnits(view: ModelInferenceView) {
     const start = view.contextEpoch?.conversationStartIndex ?? 0;
@@ -416,7 +445,8 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         : projection;
 
     const executionBudget = stage === "decide" ? stageContext?.executionBudget : undefined;
-    const progress = stage === "decide" ? stageContext?.progress : undefined;
+    const progress = stage === "decide" && stageContext?.progress !== undefined
+        ? compactProgress(stageContext.progress) : undefined;
     const finalization = stage === "decide" ? stageContext?.finalization : undefined;
     const resume = stage === "decide" ? stageContext?.resume : undefined;
     const projected = executionBudget === undefined && progress === undefined
