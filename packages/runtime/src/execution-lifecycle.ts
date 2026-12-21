@@ -49,9 +49,10 @@ export type ModelResponseProgressPhase =
 /** 工具执行结果的粗粒度结果分类。 */
 export type ToolExecutionOutcome = "success" | "failure" | "rejected" | "unknown";
 
-/** 模型请求失败的脱敏分类。 */
+/** 模型请求失败的脱敏分类；`timeout` 表示单次请求达到请求级期限。 */
 export type ModelRequestFailureKind =
     | "transient"
+    | "timeout"
     | "context_window"
     | "output_truncated"
     | "request_failure"

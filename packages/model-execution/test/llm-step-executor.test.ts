@@ -7,7 +7,7 @@ import type { LLMAdapter } from "../../llm-core/src/index";
 import type { LLMRequest, LLMResponse, LLMStreamEvent } from "../../llm-core/src/index";
 import { readAssistantText, readModelMessageText, readModelToolCalls } from "../../llm-core/src/index";
 import { readToolCalls } from "../../llm-core/src/index";
-import { ExecutionAbortedError } from "../../execution-control/src/index";
+import { ExecutionAbortedError, ModelRequestDeadlineError } from "../../execution-control/src/index";
 import { blockResponse, textResponse } from "../../llm-core/test/response-fixtures";
 import {
     createGoal, DEFAULT_GOAL_MODEL_SELECTION,
@@ -1689,6 +1689,79 @@ test("预算准入拒绝时不调用适配器且不记录请求耗时", async ()
             },
         }),
         /budget exhausted/,
+    );
+    assert.equal(adapterCalls, 0);
+    assert.equal(durations, 0);
+});
+
+test("admitRequest 的请求期限只中止当次调用并保留推理档位与输出上限", async () => {
+    const original = createTestGoal("run-request-deadline");
+    const goal = {
+        ...original,
+        state: {
+            ...original.state,
+            modelSelection: {
+                ...original.state.modelSelection!,
+                reasoningEffort: "max" as const,
+                reasoningEfforts: ["low", "high", "max"] as const,
+                maxOutputTokens: 2_048,
+            },
+        },
+    };
+    const events: string[] = [];
+    let observedRequest: LLMRequest | undefined;
+    const adapter: LLMAdapter = {
+        async generate(request, control): Promise<LLMResponse> {
+            observedRequest = request;
+            events.push("generate");
+            return new Promise((_resolve, reject) => {
+                const signal = control?.signal;
+                assert.ok(signal);
+                signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+            });
+        },
+    };
+    await assert.rejects(
+        createExecutor(adapter).decide({
+            goal,
+            authorizedTools: [],
+            workingMemory: currentWorkingMemory,
+            thinkHistory: [],
+            modelRequestMeter: {
+                admit: async () => { events.push("admit"); },
+                recordDuration: (durationMs) => { assert.ok(durationMs >= 0); events.push("duration"); },
+                admitRequest: async () => { events.push("grant"); return { deadlineMs: 20 }; },
+            },
+        }),
+        (error: unknown) => error instanceof ModelRequestDeadlineError,
+    );
+    assert.deepEqual(events, ["grant", "generate", "duration"]);
+    assert.equal(observedRequest?.reasoningEffort, "max");
+    assert.equal(observedRequest?.maxOutputTokens, 2_048);
+});
+
+test("admitRequest 拒绝时不调用适配器也不记录耗时", async () => {
+    let adapterCalls = 0;
+    let durations = 0;
+    const adapter: LLMAdapter = {
+        async generate() {
+            adapterCalls += 1;
+            return textResponse("unexpected");
+        },
+    };
+    await assert.rejects(
+        createExecutor(adapter).decide({
+            goal: createTestGoal("run-request-denied"),
+            authorizedTools: [],
+            workingMemory: currentWorkingMemory,
+            thinkHistory: [],
+            modelRequestMeter: {
+                admit: async () => { throw new Error("legacy admit should not run"); },
+                recordDuration: () => { durations += 1; },
+                admitRequest: async () => { throw new Error("request budget denied"); },
+            },
+        }),
+        /request budget denied/u,
     );
     assert.equal(adapterCalls, 0);
     assert.equal(durations, 0);

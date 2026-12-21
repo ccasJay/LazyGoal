@@ -14,10 +14,40 @@ function unresolvedCheck(item: NonNullable<ExecutionProgress["requestedChecks"]>
     return ["failed", "stale", "partial"].includes(item.status) || item.reason === "not_run";
 }
 
+function unresolvedRequests(progress: ExecutionProgress) {
+    return progress.requestedChecks?.filter(unresolvedCheck) ?? [];
+}
+
+function reviewCriteria(progress: ExecutionProgress) {
+    return progress.criteria?.filter(needsReview) ?? [];
+}
+
 function gaps(progress: ExecutionProgress) {
-    const requested = progress.requestedChecks?.filter(unresolvedCheck) ?? [];
-    const criteria = progress.criteria?.filter(needsReview) ?? [];
-    return [...requested, ...criteria];
+    return [...unresolvedRequests(progress), ...reviewCriteria(progress)];
+}
+
+/**
+ * 汇总已提交进展中仍需复核的验收条件与请求检查数量。
+ *
+ * @param progress - Runtime 重建的已提交执行进展。
+ * @returns 未解决的条件数与请求检查数。
+ *
+ * @example
+ * ```ts
+ * const counts = summarizeProgressGaps(progress);
+ * // counts.unresolvedChecks === 1
+ * ```
+ */
+export function summarizeProgressGaps(progress: ExecutionProgress): {
+    readonly unresolvedCriteria: number;
+    readonly unresolvedChecks: number;
+} {
+    const requested = unresolvedRequests(progress);
+    const criteria = reviewCriteria(progress);
+    return {
+        unresolvedCriteria: criteria.length,
+        unresolvedChecks: requested.length,
+    };
 }
 
 function canReconsider(goal: Goal, budget: ExecutionBudgetSnapshot) {

@@ -1429,13 +1429,16 @@ async function assembleRuntimeComposition(
         compact: async (input, control) => {
             const prompt = await renderContextCompactionPrompt(input);
             const binding = modelBinding.current();
+            const selection = input.modelSelection ?? binding.selection;
             const request: LLMRequest = {
                 messages: [
                     { role: "system", content: prompt },
                     { role: "user", content: "Produce the compacted summary now following the instructions above." },
                 ],
-                ...(binding.selection.maxOutputTokens === undefined
-                    ? {} : { maxOutputTokens: binding.selection.maxOutputTokens }),
+                ...(selection.maxOutputTokens === undefined
+                    ? {} : { maxOutputTokens: selection.maxOutputTokens }),
+                ...(selection.reasoningEffort === undefined
+                    ? {} : { reasoningEffort: selection.reasoningEffort }),
             };
             const policy = binding.modelContextPolicy;
             const overflow = binding.modelCapabilities === undefined

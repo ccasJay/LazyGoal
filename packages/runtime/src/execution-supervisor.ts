@@ -412,11 +412,12 @@ export class ExecutionSupervisor {
             return { kind: "Continue" };
         }
         let decision: SupervisionDecision;
+        const assessedContext: SupervisionContext = {
+            ...context,
+            generation: this.generationFacts,
+        };
         try {
-            decision = await this.policy(event, {
-                ...context,
-                generation: this.generationFacts,
-            });
+            decision = await this.policy(event, assessedContext);
         } catch (error) {
             if (isExecutionAbortedError(error)) throw error;
             decision = { kind: "Continue" };
@@ -434,6 +435,8 @@ export class ExecutionSupervisor {
             this.guidanceRecord = {
                 kind: decision.kind,
                 ...(decision.guidance === undefined ? {} : { guidance: decision.guidance }),
+                ...(assessedContext.requestBudget === undefined
+                    ? {} : { requestBudget: assessedContext.requestBudget }),
             };
         }
         return decision;

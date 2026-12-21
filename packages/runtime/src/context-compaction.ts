@@ -1,5 +1,5 @@
 import type { ExecutionControl } from "../../execution-control/src/index";
-import type { GoalMessage, Observation } from "./domain";
+import type { GoalMessage, GoalModelSelection, Observation } from "./domain";
 import type { TrajectoryEvent } from "./trajectory";
 import { isRecord } from "../../contracts/src/index";
 
@@ -32,6 +32,8 @@ export interface ContextCompactionInput {
     readonly intent: string;
     /** 已批准任务的目标；未批准时省略。 */
     readonly objective?: string | undefined;
+    /** 当前 Goal 的模型选择；按同一推理档位与输出上限调用提炼模型。 */
+    readonly modelSelection?: GoalModelSelection | undefined;
     /** 将被移出工作窗口的历史正文。 */
     readonly evictedTranscript: string;
     /** 当前 Epoch 开启时已提交的累计摘要；是历史来源，不是本轮新消息。 */

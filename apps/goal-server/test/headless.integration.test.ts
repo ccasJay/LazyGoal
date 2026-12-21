@@ -268,10 +268,12 @@ test("headless retries an affordable transient request and still completes the t
     assert.deepEqual(run.result.modelAdapter.failures, [{ attempt: 1, code: "REQUEST_SERVICE_UNAVAILABLE" }]);
 });
 
-test("headless deadline cancels the model stream and records the Run cancellation", async () => {
+test("headless request deadline stops a stalled model stream without consuming the finalization reserve", async () => {
     const run = await fixture(["stall"], { timeoutMs: 5000 });
     assert.equal(run.code, 124, JSON.stringify(run.result));
-    assert.equal(run.result.runStatus, "cancelled");
+    assert.equal(run.result.status, "timeout");
+    assert.equal(run.result.runStatus, "failed");
+    assert.equal(run.requests.length, 1);
     assert.equal(run.streamClosed, true);
 });
 
@@ -600,7 +602,8 @@ test("headless stops a truncation correction at the existing step or time budget
     assert.equal(limited.result.toolCalls, 1);
     const timedOut = await fixture([begin, findRead, truncatedRead, "stall"], { timeoutMs: 6000, readFixtures: true });
     assert.equal(timedOut.code, 124, JSON.stringify(timedOut.result));
-    assert.equal(timedOut.result.runStatus, "cancelled");
+    assert.equal(timedOut.result.status, "timeout");
+    assert.equal(timedOut.result.runStatus, "failed");
     assert.equal(timedOut.requests.length, 4);
     assert.equal(timedOut.result.toolCalls, 0);
     assert.equal(timedOut.streamClosed, true);
@@ -691,15 +694,19 @@ test("headless stops before exceeding the request budget and retains committed e
     assert.equal((await fixture(["answer"], { maxRequests: "1" })).code, 0);
 });
 
-test("headless deadline cancels in-flight context compaction without advancing the epoch", async () => {
+test("headless request deadline stops in-flight context compaction without advancing the epoch", async () => {
     const run = await fixture([findRead, readA, ["read_file", { path: "b.txt" }], "context_overflow", "stall"],
         { timeoutMs: 6_000, readFixtures: true });
-    assert.equal(run.code, 124, JSON.stringify(run.result));
-    assert.equal(run.result.runStatus, "cancelled");
+    assert.equal(run.code, 1, JSON.stringify(run.result));
+    assert.equal(run.result.status, "failed");
+    assert.equal(run.result.reason, "CONTEXT_WINDOW_RECOVERY_FAILED");
+    assert.equal(run.result.runStatus, "failed");
     assert.equal(run.requests.length, 5);
     assert.equal(run.result.toolCalls, 2);
     const compact = JSON.parse(run.requests[4]!);
     assert.notEqual(compact.stream, true);
+    assert.equal("reasoning_effort" in compact, false, "未配置档位时压缩请求应省略字段");
+    assert.equal(compact.max_tokens, 4096, "压缩请求保持所选 maxOutputTokens 不变");
     assert.match(run.requests[4]!, /Produce the compacted summary now/);
     assert.equal(run.streamClosed, true);
     assert.doesNotMatch(run.trace, /"eventType":"context_epoch_advanced"/);
@@ -707,7 +714,7 @@ test("headless deadline cancels in-flight context compaction without advancing t
 
 test("headless accounts for compaction before deciding whether the same step may resume", async () => {
     const replies: Reply[] = [findRead, readA, ["read_file", { path: "b.txt" }], "context_overflow", "compacted", "answer"];
-    const shared = { readFixtures: true };
+    const shared = { readFixtures: true, effort: "max" };
     const run = await fixture(replies, { ...shared, maxRequests: "6" });
     assert.equal(run.code, 0, JSON.stringify(run.result));
     assert.equal(run.result.runStatus, "completed");
@@ -724,6 +731,12 @@ test("headless accounts for compaction before deciding whether the same step may
     assert.equal([...run.trace.matchAll(/"eventType":"context_epoch_advanced"/g)].length, 1);
     assert.match(run.trace, /"reason":"context_window_recovery"/);
     assert.match(run.requests[5]!, /Inspected both workspace files/);
+    const compactBody = JSON.parse(run.requests[4]!) as { reasoning_effort?: string; max_tokens?: number };
+    const retryBody = JSON.parse(run.requests[5]!) as { reasoning_effort?: string; max_tokens?: number };
+    assert.equal(compactBody.reasoning_effort, "max");
+    assert.equal(compactBody.max_tokens, 4096);
+    assert.equal(retryBody.reasoning_effort, "max");
+    assert.equal(retryBody.max_tokens, 4096);
 
     const limited = await fixture(replies, { ...shared, maxRequests: "5" });
     assert.equal(limited.code, 7, JSON.stringify(limited.result));

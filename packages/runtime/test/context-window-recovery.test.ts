@@ -147,7 +147,14 @@ test("超窗后的提炼被中止时不提交摘要、不重发 Decide", { timeo
         const ref = { goalId: GOAL_ID, runId: RUN_ID };
         const store = new JsonFileGoalStore(join(directory, "goals"));
         const trajectoryStore = new JsonFileTrajectoryStore(join(directory, "goals"));
-        await store.save(goalWithHistory());
+        const baseGoal = goalWithHistory();
+        await store.save({
+            ...baseGoal,
+            definition: {
+                ...baseGoal.definition,
+                executionPolicy: { ...baseGoal.definition.executionPolicy, timeoutMs: 5_000 },
+            },
+        });
         let resolveEntered!: (signal: AbortSignal | undefined) => void;
         const entered = new Promise<AbortSignal | undefined>((resolve) => {
             resolveEntered = resolve;

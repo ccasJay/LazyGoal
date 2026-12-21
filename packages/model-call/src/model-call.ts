@@ -33,6 +33,8 @@ import {
 import {
     ExecutionAbortedError,
     isExecutionAbortedError,
+    isModelRequestDeadlineError,
+    readModelRequestDeadline,
     throwIfAborted,
     type ExecutionControl,
 } from "../../execution-control/src/index";
@@ -287,7 +289,7 @@ export async function callModel(
     input: ModelCallInput,
 ): Promise<{ readonly response: LLMResponse; readonly startedAt: number; readonly callId: string }> {
     const { context, control, stage } = input;
-    throwIfAborted(control);
+    throwIfRequestAborted(control);
     const startedAt = Date.now();
     const callId = randomUUID();
     const lifecycleIdentity: ModelResponseLifecycleIdentity = {
@@ -369,7 +371,7 @@ export async function callModel(
             source: messageSources[index]!,
         })),
     });
-    throwIfAborted(control);
+    throwIfRequestAborted(control);
     await recordLlmRequest(
         dependencies.traceSink,
         context,
@@ -424,13 +426,16 @@ export async function callModel(
             const elapsedMs = performance.now() - requestStartedAt;
             if (Number.isFinite(elapsedMs) && elapsedMs > 0) requestDurationMs = elapsedMs;
         }
-        throwIfAborted(control);
+        throwIfRequestAborted(control);
     } catch (error) {
         if (requestDurationMs === undefined && requestStartedAt !== undefined) {
             const elapsedMs = performance.now() - requestStartedAt;
             if (Number.isFinite(elapsedMs) && elapsedMs > 0) requestDurationMs = elapsedMs;
         }
-        const cancelled = isExecutionAbortedError(error) || control?.signal?.aborted === true;
+        const deadline = readModelRequestDeadline(control)
+            ?? (isModelRequestDeadlineError(error) ? error : undefined);
+        const cancelled = deadline === undefined
+            && (isExecutionAbortedError(error) || control?.signal?.aborted === true);
         publishModelTerminated(
             dependencies,
             context,
@@ -445,13 +450,16 @@ export async function callModel(
             recordType: "call_finished",
             ...metricIdentity,
             occurredAt: new Date().toISOString(),
-            outcome: isExecutionAbortedError(error) || control?.signal?.aborted ? "cancelled" : "failed",
+            outcome: deadline !== undefined
+                ? "failed"
+                : isExecutionAbortedError(error) || control?.signal?.aborted ? "cancelled" : "failed",
             usage: truncation?.usage === undefined
                 ? { source: "unavailable" }
                 : { source: "provider_reported", ...truncation.usage },
             ...(requestDurationMs === undefined ? {} : { requestDurationMs }),
         });
         await recordLlmError(dependencies.traceSink, context, error, Date.now() - startedAt, "adapter", callId);
+        if (deadline !== undefined) throw deadline;
         if (isExecutionAbortedError(error)) throw error;
         if (control?.signal?.aborted) throw new ExecutionAbortedError();
         if (truncation !== undefined) {
@@ -487,6 +495,12 @@ interface ModelStreamObservation {
     startedTextBlocks?: Set<number>;
     /** 失败或取消时仍应保留的、已持久化正文块来源。 */
     persistedTextBlocks?: Set<number>;
+}
+
+function throwIfRequestAborted(control: ExecutionControl | undefined): void {
+    const deadline = readModelRequestDeadline(control);
+    if (deadline !== undefined) throw deadline;
+    throwIfAborted(control);
 }
 
 async function consumeModelStream(
@@ -558,7 +572,7 @@ async function consumeModelStream(
             const next = await iterator.next();
             if (next.done === true) break;
             const event = next.value;
-            throwIfAborted(control);
+            throwIfRequestAborted(control);
             reportStarted();
             tracker.accept(event);
             if (event.kind === "content_block_started" && event.blockType === "text") {
@@ -611,7 +625,7 @@ async function consumeModelStream(
     }
 
     await flushPendingText();
-    throwIfAborted(control);
+    throwIfRequestAborted(control);
     const response = tracker.result();
     return {
         response,

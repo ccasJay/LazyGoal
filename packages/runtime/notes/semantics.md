@@ -120,3 +120,7 @@
 | 执行预算消耗 | Run 保存请求计数与活跃执行耗时；请求在适配器准入前记账，失败与重试计入，等待用户不计时，恢复不重置。 | [Runtime](../README.md) | [执行预算](../src/execution-budget.ts)、[Runner](../src/runner.ts) |
 | 预算快照与准入 | 按需派生剩余量、已用比例、最近请求均值、预计次数与验证优先提示；准入按同一快照拦截超限调用，快照不持久化。 | [Runtime](../README.md) | [执行预算](../src/execution-budget.ts)、[Runner](../src/runner.ts) |
 | 预算耗尽终态 | Step、请求或活跃时间耗尽均以 failed 及明确 stopReason 结束，不消费 Step；已接受请求的合法工具批次仍按 Step 与时间约束执行。 | [Runtime](../README.md) | [Runner](../src/runner.ts)、[领域契约](../src/domain.ts) |
+| 请求级生成预算 | 从统一预算策略／用量、最近请求耗时、已提交进展缺口、连续失败或截断历史与提供方能力派生 `availableGenerationTimeMs`、收尾／验证／恢复保留、只读 `outputCapacity` 与准入决定；未配置时间上限时时间字段与时间保留缺省，未知进展或历史不补零，也不修改推理档位或输出上限。 | [Runtime](../README.md) | [请求级生成预算](../src/generation-budget.ts)、[Runner](../src/runner.ts) |
+| 请求期限与超时 | 每次实际模型请求获得独立期限控制；到期只中止该调用并把 `ModelRequestFailed` 记为 `timeout`，耗时仍计入请求与最近样本；后续重试仅在预算可负担时继续，外部取消、中断与总预算中止优先。 | [Runtime](../README.md) | [请求期限](../../execution-control/notes/overview.md)、[执行器](../src/runner.ts)、[模型执行](../../model-execution/notes/overview.md) |
+| 请求预算监督事实 | `SupervisionContext.requestBudget` 提供派生请求分配；默认策略用真实准入判断压力提示与恢复，`Inform`／`Recommend` 记录的预算快照不持久化且不修改尝试，预算停止映射到既有时间或请求终止路径。 | [Runtime](../README.md) | [监督策略](../src/supervision-policy.ts)、[监督器](../src/execution-supervisor.ts) |
+| 上下文提炼模型选择 | 提炼输入携带当前 Goal 模型选择；提炼请求沿用所选 `reasoningEffort`（未配置时省略）与 `maxOutputTokens`，受同一请求预算与期限约束，超时按既有提炼失败语义收敛。 | [Runtime](../README.md) | [提炼输入](../src/context-compaction.ts)、[Runner](../src/runner.ts)、[装配](../../../apps/goal-server/src/runtime/composition.ts) |

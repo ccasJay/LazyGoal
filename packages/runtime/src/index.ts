@@ -89,8 +89,27 @@ export type {
     ExecutionBudgetUsage,
     ExecutionBudgetSnapshot,
     ExecutionBudgetStopReason,
+    ModelRequestGrant,
     ModelRequestMeter,
 } from "./execution-budget";
+export {
+    GENERATION_FINALIZATION_RESERVE_RATIO,
+    GENERATION_RECOVERY_RESERVE_RATIO,
+    GENERATION_VERIFICATION_RESERVE_RATIO,
+    generationBudgetStopReason,
+    planGenerationBudget,
+} from "./generation-budget";
+export type {
+    GenerationBudgetAdmission,
+    GenerationBudgetAllocation,
+    GenerationBudgetDenialReason,
+    GenerationBudgetInput,
+    GenerationCapabilityFacts,
+    GenerationFailureHistory,
+    GenerationOutputCapacity,
+    GenerationProgressFacts,
+    GenerationRecoveryCapacity,
+} from "./generation-budget";
 export type {
     RuntimeFeedback,
     RuntimeFeedbackIssue,

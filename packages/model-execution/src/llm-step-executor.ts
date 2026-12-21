@@ -20,6 +20,7 @@ import type { ContextCompactor } from "../../context-budget/src/index";
 import type { ModelConversationMessage } from "../../model-view/src/index";
 import { buildStepRequest, type RequestSkills } from "../../model-request/src/index";
 import { LLMResponseProtocolError } from "../../model-response/src/index";
+import { withModelRequestDeadline } from "../../execution-control/src/index";
 import type { PromptBundleRenderer } from "../../prompt-renderer/src/index";
 import type { TrajectoryModelContextAssembler } from "../../model-context/src/index";
 import type {
@@ -502,8 +503,14 @@ export class LLMStepExecutor implements StepExecutor {
         }
         const reasoningEffort = selection.reasoningEffort;
         this.assertEpochCapacity?.(goal);
-        await input.modelRequestMeter?.admit();
+        const meter = input.modelRequestMeter;
+        const grant = meter === undefined
+            ? undefined
+            : meter.admitRequest !== undefined
+                ? await meter.admitRequest()
+                : (await meter.admit(), undefined);
         const requestStartedAt = performance.now();
+        const deadline = withModelRequestDeadline(control, grant?.deadlineMs);
         try {
             return await callModel({
                 adapter,
@@ -539,12 +546,13 @@ export class LLMStepExecutor implements StepExecutor {
                 request: reasoningEffort === undefined ? request : { ...request, reasoningEffort },
                 stage,
                 ...(selection.maxOutputTokens === undefined ? {} : { maxOutputTokens: selection.maxOutputTokens }),
-                ...(control === undefined ? {} : { control }),
+                ...(deadline.control === undefined ? {} : { control: deadline.control }),
                 ...(input.persistStreamedText === undefined ? {} : { persistPublicTextDelta: input.persistStreamedText }),
                 ...(input.modelLifecycle === undefined ? {} : { modelLifecycle: input.modelLifecycle }),
             });
         } finally {
-            input.modelRequestMeter?.recordDuration(Math.max(0, performance.now() - requestStartedAt));
+            deadline.dispose();
+            meter?.recordDuration(Math.max(0, performance.now() - requestStartedAt));
         }
     }
 }

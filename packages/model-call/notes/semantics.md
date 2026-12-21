@@ -17,3 +17,4 @@
 | 上下文估算观察 | 在 Adapter 调用前回调最终请求的互斥分项、消息/工具数与压缩截断状态；失败隔离且不修改请求。 | [模型调用](../README.md) | [调用实现](../src/model-call.ts) |
 | 模型生命周期端口 | 可选 ModelCallInput.modelLifecycle 只接收响应开始与内容无关进度（完成时含可选实报 `outputTokens`）；失败隔离且不携带正文或参数。 | [模型调用](../README.md) | [调用实现](../src/model-call.ts) |
 | Goal 缓存亲和 | 从 Goal 身份注入亲和值，同一 Goal 跨 Run 保持一致。诊断用现有 Goal 身份关联。 | [模型调用](../README.md) | [调用入口](../src/model-call.ts) |
+| 请求期限中止 | 控制信号因 `ModelRequestDeadlineError` 中止时抛出期限错误、失败指标记 failed 且不伪造用量；外部取消仍按 `ExecutionAbortedError` 传播。 | [模型调用](../README.md) | [调用实现](../src/model-call.ts)、[请求期限](../../execution-control/src/request-deadline.ts) |

@@ -1,5 +1,7 @@
 import type { RunStatus } from "./domain";
 import type { ExecutionBudgetSnapshot, ExecutionBudgetStopReason } from "./execution-budget";
+import type { GenerationBudgetAllocation } from "./generation-budget";
+import { generationBudgetStopReason } from "./generation-budget";
 import type { ExecutionLifecycleEvent } from "./execution-lifecycle";
 import type { ExecutionProgress } from "./execution-progress";
 import {
@@ -78,6 +80,8 @@ export type SupervisionDecision =
 export interface SupervisionGuidanceRecord {
     readonly kind: "Inform" | "Recommend";
     readonly guidance?: SupervisionGuidance;
+    /** 评估时可用的请求级预算事实；不持久化，也不修改尝试状态。 */
+    readonly requestBudget?: GenerationBudgetAllocation;
 }
 
 /**
@@ -142,6 +146,8 @@ export interface SupervisionContext {
     readonly executionUnitId?: string;
     readonly stage?: ModelContextStage;
     readonly budget: ExecutionBudgetSnapshot;
+    /** 评估时由统一预算与进展派生的请求级预算事实；未知配置维度省略。 */
+    readonly requestBudget?: GenerationBudgetAllocation;
     readonly pendingSteerCount: number;
     readonly interruptionPending: boolean;
     readonly batch?: SupervisionBatchContext;
@@ -189,10 +195,12 @@ export function summarizeExecutionProgress(progress: ExecutionProgress): Supervi
  * 默认保守监督策略：正常执行返回 `Continue`，模型失败与截断按恢复规划返回 `Recover` 或 `Stop`。
  *
  * @remarks
- * 默认策略不增加模型调用、不改变工具授权、不写入额外事实。模型请求失败只在既有
- * 暂时故障或上下文压缩重试语义下返回 `Recover`；输出截断依据同一纯恢复规划决定
- * 重试（`Recover`）或收敛停止（`Stop`）。截断恢复耗尽或策略无法改变时与其他停止复用
- * 既有执行错误终态路径，预算已耗尽时复用既有预算终止路径。非模型失败事件保持
+ * 默认策略不增加模型调用、不改变工具授权、不写入额外事实。评估上下文提供
+ * `requestBudget` 时，请求前压力事件在准入拒绝时返回 `Recommend`，模型请求失败按
+ * 派生的真实预算准入判断是否仍可恢复；暂时故障、`timeout` 或上下文窗口重试仅在可
+ * 负担时返回 `Recover`，输出截断依据同一纯恢复规划决定重试（`Recover`）或收敛停止
+ * （`Stop`）。截断恢复耗尽或策略无法改变时与其他停止复用既有执行错误终态路径，
+ * 预算已耗尽或请求预算拒绝时复用既有预算终止路径。普通执行与非模型失败事件保持
  * `Continue`，保证既有模型请求次数与工具执行不变。
  *
  * @example
@@ -201,11 +209,18 @@ export function summarizeExecutionProgress(progress: ExecutionProgress): Supervi
  * ```
  */
 export const defaultSupervisionPolicy: SupervisionPolicy = (event, context) => {
+    const requestBudget = context.requestBudget;
+    if (event.kind === "BudgetPressure" || event.kind === "BeforeModelRequest") {
+        return requestBudget?.admission.kind === "deny"
+            ? { kind: "Recommend", guidance: "budget_pressure" }
+            : { kind: "Continue" };
+    }
     if (event.kind !== "ModelRequestFailed") return { kind: "Continue" };
+    const budgetAvailable = requestBudget === undefined
+        ? (context.budget.remainingModelRequests === undefined || context.budget.remainingModelRequests > 0)
+            && (context.budget.remainingTimeMs === undefined || context.budget.remainingTimeMs > 0)
+        : requestBudget.admission.kind === "admit";
     if (event.failureKind === "output_truncated") {
-        const budgetAvailable = (context.budget.remainingModelRequests === undefined
-            || context.budget.remainingModelRequests > 0)
-            && (context.budget.remainingTimeMs === undefined || context.budget.remainingTimeMs > 0);
         const previousTermination = truncationKindOf(context.generation?.previousTermination);
         const plan = planTruncationRecovery({
             termination: classifyTruncationTermination(event.outputKind),
@@ -215,10 +230,17 @@ export const defaultSupervisionPolicy: SupervisionPolicy = (event, context) => {
             requestIdentified: event.modelCallId !== undefined,
         });
         if (plan.retryable && event.willRetry) return { kind: "Recover", reason: "output_truncation" };
+        if (plan.reason === "budget_unavailable" && requestBudget?.admission.kind === "deny") {
+            return { kind: "Stop", reason: generationBudgetStopReason(requestBudget.admission.reason) };
+        }
         if (plan.reason === "budget_unavailable") return { kind: "Stop" };
         return { kind: "Stop", reason: "output_truncation" };
     }
-    if ((event.failureKind === "transient" || event.failureKind === "context_window") && event.willRetry) {
+    if ((event.failureKind === "transient" || event.failureKind === "timeout"
+        || event.failureKind === "context_window") && event.willRetry) {
+        if (requestBudget?.admission.kind === "deny") {
+            return { kind: "Stop", reason: generationBudgetStopReason(requestBudget.admission.reason) };
+        }
         return { kind: "Recover", reason: "model_failure" };
     }
     return { kind: "Continue" };

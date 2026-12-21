@@ -12,3 +12,12 @@ export {
     TransientModelRequestFailure,
     type TransientModelFailureReason,
 } from "./model-request-failure";
+
+export {
+    MODEL_REQUEST_DEADLINE_ERROR_CODE,
+    ModelRequestDeadlineError,
+    isModelRequestDeadlineError,
+    readModelRequestDeadline,
+    withModelRequestDeadline,
+    type ModelRequestDeadlineLease,
+} from "./request-deadline";

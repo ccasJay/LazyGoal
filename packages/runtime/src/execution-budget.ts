@@ -91,7 +91,29 @@ export class ExecutionBudgetExhaustedError extends Error {
 }
 
 /**
+ * 一次真实模型请求的准入凭证。
+ *
+ * @remarks
+ * `deadlineMs` 只用于为本次请求创建独立截止信号，不修改请求的推理档位或输出上限；
+ * 未配置执行时间上限时省略，表示不施加请求级截止。
+ *
+ * @example
+ * ```ts
+ * const grant: ModelRequestGrant = { deadlineMs: 30_000 };
+ * ```
+ */
+export interface ModelRequestGrant {
+    /** 本次请求的可用生成时间上限（毫秒）；未配置时间上限时省略。 */
+    readonly deadlineMs?: number;
+}
+
+/**
  * 进入适配器前持久化请求计数并检查准入的 Runtime 端口。
+ *
+ * @remarks
+ * `admit` 保持既有硬预算准入，供兼容执行器使用。需要请求级保留与截止保护的真实
+ * 模型执行器优先调用 `admitRequest`；该入口在记账前完成请求级预算检查，拒绝时
+ * 抛出 {@link ExecutionBudgetExhaustedError} 且不调用适配器、不记录耗时。
  *
  * @example
  * ```ts
@@ -110,6 +132,13 @@ export interface ModelRequestMeter {
     admit(): Promise<void>;
     /** 记录一次已进入适配器的请求耗时；失败与取消同样计入最近样本。 */
     recordDuration(durationMs: number): void;
+    /**
+     * 请求级准入与记账入口；省略时执行器回退到 `admit` 且不施加请求级截止。
+     *
+     * @returns 本次请求的期限凭证。
+     * @throws ExecutionBudgetExhaustedError 请求级保留或代表耗时无法容纳时抛出，且不计数。
+     */
+    admitRequest?(): Promise<ModelRequestGrant>;
 }
 
 function positiveLimit(value: number | undefined): number | undefined {

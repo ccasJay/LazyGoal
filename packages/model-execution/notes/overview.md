@@ -4,7 +4,7 @@
 
 ## 阶段协调
 
-[`LLMStepExecutor`](../src/llm-step-executor.ts) 实现 `StepExecutor`：`decide`、`think` 与兼容的 `execute`。每个阶段开始时从 [`ModelExecutionBindingProvider`](../src/model-execution-binding.ts) 读取一次当前绑定，并在整个异步调用中固定使用该 generation 的 Adapter、预算策略与组装器；进行中发布的新 generation 不影响本阶段。Runtime 在 Step 输入中提供本轮统一预算快照与模型请求计量端口：每次 Decide 及其纠错重试把该快照与 Runtime 派生的进展写入 Working Context；Think 只使用计量端口，不发送预算或进展。请求计量端口在实际进入适配器前完成准入与持久化记账，并在成功、流式、失败、取消后记录本次耗时；准入拒绝时不调用适配器。
+[`LLMStepExecutor`](../src/llm-step-executor.ts) 实现 `StepExecutor`：`decide`、`think` 与兼容的 `execute`。每个阶段开始时从 [`ModelExecutionBindingProvider`](../src/model-execution-binding.ts) 读取一次当前绑定，并在整个异步调用中固定使用该 generation 的 Adapter、预算策略与组装器；进行中发布的新 generation 不影响本阶段。Runtime 在 Step 输入中提供本轮统一预算快照与模型请求计量端口：每次 Decide 及其纠错重试把该快照与 Runtime 派生的进展写入 Working Context；Think 只使用计量端口，不发送预算或进展。请求计量端口在实际进入适配器前完成准入与持久化记账，并在成功、流式、失败、超时与取消后记录本次耗时；准入拒绝时不调用适配器。端口提供 `admitRequest` 时，执行器一次取得请求级期限并通过 `withModelRequestDeadline` 为该次调用创建与外部控制合并的独立期限控制，超时只中止本次调用并以 `ModelRequestDeadlineError` 传播；未提供时回退到 `admit` 且不施加请求级截止。请求携带的所选推理档位与 `maxOutputTokens` 不因超时、截断或重试改变。
 
 阶段流程为：构造请求（`buildStepRequest`）→ 单次调用与记录（`callModel`，成功响应必须来自唯一完成且已通过块序列核验）→ 使用同一请求契约解码（`classifyDecideResponse`/`decodeThinkResponse`，读视图由完整块派生）→ 组装阶段结果与 frame。执行器把可选的 `StepExecutionInput.modelLifecycle` 原样传给 `callModel`，只转发响应开始与内容无关进度，不参与请求构造、绑定选择或解码。解码失败复用同一 `callId` 记录最小诊断；请求与响应契约始终来自同一次调用，不在解码端重建 Schema。Decide 工具调用剥离未知字段的诊断写入 `model_output_diagnostic` Trace，只记录契约身份、脱敏路径与截断标记。
 

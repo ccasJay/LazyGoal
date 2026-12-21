@@ -142,9 +142,13 @@ import {
     ContextWindowRejectedError,
     ExecutionAbortedError,
     isExecutionAbortedError,
+    isModelRequestDeadlineError,
+    ModelRequestDeadlineError,
+    readModelRequestDeadline,
     throwIfAborted,
     TransientModelRequestFailure,
     ModelRequestFailure,
+    withModelRequestDeadline,
     type ExecutionControl,
 } from "../../execution-control/src/index";
 import {
@@ -214,7 +218,7 @@ import {
     type WorkingMemoryLimitsInput,
     validateMemoryPatchPhase,
 } from "../../working-memory/src/index";
-import { completionReview } from "./completion-review";
+import { completionReview, summarizeProgressGaps } from "./completion-review";
 import { decisionProgress, type ExecutionProgress } from "./execution-progress";
 import {
     ExecutionLifecycleEmitter,
@@ -243,8 +247,17 @@ import {
     type ExecutionBudgetSnapshot,
     type ExecutionBudgetStopReason,
     type ExecutionBudgetUsage,
+    type ModelRequestGrant,
     type ModelRequestMeter,
 } from "./execution-budget";
+import {
+    generationBudgetStopReason,
+    planGenerationBudget,
+    type GenerationBudgetAllocation,
+    type GenerationCapabilityFacts,
+    type GenerationFailureHistory,
+    type GenerationProgressFacts,
+} from "./generation-budget";
 import { WorkingMemorySession } from "./working-memory-session";
 import { resolveEvidenceObservation, EvidenceGateError } from "./evidence-gate";
 import {
@@ -753,7 +766,8 @@ function toStableExecutionError(error: unknown): RunnerExecutionError | undefine
         );
     }
 
-    if (error instanceof ModelRequestRetriesExhaustedError || error instanceof ModelRequestFailure) {
+    if (error instanceof ModelRequestRetriesExhaustedError || error instanceof ModelRequestFailure
+        || isModelRequestDeadlineError(error)) {
         return new RunnerExecutionError("MODEL_REQUEST_FAILED", error.message);
     }
 
@@ -1537,12 +1551,19 @@ class RunExecutor {
             readonly stage?: ModelContextStage;
             readonly progress?: ExecutionProgress;
             readonly batch?: SupervisionBatchContext;
+            readonly recovery?: boolean;
         } = {},
+        supervision?: ExecutionSupervisor,
     ): SupervisionContext {
         const run = goal.state.run;
         const pendingSteerCount = (run.steerInputs ?? []).filter((input) => input.status === "pending").length;
         const budget = this.executionBudgetSnapshot(goal);
         const batch = options.batch;
+        const requestBudget = this.generationBudgetAllocation(goal, {
+            ...(options.progress === undefined ? {} : { progress: options.progress }),
+            ...(supervision === undefined ? {} : { supervision }),
+            ...(options.recovery === undefined ? {} : { recovery: options.recovery }),
+        });
         return {
             goalId: goal.id,
             runId: run.id,
@@ -1552,6 +1573,7 @@ class RunExecutor {
             ...(options.executionUnitId === undefined ? {} : { executionUnitId: options.executionUnitId }),
             ...(options.stage === undefined ? {} : { stage: options.stage }),
             budget,
+            requestBudget,
             pendingSteerCount,
             interruptionPending: run.interruption?.status === "requested",
             ...(batch === undefined ? {} : { batch }),
@@ -1591,6 +1613,7 @@ class RunExecutor {
             readonly stage?: ModelContextStage;
             readonly progress?: ExecutionProgress;
             readonly batch?: SupervisionBatchContext;
+            readonly recovery?: boolean;
         },
         control?: ExecutionControl,
     ): Promise<{
@@ -1599,8 +1622,8 @@ class RunExecutor {
         readonly context: SupervisionContext;
     }> {
         throwIfAborted(control);
-        const context = this.supervisionContext(goal, contextOptions);
         const event = this.reportLifecycle(supervision, report);
+        const context = this.supervisionContext(goal, contextOptions, supervision);
         const decision = await supervision.assess(
             event,
             context,
@@ -1619,6 +1642,7 @@ class RunExecutor {
             readonly stage?: ModelContextStage;
             readonly progress?: ExecutionProgress;
             readonly batch?: SupervisionBatchContext;
+            readonly recovery?: boolean;
         },
         control?: ExecutionControl,
     ): Promise<{
@@ -1640,6 +1664,9 @@ class RunExecutor {
         supervision: ExecutionSupervisor | undefined,
     ): Promise<RunnerResult> {
         throwIfAborted(control);
+        const requestBudgetDenial = context.requestBudget?.admission.kind === "deny"
+            ? context.requestBudget.admission.reason
+            : undefined;
         const reachedLimit: ExecutionBudgetStopReason | undefined =
             context.budget.remainingTimeMs === 0
                 ? "time_limit_exceeded"
@@ -1647,7 +1674,9 @@ class RunExecutor {
                     ? "max_steps_exceeded"
                     : context.budget.remainingModelRequests === 0
                         ? "max_model_requests_exceeded"
-                        : undefined;
+                        : requestBudgetDenial === undefined
+                            ? undefined
+                            : generationBudgetStopReason(requestBudgetDenial);
         if (reachedLimit !== undefined
             && (decision.reason === undefined || decision.reason === reachedLimit)) {
             return this.stopWithBudgetExhausted(goal, reachedLimit, control, supervision);
@@ -1689,16 +1718,23 @@ class RunExecutor {
         );
     }
 
-    /** 在同一模型阶段内执行一次调用与最多五次自动重试；只有适配器分类的暂时故障会重试。 */
+    /** 在同一模型阶段内执行一次调用与最多五次自动重试；只有适配器分类的暂时故障或请求期限超时会重试。 */
     private async executeModelStage<T>(
         operation: () => Promise<T>,
         control?: ExecutionControl,
-        onTransientFailure?: (attempt: number, error: TransientModelRequestFailure) => Promise<void>,
+        onTransientFailure?: (
+            attempt: number,
+            error: TransientModelRequestFailure | ModelRequestDeadlineError,
+            willRetry: boolean,
+            durationMs: number,
+        ) => Promise<void>,
         beforeRetry?: () => void | Promise<void>,
+        canRetry?: (attempt: number) => { readonly retry: true } | { readonly retry: false; readonly error: unknown },
     ): Promise<T> {
         const failures: ModelRequestAttemptFailure[] = [];
         for (let attempt = 1; attempt <= MAX_MODEL_REQUEST_ATTEMPTS; attempt += 1) {
             throwIfAborted(control);
+            const attemptStartedAt = performance.now();
             try {
                 return await operation();
             } catch (error) {
@@ -1706,20 +1742,32 @@ class RunExecutor {
                     throwIfAborted(control);
                     throw error;
                 }
-                if (!(error instanceof TransientModelRequestFailure)) throw error;
-                const detail = sanitizeModelFailureDetail(error.detail);
+                const failure = error instanceof TransientModelRequestFailure || error instanceof ModelRequestDeadlineError
+                    ? error : undefined;
+                if (failure === undefined) throw error;
+                const deadline = failure instanceof ModelRequestDeadlineError;
+                const detail = deadline ? undefined : sanitizeModelFailureDetail(failure.detail);
                 failures.push({
                     attempt,
-                    reason: error.reason,
-                    ...(error.status === undefined ? {} : { status: error.status }),
+                    reason: deadline ? "timeout" : failure.reason,
+                    ...(deadline || failure.status === undefined ? {} : { status: failure.status }),
                     ...(detail === undefined ? {} : { detail }),
                 });
-                await onTransientFailure?.(attempt, error);
-                if (attempt === MAX_MODEL_REQUEST_ATTEMPTS) throw new ModelRequestRetriesExhaustedError(failures);
+                const decision = attempt === MAX_MODEL_REQUEST_ATTEMPTS
+                    ? { retry: false as const, error: new ModelRequestRetriesExhaustedError(failures) }
+                    : canRetry?.(attempt) ?? { retry: true as const };
+                await onTransientFailure?.(
+                    attempt,
+                    failure,
+                    decision.retry,
+                    Math.max(0, Math.round(performance.now() - attemptStartedAt)),
+                );
+                if (!decision.retry) throw decision.error;
                 throwIfAborted(control);
                 await beforeRetry?.();
                 const exponentialDelay = 250 * 2 ** (attempt - 1);
-                await waitForRetry(Math.min(30_000, Math.max(exponentialDelay, error.retryAfterMs ?? 0)), control);
+                const retryAfterMs = deadline ? undefined : failure.retryAfterMs;
+                await waitForRetry(Math.min(30_000, Math.max(exponentialDelay, retryAfterMs ?? 0)), control);
             }
         }
         throw new Error("Unreachable model retry state");
@@ -1730,11 +1778,16 @@ class RunExecutor {
         input: StepExecutionInput,
         stage: ModelContextStage,
         attempt: number,
-        error: TransientModelRequestFailure,
+        error: TransientModelRequestFailure | ModelRequestDeadlineError,
         control?: ExecutionControl,
         supervision?: ExecutionSupervisor,
+        willRetry = attempt < MAX_MODEL_REQUEST_ATTEMPTS,
+        durationMs?: number,
     ): Promise<Goal> {
-        const detail = sanitizeModelFailureDetail(error.detail);
+        const deadline = error instanceof ModelRequestDeadlineError;
+        const detail = deadline ? undefined : sanitizeModelFailureDetail(error.detail);
+        const reason = deadline ? "timeout" as const : error.reason;
+        const status = deadline ? undefined : error.status;
         const draft: TrajectoryEventDraft = {
             goalId: goal.id,
             runId: goal.state.run.id,
@@ -1746,8 +1799,8 @@ class RunExecutor {
                 type: "model_request_retry_recorded",
                 stage,
                 attempt,
-                reason: error.reason,
-                ...(error.status === undefined ? {} : { status: error.status }),
+                reason,
+                ...(status === undefined ? {} : { status }),
                 ...(detail === undefined ? {} : { detail }),
             },
         };
@@ -1768,13 +1821,16 @@ class RunExecutor {
                 ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
                 stage,
                 attempt,
-                failureKind: "transient",
-                reason: error.reason,
-                ...(error.status === undefined ? {} : { status: error.status }),
-                willRetry: attempt < MAX_MODEL_REQUEST_ATTEMPTS,
+                failureKind: deadline ? "timeout" : "transient",
+                reason,
+                ...(status === undefined ? {} : { status }),
+                willRetry,
+                ...(durationMs === undefined ? {} : { durationMs }),
             }, savedGoal, {
                 ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
                 stage,
+                ...(input.progress === undefined ? {} : { progress: input.progress }),
+                recovery: true,
             }, control);
         }
         return savedGoal;
@@ -2588,8 +2644,14 @@ class RunExecutor {
      * 占用严格超过阈值才触发；正文无效、未缩减或提炼失败时保持旧窗口并继续执行。
      * 提交点唯一：把压缩正文与来源范围写入 Epoch 切换事件，并在同一提交中保存新 Epoch。
      */
-    private async maybeCompactContext(goal: Goal, control?: ExecutionControl): Promise<Goal> {
-        const step = await this.compactContext(goal, "threshold", control);
+    private async maybeCompactContext(
+        goal: Goal,
+        control?: ExecutionControl,
+        supervision?: ExecutionSupervisor,
+    ): Promise<Goal> {
+        const step = await this.compactContext(goal, "threshold", control, {
+            ...(supervision === undefined ? {} : { supervision }),
+        });
         return step.kind === "compacted" ? step.goal : step.goal ?? goal;
     }
 
@@ -2606,6 +2668,10 @@ class RunExecutor {
         goal: Goal,
         trigger: ContextCompactionTrigger,
         control?: ExecutionControl,
+        options: {
+            readonly progress?: ExecutionProgress;
+            readonly supervision?: ExecutionSupervisor;
+        } = {},
     ): Promise<ContextCompactionStep> {
         const scheduler = this.contextCompaction;
         if (scheduler === undefined) return { kind: "skipped", reason: "unsupported" };
@@ -2637,8 +2703,14 @@ class RunExecutor {
         if (candidates.evictedTranscript.length === 0) return { kind: "skipped", reason: "empty" };
 
         const minimumRequests = trigger === "context_window" ? 2 : 1;
-        this.assertModelRequestBudget(goal, minimumRequests, control);
-        goal = await this.admitModelRequest(goal, control, minimumRequests);
+        const granted = await this.grantModelRequest(goal, {
+            ...(options.progress === undefined ? {} : { progress: options.progress }),
+            ...(options.supervision === undefined ? {} : { supervision: options.supervision }),
+            recovery: trigger === "context_window",
+            minimumRequests,
+        }, control);
+        goal = granted.goal;
+        const lease = withModelRequestDeadline(control, granted.allocation.availableGenerationTimeMs);
         let body: string | undefined;
         const startedAt = performance.now();
         try {
@@ -2646,17 +2718,22 @@ class RunExecutor {
             body = await scheduler.compact({
                 trigger,
                 intent: goal.definition.intent,
+                ...(goal.state.modelSelection === undefined ? {} : { modelSelection: goal.state.modelSelection }),
                 ...(candidates.previousSummary === undefined ? {} : { previousSummary: candidates.previousSummary }),
                 evictedTranscript: candidates.evictedTranscript,
                 recentTranscript: candidates.recentTranscript,
                 evictedCharacters: candidates.evictedCharacters,
-            }, control);
+            }, lease.control);
         } catch (error) {
-            if (isExecutionAbortedError(error)) throw error;
-            throwIfAborted(control);
-            await this.recordCompactionFailure(goal, error);
+            if (control?.signal?.aborted) throwIfAborted(control);
+            const deadline = readModelRequestDeadline(lease.control)
+                ?? (isModelRequestDeadlineError(error) ? error : undefined);
+            if (deadline === undefined && isExecutionAbortedError(error)) throw error;
+            if (deadline === undefined && lease.control?.signal?.aborted === true) throwIfAborted(lease.control);
+            await this.recordCompactionFailure(goal, deadline ?? error);
             return { kind: "skipped", reason: "failed", goal };
         } finally {
+            lease.dispose();
             this.recordModelRequestDuration(goal, Math.max(0, performance.now() - startedAt));
         }
         throwIfAborted(control);
@@ -2759,9 +2836,17 @@ class RunExecutor {
      * 只在 Epoch 确实推进时返回新 Goal；提炼端口缺失、候选不足、正文无效或提交未推进时
      * 返回 `undefined`，由调用方按恢复失败结束本次 Run。
      */
-    private async recoverContextWindow(goal: Goal, control?: ExecutionControl): Promise<Goal | undefined> {
-        const step = await this.compactContext(goal, "context_window", control);
-        return step.kind === "compacted" ? step.goal : undefined;
+    private async recoverContextWindow(
+        goal: Goal,
+        control?: ExecutionControl,
+        options: {
+            readonly progress?: ExecutionProgress;
+            readonly supervision?: ExecutionSupervisor;
+        } = {},
+    ): Promise<{ readonly goal: Goal; readonly compacted?: Goal }> {
+        const step = await this.compactContext(goal, "context_window", control, options);
+        if (step.kind === "compacted") return { goal: step.goal, compacted: step.goal };
+        return { goal: step.goal ?? goal };
     }
 
     /** 构造一次已用尽超窗恢复机会的稳定执行错误。 */
@@ -4597,12 +4682,31 @@ class RunExecutor {
         let feedback = await this.readRepairFeedback(currentGoal, pending, control);
         // 同一阶段的连续模型调用最多消耗一次超窗整理，避免反复压缩退化为无界重试。
         let contextRecoveryUsed = false;
+        let requestRecovering = feedback !== undefined;
         const persistStreamedText: NonNullable<StepExecutionInput["persistStreamedText"]> = async (delta) => {
             currentGoal = await this.persistStreamedTextDelta(currentGoal, delta, control);
         };
+        const stageContextOptions = (recovery: boolean) => ({
+            ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+            stage,
+            ...(input.progress === undefined ? {} : { progress: input.progress }),
+            recovery,
+        } as const);
         const requestMeter: ModelRequestMeter = {
             admit: async () => {
                 currentGoal = await this.admitModelRequest(currentGoal, control);
+            },
+            admitRequest: async (): Promise<ModelRequestGrant> => {
+                const granted = await this.grantModelRequest(currentGoal, {
+                    ...(input.progress === undefined ? {} : { progress: input.progress }),
+                    supervision: activeSupervision,
+                    recovery: requestRecovering,
+                    minimumRequests: 1,
+                }, control);
+                currentGoal = granted.goal;
+                return granted.allocation.availableGenerationTimeMs === undefined
+                    ? {}
+                    : { deadlineMs: granted.allocation.availableGenerationTimeMs };
             },
             recordDuration: (durationMs) => {
                 this.recordModelRequestDuration(currentGoal, durationMs);
@@ -4614,11 +4718,20 @@ class RunExecutor {
                 && currentGoal.state.run.pendingAction === undefined
                 && currentGoal.state.run.pendingActionBatch?.remaining[0] !== undefined;
             const willRequestModel = !queuedBatch;
-            const contextOptions = {
-                ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
-                stage,
-            } as const;
             if (willRequestModel) {
+                throwIfAborted(control);
+                const requestBudget = this.generationBudgetAllocation(currentGoal, {
+                    ...(input.progress === undefined ? {} : { progress: input.progress }),
+                    supervision: activeSupervision,
+                    recovery: requestRecovering,
+                    minimumRequests: 1,
+                });
+                if (requestBudget.admission.kind === "deny") {
+                    throw new StageExecutionFailure(
+                        new ExecutionBudgetExhaustedError(generationBudgetStopReason(requestBudget.admission.reason)),
+                        currentGoal,
+                    );
+                }
                 const budget = this.executionBudgetSnapshot(currentGoal);
                 if (budget.prioritizeVerification) {
                     await this.superviseOrThrow(activeSupervision, {
@@ -4632,7 +4745,7 @@ class RunExecutor {
                         ...(budget.remainingTimeMs === undefined ? {} : { remainingTimeMs: budget.remainingTimeMs }),
                         ...(budget.estimatedRemainingRequests === undefined ? {} : { estimatedRemainingRequests: budget.estimatedRemainingRequests }),
                         prioritizeVerification: budget.prioritizeVerification,
-                    }, currentGoal, contextOptions, control);
+                    }, currentGoal, stageContextOptions(requestRecovering), control);
                 }
                 await this.superviseOrThrow(activeSupervision, {
                     kind: "BeforeModelRequest",
@@ -4642,7 +4755,7 @@ class RunExecutor {
                     ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
                     stage,
                     repair: feedback !== undefined,
-                }, currentGoal, contextOptions, control);
+                }, currentGoal, stageContextOptions(requestRecovering), control);
             }
             const started = await this.appendRepairAttempt(
                 currentGoal,
@@ -4676,6 +4789,7 @@ class RunExecutor {
                                     if (!(error instanceof ContextWindowRejectedError)) throw error;
                                     if (contextRecoveryUsed) throw this.contextWindowExceeded(currentGoal);
                                     contextRecoveryUsed = true;
+                                    requestRecovering = true;
                                     if (willRequestModel) {
                                         await this.superviseOrThrow(activeSupervision, {
                                             kind: "ModelRequestFailed",
@@ -4689,10 +4803,14 @@ class RunExecutor {
                                             ...(error.status === undefined ? {} : { status: error.status }),
                                             willRetry: true,
                                             durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
-                                        }, currentGoal, contextOptions, control);
+                                        }, currentGoal, stageContextOptions(true), control);
                                     }
-                                    const recovered = await this.recoverContextWindow(currentGoal, control);
-                                    if (recovered === undefined) {
+                                    const recovery = await this.recoverContextWindow(currentGoal, control, {
+                                        ...(input.progress === undefined ? {} : { progress: input.progress }),
+                                        supervision: activeSupervision,
+                                    });
+                                    currentGoal = recovery.goal;
+                                    if (recovery.compacted === undefined) {
                                         throw new RunnerExecutionError(
                                             "CONTEXT_WINDOW_RECOVERY_FAILED",
                                             "Provider rejected the request because it exceeds the context window, and the working window could not be compacted",
@@ -4700,7 +4818,7 @@ class RunExecutor {
                                             currentGoal,
                                         );
                                     }
-                                    currentGoal = recovered;
+                                    currentGoal = recovery.compacted;
                                     if (willRequestModel) {
                                         await this.superviseOrThrow(activeSupervision, {
                                             kind: "BeforeModelRequest",
@@ -4710,7 +4828,7 @@ class RunExecutor {
                                             ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
                                             stage,
                                             repair: feedback !== undefined,
-                                        }, currentGoal, contextOptions, control);
+                                        }, currentGoal, stageContextOptions(true), control);
                                     }
                                     try {
                                         return await operation(currentGoal, feedback, persistStreamedText, requestMeter);
@@ -4728,7 +4846,7 @@ class RunExecutor {
                                                     failureKind: "context_window",
                                                     ...(retryError.status === undefined ? {} : { status: retryError.status }),
                                                     willRetry: false,
-                                                }, currentGoal, contextOptions, control);
+                                                }, currentGoal, stageContextOptions(true), control);
                                             }
                                             throw this.contextWindowExceeded(currentGoal);
                                         }
@@ -4737,7 +4855,8 @@ class RunExecutor {
                                 }
                             },
                             control,
-                            async (attempt, error) => {
+                            async (attempt, error, willRetry, durationMs) => {
+                                requestRecovering = true;
                                 currentGoal = await this.recordModelRequestFailure(
                                     currentGoal,
                                     input,
@@ -4746,6 +4865,8 @@ class RunExecutor {
                                     error,
                                     control,
                                     activeSupervision,
+                                    willRetry,
+                                    durationMs,
                                 );
                             },
                             async () => {
@@ -4779,11 +4900,29 @@ class RunExecutor {
                                     ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
                                     stage,
                                     repair: feedback !== undefined,
-                                }, currentGoal, contextOptions, control);
+                                }, currentGoal, stageContextOptions(true), control);
+                            },
+                            () => {
+                                const allocation = this.generationBudgetAllocation(currentGoal, {
+                                    ...(input.progress === undefined ? {} : { progress: input.progress }),
+                                    supervision: activeSupervision,
+                                    recovery: true,
+                                    minimumRequests: 1,
+                                });
+                                return allocation.admission.kind === "admit"
+                                    ? { retry: true as const }
+                                    : {
+                                        retry: false as const,
+                                        error: new ExecutionBudgetExhaustedError(
+                                            generationBudgetStopReason(allocation.admission.reason),
+                                        ),
+                                    };
                             },
                         );
                 } catch (error) {
-                    if (isExecutionAbortedError(error) || control?.signal?.aborted) throw error;
+                    if (control?.signal?.aborted) throwIfAborted(control);
+                    if (isExecutionAbortedError(error)) throw error;
+                    if (error instanceof ExecutionBudgetExhaustedError) throw error;
                     if (error instanceof SupervisionStopError
                         || error instanceof ModelStageFeedbackError
                         || error instanceof ModelRequestRetriesExhaustedError
@@ -4792,6 +4931,34 @@ class RunExecutor {
                         || error instanceof TrajectoryCommitMarkerError
                         || error instanceof StageCheckpointFailure
                         || error instanceof StaleStageRequestError) {
+                        throw error;
+                    }
+                    if (isModelRequestDeadlineError(error)) {
+                        const allocation = this.generationBudgetAllocation(currentGoal, {
+                            ...(input.progress === undefined ? {} : { progress: input.progress }),
+                            supervision: activeSupervision,
+                            recovery: true,
+                        });
+                        if (willRequestModel) {
+                            await this.superviseOrThrow(activeSupervision, {
+                                kind: "ModelRequestFailed",
+                                goalId: currentGoal.id,
+                                runId: currentGoal.state.run.id,
+                                stepIndex: currentGoal.state.run.stepCount + 1,
+                                ...(input.executionUnitId === undefined ? {} : { executionUnitId: input.executionUnitId }),
+                                stage,
+                                attempt: requestAttempt,
+                                failureKind: "timeout",
+                                reason: "timeout",
+                                willRetry: false,
+                                durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
+                            }, currentGoal, stageContextOptions(true), control);
+                        }
+                        if (allocation.admission.kind === "deny") {
+                            throw new ExecutionBudgetExhaustedError(
+                                generationBudgetStopReason(allocation.admission.reason),
+                            );
+                        }
                         throw error;
                     }
                     if (willRequestModel) {
@@ -4812,7 +4979,7 @@ class RunExecutor {
                             ...(error instanceof ContextWindowRejectedError && error.status !== undefined ? { status: error.status } : {}),
                             willRetry: false,
                             durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
-                        }, currentGoal, contextOptions, control);
+                        }, currentGoal, stageContextOptions(requestRecovering), control);
                     }
                     throw error;
                 }
@@ -4830,14 +4997,14 @@ class RunExecutor {
                         ...(modelCallId === undefined ? {} : { modelCallId }),
                         repair: feedback !== undefined,
                         durationMs: Math.max(0, Math.round(performance.now() - requestStartedAt)),
-                    }, currentGoal, contextOptions, control);
+                    }, currentGoal, stageContextOptions(requestRecovering), control);
                 }
                 let result: U;
                 try {
                     result = await this.executeModelStage(
                         async () => validate(currentGoal, value),
                         control,
-                        async (attempt, error) => {
+                        async (attempt, error, _willRetry, durationMs) => {
                             currentGoal = await this.recordModelRequestFailure(
                                 currentGoal,
                                 input,
@@ -4846,6 +5013,8 @@ class RunExecutor {
                                 error,
                                 control,
                                 activeSupervision,
+                                attempt < MAX_MODEL_REQUEST_ATTEMPTS,
+                                durationMs,
                             );
                         },
                     );
@@ -4856,6 +5025,7 @@ class RunExecutor {
                 throwIfAborted(control);
                 return { goal: currentGoal, result };
             } catch (error) {
+                if (control?.signal?.aborted) throwIfAborted(control);
                 if (isExecutionAbortedError(error)) throw error;
                 if (error instanceof SupervisionStopError) throw error;
                 if (error instanceof StageCheckpointFailure) throw error;
@@ -4881,18 +5051,20 @@ class RunExecutor {
                 if (truncated && error.modelCallId !== undefined) {
                     currentGoal = this.discardPartialModelText(currentGoal, error.modelCallId);
                 }
+                requestRecovering = true;
                 if (truncated && willRequestModel) {
-                    const budget = this.executionBudgetSnapshot(currentGoal);
-                    const budgetAvailable = (budget.remainingModelRequests === undefined
-                        || budget.remainingModelRequests > 0)
-                        && (budget.remainingTimeMs === undefined || budget.remainingTimeMs > 0);
+                    const allocation = this.generationBudgetAllocation(currentGoal, {
+                        ...(input.progress === undefined ? {} : { progress: input.progress }),
+                        supervision: activeSupervision,
+                        recovery: true,
+                    });
                     const plan = planTruncationRecovery({
                         termination: classifyTruncationTermination(truncationKind),
                         ...(previousTruncationTermination === undefined
                             ? {}
                             : { previousTermination: previousTruncationTermination }),
                         attemptsStarted: pending.attemptsStarted,
-                        budgetAvailable,
+                        budgetAvailable: allocation.admission.kind === "admit",
                         requestIdentified: error.modelCallId !== undefined,
                     });
                     await this.superviseOrThrow(activeSupervision, {
@@ -4908,12 +5080,12 @@ class RunExecutor {
                         ...(truncationKind === undefined ? {} : { outputKind: truncationKind }),
                         ...(error.outputTokens === undefined ? {} : { outputTokens: error.outputTokens }),
                         willRetry: plan.retryable,
-                    }, currentGoal, contextOptions, control);
+                    }, currentGoal, stageContextOptions(true), control);
                     if (!plan.retryable) {
-                        if (plan.reason === "budget_unavailable") {
-                            const reason: Exclude<ExecutionBudgetStopReason, "max_steps_exceeded"> =
-                                budget.remainingTimeMs === 0 ? "time_limit_exceeded" : "max_model_requests_exceeded";
-                            throw new ExecutionBudgetExhaustedError(reason);
+                        if (plan.reason === "budget_unavailable" && allocation.admission.kind === "deny") {
+                            throw new ExecutionBudgetExhaustedError(
+                                generationBudgetStopReason(allocation.admission.reason),
+                            );
                         }
                         throw new RunnerExecutionError(
                             "INVALID_AGENT_DECISION",
@@ -7807,7 +7979,7 @@ class RunExecutor {
                     supervision,
                 ),
                 steer: goal => this.applyPendingSteers(goal, control),
-                prepareContext: async goal => this.maybeCompactContext(await this.populateHistoricalContext(goal, control), control),
+                prepareContext: async goal => this.maybeCompactContext(await this.populateHistoricalContext(goal, control), control, supervision),
                 ...recovery,
                 decideAndDispatch,
             }, control);
@@ -8842,6 +9014,84 @@ class RunExecutor {
         if (session.recentRequestDurationsMs.length > 3) session.recentRequestDurationsMs.shift();
     }
 
+    private generationProgressFacts(progress: ExecutionProgress | undefined): GenerationProgressFacts | undefined {
+        if (progress === undefined) return undefined;
+        return {
+            verification: progress.verification,
+            ...summarizeProgressGaps(progress),
+        };
+    }
+
+    private generationFailureHistory(supervision: ExecutionSupervisor | undefined): GenerationFailureHistory | undefined {
+        if (supervision === undefined) return undefined;
+        const history = supervision.generationHistory;
+        let consecutiveFailures = 0;
+        let recentTruncations = 0;
+        for (let index = history.length - 1; index >= 0; index -= 1) {
+            const termination = history[index]?.termination;
+            if (termination === undefined || termination === "complete" || termination === "cancelled") break;
+            consecutiveFailures += 1;
+            if (termination === "reasoning_truncated" || termination === "tool_arguments_truncated"
+                || termination === "text_truncated" || termination === "unknown_truncated") {
+                recentTruncations += 1;
+            }
+        }
+        return { consecutiveFailures, recentTruncations };
+    }
+
+    private generationCapabilityFacts(goal: Goal): GenerationCapabilityFacts | undefined {
+        const selection = goal.state.modelSelection;
+        if (selection === undefined) return undefined;
+        const contextWindowTokens = selection.contextWindowTokens;
+        const maxOutputTokens = selection.maxOutputTokens;
+        if (contextWindowTokens === undefined && maxOutputTokens === undefined) return undefined;
+        return {
+            ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
+            ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
+        };
+    }
+
+    private generationBudgetAllocation(
+        goal: Goal,
+        options: {
+            readonly progress?: ExecutionProgress;
+            readonly supervision?: ExecutionSupervisor;
+            readonly recovery?: boolean;
+            readonly minimumRequests?: 1 | 2;
+        } = {},
+    ): GenerationBudgetAllocation {
+        const progress = this.generationProgressFacts(options.progress);
+        const failures = this.generationFailureHistory(options.supervision);
+        const capabilities = this.generationCapabilityFacts(goal);
+        return planGenerationBudget({
+            policy: this.readBudgetPolicy(goal),
+            usage: this.readBudgetUsage(goal),
+            ...(progress === undefined ? {} : { progress }),
+            ...(failures === undefined ? {} : { failures }),
+            ...(capabilities === undefined ? {} : { capabilities }),
+            ...(options.recovery === undefined ? {} : { recovery: options.recovery }),
+            ...(options.minimumRequests === undefined ? {} : { minimumRequests: options.minimumRequests }),
+        });
+    }
+
+    private generationBudgetOrThrow(
+        goal: Goal,
+        options: {
+            readonly progress?: ExecutionProgress;
+            readonly supervision?: ExecutionSupervisor;
+            readonly recovery?: boolean;
+            readonly minimumRequests?: 1 | 2;
+        },
+        control?: ExecutionControl,
+    ): GenerationBudgetAllocation {
+        throwIfAborted(control);
+        const allocation = this.generationBudgetAllocation(goal, options);
+        if (allocation.admission.kind === "deny") {
+            throw new ExecutionBudgetExhaustedError(generationBudgetStopReason(allocation.admission.reason));
+        }
+        return allocation;
+    }
+
     private assertModelRequestBudget(goal: Goal, minimum: 1 | 2, control?: ExecutionControl): void {
         throwIfAborted(control);
         const snapshot = this.executionBudgetSnapshot(goal);
@@ -8851,12 +9101,7 @@ class RunExecutor {
         }
     }
 
-    private async admitModelRequest(
-        goal: Goal,
-        control?: ExecutionControl,
-        minimum: 1 | 2 = 1,
-    ): Promise<Goal> {
-        this.assertModelRequestBudget(goal, minimum, control);
+    private async persistModelRequestAdmitted(goal: Goal, control?: ExecutionControl): Promise<Goal> {
         if (!this.usesPersistedExecutionBudget(goal)) return goal;
         const previous = goal.state.run.executionBudgetUsage;
         const admittedGoal = this.withRun(goal, {
@@ -8867,6 +9112,30 @@ class RunExecutor {
             },
         });
         return await this.commitStageCheckpoint(admittedGoal, [], control);
+    }
+
+    private async admitModelRequest(
+        goal: Goal,
+        control?: ExecutionControl,
+        minimum: 1 | 2 = 1,
+    ): Promise<Goal> {
+        this.assertModelRequestBudget(goal, minimum, control);
+        return await this.persistModelRequestAdmitted(goal, control);
+    }
+
+    private async grantModelRequest(
+        goal: Goal,
+        options: {
+            readonly progress?: ExecutionProgress;
+            readonly supervision?: ExecutionSupervisor;
+            readonly recovery?: boolean;
+            readonly minimumRequests?: 1 | 2;
+        },
+        control?: ExecutionControl,
+    ): Promise<{ readonly goal: Goal; readonly allocation: GenerationBudgetAllocation }> {
+        const allocation = this.generationBudgetOrThrow(goal, options, control);
+        const admittedGoal = await this.persistModelRequestAdmitted(goal, control);
+        return { goal: admittedGoal, allocation };
     }
 
     private accountExecutionBudget(goalId: string, run: RunState): RunState {

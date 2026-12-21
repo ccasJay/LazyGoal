@@ -28,6 +28,7 @@ import {
     type SupervisionDecision,
     type SupervisionPolicy,
 } from "../src/supervision-policy";
+import { planGenerationBudget } from "../src/generation-budget";
 import { allocateImmutableEvent } from "../src/trajectory";
 import { createAwaitingApprovalGoal } from "./action-approval-fixtures";
 import { currentProtocols, trajectoryStoreFor, withDiscoveredProfileTools } from "./current-fixtures";
@@ -926,6 +927,75 @@ test("监督器归约瞬时生成状态、历史速度并注入策略上下文�
     assert.equal(supervisor.currentGeneration, undefined);
     assert.deepEqual(supervisor.generationHistory, []);
     assert.deepEqual(supervisor.generationFacts.speed, { sampleCount: 0 });
+});
+
+
+
+test("默认策略用派生请求预算判断恢复与压力，Inform/Recommend 记录客观预算快照", async () => {
+    const allocation = planGenerationBudget({
+        policy: { timeoutMs: 10_000, maxModelRequests: 2 },
+        usage: { steps: 0, modelRequests: 1, elapsedMs: 6_000, recentRequestDurationsMs: [1_000] },
+        progress: { verification: "passed", unresolvedCriteria: 0, unresolvedChecks: 0 },
+        failures: { consecutiveFailures: 1 },
+    });
+    assert.deepEqual(allocation.admission, { kind: "deny", reason: "model_request_reserve" });
+    const pressureContext = context({ requestBudget: allocation });
+    const beforeRequest = new ExecutionLifecycleEmitter().report(eventReport());
+    assert.deepEqual(defaultSupervisionPolicy(beforeRequest, pressureContext), {
+        kind: "Recommend", guidance: "budget_pressure",
+    });
+    const budgetEvent = new ExecutionLifecycleEmitter().report({
+        kind: "BudgetPressure",
+        goalId: "goal-unit", runId: "run-unit", stepIndex: 1,
+        prioritizeVerification: true,
+    });
+    assert.deepEqual(defaultSupervisionPolicy(budgetEvent, pressureContext), {
+        kind: "Recommend", guidance: "budget_pressure",
+    });
+
+    const failed = new ExecutionLifecycleEmitter().report({
+        kind: "ModelRequestFailed",
+        goalId: "goal-unit", runId: "run-unit", stepIndex: 1,
+        stage: "decide", attempt: 1, failureKind: "timeout", reason: "timeout", willRetry: true,
+    });
+    assert.deepEqual(defaultSupervisionPolicy(failed, pressureContext), {
+        kind: "Stop", reason: "max_model_requests_exceeded",
+    });
+
+    const truncation = new ExecutionLifecycleEmitter().report({
+        kind: "ModelRequestFailed",
+        goalId: "goal-unit", runId: "run-unit", stepIndex: 1,
+        stage: "decide", attempt: 1, failureKind: "output_truncated",
+        outputKind: "reasoning_only", modelCallId: "call-1", willRetry: true,
+    });
+    assert.deepEqual(defaultSupervisionPolicy(truncation, pressureContext), {
+        kind: "Stop", reason: "max_model_requests_exceeded",
+    });
+
+    const admitting = planGenerationBudget({
+        policy: { timeoutMs: 10_000 },
+        usage: { steps: 0, modelRequests: 1, elapsedMs: 1_000, recentRequestDurationsMs: [500] },
+        progress: { verification: "passed", unresolvedCriteria: 0, unresolvedChecks: 0 },
+    });
+    const normalContext = context({ requestBudget: admitting });
+    assert.deepEqual(defaultSupervisionPolicy(beforeRequest, normalContext), { kind: "Continue" });
+    assert.deepEqual(defaultSupervisionPolicy(failed, normalContext), { kind: "Recover", reason: "model_failure" });
+    assert.deepEqual(defaultSupervisionPolicy(truncation, normalContext), {
+        kind: "Recover", reason: "output_truncation",
+    });
+
+    const supervisor = new ExecutionSupervisor({
+        policy: () => ({ kind: "Recommend", guidance: "budget_pressure" }),
+    });
+    const decision = await supervisor.assess(beforeRequest, pressureContext);
+    assert.deepEqual(decision, { kind: "Recommend", guidance: "budget_pressure" });
+    assert.deepEqual(supervisor.lastGuidance, {
+        kind: "Recommend",
+        guidance: "budget_pressure",
+        requestBudget: allocation,
+    });
+    assert.equal(supervisor.currentGeneration, undefined);
+    assert.deepEqual(supervisor.generationHistory, []);
 });
 
 test("默认监督策略按截断恢复规划返回 Recover 或 Stop，并保持非截断行为", () => {
