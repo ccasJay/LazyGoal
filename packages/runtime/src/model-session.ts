@@ -1,7 +1,5 @@
 import type { Goal } from "./domain";
-import type { CommittedEvidenceIndex } from "./evidence-gate";
 import type { ExecutionBudgetSnapshot, ModelRequestMeter } from "./execution-budget";
-import { lowerReasoningEfforts, reasoningReduction, reasoningReductionAfterFeedback } from "./reasoning-policy";
 import { createRuntimeFeedback, type RuntimeFeedback } from "./runtime-feedback";
 import type { DecideStageResult, StepExecutionInput, StepExecutor, ThinkExchange } from "./step-executor";
 
@@ -25,19 +23,17 @@ export function stageReviewFeedback(goal: Goal, executionUnitId: string): Runtim
 }
 
 /**
- * 一个执行单元的 Decide 与纠错共享已提交的 Think 历史。恢复时重建已生效的推理降幅，
- * 随后的新反馈只消费一次。已接纳批次的剩余项无需再请求模型。
+ * 一个执行单元的 Decide 与纠错共享已提交的 Think 历史。已接纳批次的剩余项无需再请求模型；
+ * 同一 Run 的模型请求沿用 Goal 中选择的推理档位，不随截断纠错变化。
  */
 export function createDecisionSession(options: {
     executor: StepExecutor;
     input: StepExecutionInput;
-    evidence: CommittedEvidenceIndex;
     thinkHistory: readonly ThinkExchange[];
     budget(goal: Goal): ExecutionBudgetSnapshot | undefined;
     refreshProgress(): Promise<NonNullable<StepExecutionInput["progress"]>>;
 }) {
-    const { input, executor, thinkHistory, evidence } = options;
-    const nextReduction = decisionEffort(input.goal, evidence);
+    const { input, executor, thinkHistory } = options;
     return async (
         goal: Goal,
         feedback: RuntimeFeedback | undefined,
@@ -55,7 +51,6 @@ export function createDecisionSession(options: {
             ...input,
             ...(feedback?.code === "COMPLETION_REVIEW" ? { progress: await options.refreshProgress() } : {}),
             goal,
-            reasoningReduction: nextReduction(goal, feedback),
             thinkHistory,
             persistStreamedText,
             modelRequestMeter,
@@ -63,21 +58,5 @@ export function createDecisionSession(options: {
             ...(feedback === undefined ? {} : { runtimeFeedback: feedback }),
         });
         return { result };
-    };
-}
-
-function decisionEffort(initial: Goal, evidence: CommittedEvidenceIndex) {
-    const limit = lowerReasoningEfforts(initial.state.modelSelection).length;
-    let latest = initial.state.run.pendingModelRepair?.latestFeedbackEventId;
-    let reduction: number | undefined;
-    return (goal: Goal, feedback: RuntimeFeedback | undefined) => {
-        if (limit === 0) return 0;
-        reduction ??= reasoningReduction(evidence.events.values(), limit);
-        const id = goal.state.run.pendingModelRepair?.latestFeedbackEventId;
-        if (feedback && id !== undefined && id !== latest) {
-            reduction = reasoningReductionAfterFeedback(reduction, feedback, limit);
-            latest = id;
-        }
-        return reduction;
     };
 }

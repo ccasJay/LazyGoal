@@ -30,7 +30,7 @@ function parse(argv: readonly string[]) {
         try {
             return parseArgs({
                 args: [...argv], tokens: true, options: {
-                    headless: { type: "boolean" }, "reasoning-effort": { type: "string" }, "reasoning-policy": { type: "string" },
+                    headless: { type: "boolean" }, "reasoning-effort": { type: "string" },
                     workspace: { type: "string" }, model: { type: "string" },
                     "max-requests": { type: "string" }, "max-steps": { type: "string" }, "timeout-ms": { type: "string" }, "output-dir": { type: "string" },
                 },
@@ -42,12 +42,10 @@ function parse(argv: readonly string[]) {
     const { values, tokens } = parsed;
     const { workspace, model, "output-dir": output } = values;
     const effort = values["reasoning-effort"];
-    const reasoningPolicy = values["reasoning-policy"];
-    if (reasoningPolicy !== undefined && reasoningPolicy !== "fixed" && reasoningPolicy !== "adaptive") throw new InvalidInput();
     if (effort !== undefined && !isSettingsReasoningEffort(effort)) throw new InvalidInput();
     if (!values.headless || tokens.length !== Object.keys(values).length || !workspace || !isAbsolute(workspace)
         || !output || !isAbsolute(output) || !model || !/^[\w][\w./:+-]{0,190}$/.test(model)) throw new InvalidInput();
-    return { workspace: resolve(workspace), model, effort, reasoningPolicy, output: resolve(output),
+    return { workspace: resolve(workspace), model, effort, output: resolve(output),
         maxRequests: values["max-requests"] === undefined ? undefined : budget(values["max-requests"]),
         maxSteps: budget(values["max-steps"]), timeoutMs: budget(values["timeout-ms"]) } as const;
 }
@@ -59,7 +57,7 @@ function contains(root: string, path: string): boolean {
 
 async function settings(
     home: string | undefined, modelId: string, workspace: string,
-    effort: GoalModelSelection["reasoningEffort"], reasoningPolicy: GoalModelSelection["reasoningPolicy"],
+    effort: GoalModelSelection["reasoningEffort"],
 ) {
     if (!home || !isAbsolute(home)) throw new InvalidInput();
     const file = await realpath(join(home, "settings.json")).catch(() => { throw new InvalidInput(); });
@@ -84,7 +82,6 @@ async function settings(
         provider: provider.id, name: connection.name, modelId,
         ...(reasoningEfforts === undefined ? {} : { reasoningEfforts }),
         ...(effort === undefined ? {} : { reasoningEffort: effort }),
-        ...(reasoningPolicy === undefined ? {} : { reasoningPolicy }),
         contextWindowTokens: model.contextWindowTokens, maxOutputTokens: model.maxOutputTokens,
         reasoning: model.reasoning, vision: model.vision, supportsRequiredToolChoice: model.supportsRequiredToolChoice,
         inputEstimator: { kind: "character-v1" },
@@ -242,7 +239,7 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
         if (!(await stat(workspace)).isDirectory() || contains(workspace, parent) || contains(workspace, options.output)) {
             throw new InvalidInput();
         }
-        const model = await settings(env.LAZYGOAL_HOME, options.model, workspace, options.effort, options.reasoningPolicy);
+        const model = await settings(env.LAZYGOAL_HOME, options.model, workspace, options.effort);
         const task = await readTask(controller.signal);
         const directory = join(parent, basename(options.output));
         await mkdir(directory, { mode: 0o700 });

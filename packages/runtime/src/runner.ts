@@ -5678,7 +5678,6 @@ class RunExecutor {
                         executor: this.executor,
                         input: stepInput,
                         refreshProgress,
-                        evidence: session.evidenceIndex,
                         thinkHistory,
                         budget: active => this.hasExecutionBudgetPolicy(active) ? this.executionBudgetSnapshot(active) : undefined,
                     });

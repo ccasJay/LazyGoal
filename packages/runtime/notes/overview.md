@@ -7,7 +7,7 @@ Goal、Run、Step 状态转换及持久化、调度、恢复和工具授权。�
 
 Runtime 是控制平面：拥有 Goal/Run/Step 状态、GoalPlan、统一推进循环、Trajectory、结构化 Working Memory 和持久化 Port。它不构造 Prompt、不解析供应商格式或直接读写项目文件；文件授权身份解析只读取路径元数据，不读取文件内容。
 
-[执行循环](../src/agent-loop.ts)按已提交状态决定恢复程序、接手获批动作或进入新的模型决策。新决策前接收用户干预、核对时间与 Step 并准备上下文。[决策会话](../src/model-session.ts)优先消费已提交批次的剩余项，只有需要新决定时才组装推理档位、当前预算和纠错反馈。Runner 负责装配操作、授权和提交，[纠错策略](../src/model-repair-policy.ts)从已保存尝试判定能否再次请求。循环自身不保存第二份 Goal。
+[执行循环](../src/agent-loop.ts)按已提交状态决定恢复程序、接手获批动作或进入新的模型决策。新决策前接收用户干预、核对时间与 Step 并准备上下文。[决策会话](../src/model-session.ts)优先消费已提交批次的剩余项，只有需要新决定时才向执行器传递已提交 Think 历史、当前预算快照和纠错反馈。Runner 负责装配操作、授权和提交，[纠错策略](../src/model-repair-policy.ts)从已保存尝试判定能否再次请求。循环自身不保存第二份 Goal。
 
 ## 职责速查
 
@@ -182,7 +182,7 @@ Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓�
 - Snapshot、Trajectory 或协议校验失败时，不继续模型/Tool 调用；保存失败保留最近已成功快照。
 - 模型调用的限流、暂时性服务、连接与超时故障由 Runner 在同一阶段内最多调用六次（首次调用加五次自动重试）；每次类型化暂时失败先以 `model_request_retry_recorded` 提交到 Trajectory，再退避或结束。Runtime 在实际模型请求退避前检查统一预算快照的请求与时间余量；额度已经用完就以预算终止原因结束且不开始等待。退避响应中止信号。鉴权、配置、协议、存储和未知错误不重试；耗尽时稳定原因写入 Run 终态，正文只含最后一次暂时故障的可读原因与脱敏细节，逐次尝试由事件保留。适配边界确认的 `ModelRequestFailure` 直接以 `MODEL_REQUEST_FAILED` 结束，不进入协议纠错或暂时故障重试。
 - 以 `MODEL_REQUEST_FAILED` 终结且没有待结算 Action 的 Run 可经 `retry` 会话输入手动重试：`GoalCoordinator.retryModelStage` 在 Goal mutation Gate 内把 Run 从 `failed` 恢复为 `running`、清除失败原因，并在同一次 Snapshot 提交中写入 `applied` 输入账本记录与 `run_retry_requested` 事实。重试沿用原 Run 身份、Step 计数与已提交的 Tool 结果，不重放已结算 Action，也不创建后继 Run；提交与重新派发分离，宿主按自己的队列状态把该 Goal 交回执行所有者继续原 Run。
-- [推理策略](../src/reasoning-policy.ts)从当前 Run 已提交的纯推理截断与成功工具执行单元恢复。自适应模式下每次纯推理截断增加一档降幅，连续四个成功工具单元恢复一档，实际档位受连接能力与用户选择上限约束。模型选择中的 `reasoningPolicy: fixed` 保持指定档位。两种策略共享同一请求和时间上限。
+- 每次 Decide 与 Think 模型请求始终使用当前 Run `modelSelection` 中选择的推理档位；省略时由连接采用供应商默认值。连接只接受其 `reasoningEfforts` 已声明的档位，不支持的值在联网前明确拒绝；截断反馈与工具执行结果不改变所选档位。
 - Decide 首次输出明确到达长度上限时，隔离该调用的未完成过程正文，要求缩小下一步操作。若同一阶段第二次仍因长度截断，最后一次只请求一个最小完整动作或简短结论。每次隔离未完成的正文和工具调用，已提交结果保持不变。每次纠错只发一次请求，不叠加网络重试或窗口整理。其他纠错失败、第三次截断、取消或额度不足时结束。
 - 阶段化模型阶段的错误按类别结算，不把 Run 留在 `running`：类型化反馈回到原阶段纠错，模型请求失败写入 `MODEL_REQUEST_FAILED`；已提交 Trajectory 无法形成分层上下文来源时写入 `CONTEXT_ASSEMBLY_FAILED`，因为重新请求同一阶段不会改变该结果；其余无法归类的阶段错误写入 `INVALID_AGENT_DECISION`。已提交的 `pendingThink` 与 `pendingModelRepair` 只是仍在运行 Step 的恢复指针，不抑制结算；中止在结算前传播，保留它们供调用方继续。
 - Tool 只有显式的类型化暂时故障、`safe` 重放声明及仍有效的同一 Action 批准同时成立时才重试；尝试次数先写入 Snapshot，最多三次。`manual` 的不确定结果进入人工等待，`retryable` Observation 不触发系统重放。
@@ -192,7 +192,7 @@ Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓�
 
 Runtime 当前只保存每个 Goal 的最新完整 Snapshot，不提供历史快照查询、跨进程租约或 Outbox 双写。Coordinator 实例内的 continue 闸门只保证单进程同一 Goal 串行；Web Server 与 Benchmark Composition Root 分别注入 Store、Trajectory、Tool、Agent 和 LLM 适配器。Headless Root 仍以单次 Run 返回，后续 Run 必须由持久化 Goal 的显式 continue 触发。
 
-模型选择随快照保存当前 Run 的显式推理档位。续接提交新 Run 时应用本次输入的档位，省略时使用供应商默认值。
+模型选择随快照保存当前 Run 的显式推理档位。续接提交新 Run 时应用本次输入的档位，省略时使用供应商默认值；同一 Run 的所有模型请求沿用该选择。
 
 原生模型响应由共享 checkpoint 提交器与接受的阶段结果保存为 `model_response_received`，包含调用身份、Conversation 位置、产出形态（正文回答或工具调用）与供应商必要续接字段；响应不进入 Goal Conversation。OpenAI-compatible 常规 Goal 的消息以 `ModelAssistantMessage.blocks` 作为正文、reasoning 和工具调用的唯一权威；OpenAI 官方与 Gemini 保持现有消息投影。只有 Snapshot 边界内、同一 `provider + endpoint + model + protocol` 身份且具有对应领域结算的响应可回放，审批、Tool replay policy 和 pending Action 仍由现有 Runtime 流程控制。响应已提交而领域决策尚未提交时，恢复后的实际决策只关联其前最近一次 Decide 响应；旧响应不能绑定新 Action。Section frame 的原生身份标记用于结束模型切换前的续接段。Desktop 等待点换模针对无待决问答、Action 或恢复决定的 `blocked` Run，提交携带读取到的 `commitRevision`，Runtime 在同一 Goal mutation gate 内复核修订并保存。终态仍允许为下一 Run 预选，已有中断时须先结算；终态预选不需要等待点修订。
 

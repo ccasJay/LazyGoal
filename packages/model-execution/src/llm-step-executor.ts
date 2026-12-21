@@ -1,6 +1,5 @@
 import { isModelAssistantMessage, sameNativeIdentity } from "../../model-contracts/src/index";
 import type { ModelInputStore, ModelInputRecord } from "../../runtime/src/model-input";
-import { lowerReasoningEfforts, reasoningReductionAfterFeedback } from "../../runtime/src/reasoning-policy";
 import { randomUUID } from "node:crypto";
 
 import type { LLMAdapter } from "../../llm-core/src/index";
@@ -501,15 +500,7 @@ export class LLMStepExecutor implements StepExecutor {
         if (selection === undefined) {
             throw new ModelBindingNotEstablishedError();
         }
-        let reasoningEffort = selection.reasoningEffort;
-        if (stage === "decide") {
-            const supported = lowerReasoningEfforts(selection);
-            const reduction = input.reasoningReduction
-                ?? (input.runtimeFeedback === undefined ? 0 : reasoningReductionAfterFeedback(0, input.runtimeFeedback));
-            if (reduction > 0 && supported.length > 0) {
-                reasoningEffort = supported[Math.min(reduction, supported.length) - 1];
-            }
-        }
+        const reasoningEffort = selection.reasoningEffort;
         this.assertEpochCapacity?.(goal);
         await input.modelRequestMeter?.admit();
         const requestStartedAt = performance.now();

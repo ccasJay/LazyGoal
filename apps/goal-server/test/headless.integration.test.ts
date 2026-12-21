@@ -24,7 +24,7 @@ const begin: Reply = ["system_start_run_stage", { target: "Inspect workspace", a
 const discover: Reply = ["system_find_tools", { query: "bash" }];
 
 async function fixture(replies: Reply[], options: {
-    task?: string; effort?: string; policy?: string; maxRequests?: string; budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
+    task?: string; effort?: string; extraArgs?: readonly string[]; maxRequests?: string; budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
     answerText?: string; readFixtures?: boolean; damageModelInputOnAnswer?: boolean;
 } = {}) {
     const root = await mkdtemp(join(tmpdir(), "lazygoal-headless-test-"));
@@ -142,7 +142,7 @@ async function fixture(replies: Reply[], options: {
         const child = spawn(process.execPath, [cli, "run", "--headless", "--workspace", work,
             "--model", options.differentModel ? "not-selected" : model, "--max-steps", options.budget ?? "12",
             ...(options.effort ? ["--reasoning-effort", options.effort] : []),
-            ...(options.policy ? ["--reasoning-policy", options.policy] : []),
+            ...(options.extraArgs ?? []),
             ...(options.maxRequests ? ["--max-requests", options.maxRequests] : []),
             "--timeout-ms", String(options.timeoutMs ?? 20_000), "--output-dir", output], {
             env: { PATH: process.env.PATH, HOME: home, LAZYGOAL_HOME: home, SCRATCH_SECRET: "env-canary" },
@@ -453,21 +453,28 @@ test("rejected batches never replay their text or reasoning as accepted history"
     }
 });
 
-test("headless retains effort for partial arguments and lowers only for interrupted reasoning", async () => {
+test("headless keeps the selected effort across truncations and rejects unsupported effort", async () => {
     const run = await fixture([findRead, truncatedRead, truncatedRead, readA, "answer"],
         { effort: "max", readFixtures: true });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
     assert.equal(run.result.reasoningEffort, "max");
     assert.deepEqual(run.requests.map(line => JSON.parse(line).reasoning_effort), ["max", "max", "max", "max", "max"]);
     assert.match(run.requests[2]!, /local edit/);
     const reasoning = await fixture([{ calls: [], tail: "length" }, { calls: [], tail: "length" }, readA, "answer"],
         { effort: "max", readFixtures: true });
-    assert.deepEqual(reasoning.requests.map(line => JSON.parse(line).reasoning_effort), ["max", "high", "high", "high"]);
+    assert.equal(reasoning.code, 0, JSON.stringify(reasoning.result));
+    assert.deepEqual(reasoning.requests.map(line => JSON.parse(line).reasoning_effort), ["max", "max", "max", "max"]);
     assert.ok(!reasoning.requests[1]!.includes("opaque-1"));
     const calls = diagnosticLines(reasoning.diagnostics["model-calls.jsonl"]);
     assert.deepEqual(reasoning.requestIds, calls.map((call, i) => `${call.callId}.${[0, 1, 2, 0][i]}`));
-    const fixed = await fixture([{ calls: [], tail: "length" }, readA, "answer"],
-        { effort: "max", policy: "fixed", readFixtures: true });
-    assert.deepEqual(fixed.requests.map(line => JSON.parse(line).reasoning_effort), ["max", "max", "max"]);
+    const truncated = await fixture([
+        { calls: [], tail: "length" }, { calls: [], tail: "length" }, { calls: [], tail: "length" },
+    ], { effort: "max" });
+    assert.equal(truncated.code, 1, JSON.stringify(truncated.result));
+    assert.deepEqual(truncated.requests.map(line => JSON.parse(line).reasoning_effort), ["max", "max", "max"]);
+    const removed = await fixture([], { effort: "max", extraArgs: ["--reasoning-policy", "fixed"] });
+    assert.equal(removed.code, 2);
+    assert.equal(removed.requests.length, 0);
     const invalid = await fixture([], { effort: "low" });
     assert.equal(invalid.code, 2);
     assert.equal(invalid.requests.length, 0);

@@ -187,22 +187,23 @@ function createExecutor(adapter: LLMAdapter): LLMStepExecutor {
     });
 }
 
-test("Decide 对缺少生成位置的截断保持原档位", async () => {
-    const original = createTestGoal("effort-recovery");
+test("Decide 连续三次推理截断后仍发送所选推理档位", async () => {
+    const original = createTestGoal("effort-stable");
     const modelSelection = { ...original.state.modelSelection!, reasoningEffort: "max" as const,
         reasoningEfforts: ["low", "high", "max"] as const };
     const goal = { ...original, state: { ...original.state, modelSelection } };
     const input = { goal, authorizedTools: [], workingMemory: currentWorkingMemory, thinkHistory: [] };
-    const adapter = new SequenceAdapter(["first", "second", "normal"]);
+    const adapter = new SequenceAdapter(["first", "second", "third", "final"]);
     const executor = createExecutor(adapter);
-    for (const attempt of [1, 2]) {
+    for (const attempt of [1, 2, 3]) {
         await executor.decide({ ...input, runtimeFeedback: {
             goalId: goal.id, runId: goal.state.run.id, executionUnitId: "unit-1", stepOrdinal: 1,
-            stage: "decide", origin: "response_parse", code: "MODEL_OUTPUT_TRUNCATED", attempt, issues: [],
+            stage: "decide", origin: "response_parse", code: "MODEL_OUTPUT_TRUNCATED", attempt,
+            issues: [{ code: "output_limit_reasoning_only", path: [], message: "Output limit" }],
         } });
     }
     await executor.decide(input);
-    assert.deepEqual(adapter.requests.map(request => request.reasoningEffort), ["max", "max", "max"]);
+    assert.deepEqual(adapter.requests.map(request => request.reasoningEffort), ["max", "max", "max", "max"]);
 });
 
 test("Decide 只使用本轮 Runtime 传入的预算快照，不将剩余时间带入 Think 或 Goal 状态", async () => {
@@ -1693,18 +1694,28 @@ test("预算准入拒绝时不调用适配器且不记录请求耗时", async ()
     assert.equal(durations, 0);
 });
 
-test("跨决定保留推理降档，固定策略始终使用所选档位", async () => {
+test("Decide 与 Think 始终使用所选推理档位，未配置时省略字段", async () => {
     const original = createTestGoal("session-effort");
-    for (const policy of ["adaptive", "fixed"] as const) {
-        const goal = { ...original, state: { ...original.state, modelSelection: {
-            ...original.state.modelSelection!, reasoningEffort: "max" as const,
-            reasoningEfforts: ["low", "high", "max"] as const, reasoningPolicy: policy,
-        } } };
-        const adapter = new SequenceAdapter(["done"]);
-        await createExecutor(adapter).decide({
-            goal, authorizedTools: [], workingMemory: currentWorkingMemory, thinkHistory: [],
-            reasoningReduction: 1,
-        });
-        assert.equal(adapter.requests[0]?.reasoningEffort, policy === "fixed" ? "max" : "high");
+    class RecordingTextAdapter implements LLMAdapter {
+        readonly requests: LLMRequest[] = [];
+        async generate(request: LLMRequest): Promise<LLMResponse> {
+            this.requests.push(request);
+            return textResponse("done");
+        }
+    }
+    for (const effort of ["max", undefined] as const) {
+        const modelSelection = {
+            ...original.state.modelSelection!,
+            ...(effort === undefined ? {} : { reasoningEffort: effort }),
+            reasoningEfforts: ["low", "high", "max"] as const,
+        };
+        const goal = { ...original, state: { ...original.state, modelSelection } };
+        const adapter = new RecordingTextAdapter();
+        const executor = createExecutor(adapter);
+        const input = { goal, authorizedTools: [], workingMemory: currentWorkingMemory, thinkHistory: [] };
+        await executor.decide(input);
+        await executor.think({ ...input, thinkGoal: "Check the plan" });
+        assert.deepEqual(adapter.requests.map(request => request.reasoningEffort), [effort, effort]);
+        if (effort === undefined) assert.equal("reasoningEffort" in adapter.requests[0]!, false);
     }
 });

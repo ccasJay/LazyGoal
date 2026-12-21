@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 文本附件快照 | 用户消息的文本附件随 Goal Snapshot 保存与恢复，普通续聊的 Trigger 另存原始选择的摘要用于幂等校验。 | [Storage](../README.md) | [源码](../src/goal-snapshot.ts) |
 | 手动 Goal 启动账本 | 同事务保存创建参数指纹与冻结快照，分别记录未认领启动屏障和恢复收据；原有 Worker 归属不变。 | [Storage](../README.md) | [TriggerStore](../src/trigger-store.ts) |
-| 推理档位快照 | 随 Goal 模型选择保存并恢复当前 Run 的档位、策略与已选 OpenCode Go 模型的档位能力。 | [Storage](../README.md) | [源码](../src/goal-snapshot.ts) |
+| 推理档位快照 | 随 Goal 模型选择保存并恢复当前 Run 的档位与已选 OpenCode Go 模型的档位能力。 | [Storage](../README.md) | [源码](../src/goal-snapshot.ts) |
 | Supervisor 所有权锁 | 同一路径由单个存活进程持有；已关闭所有者拒绝新操作。 | [持久化实现](../README.md) | [锁实现](../src/supervisor-ownership.ts) |
 | Trigger 事件与路由状态 | SQLite 直接保存经 `runtime.trigger` 生成绑定校验的不可变 Trigger；唯一 ID 冲突拒绝，独立路由标记与 FIFO Worker 绑定、权限请求结算和恢复状态分别持久化。Worker 离线 outbox 归 Worker 进程日志所有。 | [持久化实现](../README.md) | [Trigger 契约](../../runtime/src/trigger.ts)、[TriggerStore](../src/trigger-store.ts)、[Worker 进程日志](../../../apps/goal-server/src/worker-process-entry.ts) |
 | Trigger ingress validation | `validateAuthorizedTrigger` 严格校验消息、Actor 和 Goal 访问权但不写入；`receiveAuthorizedTrigger` 才在校验后持久接收。当前 Run 身份核对属于 Goal Server 路由，不属于 Storage。 | [持久化实现](../README.md) | [认证与接收](../src/trigger-ingress.ts)、[取消路由](../../../apps/goal-server/src/runtime/worker-scheduler.ts) |

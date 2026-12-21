@@ -6,10 +6,9 @@
 | --- | --- | --- | --- |
 | 完成前复核 | 在余量足够时对未解决的检查提供一次反馈，允许模型报告未完成部分。 | [Runtime](../README.md) | [源码](../src/completion-review.ts) |
 | 测试验收 | 按用户范围、已提交证据与工作区版本核实指定检查。 | [Runtime](../README.md) | [验证归约](../src/verification-report.ts) |
-| 推理降档 | 纯推理截断与有效工具单元共同决定自适应降幅。 | [Runtime](../README.md) | [会话策略](../src/reasoning-policy.ts) |
 | 提炼中止 | 提炼调用响应当前推进的中止信号；中止不写摘要、不推进 Epoch，也不按提炼失败处理。 | [Runtime](../README.md) | [提炼端口](../src/context-compaction.ts) |
 | Run 文本附件 | 创建 Goal 或直接续聊时，附件快照跟随本次用户消息，不并入 Goal 意图。 | [Goal Runtime](../README.md) | [源码](../src/goal-message.ts) |
-| Run 推理档位 | 当前 Run 的档位随快照恢复，新 Run 使用本次续接输入的档位。 | [Goal Runtime](../README.md) | [源码](../src/goal-coordinator.ts) |
+| Run 推理档位 | 当前 Run 的档位随快照恢复，新 Run 使用本次续接输入的档位；同一 Run 的所有模型请求沿用该档位或供应商默认值。 | [Goal Runtime](../README.md) | [源码](../src/goal-coordinator.ts) |
 | Goal | 可恢复的会话聚合。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
 | Context Lookup | 同一 Goal 内的有界历史查询；来源展开只访问已提交且可展开的内容，不重新执行工具。 | [Goal Runtime](../README.md) | [查询与提交](../src/context-retrieval.ts) |
 | Work Trigger material | `work.submitted` 的 `material` 只承载原始文本；Goal 配置与工具集由 Worker Runtime 和 Supervisor 分别提供，权限档位属于 workspace 且不从 Trigger payload 注入。 | [Goal Runtime](../README.md) | [Trigger 契约](../src/trigger.ts)、[Goal 定义](../src/domain.ts)、[Worker Goal 构造](../../../apps/goal-server/src/runtime/worker-process.ts) |

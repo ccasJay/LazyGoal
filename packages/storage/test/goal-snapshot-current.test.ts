@@ -158,7 +158,8 @@ test("GoalSnapshotCodec: 编码与解码严格保持 GoalModelSelection 描述�
         protocol: "chat-completions" as const,
         contextWindowTokens: 128_000,
         maxOutputTokens: 8192,
-        reasoningPolicy: "fixed" as const,
+        reasoningEffort: "max" as const,
+        reasoningEfforts: ["high", "max"] as const,
         inputEstimator: { kind: "token-encoding" as const, encoding: "cl100k_base" as const },
     };
 
@@ -233,6 +234,20 @@ test("GoalSnapshotCodec: 编码与解码严格保持 GoalModelSelection 描述�
     const encodedNoCapacity = goalSnapshotCodec.encode(goalWithoutCapacity);
     const decodedNoCapacity = goalSnapshotCodec.decode(encodedNoCapacity);
     assert.equal(decodedNoCapacity.state.modelSelection?.modelId, goalWithoutCapacity.state.modelSelection?.modelId);
+});
+
+test("GoalSnapshotCodec: 已移除的推理策略字段不再被接受", () => {
+    const encoded = goalSnapshotCodec.encode(createCurrentGoal()) as unknown as Record<string, unknown>;
+    const state = encoded["state"] as Record<string, unknown>;
+    state["modelSelection"] = {
+        ...(state["modelSelection"] as object),
+        reasoningPolicy: "fixed",
+    };
+
+    assert.throws(
+        () => goalSnapshotCodec.decode(encoded),
+        assertProtocolError,
+    );
 });
 
 test("GoalSnapshotCodec: 缺省 modelSelection 的快照解码为尚未绑定模型", () => {
