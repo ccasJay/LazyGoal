@@ -108,7 +108,7 @@ function createBaselineGoal(options: {
     readonly messages?: readonly GoalMessage[];
 } = {}): Goal {
     const created = createGoal({
-        modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
+        modelSelection: { ...DEFAULT_GOAL_MODEL_SELECTION, maxOutputTokens: 8192 },
         ...currentProtocols,
         promptBundleVersion: 1,
         id: "baseline-goal",

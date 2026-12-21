@@ -6677,7 +6677,9 @@ class RunExecutor {
                 activeSupervision,
             );
         } catch (error) {
-            if (budgetController.signal.aborted && !parentSignal?.aborted) {
+            const hostDeadline = parentSignal?.reason instanceof ExecutionBudgetExhaustedError
+                && parentSignal.reason.reason === "time_limit_exceeded";
+            if (hostDeadline || (budgetController.signal.aborted && !parentSignal?.aborted)) {
                 const latest = await this.restore({
                     goalId: initialGoal.id,
                     runId: initialGoal.state.run.id,

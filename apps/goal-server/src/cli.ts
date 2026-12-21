@@ -25,7 +25,7 @@ const USAGE = [
     "Usage:",
     "  lazygoal                            Show this help.",
     "  lazygoal run --headless --workspace <path> --model <id>",
-    "             --max-steps <n> --timeout-ms <ms> --output-dir <path>",
+    "             [--max-steps <n>] [--timeout-ms <ms>] --output-dir <path>",
     "             [--max-requests <n>] [--reasoning-effort <level>]",
     "                                      Run one task read from standard input.",
     "  lazygoal metrics refresh --scope <scope>",

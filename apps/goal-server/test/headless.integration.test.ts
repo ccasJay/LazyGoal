@@ -26,7 +26,7 @@ const discover: Reply = ["system_find_tools", { query: "bash" }];
 async function fixture(replies: Reply[], options: {
     task?: string; effort?: string; extraArgs?: readonly string[]; maxRequests?: string; budget?: string; timeoutMs?: number; signalMarker?: boolean; differentModel?: boolean; missingUsage?: boolean;
     answerText?: string; readFixtures?: boolean; damageModelInputOnAnswer?: boolean;
-    contextWindow?: number; maxOutputTokens?: number;
+    openBudget?: boolean; contextWindow?: number; maxOutputTokens?: number;
 } = {}) {
     const root = await mkdtemp(join(tmpdir(), "lazygoal-headless-test-"));
     const home = join(root, "config");
@@ -136,17 +136,19 @@ async function fixture(replies: Reply[], options: {
             providers: { "openai-compatible": { local: {
                 baseUrl: "http://127.0.0.1:" + addr.port + "/v1", apiKey: "loopback-placeholder",
                 models: [{ id: model, contextWindow: options.contextWindow ?? 128000,
-                    maxOutputTokens: options.maxOutputTokens ?? 4096,
+                    maxOutputTokens: options.openBudget ? undefined : options.maxOutputTokens ?? 4096,
                     tools: true, nativeStructuredOutput: false, reasoningEfforts: ["high", "max"] }],
             } } },
             selection: { family: "openai-compatible", name: "local", model },
         }));
         const child = spawn(process.execPath, [cli, "run", "--headless", "--workspace", work,
-            "--model", options.differentModel ? "not-selected" : model, "--max-steps", options.budget ?? "12",
+            "--model", options.differentModel ? "not-selected" : model,
+            ...(options.openBudget ? [] : ["--max-steps", options.budget ?? "12"]),
             ...(options.effort ? ["--reasoning-effort", options.effort] : []),
             ...(options.extraArgs ?? []),
             ...(options.maxRequests ? ["--max-requests", options.maxRequests] : []),
-            "--timeout-ms", String(options.timeoutMs ?? 20_000), "--output-dir", output], {
+            ...(options.openBudget ? [] : ["--timeout-ms", String(options.timeoutMs ?? 20_000)]),
+            "--output-dir", output], {
             env: { PATH: process.env.PATH, HOME: home, LAZYGOAL_HOME: home, SCRATCH_SECRET: "env-canary" },
             stdio: ["pipe", "pipe", "pipe"],
         });
@@ -193,7 +195,17 @@ async function fixture(replies: Reply[], options: {
     }
 }
 
-test("headless disallows unlimited steps or an unselected model before creating output", async () => {
+test("headless accepts omitted budgets and leaves generation capacity to the provider", async () => {
+    const run = await fixture(["answer"], { openBudget: true, effort: "max" });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(run.result.timeoutMs, undefined);
+    assert.equal(run.result.maxSteps, undefined);
+    const request = JSON.parse(run.requests[0]!);
+    assert.equal(request.max_tokens, undefined);
+    assert.equal(request.reasoning_effort, "max");
+});
+
+test("headless rejects an explicit zero step limit or an unselected model before creating output", async () => {
     for (const options of [{ budget: "0" }, { differentModel: true }]) {
         const run = await fixture([], options);
         assert.equal(run.code, 2);
@@ -277,7 +289,7 @@ test("headless keeps deadline cancellation during a retry that was affordable", 
     assert.equal(run.code, 124, JSON.stringify(run.result));
     assert.equal(run.result.status, "timeout");
     assert.equal(run.result.reason, "timeout");
-    assert.equal(run.result.runStatus, "cancelled");
+    assert.equal(run.result.runStatus, "failed");
     assert.equal(run.requests.length, 1);
     assert.deepEqual(run.result.modelAdapter.failures, [{ attempt: 1, code: "REQUEST_RATE_LIMITED" }]);
 });
@@ -290,7 +302,7 @@ test("headless retries an affordable transient request and still completes the t
     assert.deepEqual(run.result.modelAdapter.failures, [{ attempt: 1, code: "REQUEST_SERVICE_UNAVAILABLE" }]);
 });
 
-test("headless request deadline stops a stalled model stream without consuming the finalization reserve", async () => {
+test("headless wall deadline cancels a stalled stream and reports timeout", async () => {
     const run = await fixture(["stall"], { timeoutMs: 5000 });
     assert.equal(run.code, 124, JSON.stringify(run.result));
     assert.equal(run.result.status, "timeout");
@@ -492,7 +504,7 @@ test("recovery narrows committed exchanges, preserves the user and restores norm
     const run = await fixture([readA, readA, readA, cut, cut, readA, "answer"], { effort: "max", readFixtures: true });
     assert.equal(run.code, 0, JSON.stringify(run.result));
     const requests = run.requests.map(line => JSON.parse(line));
-    for (const [index, pairs] of [[4, 2], [5, 1]] as const) {
+    for (const [index, pairs] of [[4, 3], [5, 2]] as const) {
         const request = requests[index];
         assert.equal(request.parallel_tool_calls, false);
         assert.equal(request.reasoning_effort, "max");
@@ -501,8 +513,10 @@ test("recovery narrows committed exchanges, preserves the user and restores norm
         assert.equal(roles.filter((role: string) => role === "tool").length, pairs);
         assert.equal(roles.filter((role: string) => role === "assistant").length, pairs);
         assert.match(run.requests[index]!, /probe-3-0/);
-        assert.doesNotMatch(run.requests[index]!, /probe-1-0|opaque-[45]/);
+        assert.match(run.requests[index]!, /probe-1-0/);
+        assert.doesNotMatch(run.requests[index]!, /opaque-[45]/);
     }
+    assert.match(run.requests[6]!, /recovery_focus/);
     assert.notEqual(requests[6].parallel_tool_calls, false);
     assert.match(run.requests[6]!, /probe-1-0/);
 });
@@ -751,9 +765,9 @@ test("headless stops before exceeding the request budget and retains committed e
 test("headless request deadline stops in-flight context compaction without advancing the epoch", async () => {
     const run = await fixture([findRead, readA, ["read_file", { path: "b.txt" }], "context_overflow", "stall"],
         { timeoutMs: 6_000, readFixtures: true });
-    assert.equal(run.code, 1, JSON.stringify(run.result));
-    assert.equal(run.result.status, "failed");
-    assert.equal(run.result.reason, "CONTEXT_WINDOW_RECOVERY_FAILED");
+    assert.equal(run.code, 124, JSON.stringify(run.result));
+    assert.equal(run.result.status, "timeout");
+    assert.equal(run.result.reason, "timeout");
     assert.equal(run.result.runStatus, "failed");
     assert.equal(run.requests.length, 5);
     assert.equal(run.result.toolCalls, 2);

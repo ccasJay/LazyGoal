@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { isSettingsReasoningEffort, readSettingsDocument, resolveSelectionConfig } from "../../../packages/config/src/index";
 import { acceptsEndpointOverride, createDefaultProviderRegistry, resolveOpenAICompatibleReasoningEfforts } from "../../../packages/llm-adapters/src/index";
 import { DEFAULT_PERMISSION_PROFILE } from "../../../packages/permission/src/index";
-import { latestCheckStatus, readGoalVerification, resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
+import { ExecutionBudgetExhaustedError, latestCheckStatus, readGoalVerification, resolveAuthorizedToolDefinitions, resolveWaitingFor, type GoalModelSelection, type RunState } from "../../../packages/runtime/src/index";
 import { headlessAgentEvidence } from "./headless-agent";
 import { observeHeadlessAdapter, writeTrialDiagnostics } from "./headless-diagnostics";
 import type { ModelContextObservation } from "../../../packages/model-call/src/index";
@@ -15,11 +15,16 @@ import { createRuntimeComposition, type RuntimeComposition } from "./runtime";
 import outcomes from "./headless-outcomes.json" with { type: "json" };
 
 type Status = keyof typeof outcomes;
-type Stop = "timeout" | "cancelled" | "request_limit";
+type Stop = "timeout" | "cancelled";
 class InvalidInput extends Error {}
 
-function budget(value?: string): number {
-    if (!value || !/^[1-9]\d*$/.test(value) || Number(value) > 2_147_483_647) throw new InvalidInput();
+function stopReason(signal: AbortSignal): Stop {
+    return signal.reason instanceof ExecutionBudgetExhaustedError ? "timeout" : "cancelled";
+}
+
+function budget(value?: string): number | undefined {
+    if (value === undefined) return undefined;
+    if (!/^[1-9]\d*$/.test(value) || Number(value) > 2_147_483_647) throw new InvalidInput();
     return Number(value);
 }
 
@@ -44,7 +49,7 @@ function parse(argv: readonly string[]) {
     if (!values.headless || tokens.length !== Object.keys(values).length || !workspace || !isAbsolute(workspace)
         || !output || !isAbsolute(output) || !model || !/^[\w][\w./:+-]{0,190}$/.test(model)) throw new InvalidInput();
     return { workspace: resolve(workspace), model, effort, output: resolve(output),
-        maxRequests: values["max-requests"] === undefined ? undefined : budget(values["max-requests"]),
+        maxRequests: budget(values["max-requests"]),
         maxSteps: budget(values["max-steps"]), timeoutMs: budget(values["timeout-ms"]) } as const;
 }
 
@@ -150,13 +155,14 @@ function outcome(run: RunState): { status: Status; reason: string } {
 }
 
 async function execute(runtime: RuntimeComposition, task: string, model: GoalModelSelection,
-    budget: { readonly workspace: string; readonly maxSteps: number; readonly maxRequests?: number | undefined; readonly timeoutMs: number },
+    budget: ReturnType<typeof parse>,
     signal: AbortSignal, output: string, observations: readonly ModelContextObservation[]) {
     const goalId = randomUUID();
     const launch = await runtime.launcher.launch({
-        goalId, intent: task, modelSelection: model, maxSteps: budget.maxSteps,
+        goalId, intent: task, modelSelection: model,
+        ...(budget.maxSteps === undefined ? {} : { maxSteps: budget.maxSteps }),
         ...(budget.maxRequests === undefined ? {} : { maxModelRequests: budget.maxRequests }),
-        timeoutMs: budget.timeoutMs,
+        ...(budget.timeoutMs === undefined ? {} : { timeoutMs: budget.timeoutMs }),
     }, { signal }).catch(error => {
         if (!signal.aborted) throw error;
         return undefined;
@@ -164,7 +170,7 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
     if (launch && !launch.ok) throw new Error("Launch rejected");
     let goal = await runtime.workspaceGoalStore.restore(goalId);
     if (!goal) {
-        if (signal.aborted) return { status: signal.reason as Stop, reason: "before_start" };
+        if (signal.aborted) return { status: stopReason(signal), reason: "before_start" };
         throw new Error("No snapshot");
     }
     const ref = { goalId, runId: goal.state.run.id };
@@ -175,7 +181,7 @@ async function execute(runtime: RuntimeComposition, task: string, model: GoalMod
     }
     const run = goal.state.run;
     const result = signal.aborted && run.status === "cancelled"
-        ? { status: signal.reason as Stop, reason: signal.reason as Stop } : outcome(run);
+        ? { status: stopReason(signal), reason: stopReason(signal) } : outcome(run);
     const metrics = await runtime.sessionMetricsService.read(goalId).catch(() => undefined);
     const events = (await runtime.readWorkspaceTrajectory(ref)).committed;
     await writeFile(join(output, "trajectory.jsonl"), events.map(event => JSON.stringify(event) + "\n").join(""),
@@ -253,9 +259,9 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
     process.on("SIGTERM", stop);
     try {
         const options = parse(argv);
-        const deadline = performance.now() + options.timeoutMs;
-        const readRemainingTimeMs = () => Math.max(0, Math.ceil(deadline - performance.now()));
-        timer = setTimeout(() => controller.abort("timeout"), readRemainingTimeMs());
+        if (options.timeoutMs !== undefined) {
+            timer = setTimeout(() => controller.abort(new ExecutionBudgetExhaustedError("time_limit_exceeded")), options.timeoutMs);
+        }
         const workspace = await realpath(options.workspace).catch(() => { throw new InvalidInput(); });
         const parent = await realpath(dirname(options.output)).catch(() => { throw new InvalidInput(); });
         if (!(await stat(workspace)).isDirectory() || contains(workspace, parent) || contains(workspace, options.output)) {
@@ -291,7 +297,7 @@ export async function runHeadless(argv: readonly string[], env: NodeJS.ProcessEn
             profile: runtime.agentDefinition.id, maxSteps: options.maxSteps, timeoutMs: options.timeoutMs,
         });
     } catch (error) {
-        if (controller.signal.aborted && !runtime) result = { status: controller.signal.reason, reason: "before_start" };
+        if (controller.signal.aborted && !runtime) result = { status: stopReason(controller.signal), reason: "before_start" };
         else if (error instanceof InvalidInput) result = { status: "invalid_input", reason: "invalid_input" };
         else result = { status: "environment_error", reason: runtime ? "runtime_error" : "setup_failed" };
     } finally {

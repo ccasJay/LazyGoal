@@ -581,7 +581,8 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
     const correction = goal.state.run.pendingModelRepair?.latestFeedbackEventId !== undefined;
     const skills = !isInitialCheckpoint && goal.state.run.purpose === undefined && !correction
         ? await readSkills?.() : undefined;
-    const scoped = recoveryView(assembled.view, recovery, assessment);
+    const correctionAction = stageContext?.runtimeFeedback?.recoveryAction;
+    const scoped = recoveryView(assembled.view, correctionAction, assessment);
     const contextState = requestContextState(scoped, compactedDropped || scoped !== assembled.view);
     return renderFinalRequest(
         scoped,
@@ -599,7 +600,7 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
         modelContextPolicy,
         attachments,
         contextState,
-        recovery,
+        correctionAction,
     );
 }
 
@@ -611,17 +612,17 @@ function recoveryView(
 ): ModelInferenceView {
     const trajectory = view.trajectoryContext;
     if (!trajectory || !recovery || !assessment) return view;
-    const evidence = new Set([
+    const evidence = [
         ...assessment.information.evidenceSequences,
         ...assessment.deliverables.evidenceSequences,
         ...assessment.verification.evidenceSequences,
         ...assessment.quality.evidenceSequences,
-    ]);
+    ];
     const recent = recovery === "minimal_complete_action" ? 1 : 2;
     const hot = trajectory.hot.filter((unit, index) =>
-        index >= trajectory.hot.length - recent || unit.events.some(event => evidence.has(event.sequence)));
+        index >= trajectory.hot.length - recent || evidence.some(sequence => sequence >= unit.firstSequence && sequence <= unit.lastSequence));
     const warm = trajectory.warm.filter(entry => entry.status === "active"
-        || entry.evidenceSequences.some(sequence => evidence.has(sequence)));
+        || entry.evidenceSequences.some(sequence => evidence.includes(sequence)));
     if (hot.length === trajectory.hot.length && warm.length === trajectory.warm.length) return view;
     return { ...view, trajectoryContext: { ...trajectory, hot, warm } };
 }
