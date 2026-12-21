@@ -415,4 +415,3 @@ export interface ModelResponseLifecyclePort {
      */
     progress(identity: ModelResponseLifecycleIdentity, progress: ModelResponseProgressFact): void;
 }
-
