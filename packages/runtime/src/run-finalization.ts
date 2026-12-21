@@ -232,12 +232,32 @@ function buildFallbackLedger(goal: Goal): AcceptanceLedger {
     }
 }
 
-function deriveDeliverables(
-    run: RunState,
+/**
+ * 从已提交事件与 Run 产物派生有界、内容无关的交付物引用。
+ *
+ * @remarks
+ * 复用统一交付物归因规则，只承认可归因精确文件引用或完整工作区增量；生成、临时、
+ * 部分、不确定、并发与聚合变化被排除。`limit` 被限制在 0 至 16；存在 `specArtifact`
+ * 时附加 `spec.md` 并占用同一上限。结果按路径排序，不读取文件正文。
+ *
+ * @param run - 需要读取 `specArtifact` 的 Run 状态片段。
+ * @param events - 同一 Run 的已提交事件。
+ * @param limit - 最多返回的交付物数量，默认 16。
+ * @returns 去重、按路径排序并限制数量的交付物引用。
+ * @example
+ * ```ts
+ * const deliverables = collectRunDeliverables(goal.state.run, committedEvents, 4);
+ * ```
+ */
+export function collectRunDeliverables(
+    run: Pick<RunState, "specArtifact">,
     events: readonly Readonly<TrajectoryEvent>[],
+    limit = MAX_DELIVERABLES,
 ): readonly RunFinalizationDeliverable[] {
-    const eventLimit = run.specArtifact === undefined ? MAX_DELIVERABLES : MAX_DELIVERABLES - 1;
-    const collected = collectCommittedDeliverables(events, eventLimit);
+    const bound = Math.max(0, Math.min(MAX_DELIVERABLES, Math.trunc(limit)));
+    if (bound === 0) return [];
+    const eventLimit = run.specArtifact === undefined ? bound : bound - 1;
+    const collected = eventLimit === 0 ? [] : collectCommittedDeliverables(events, eventLimit);
     const byPath = new Map<string, RunFinalizationDeliverable>();
     for (const item of collected) {
         if (item.path.length === 0 || item.path.length > MAX_PATH) continue;
@@ -249,7 +269,7 @@ function deriveDeliverables(
             ...(item.evidenceSequence > 0 ? { sequence: item.evidenceSequence } : {}),
         });
     }
-    if (run.specArtifact !== undefined) {
+    if (run.specArtifact !== undefined && bound > 0) {
         const digest = SHA256_DIGEST.test(run.specArtifact.digest) ? run.specArtifact.digest : undefined;
         byPath.set("spec.md", {
             path: "spec.md",
@@ -257,7 +277,9 @@ function deriveDeliverables(
             ...(digest === undefined ? {} : { digest }),
         });
     }
-    return [...byPath.values()].sort((left, right) => pathCompare(left.path, right.path));
+    return [...byPath.values()]
+        .sort((left, right) => pathCompare(left.path, right.path))
+        .slice(0, bound);
 }
 
 function objectiveEvidence(records: readonly VerificationEvidenceRecord[] | undefined): readonly VerificationEvidenceRecord[] {
@@ -420,7 +442,7 @@ export function deriveRunFinalization(input: RunFinalizationInput): RunFinalizat
     const ledger = input.evidence?.ledger ?? buildFallbackLedger(goal);
     const records = objectiveEvidence(input.evidence?.verificationEvidence);
     const termination = resolveTermination(run, input.termination);
-    const deliverables = deriveDeliverables(run, events);
+    const deliverables = collectRunDeliverables(run, events);
     const unmetConditions = deriveUnmetConditions(ledger);
     const evidence = deriveEvidenceRefs(records);
     const deliveryStatus = deriveDeliveryStatus(run, ledger, records, deliverables);

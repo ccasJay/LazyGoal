@@ -85,6 +85,10 @@ export interface StepPromptStageContext {
     readonly toolDiscoveryResult?: ToolDiscoveryResult;
     /** 按提交顺序派生的进展，仅本轮 Decide 加入控制消息。 */
     readonly progress?: ModelWorkingContext["progress"];
+    /** Runtime 在预算压力下派生的提前收尾客观事实；仅 Decide 写入 execution，Think 忽略。 */
+    readonly finalization?: ModelWorkingContext["execution"]["finalization"];
+    /** Runtime 从最新归档 Run 派生的恢复简报；仅 Decide 写入 execution，Think 忽略。 */
+    readonly resume?: ModelWorkingContext["execution"]["resume"];
     /** Runtime 派生的统一预算快照提示，不修改 Goal 或执行限制。 */
     readonly executionBudget?: Pick<ModelWorkingContext["execution"], "remainingTimeMs" | "remainingModelRequests"
         | "remainingSteps" | "stepsUsedRatio" | "timeUsedRatio" | "requestsUsedRatio" | "recentAverageRequestMs"
@@ -413,12 +417,20 @@ export async function buildStepRequest<Result extends DecideOutput = AgentDecisi
 
     const executionBudget = stage === "decide" ? stageContext?.executionBudget : undefined;
     const progress = stage === "decide" ? stageContext?.progress : undefined;
-    const projected = executionBudget === undefined && progress === undefined ? baseView : {
+    const finalization = stage === "decide" ? stageContext?.finalization : undefined;
+    const resume = stage === "decide" ? stageContext?.resume : undefined;
+    const projected = executionBudget === undefined && progress === undefined
+        && finalization === undefined && resume === undefined ? baseView : {
         ...baseView,
         workingContext: {
             ...baseView.workingContext,
             ...(progress === undefined ? {} : { progress }),
-            execution: { ...baseView.workingContext.execution, ...executionBudget },
+            execution: {
+                ...baseView.workingContext.execution,
+                ...executionBudget,
+                ...(finalization === undefined ? {} : { finalization }),
+                ...(resume === undefined ? {} : { resume }),
+            },
         },
     };
 

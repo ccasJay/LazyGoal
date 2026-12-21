@@ -836,7 +836,122 @@ export interface ModelAcceptanceCondition {
     readonly latestSequence?: number;
 }
 
-/** 当前 Step 可见的工作上下文。Runtime 派生的运行余量只指导决策，不改变执行限制。 */
+/**
+ * Decide 可见的提前收尾客观事实。
+ *
+ * @remarks
+ * 仅在预算或资源压力存在时由 Runtime 由当前已提交进展、交付物与预算快照派生；
+ * 预算未知或充裕时省略。字段只含有界状态、计数、至多 4 条安全路径或短标签与
+ * 固定优先提示；不含文件正文、命令输出或模型推理。该提示只指导模型自主选择继续
+ * 修复、验证或提交准确的部分答复，不强制停止，也不改变预算、推理档位、输出上限
+ * 或模型调用次数。缺少进展评估时不出现交付物或验证摘要。
+ *
+ * @example
+ * ```ts
+ * const guidance: ModelFinalizationGuidance = {
+ *     priority: "verify_and_preserve",
+ *     remainingTimeMs: 5_000,
+ *     estimatedRemainingRequests: 1,
+ *     deliverables: { requirement: "required", status: "present", count: 1, paths: ["src/app.ts"] },
+ *     verification: { status: "failed", unresolvedChecks: 1, unmetAcceptance: 1 },
+ * };
+ * ```
+ */
+export interface ModelFinalizationGuidance {
+    /** 收尾优先级提示；模型仍自主决定下一步。 */
+    readonly priority: "verify_and_preserve";
+    /** 当前 Run 剩余活跃执行时间（毫秒）；未配置时间上限时省略。 */
+    readonly remainingTimeMs?: number;
+    /** 预计可用请求数；尚无样本或不可推导时省略。 */
+    readonly estimatedRemainingRequests?: number;
+    /** 当前已提交交付物存在性与有界安全路径；未派生进展评估时省略。 */
+    readonly deliverables?: {
+        readonly requirement: "required" | "not_required" | "unknown";
+        readonly status: "present" | "missing" | "not_required" | "unknown";
+        readonly count: number;
+        readonly paths?: readonly string[];
+    };
+    /** 验证状态与未满足必需验收缺口；未派生进展评估时省略。 */
+    readonly verification?: {
+        readonly status: "passed" | "failed" | "stale" | "unknown";
+        readonly unresolvedChecks: number;
+        readonly unmetAcceptance: number;
+        readonly unmetConditions?: readonly {
+            readonly label: string;
+            readonly status: "failed" | "stale" | "unverified" | "unverifiable";
+        }[];
+    };
+}
+
+/**
+ * Decide 可见的最新已归档 Run 恢复简报。
+ *
+ * @remarks
+ * 只从 `completedRuns` 最新携带终结报告的归档 Run 派生，不读取当前 Run 的终结报告，
+ * 也不持久化；同一 Run 的等待、审批或重试恢复不会携带已清除的旧终结。字段复用
+ * 终结报告的有界结果：先前交付状态、终态与终止原因、交付物与未满足条件计数及至多
+ * 4 条安全路径或短标签、最近失败与恢复提示。它描述先前归档 Run 而非当前交付状态；
+ * 当前 Run 的剩余预算、进展、验收与证据仍由 `execution` 与 `progress` 独立提供。
+ *
+ * @example
+ * ```ts
+ * const briefing: ModelResumeBriefing = {
+ *     deliveryStatus: "partially_verified",
+ *     outcome: "failed",
+ *     terminationReason: "time_limit_exceeded",
+ *     deliverables: { count: 1, paths: ["src/app.ts"] },
+ *     unmetAcceptance: { count: 1, items: [{ label: "npm test", status: "unverified" }] },
+ * };
+ * ```
+ */
+export interface ModelResumeBriefing {
+    readonly deliveryStatus: "verified" | "partially_verified" | "unverified" | "partial" | "unknown";
+    readonly outcome: "completed" | "failed" | "cancelled";
+    readonly terminationReason:
+        | "completed"
+        | "spec_completed"
+        | "agent_failed"
+        | "max_steps_exceeded"
+        | "max_model_requests_exceeded"
+        | "time_limit_exceeded"
+        | "execution_error"
+        | "user_interrupt"
+        | "blocked_run_settled"
+        | "cancelled";
+    readonly stopCode?: string;
+    readonly deliverables: {
+        readonly count: number;
+        readonly paths?: readonly string[];
+    };
+    readonly unmetAcceptance: {
+        readonly count: number;
+        readonly items?: readonly {
+            readonly label: string;
+            readonly status: "failed" | "stale" | "unverified" | "unverifiable";
+        }[];
+    };
+    readonly failure?: {
+        readonly code: string;
+        readonly summary: string;
+    };
+    readonly recovery?: {
+        readonly modelStageRetryable: boolean;
+        readonly unknownActionOutcome: boolean;
+        readonly pendingAction?: {
+            readonly actionId: string;
+            readonly toolId: string;
+        };
+    };
+}
+
+/**
+ * 当前 Step 可见的工作上下文。
+ *
+ * @remarks
+ * Runtime 派生的运行余量、提前收尾事实与归档恢复简报只指导决策，不改变执行限制、
+ * 推理档位、输出上限或模型调用次数；`execution.finalization` 与 `execution.resume`
+ * 仅在 Decide 中由 Runtime 按需补入，不持久化，Think 不携带。
+ */
 export interface ModelWorkingContext {
     /** 单轮 Decide 进展。只读按批次计数，序号指向已提交的工具结果，检查通过只表示该次检查通过。 */
     readonly progress?: {
@@ -910,6 +1025,10 @@ export interface ModelWorkingContext {
         readonly estimatedRemainingRequests?: number;
         /** 请求、时间估算或步骤余量紧张，建议优先验证和收尾。 */
         readonly prioritizeVerification?: boolean;
+        /** 仅预算/资源紧张时出现的提前收尾客观事实；省略表示预算未知、充裕或未派生。 */
+        readonly finalization?: ModelFinalizationGuidance;
+        /** 最新归档 Run 的恢复简报；省略表示没有已归档终结报告。 */
+        readonly resume?: ModelResumeBriefing;
         /** 当前 Run 的写作目的；省略表示普通对话 Run。 */
         readonly runPurpose?: "spec";
         readonly previousStep?: ModelStepRecord;

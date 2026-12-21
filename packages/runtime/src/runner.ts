@@ -229,10 +229,17 @@ import {
 import { completionReview, hasCompletionReviewGaps, summarizeProgressGaps } from "./completion-review";
 import { readGoalVerification } from "./verification-report";
 import {
+    collectRunDeliverables,
     deriveRunFinalization,
     type RunFinalizationEvidence,
     type RunFinalizationTerminationHint,
 } from "./run-finalization";
+import {
+    deriveFinalizationGuidance,
+    deriveResumeBriefing,
+    type FinalizationGuidance,
+    type ResumeBriefing,
+} from "./finalization-guidance";
 import {
     decisionProgress,
     executionProgressFromEvents,
@@ -1625,6 +1632,36 @@ class RunExecutor {
                     ...progress,
                 });
             },
+        };
+    }
+
+    private deriveDecideGuidance(
+        goal: Goal,
+        progress: ExecutionProgress | undefined,
+        budget: ExecutionBudgetSnapshot | undefined,
+        events: Iterable<TrajectoryEvent>,
+        supervision?: ExecutionSupervisor,
+    ): {
+        readonly finalizationGuidance?: FinalizationGuidance;
+        readonly resumeBriefing?: ResumeBriefing;
+    } {
+        const requestBudget = budget === undefined || progress === undefined
+            ? undefined
+            : this.generationBudgetAllocation(goal, {
+                progress,
+                ...(supervision === undefined ? {} : { supervision }),
+            });
+        const deliverables = collectRunDeliverables(goal.state.run, [...events]);
+        const finalization = deriveFinalizationGuidance({
+            ...(progress === undefined ? {} : { progress }),
+            ...(budget === undefined ? {} : { budget }),
+            ...(requestBudget === undefined ? {} : { requestBudget }),
+            ...(deliverables.length === 0 ? {} : { deliverables }),
+        });
+        const resume = deriveResumeBriefing(goal);
+        return {
+            ...(finalization === undefined ? {} : { finalizationGuidance: finalization }),
+            ...(resume === undefined ? {} : { resumeBriefing: resume }),
         };
     }
 
@@ -6904,6 +6941,13 @@ class RunExecutor {
                         refreshProgress,
                         thinkHistory,
                         budget: active => this.hasExecutionBudgetPolicy(active) ? this.executionBudgetSnapshot(active) : undefined,
+                        guidanceFor: (activeGoal, progress, budget) => this.deriveDecideGuidance(
+                            activeGoal,
+                            progress,
+                            budget,
+                            session.evidenceIndex.events.values(),
+                            supervision,
+                        ),
                     });
                         const pendingRepair = goal.state.run.pendingModelRepair;
                         if (pendingRepair?.stage === "think") {

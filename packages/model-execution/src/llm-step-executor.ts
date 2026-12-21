@@ -368,6 +368,8 @@ export class LLMStepExecutor implements StepExecutor {
                 unattended: input.unattended === true,
                 thinkHistory,
                 ...(executionBudget === undefined ? {} : { executionBudget }),
+                ...(input.finalizationGuidance === undefined ? {} : { finalization: input.finalizationGuidance }),
+                ...(input.resumeBriefing === undefined ? {} : { resume: input.resumeBriefing }),
                 ...(input.progress === undefined ? {} : { progress: input.progress }),
                 ...(input.toolDiscoveryResult === undefined ? {} : { toolDiscoveryResult: input.toolDiscoveryResult }),
                 ...(input.runtimeFeedback === undefined ? {} : { runtimeFeedback: input.runtimeFeedback }),

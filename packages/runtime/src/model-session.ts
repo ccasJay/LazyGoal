@@ -1,5 +1,7 @@
 import type { Goal } from "./domain";
 import type { ExecutionBudgetSnapshot, ModelRequestMeter } from "./execution-budget";
+import type { ExecutionProgress } from "./execution-progress";
+import type { FinalizationGuidance, ResumeBriefing } from "./finalization-guidance";
 import { createRuntimeFeedback, type RuntimeFeedback } from "./runtime-feedback";
 import type { DecideStageResult, StepExecutionInput, StepExecutor, ThinkExchange } from "./step-executor";
 
@@ -32,6 +34,14 @@ export function createDecisionSession(options: {
     thinkHistory: readonly ThinkExchange[];
     budget(goal: Goal): ExecutionBudgetSnapshot | undefined;
     refreshProgress(): Promise<NonNullable<StepExecutionInput["progress"]>>;
+    guidanceFor?(
+        goal: Goal,
+        progress: ExecutionProgress | undefined,
+        budget: ExecutionBudgetSnapshot | undefined,
+    ): {
+        readonly finalizationGuidance?: FinalizationGuidance;
+        readonly resumeBriefing?: ResumeBriefing;
+    };
 }) {
     const { input, executor, thinkHistory } = options;
     return async (
@@ -47,9 +57,19 @@ export function createDecisionSession(options: {
         }
 
         const executionBudget = options.budget(goal);
+        const progress = feedback?.code === "COMPLETION_REVIEW"
+            ? await options.refreshProgress()
+            : input.progress;
+        const guidance = options.guidanceFor?.(goal, progress, executionBudget);
         const result = await executor.decide({
             ...input,
-            ...(feedback?.code === "COMPLETION_REVIEW" ? { progress: await options.refreshProgress() } : {}),
+            ...(progress === undefined ? {} : { progress }),
+            ...(guidance?.finalizationGuidance === undefined
+                ? {}
+                : { finalizationGuidance: guidance.finalizationGuidance }),
+            ...(guidance?.resumeBriefing === undefined
+                ? {}
+                : { resumeBriefing: guidance.resumeBriefing }),
             goal,
             thinkHistory,
             persistStreamedText,

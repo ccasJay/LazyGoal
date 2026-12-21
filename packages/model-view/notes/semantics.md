@@ -9,6 +9,8 @@
 | progress.assessment | 向模型展示五个独立进展维度的状态、有界计数、证据时效计数与事实序号；无统一分数，证据不足为 `unknown`，不含路径、命令或正文。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 进展评估](../../runtime/src/progress-assessment.ts) |
 | progress.evidenceSummary | 向模型展示验证证据的有界计数：总数、当前/过期/未知、通过/失败/未验证与按证明类型计数；不含原始输出或报告正文。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 验证证据](../../runtime/src/verification-evidence.ts) |
 | progress.risk | 向模型展示有界风险信号、干预等级与显式失败标记；只指导决策，不限制探索轮次或改变预算与推理档位。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 风险派生](../../runtime/src/progress-assessment.ts) |
+| execution.finalization | 预算/资源压力存在时向 Decide 展示提前收尾客观事实：固定优先提示、可选剩余时间/预计请求数、交付物与验证缺口有界摘要（至多 4 条安全路径或短标签）；未知或充裕时省略，只指导决策，不强制停止或改变请求配置。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 提前收尾推导](../../runtime/src/finalization-guidance.ts) |
+| execution.resume | 向 Decide 展示最新归档终结报告的有界恢复简报：先前交付状态、终态/终止原因、交付物与未满足条件计数及至多 4 条路径/标签、最近失败与恢复提示；非当前交付状态，不读取当前 Run 终结报告，不持久化。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 恢复简报推导](../../runtime/src/finalization-guidance.ts) |
 | requestedChecks | 正式用户要求的验证范围、时效与缺口。 | [模型视图](../README.md) | [工作上下文](../src/model-inference-view.ts) |
 | ModelInferenceView | 一次模型推理的完整只读输入投影。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
 | Working Context 执行余量 | 本轮 Decide 的可选 Step、时间及请求余量，Step／时间／请求消耗比例，耗时估算与验证优先提示。独立的 progress 描述只读轮次、修改和检查时效。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |

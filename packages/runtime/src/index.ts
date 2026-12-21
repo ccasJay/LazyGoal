@@ -301,12 +301,18 @@ export type {
     WorkingMemoryPatch,
 } from "./domain";
 export { transition } from "./transition";
-export { deriveRunFinalization } from "./run-finalization";
+export { deriveRunFinalization, collectRunDeliverables } from "./run-finalization";
 export type {
     RunFinalizationEvidence,
     RunFinalizationInput,
     RunFinalizationTerminationHint,
 } from "./run-finalization";
+export { deriveFinalizationGuidance, deriveResumeBriefing } from "./finalization-guidance";
+export type {
+    FinalizationGuidance,
+    FinalizationGuidanceInput,
+    ResumeBriefing,
+} from "./finalization-guidance";
 export {
     computeActionApprovalReviewRef,
     computeActionRecoveryRef,

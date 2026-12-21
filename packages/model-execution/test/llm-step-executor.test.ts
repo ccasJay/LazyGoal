@@ -1792,3 +1792,61 @@ test("Decide 与 Think 始终使用所选推理档位，未配置时省略字段
         if (effort === undefined) assert.equal("reasoningEffort" in adapter.requests[0]!, false);
     }
 });
+
+test("Decide 提前收尾与恢复简报不改变推理档位、输出上限或 Think 请求", async () => {
+    const original = createTestGoal("run-finalization-guidance");
+    const modelSelection = {
+        ...original.state.modelSelection!,
+        reasoningEffort: "max" as const,
+        reasoningEfforts: ["low", "high", "max"] as const,
+        maxOutputTokens: 2_048,
+    };
+    const goal = { ...original, state: { ...original.state, modelSelection } };
+    const before = JSON.stringify(goal);
+    const progress = {
+        consecutiveReadOnlyTurns: 1,
+        verification: "failed" as const,
+    };
+    const finalizationGuidance = {
+        priority: "verify_and_preserve" as const,
+        remainingTimeMs: 5_000,
+        estimatedRemainingRequests: 1,
+        deliverables: { requirement: "required" as const, status: "present" as const, count: 1, paths: ["src/app.ts"] },
+        verification: {
+            status: "failed" as const,
+            unresolvedChecks: 1,
+            unmetAcceptance: 1,
+            unmetConditions: [{ label: "npm test", status: "failed" as const }],
+        },
+    };
+    const resumeBriefing = {
+        deliveryStatus: "partial" as const,
+        outcome: "failed" as const,
+        terminationReason: "time_limit_exceeded" as const,
+        deliverables: { count: 1, paths: ["src/prior.ts"] },
+        unmetAcceptance: { count: 1, items: [{ label: "npm test", status: "unverified" as const }] },
+    };
+    const adapter = new SequenceAdapter(["finished", "thought"]);
+    const executor = createExecutor(adapter);
+    const input = { goal, authorizedTools: [], workingMemory: currentWorkingMemory, thinkHistory: [] };
+    await executor.decide({ ...input, progress, finalizationGuidance, resumeBriefing });
+    await executor.think({ ...input, progress, finalizationGuidance, resumeBriefing, thinkGoal: "Check the remaining plan" });
+
+    assert.equal(adapter.requests.length, 2);
+    assert.deepEqual(adapter.requests.map(request => request.reasoningEffort), ["max", "max"]);
+    assert.deepEqual(adapter.requests.map(request => request.maxOutputTokens), [2_048, 2_048]);
+    const decideText = adapter.requests[0]!.messages.map(readModelMessageText).join("\n");
+    assert.match(decideText, /verify_and_preserve/);
+    assert.match(decideText, /src\/prior\.ts/);
+    const control = JSON.parse(readModelMessageText(adapter.requests[0]!.messages.at(-1)!));
+    assert.deepEqual(control.execution.finalization, finalizationGuidance);
+    assert.deepEqual(control.execution.resume, resumeBriefing);
+    const thinkText = adapter.requests[1]!.messages.map(readModelMessageText).join("\n");
+    assert.equal(JSON.stringify(adapter.requests[1]).includes("verify_and_preserve"), false);
+    assert.equal(thinkText.includes("src/prior.ts"), false);
+    const thinkControl = JSON.parse(readModelMessageText(adapter.requests[1]!.messages.at(-1)!));
+    assert.equal(thinkControl.progress, undefined);
+    assert.equal(thinkControl.execution.finalization, undefined);
+    assert.equal(thinkControl.execution.resume, undefined);
+    assert.equal(JSON.stringify(goal), before);
+});

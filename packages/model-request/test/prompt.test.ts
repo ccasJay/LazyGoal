@@ -1123,3 +1123,131 @@ test("进展评估与风险仅随 Decide Working Context 投影，Think 不携�
     const thinkPayload = JSON.parse(readModelMessageText(think.request.messages.at(-1)!));
     assert.equal(thinkPayload.progress, undefined);
 });
+
+test("提前收尾事实与恢复简报仅随 Decide Working Context 投影，Think 不携带", async () => {
+    const progress: NonNullable<StepPromptStageContext["progress"]> = {
+        consecutiveReadOnlyTurns: 1,
+        verification: "failed",
+        acceptance: [
+            {
+                id: "c1",
+                source: "user",
+                kind: "command",
+                label: "npm test",
+                status: "failed",
+                assessment: "mandatory",
+                revision: 1,
+                evidenceCount: 1,
+            },
+        ],
+        assessment: {
+            information: {
+                status: "advanced",
+                distinctObservations: 1,
+                repeatedObservations: 0,
+                latestObservation: "new",
+                latestObservationSequence: 2,
+                repeatedObservationStreak: 0,
+                newPaths: 1,
+                newErrorKinds: 0,
+                evidenceSequences: [2],
+            },
+            execution: {
+                status: "advanced",
+                successfulOperations: 1,
+                failedOperations: 0,
+                consecutiveFailedOperations: 0,
+                workspaceChanges: 1,
+                evidenceSequences: [2],
+            },
+            deliverables: {
+                requirement: "required",
+                status: "present",
+                presentPaths: 1,
+                evidenceSequences: [2],
+            },
+            verification: {
+                status: "failed",
+                passedChecks: 0,
+                failedChecks: 1,
+                unresolvedChecks: 1,
+                sourceChanged: true,
+                evidenceSequences: [2],
+            },
+            quality: {
+                status: "unchanged",
+                resolvedErrorKinds: 0,
+                unresolvedErrorKinds: 0,
+                evidenceSequences: [],
+            },
+        },
+        risk: {
+            signals: [{ code: "budget_pressure", evidenceSequences: [] }],
+            intervention: "none",
+            explicitFailure: false,
+        },
+    };
+    const finalization: NonNullable<StepPromptStageContext["finalization"]> = {
+        priority: "verify_and_preserve",
+        remainingTimeMs: 5_000,
+        estimatedRemainingRequests: 1,
+        deliverables: { requirement: "required", status: "present", count: 1, paths: ["src/app.ts"] },
+        verification: {
+            status: "failed",
+            unresolvedChecks: 1,
+            unmetAcceptance: 1,
+            unmetConditions: [{ label: "npm test", status: "failed" }],
+        },
+    };
+    const resume: NonNullable<StepPromptStageContext["resume"]> = {
+        deliveryStatus: "partial",
+        outcome: "failed",
+        terminationReason: "time_limit_exceeded",
+        deliverables: { count: 1, paths: ["src/prior.ts"] },
+        unmetAcceptance: { count: 1, items: [{ label: "npm test", status: "unverified" }] },
+        failure: { code: "EXECUTION_TIME_LIMIT_EXCEEDED", summary: "time budget exhausted" },
+    };
+    const goal = createExecutingGoal();
+    const decide = await buildStepRequest(
+        goal,
+        [],
+        renderer,
+        contextCompactor,
+        undefined,
+        currentWorkingMemory,
+        trajectoryContextAssembler,
+        undefined,
+        undefined,
+        "decide",
+        { progress, finalization, resume },
+    );
+    const decidePayload = JSON.parse(readModelMessageText(decide.request.messages.at(-1)!));
+    assert.deepEqual(decidePayload.execution.finalization, finalization);
+    assert.deepEqual(decidePayload.execution.resume, resume);
+    assert.equal(decidePayload.progress.verification, "failed");
+    assert.ok(readModelMessageText(decide.request.messages.at(-1)!).length < 4_500);
+    const systemText = readModelMessageText(decide.request.messages[0]!);
+    assert.match(systemText, /execution\.finalization/);
+    assert.match(systemText, /execution\.resume/);
+
+    const think = await buildStepRequest(
+        goal,
+        [],
+        renderer,
+        contextCompactor,
+        undefined,
+        currentWorkingMemory,
+        trajectoryContextAssembler,
+        undefined,
+        undefined,
+        "think",
+        { thinkGoal: "确认进展", progress, finalization, resume },
+    );
+    const thinkPayload = JSON.parse(readModelMessageText(think.request.messages.at(-1)!));
+    assert.equal(thinkPayload.progress, undefined);
+    assert.equal(thinkPayload.execution.finalization, undefined);
+    assert.equal(thinkPayload.execution.resume, undefined);
+    const thinkText = JSON.stringify(think.request);
+    assert.equal(thinkText.includes("verify_and_preserve"), false);
+    assert.equal(thinkText.includes("src/prior.ts"), false);
+});

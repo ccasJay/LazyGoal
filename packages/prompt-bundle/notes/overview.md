@@ -10,7 +10,7 @@
 
 Decide 与 Think 共用的 [Global Overview](../src/global-system-prompt/global-overview@1.njk) 持有全局回复语言规则：优先遵循用户明确指定的输出语言，否则跟随当前输入的主要交流语言；代码、引用和工具输出不决定回复语言，协议值与代码标识符保持原样。
 
-[Decide](../src/step-prompt/agent-decision@1.njk) 复用全局授权与恢复约束，允许模型自行安排调查、修改与验证。工具示例仅在本轮已声明对应能力时适用。模型根据 `progress.requestedChecks` 识别待核对的要求，单独判断构建和测试结果。在用户明确给出验收条件时，要求模型逐项核对当前可验证的证据，区分已通过、未通过和证据不足。阶段条件只适用于该阶段，不能替代用户要求。模板解释如何通过阶段条件指定检查、读取 `progress.acceptance` 与 `progress.criteria` 的状态、趋势并安排剩余预算；`progress.acceptance` 中的项目发现候选是未授权执行且未验证的建议，不是用户要求或完成凭据。[Runtime](../../runtime/src/completion-review.ts) 决定是否在提交答复前反馈缺口，模型可继续操作或明确报告未验证部分。同一 Working Context 的 `progress.assessment`、`progress.risk` 与 `progress.acceptance` 是 Runtime 从已提交事实派生的只读摘要、有界风险提示与 Goal 级条件摘要；模板不复制这些字段、不设定固定探索轮次或进度比例门槛，模型仍以当前证据与剩余预算决定下一步。
+[Decide](../src/step-prompt/agent-decision@1.njk) 复用全局授权与恢复约束，允许模型自行安排调查、修改与验证。工具示例仅在本轮已声明对应能力时适用。模型根据 `progress.requestedChecks` 识别待核对的要求，单独判断构建和测试结果。在用户明确给出验收条件时，要求模型逐项核对当前可验证的证据，区分已通过、未通过和证据不足。阶段条件只适用于该阶段，不能替代用户要求。模板解释如何通过阶段条件指定检查、读取 `progress.acceptance` 与 `progress.criteria` 的状态、趋势并安排剩余预算；`progress.acceptance` 中的项目发现候选是未授权执行且未验证的建议，不是用户要求或完成凭据。[Runtime](../../runtime/src/completion-review.ts) 决定是否在提交答复前反馈缺口，模型可继续操作或明确报告未验证部分。同一 Working Context 的 `progress.assessment`、`progress.risk` 与 `progress.acceptance` 是 Runtime 从已提交事实派生的只读摘要、有界风险提示与 Goal 级条件摘要；模板不复制这些字段、不设定固定探索轮次或进度比例门槛，模型仍以当前证据与剩余预算决定下一步。模板提示：出现 `execution.finalization` 时优先完成关键验证、保留已有工作交付物，并自主选择继续修复、验证或给出准确的部分最终答复；`execution.resume` 描述最新归档的先前 Run 而不是当前交付状态，用于不重复探索地继续未完成工作。Runtime 不强制停止，也不因这些提示改变预算、推理档位、输出上限或调用次数。
 
 ## 动态 Section 定义
 

@@ -14,6 +14,7 @@ import type { ExecutionControl } from "../../execution-control/src/index";
 import type { ExecutionStreamPublisher } from "../../execution-stream/src/index";
 import type { ModelContextFramePayload, ModelResponseForm } from "./trajectory";
 import type { ExecutionProgress } from "./execution-progress";
+import type { FinalizationGuidance, ResumeBriefing } from "./finalization-guidance";
 import type { ExecutionBudgetSnapshot, ModelRequestMeter } from "./execution-budget";
 import type { ModelResponseLifecyclePort } from "./execution-lifecycle";
 import type { RuntimeFeedback } from "./runtime-feedback";
@@ -194,6 +195,10 @@ export interface StepExecutionInput {
     readonly unattended?: boolean;
     /** 当前 Decide 开始前已提交的进展，来自本 Run 的完整证据索引，不作为下一次请求的状态。 */
     readonly progress?: ExecutionProgress;
+    /** 仅本轮 Decide 的提前收尾客观事实；由 Runtime 在预算压力下派生，不持久化，Think 不携带。 */
+    readonly finalizationGuidance?: FinalizationGuidance;
+    /** 仅本轮 Decide 的最新归档 Run 恢复简报；不读取当前 Run 终结报告，不持久化，Think 不携带。 */
+    readonly resumeBriefing?: ResumeBriefing;
     /** 当前处于 executing 的完整 Goal 快照。 */
     readonly goal: Goal;
     /** 当前 Profile 白名单与 Registry 的交集 Tool 描述与输入绑定。 */

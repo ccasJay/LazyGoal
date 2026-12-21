@@ -5,7 +5,7 @@
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
 | 阶段输入脱敏 | Decide 与 Think 传递请求计划中的诊断替换位置和摘要。 | [模型执行协调](../README.md) | [源码](../src/llm-step-executor.ts) |
-| Decide 预算快照 | 每次 Decide 及纠错重试消费 Runtime 传入的统一预算快照与进展；Think 不发送预算或进展。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
+| Decide 预算快照 | 每次 Decide 及纠错重试消费 Runtime 传入的统一预算快照、进展与可选 `finalizationGuidance`／`resumeBriefing`（写入 Working Context `execution`）；Think 不发送预算、进展或简报，也不改变推理档位或输出上限。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | 请求准入与耗时计量 | 进入适配器前由 Runtime 端口准入并记账；成功、流式、失败、超时与取消均记录耗时，准入拒绝不调用适配器。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | 请求级期限控制 | 优先使用 `admitRequest` 返回的期限为单次调用合并独立截止信号，超时以 `ModelRequestDeadlineError` 传播；省略时回退既有 `admit` 且不施加请求级截止。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts)、[请求期限](../../execution-control/src/request-deadline.ts) |
 | 阶段推理档位 | Decide 与 Think 请求始终使用当前 Run 选择的推理档位，未配置时省略并沿用供应商默认值。 | [模型执行协调](../README.md) | [源码](../src/llm-step-executor.ts) |
