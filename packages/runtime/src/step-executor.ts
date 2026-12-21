@@ -195,6 +195,8 @@ export interface StepExecutionInput {
     readonly unattended?: boolean;
     /** 当前 Decide 开始前已提交的进展，来自本 Run 的完整证据索引，不作为下一次请求的状态。 */
     readonly progress?: ExecutionProgress;
+    /** 下一次实际决策消费的监督建议，无权改变授权、预算或推理档位。 */
+    readonly supervision?: Exclude<import("./supervision-policy").SupervisionDecision, { kind: "Continue" | "Stop" }>;
     /** 仅本轮 Decide 的提前收尾客观事实；由 Runtime 在预算压力下派生，不持久化，Think 不携带。 */
     readonly finalizationGuidance?: FinalizationGuidance;
     /** 仅本轮 Decide 的最新归档 Run 恢复简报；不读取当前 Run 终结报告，不持久化，Think 不携带。 */

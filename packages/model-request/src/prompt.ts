@@ -71,6 +71,8 @@ export type { ModelInferenceView } from "../../model-view/src/index";
  * ```
  */
 export interface StepPromptStageContext {
+    /** 当前请求的瞬时执行建议，不写入任务历史。 */
+    readonly supervision?: import("../../runtime/src/step-executor").StepExecutionInput["supervision"];
     /** 无人值守时省略问卷和额外思考工具，保留明确的阻塞与失败出口。 */
     readonly unattended?: boolean;
     /** Decide 阶段是否可返回 request_think 控制分支。 */
@@ -95,6 +97,13 @@ export interface StepPromptStageContext {
         | "estimatedRemainingRequests" | "prioritizeVerification">;
 }
 
+const supervisionInstructions = {
+    Inform: "Account for this signal in current progress.",
+    Recommend: "Address this risk with a different action or a targeted check if feasible.",
+    Recover: "Resume from committed results only. Do not replay completed actions.",
+    Finalize: "Check outstanding requirements and report any limitations before finishing.",
+};
+
 /**
  * 生成与生产请求一致的阶段消息；最终组装将反馈移至请求末尾，不进入真实 Conversation。
  * @param stage - 当前 Think 或 Decide 阶段。
@@ -108,6 +117,13 @@ export function createStageMessages(
     context: StepPromptStageContext | undefined,
 ): readonly LLMMessage[] {
     const messages: LLMMessage[] = [];
+    if (stage === "decide" && context?.supervision) {
+        const directive = context.supervision;
+        messages.push({ role: "user", content: JSON.stringify({
+            source: "runtime_supervision", ...directive,
+            instruction: supervisionInstructions[directive.kind],
+        }) });
+    }
     for (const exchange of context?.thinkHistory ?? []) {
         messages.push({
             role: "user",

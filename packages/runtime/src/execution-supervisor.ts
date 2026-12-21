@@ -235,6 +235,7 @@ export interface ExecutionSupervisorOptions {
 export class ExecutionSupervisor {
     private readonly policy: SupervisionPolicy;
     private activeBatch: ActiveToolBatch | undefined;
+    private pendingDirective: Exclude<SupervisionDecision, { kind: "Continue" | "Stop" }> | undefined;
     private guidanceRecord: SupervisionGuidanceRecord | undefined;
     private lastObservedEvent: ExecutionLifecycleEvent | undefined;
     private currentGenerationState: GenerationState | undefined;
@@ -249,6 +250,13 @@ export class ExecutionSupervisor {
      */
     constructor(options: ExecutionSupervisorOptions = {}) {
         this.policy = options.policy ?? defaultSupervisionPolicy;
+    }
+
+    /** 仅由下一次真实 Decide 取走，批内已排队的工具不消费提示。 */
+    takeDirective() {
+        const directive = this.pendingDirective;
+        this.pendingDirective = undefined;
+        return directive;
     }
 
     /** 最近一次成功记录的非持久化提示；没有时为 `undefined`。 */
@@ -322,6 +330,7 @@ export class ExecutionSupervisor {
      */
     restore(state: ResumeSupervisionState): void {
         this.guidanceRecord = undefined;
+        this.pendingDirective = undefined;
         this.currentGenerationState = undefined;
         this.generationHistoryStates.length = 0;
         this.activeBatch = state.activeBatch === undefined
@@ -431,6 +440,7 @@ export class ExecutionSupervisor {
             return { kind: "Continue" };
         }
         throwIfAborted(control);
+        if (decision.kind !== "Stop") this.pendingDirective = decision;
         if (decision.kind === "Inform" || decision.kind === "Recommend") {
             this.guidanceRecord = {
                 kind: decision.kind,

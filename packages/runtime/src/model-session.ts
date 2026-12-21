@@ -39,6 +39,7 @@ export function createDecisionSession(options: {
         progress: ExecutionProgress | undefined,
         budget: ExecutionBudgetSnapshot | undefined,
     ): {
+        readonly supervision?: NonNullable<StepExecutionInput["supervision"]>;
         readonly finalizationGuidance?: FinalizationGuidance;
         readonly resumeBriefing?: ResumeBriefing;
     };
@@ -64,6 +65,7 @@ export function createDecisionSession(options: {
         const result = await executor.decide({
             ...input,
             ...(progress === undefined ? {} : { progress }),
+            ...(guidance?.supervision === undefined ? {} : { supervision: guidance.supervision }),
             ...(guidance?.finalizationGuidance === undefined
                 ? {}
                 : { finalizationGuidance: guidance.finalizationGuidance }),

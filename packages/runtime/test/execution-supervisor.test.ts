@@ -325,6 +325,7 @@ test("Inform、Recommend 与 Recover 使用既有路径且不制造额外模型�
         { kind: "Inform", guidance: "budget_pressure" },
         { kind: "Recommend", guidance: "completion" },
         { kind: "Recover", reason: "resume_context" },
+        { kind: "Finalize", reason: "budget_pressure" },
     ] as const satisfies readonly SupervisionDecision[]) {
         const store = new InMemoryGoalStore();
         const trajectory = trajectoryStoreFor(store);
@@ -332,7 +333,8 @@ test("Inform、Recommend 与 Recover 使用既有路径且不制造额外模型�
         await store.save(goal);
         let calls = 0;
         const executor: StepExecutor = {
-            async decide() {
+            async decide(input) {
+                assert.deepEqual(input.supervision, decision);
                 calls += 1;
                 return {
                     kind: "decision",

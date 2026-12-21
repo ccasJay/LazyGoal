@@ -1642,6 +1642,7 @@ class RunExecutor {
         events: Iterable<TrajectoryEvent>,
         supervision?: ExecutionSupervisor,
     ): {
+        readonly supervision?: NonNullable<StepExecutionInput["supervision"]>;
         readonly finalizationGuidance?: FinalizationGuidance;
         readonly resumeBriefing?: ResumeBriefing;
     } {
@@ -1659,7 +1660,9 @@ class RunExecutor {
             ...(deliverables.length === 0 ? {} : { deliverables }),
         });
         const resume = deriveResumeBriefing(goal);
+        const directive = supervision?.takeDirective();
         return {
+            ...(directive === undefined ? {} : { supervision: directive }),
             ...(finalization === undefined ? {} : { finalizationGuidance: finalization }),
             ...(resume === undefined ? {} : { resumeBriefing: resume }),
         };
