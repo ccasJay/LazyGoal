@@ -32,6 +32,8 @@
 | 模型生命周期端口 | StepExecutionInput.modelLifecycle 只报告模型响应开始与内容无关进度（完成时含可选实报 `outputTokens`），供统一生命周期与生成状态观察，不携带正文或工具参数。 | [Goal Runtime](../README.md) | [生命周期端口](../src/execution-lifecycle.ts)、[执行器输入](../src/step-executor.ts) |
 | Run | Goal 内的一次执行边界。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
 | Run 结束状态 | `RunEndStatus` 表示当前 Run 已结束；`waiting` 仍可恢复。 | [Goal Runtime](../README.md) | [Run 领域契约](../src/domain.ts) |
+| Run 终结报告 | 每个终态路径在同一 Snapshot 提交中保存有界、内容无关的 `RunFinalization`：规范化终止原因、交付状态、交付物、证据引用、未满足必需条件、最近失败与恢复提示；等待不生成。 | [Goal Runtime](../README.md) | [终结推导](../src/run-finalization.ts)、[领域契约](../src/domain.ts)、[模块说明](./overview.md) |
+| 交付状态 | `verified`／`partially_verified`／`unverified`／`partial`／`unknown` 只由已提交交付物、验收条件与当前有效客观证据派生；模型自述、模型关联、仅编译通过及过期或未验证必需条件不会升级；失败或取消存在已提交工作／证据时为 `partial`。 | [Goal Runtime](../README.md) | [终结推导](../src/run-finalization.ts)、[模块说明](./overview.md) |
 | Goal 模型选择 | 常规模型选择接受安全等待或已结算终态。绑定修订的选择接受同一安全文本等待点，宿主可打开 `ask_user` 换模。 | [Goal Runtime](../README.md) | [模型选择协调器](../src/goal-model-selection-coordinator.ts) |
 | 被放弃的问答尝试 | 已追加但从未随 Snapshot 提交的问答恢复与决定事实；两条事实共享尝试身份，水位越过时整体记入排除集合，已提交视图、模型恢复与 Working Memory 继续忽略。 | [Goal Runtime](../README.md) | [问答结算](../src/ask-user-settlement.ts)、[提交边界](../src/trajectory-checkpoint-committer.ts) |
 | 原生模型响应轨迹 | 仅接受后提交，并按身份、产出形态与已结算事实回放；正文回答只回放该响应，工具调用回答连同结果回放；OpenAI-compatible 使用共享 blocks，其他 Provider 保留既有历史形状。 | [Goal Runtime](../README.md) | [轨迹契约](../src/trajectory.ts)、[原生历史](../../model-context/src/native-model-history.ts) |

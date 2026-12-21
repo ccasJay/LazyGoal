@@ -20,6 +20,7 @@ import type {
     PendingInteraction,
     PendingThink,
     PendingModelRepair,
+    RunFinalization,
     SessionInputDigest,
     SessionInputRecord,
     SessionMessageQueue,
@@ -38,6 +39,7 @@ import {
     type GoalSnapshotModelSelectionV1,
     type GoalSnapshotObservationV1,
     type GoalSnapshotExecutionVersionV1,
+    type GoalSnapshotFinalizationV1,
     type GoalSnapshotPendingActionV1,
     type GoalSnapshotPendingProgramV1,
     type GoalSnapshotPendingInteractionV1,
@@ -378,6 +380,55 @@ function encodeGoalPlan(plan: GoalPlan): GoalSnapshotGoalPlanV1 {
     };
 }
 
+function encodeFinalization(finalization: RunFinalization): GoalSnapshotFinalizationV1 {
+    return {
+        status: finalization.status,
+        terminationReason: finalization.terminationReason,
+        ...(finalization.stopCode === undefined ? {} : { stopCode: finalization.stopCode }),
+        ...(finalization.stopSummary === undefined ? {} : { stopSummary: finalization.stopSummary }),
+        deliveryStatus: finalization.deliveryStatus,
+        deliverables: finalization.deliverables.map((deliverable) => ({
+            path: deliverable.path,
+            kind: deliverable.kind,
+            ...(deliverable.digest === undefined ? {} : { digest: deliverable.digest }),
+            ...(deliverable.sequence === undefined ? {} : { sequence: deliverable.sequence }),
+        })),
+        evidence: finalization.evidence.map((reference) => ({
+            id: reference.id,
+            proofKind: reference.proofKind,
+            status: reference.status,
+            freshness: reference.freshness,
+            sequence: reference.sequence,
+        })),
+        unmetConditions: finalization.unmetConditions.map((condition) => ({
+            id: condition.id,
+            source: condition.source,
+            kind: condition.kind,
+            status: condition.status,
+            label: condition.label,
+            revision: condition.revision,
+        })),
+        ...(finalization.failure === undefined
+            ? {}
+            : {
+                failure: {
+                    code: finalization.failure.code,
+                    summary: finalization.failure.summary,
+                    ...(finalization.failure.sequence === undefined
+                        ? {}
+                        : { sequence: finalization.failure.sequence }),
+                },
+            }),
+        recovery: {
+            modelStageRetryable: finalization.recovery.modelStageRetryable,
+            unknownActionOutcome: finalization.recovery.unknownActionOutcome,
+            ...(finalization.recovery.pendingAction === undefined
+                ? {}
+                : { pendingAction: { ...finalization.recovery.pendingAction } }),
+        },
+    };
+}
+
 function encodeCompletedRun(record: CompletedRunRecord): GoalSnapshotCompletedRunV1 {
     return {
         runId: record.runId,
@@ -391,6 +442,7 @@ function encodeCompletedRun(record: CompletedRunRecord): GoalSnapshotCompletedRu
         ...(record.continuation === undefined ? {} : { continuation: { ...record.continuation } }),
         ...(record.architectureProposalDismissed === true ? { architectureProposalDismissed: true as const } : {}),
         ...(record.specArtifact === undefined ? {} : { specArtifact: { ...record.specArtifact } }),
+        ...(record.finalization === undefined ? {} : { finalization: encodeFinalization(record.finalization) }),
     };
 }
 
@@ -601,6 +653,7 @@ function encodeSnapshot(goal: Goal): GoalSnapshotV1 {
                     : { steerInputs: structuredClone(run.steerInputs) }),
                 ...(run.interruption === undefined ? {} : { interruption: structuredClone(run.interruption) }),
                 ...(run.stopReason === undefined ? {} : { stopReason: structuredClone(run.stopReason) }),
+                ...(run.finalization === undefined ? {} : { finalization: encodeFinalization(run.finalization) }),
                 contextEpoch: structuredClone(run.contextEpoch),
             },
             ...(goal.state.modelSelection === undefined
@@ -905,6 +958,55 @@ function decodeGoalPlan(plan: GoalSnapshotGoalPlanV1): GoalPlan {
     };
 }
 
+function decodeFinalization(finalization: GoalSnapshotFinalizationV1): RunFinalization {
+    return {
+        status: finalization.status,
+        terminationReason: finalization.terminationReason,
+        ...(finalization.stopCode === undefined ? {} : { stopCode: finalization.stopCode }),
+        ...(finalization.stopSummary === undefined ? {} : { stopSummary: finalization.stopSummary }),
+        deliveryStatus: finalization.deliveryStatus,
+        deliverables: finalization.deliverables.map((deliverable) => ({
+            path: deliverable.path,
+            kind: deliverable.kind,
+            ...(deliverable.digest === undefined ? {} : { digest: deliverable.digest }),
+            ...(deliverable.sequence === undefined ? {} : { sequence: deliverable.sequence }),
+        })),
+        evidence: finalization.evidence.map((reference) => ({
+            id: reference.id,
+            proofKind: reference.proofKind,
+            status: reference.status,
+            freshness: reference.freshness,
+            sequence: reference.sequence,
+        })),
+        unmetConditions: finalization.unmetConditions.map((condition) => ({
+            id: condition.id,
+            source: condition.source,
+            kind: condition.kind,
+            status: condition.status,
+            label: condition.label,
+            revision: condition.revision,
+        })),
+        ...(finalization.failure === undefined
+            ? {}
+            : {
+                failure: {
+                    code: finalization.failure.code,
+                    summary: finalization.failure.summary,
+                    ...(finalization.failure.sequence === undefined
+                        ? {}
+                        : { sequence: finalization.failure.sequence }),
+                },
+            }),
+        recovery: {
+            modelStageRetryable: finalization.recovery.modelStageRetryable,
+            unknownActionOutcome: finalization.recovery.unknownActionOutcome,
+            ...(finalization.recovery.pendingAction === undefined
+                ? {}
+                : { pendingAction: { ...finalization.recovery.pendingAction } }),
+        },
+    };
+}
+
 function decodeCompletedRun(record: GoalSnapshotCompletedRunV1): CompletedRunRecord {
     return {
         runId: record.runId,
@@ -918,6 +1020,7 @@ function decodeCompletedRun(record: GoalSnapshotCompletedRunV1): CompletedRunRec
         ...(record.continuation === undefined ? {} : { continuation: { ...record.continuation } }),
         ...(record.architectureProposalDismissed === true ? { architectureProposalDismissed: true as const } : {}),
         ...(record.specArtifact === undefined ? {} : { specArtifact: { ...record.specArtifact } }),
+        ...(record.finalization === undefined ? {} : { finalization: decodeFinalization(record.finalization) }),
     };
 }
 
@@ -1098,6 +1201,7 @@ function decodeSnapshot(snapshot: GoalSnapshotV1): Goal {
                     : { steerInputs: structuredClone(run.steerInputs) }),
                 ...(run.interruption === undefined ? {} : { interruption: structuredClone(run.interruption) }),
                 ...(run.stopReason === undefined ? {} : { stopReason: structuredClone(run.stopReason) }),
+                ...(run.finalization === undefined ? {} : { finalization: decodeFinalization(run.finalization) }),
                 contextEpoch: structuredClone(run.contextEpoch),
             },
             ...(snapshot.state.modelSelection === undefined

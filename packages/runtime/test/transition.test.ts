@@ -757,6 +757,25 @@ test("approve_action_revision does not consume an unknown-outcome wait", () => {
 
 test("retry_model_stage resumes the same failed Run only for an exhausted model request", () => {
     const running = createRunningState("run-retry");
+    const failedWithFinalization = {
+        ...running,
+        status: "failed" as const,
+        stopReason: {
+            kind: "execution_error" as const,
+            code: "MODEL_REQUEST_FAILED" as const,
+            message: "Model request failed after 6 attempts: the connection to the provider timed out",
+        },
+        finalization: {
+            status: "failed" as const,
+            terminationReason: "execution_error" as const,
+            stopCode: "MODEL_REQUEST_FAILED",
+            deliveryStatus: "unverified" as const,
+            deliverables: [],
+            evidence: [],
+            unmetConditions: [],
+            recovery: { modelStageRetryable: true, unknownActionOutcome: false },
+        },
+    };
     const failed = requireSuccessfulState(transition(running, {
         kind: "execution_error",
         code: "MODEL_REQUEST_FAILED",
@@ -765,11 +784,12 @@ test("retry_model_stage resumes the same failed Run only for an exhausted model 
     assert.equal(failed.status, "failed");
     assert.equal(failed.stepCount, 0);
 
-    const retried = requireSuccessfulState(transition(failed, { kind: "retry_model_stage" }));
+    const retried = requireSuccessfulState(transition(failedWithFinalization, { kind: "retry_model_stage" }));
     assert.equal(retried.status, "running");
     assert.equal(retried.id, failed.id);
     assert.equal(retried.stepCount, failed.stepCount);
     assert.equal(retried.stopReason, undefined);
+    assert.equal(retried.finalization, undefined);
 
     const otherFailure = requireSuccessfulState(transition(running, {
         kind: "execution_error",

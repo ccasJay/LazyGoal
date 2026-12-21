@@ -45,3 +45,4 @@
 | Run 文件版本 | 每个 Run 的私有 file-versions 目录，仅供已提交的文件写入引用查阅。 | [持久化实现](../README.md) | [目录布局](../src/goal-workspace-layout.ts) |
 | Run 草案文件 | 每个 Run 的 `spec.md`；不覆盖发布，内容不一致时保留原文件；读取核对记录摘要。 | [持久化实现](../README.md) | [草案 Store](../src/run-spec-store.ts)、[布局](../src/goal-workspace-layout.ts) |
 | 执行预算快照 | `executionPolicy` 冻结可选请求与活跃时间上限，`run.executionBudgetUsage` 保存请求计数与活跃耗时；预算终止原因随 failed Run 持久化。 | [持久化实现](../README.md) | [Snapshot 契约](../src/goal-snapshot.ts)、[Codec](../src/goal-snapshot-codec.ts) |
+| 终结报告快照 | 终态 Run 与归档记录保存有界、内容无关的 `finalization`：终止原因、交付状态、交付物、证据引用、未满足必需条件、失败摘要与恢复提示；等待状态不得携带，状态矩阵与边界由生成 Schema 和语义校验共同约束。 | [持久化实现](../README.md) | [Snapshot 契约](../src/goal-snapshot.ts)、[Codec](../src/goal-snapshot-codec.ts)、[模块说明](./overview.md) |

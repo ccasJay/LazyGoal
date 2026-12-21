@@ -190,6 +190,14 @@ test("a valid draft is published and the Spec Run completes with its artifact re
     assert.equal(artifact.digest, digestOf(CONTENT));
     assert.equal(artifact.bytes, Buffer.byteLength(CONTENT, "utf8"));
     assert.equal(saved.state.run.pendingSpecSubmission, undefined);
+    assert.equal(saved.state.run.finalization?.status, "completed");
+    assert.equal(saved.state.run.finalization?.terminationReason, "spec_completed");
+    assert.equal(saved.state.run.finalization?.deliveryStatus, "unverified");
+    assert.deepEqual(saved.state.run.finalization?.deliverables, [{
+        path: "spec.md",
+        kind: "artifact",
+        digest: digestOf(CONTENT),
+    }]);
     const notice = saved.state.messages.find((message) => message.role === "assistant");
     assert.equal(notice?.role === "assistant" && notice.purpose, "answer");
     assert.equal(notice?.content, `Spec draft saved: ${FEATURE}.`);
@@ -445,6 +453,12 @@ test("a failed terminal snapshot write resumes without duplicate terminal facts"
     const saved = (await store.restore(initial.id))!;
     assert.equal(saved.state.run.specArtifact?.digest, digestOf(CONTENT));
     assert.equal(saved.state.run.pendingSpecSubmission, undefined);
+    assert.equal(saved.state.run.finalization?.terminationReason, "spec_completed");
+    assert.deepEqual(saved.state.run.finalization?.deliverables, [{
+        path: "spec.md",
+        kind: "artifact",
+        digest: digestOf(CONTENT),
+    }]);
     assert.equal(
         (await trajectory.readWithBoundary(ref, saved.state.run.committedThroughSequence))
             .committed.filter(event => event.eventType === "run_completed").length,
@@ -518,6 +532,8 @@ test("cancellation after a failed terminal write stays visible and supersedes th
     assert.equal(saved.state.run.status, "cancelled");
     assert.equal(saved.state.run.specArtifact, undefined);
     assert.equal(saved.state.run.pendingSpecSubmission, undefined);
+    assert.equal(saved.state.run.finalization?.terminationReason, "user_interrupt");
+    assert.equal(saved.state.run.finalization?.deliverables.some((item) => item.path === "spec.md"), false);
     assert.equal(await files.read({ ...ref, digest: digestOf(CONTENT) }), CONTENT);
 
     const boundary = await new JsonFileTrajectoryStore(directory)

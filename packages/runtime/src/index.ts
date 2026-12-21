@@ -276,6 +276,16 @@ export type {
     RunStopReason,
     RunEndStatus,
     RunStatus,
+    DeliveryStatus,
+    RunFinalization,
+    RunFinalizationReason,
+    RunFinalizationDeliverableKind,
+    RunFinalizationDeliverable,
+    RunFinalizationEvidenceProofKind,
+    RunFinalizationEvidenceRef,
+    RunFinalizationUnmetCondition,
+    RunFinalizationFailure,
+    RunFinalizationRecovery,
     Observation,
     PendingAction,
     PendingProgram,
@@ -291,6 +301,12 @@ export type {
     WorkingMemoryPatch,
 } from "./domain";
 export { transition } from "./transition";
+export { deriveRunFinalization } from "./run-finalization";
+export type {
+    RunFinalizationEvidence,
+    RunFinalizationInput,
+    RunFinalizationTerminationHint,
+} from "./run-finalization";
 export {
     computeActionApprovalReviewRef,
     computeActionRecoveryRef,

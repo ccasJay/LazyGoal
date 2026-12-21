@@ -1027,7 +1027,7 @@ export function transition(
             }
 
             {
-                const { stopReason: _stopReason, ...retryable } = currentState;
+                const { stopReason: _stopReason, finalization: _finalization, ...retryable } = currentState;
                 return {
                     ok: true,
                     state: {

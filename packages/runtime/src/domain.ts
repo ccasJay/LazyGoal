@@ -864,6 +864,276 @@ export type RunStopReason =
     };
 
 /**
+ * Run 终结时由已提交证据派生的交付状态。
+ *
+ * @remarks
+ * 取值只描述已提交事实能够支持的最低结论，不使用百分比或模型自述：
+ * `verified` 仅用于正常完成、全部必需要求已通过且存在当前有效实质证据；
+ * `partially_verified` 用于正常完成但仍有必需缺口或仅部分验证；
+ * `unverified` 用于正常完成但没有有效验证，或失败时存在条件/证据缺口；
+ * `partial` 用于失败、终止或取消时存在已提交交付物或验证证据；
+ * `unknown` 用于失败或取消时没有足够已提交事实判断。
+ *
+ * @example
+ * ```ts
+ * const status: DeliveryStatus = "partially_verified";
+ * ```
+ */
+export type DeliveryStatus =
+    | "verified"
+    | "partially_verified"
+    | "unverified"
+    | "partial"
+    | "unknown";
+
+/**
+ * Run 终结的规范化原因编码。
+ *
+ * @remarks
+ * 与现有 `RunStatus` 和 `RunStopReason` 兼容，并补充终结提交路径的稳定分类；
+ * `agent_failed` 表示模型提交显式失败决定，`spec_completed` 表示 Spec 草案完成。
+ *
+ * @example
+ * ```ts
+ * const reason: RunFinalizationReason = "user_interrupt";
+ * ```
+ */
+export type RunFinalizationReason =
+    | "completed"
+    | "spec_completed"
+    | "agent_failed"
+    | "max_steps_exceeded"
+    | "max_model_requests_exceeded"
+    | "time_limit_exceeded"
+    | "execution_error"
+    | "user_interrupt"
+    | "blocked_run_settled"
+    | "cancelled";
+
+/**
+ * 终结报告中交付物的来源分类。
+ *
+ * @example
+ * ```ts
+ * const kind: RunFinalizationDeliverableKind = "created";
+ * ```
+ */
+export type RunFinalizationDeliverableKind =
+    | "created"
+    | "modified"
+    | "renamed"
+    | "artifact";
+
+/**
+ * 一条有界、内容无关的已提交交付物引用。
+ *
+ * @remarks
+ * 只来自可归因的精确文件引用或完整工作区增量，排除生成、临时、不完整、并发和
+ * 聚合增量；不含文件正文。`digest` 是可选的 SHA-256 版本摘要，`sequence` 指向
+ * 最后一次贡献该交付物的已提交事实。
+ *
+ * @example
+ * ```ts
+ * const deliverable: RunFinalizationDeliverable = {
+ *     path: "src/app.ts",
+ *     kind: "modified",
+ *     digest: "a".repeat(64),
+ *     sequence: 12,
+ * };
+ * ```
+ */
+export interface RunFinalizationDeliverable {
+    /** 工作区相对路径或 Spec 产物路径；长度至多 512。 */
+    readonly path: string;
+    readonly kind: RunFinalizationDeliverableKind;
+    /** 已验证内容摘要；格式为 64 位十六进制或 `sha256:<64 hex>`。 */
+    readonly digest?: string;
+    /** 贡献该交付物的最新已提交事实序号。 */
+    readonly sequence?: number;
+}
+
+/**
+ * 可进入终结报告的客观验证证据类型；模型关联不进入。
+ *
+ * @example
+ * ```ts
+ * const proofKind: RunFinalizationEvidenceProofKind = "test_result";
+ * ```
+ */
+export type RunFinalizationEvidenceProofKind =
+    | "tool_executed"
+    | "artifact_exists"
+    | "artifact_content"
+    | "build_result"
+    | "test_result"
+    | "behavior_result"
+    | "numeric_metric";
+
+/**
+ * 有界的验证证据引用。
+ *
+ * @remarks
+ * 引用由已提交验证事实派生，不包含命令输出、文件正文或模型解释；模型建议
+ * 关联记录始终排除。`freshness` 沿用统一验证证据时效语义，过期或未知不能支持
+ * `verified`。
+ *
+ * @example
+ * ```ts
+ * const ref: RunFinalizationEvidenceRef = {
+ *     id: "ve_1234",
+ *     proofKind: "test_result",
+ *     status: "passed",
+ *     freshness: "current",
+ *     sequence: 8,
+ * };
+ * ```
+ */
+export interface RunFinalizationEvidenceRef {
+    /** 稳定证据身份；长度至多 96。 */
+    readonly id: string;
+    readonly proofKind: RunFinalizationEvidenceProofKind;
+    readonly status: "passed" | "failed" | "unverified";
+    readonly freshness: "current" | "stale" | "unknown";
+    /** 证据对应的已提交事实序号。 */
+    readonly sequence: number;
+}
+
+/**
+ * 终结时仍未满足的必需验收条件摘要。
+ *
+ * @remarks
+ * 只包含活跃、必需且尚未通过的条件；建议条件、已取消或被取代的条件不进入。
+ * 标签截断至 96 个字符，不含原始输出或模型解释。
+ *
+ * @example
+ * ```ts
+ * const unmet: RunFinalizationUnmetCondition = {
+ *     id: "u_1234",
+ *     source: "user",
+ *     kind: "command",
+ *     status: "unverified",
+ *     label: "npm test",
+ *     revision: 1,
+ * };
+ * ```
+ */
+export interface RunFinalizationUnmetCondition {
+    /** 条件稳定身份；长度至多 96。 */
+    readonly id: string;
+    readonly source: "user" | "stage" | "observed" | "project";
+    readonly kind: "command" | "metric" | "artifact" | "deliverable" | "requirement";
+    readonly status: "failed" | "stale" | "unverified" | "unverifiable";
+    /** 有界条件标签；长度至多 96。 */
+    readonly label: string;
+    readonly revision: number;
+}
+
+/**
+ * 最近失败事实的有界摘要。
+ *
+ * @remarks
+ * 只保存稳定错误码、截断后的摘要文本与可选已提交事实序号；文本长度至多 240，
+ * 不作为交付状态升级依据。
+ *
+ * @example
+ * ```ts
+ * const failure: RunFinalizationFailure = {
+ *     code: "MODEL_REQUEST_FAILED",
+ *     summary: "Model request timed out",
+ * };
+ * ```
+ */
+export interface RunFinalizationFailure {
+    /** 稳定错误或失败编码；长度至多 80。 */
+    readonly code: string;
+    /** 有界失败摘要；长度至多 240。 */
+    readonly summary: string;
+    /** 若来自已提交工具失败，指向对应事实序号。 */
+    readonly sequence?: number;
+}
+
+/**
+ * 终结后可恢复性与未知结果提示。
+ *
+ * @remarks
+ * `modelStageRetryable` 与 `retry_model_stage` 转换的前置条件一致；存在
+ * 结果未知的已开始 Action 时给出有界 Action 身份，供后续 Run 或用户决定
+ * 是否继续处理。终结本身不回滚工作区，也不自动重放未知操作。
+ *
+ * @example
+ * ```ts
+ * const recovery: RunFinalizationRecovery = {
+ *     modelStageRetryable: false,
+ *     unknownActionOutcome: true,
+ *     pendingAction: { actionId: "action-1", toolId: "write_file" },
+ * };
+ * ```
+ */
+export interface RunFinalizationRecovery {
+    /** 同一 Run 是否满足模型阶段重试的前置条件。 */
+    readonly modelStageRetryable: boolean;
+    /** 是否存在需要用户决定的未知 Action 结果。 */
+    readonly unknownActionOutcome: boolean;
+    /** 结果未知的当前 pendingAction 身份；仅在仍挂起时出现。 */
+    readonly pendingAction?: {
+        /** Action 稳定身份；长度至多 256。 */
+        readonly actionId: string;
+        /** Tool 稳定标识；长度至多 128。 */
+        readonly toolId: string;
+    };
+}
+
+/**
+ * 终态 Run 的统一、有界、内容无关终结报告。
+ *
+ * @remarks
+ * 全部终结路径在写入终态 Snapshot 的同一提交中生成并保存本记录；等待状态不会
+ * 生成，模型阶段重试会清除，继续对话时归档到 `CompletedRunRecord`。`deliveryStatus`
+ * 只由已提交交付物、验收条件与验证证据派生：模型完成声明、模型证据建议、仅编译
+ * 通过或过期/未验证的必需条件都不会使其升级为 `verified`；取消或失败但存在已提交
+ * 工作或证据时为 `partial`，没有任何可判断事实时为 `unknown`。字段数组与字符串
+ * 均有界，不包含文件正文、模型推理或原始命令输出。
+ *
+ * @example
+ * ```ts
+ * const finalization: RunFinalization = {
+ *     status: "failed",
+ *     terminationReason: "execution_error",
+ *     stopCode: "TOOL_EXECUTION_ERROR",
+ *     stopSummary: "Tool execution failed",
+ *     deliveryStatus: "partial",
+ *     deliverables: [{ path: "src/app.ts", kind: "modified", sequence: 4 }],
+ *     evidence: [],
+ *     unmetConditions: [],
+ *     failure: { code: "TOOL_EXECUTION_ERROR", summary: "Tool execution failed" },
+ *     recovery: { modelStageRetryable: false, unknownActionOutcome: false },
+ * };
+ * ```
+ */
+export interface RunFinalization {
+    /** 终结时的 Run 状态；必须与所属 Run 状态一致。 */
+    readonly status: RunEndStatus;
+    /** 规范化终止原因。 */
+    readonly terminationReason: RunFinalizationReason;
+    /** 终止错误或预算编码；成功完成时省略。 */
+    readonly stopCode?: string;
+    /** 有界终止摘要；成功完成时通常省略。 */
+    readonly stopSummary?: string;
+    /** 仅由已提交证据派生的交付状态。 */
+    readonly deliveryStatus: DeliveryStatus;
+    /** 当前仍存在的已提交交付物，按路径排序，最多 16 项。 */
+    readonly deliverables: readonly RunFinalizationDeliverable[];
+    /** 客观验证证据引用，最多 16 项。 */
+    readonly evidence: readonly RunFinalizationEvidenceRef[];
+    /** 活跃必需但未通过的验收条件摘要，最多 16 项。 */
+    readonly unmetConditions: readonly RunFinalizationUnmetCondition[];
+    /** 最近失败摘要；没有失败事实时省略。 */
+    readonly failure?: RunFinalizationFailure;
+    /** 可恢复性与未知结果提示。 */
+    readonly recovery: RunFinalizationRecovery;
+}
+
+/**
  * 单个 Run 的可持久化执行状态。
  *
  * @remarks
@@ -939,6 +1209,14 @@ export interface RunState {
     /** 当前 Run 的持久化用户终止意图与取消结算状态。 */
     readonly interruption?: RunInterruption;
     readonly stopReason?: RunStopReason;
+    /**
+     * 终态 Run 的统一终结报告。
+     *
+     * @remarks
+     * 只与终态 Snapshot 在同一次提交中写入；`waiting`、`created` 和 `running`
+     * 不携带该字段。模型阶段重试清除该字段，继续对话时复制到归档记录。
+     */
+    readonly finalization?: RunFinalization;
     /**
      * 当前模型上下文 Epoch。
      *
@@ -1309,6 +1587,8 @@ export interface CompletedRunRecord {
     readonly continuation?: { readonly messageId: string; readonly content: string; readonly nextRunId: string };
     /** 该 Run 已提交的 Spec Mode 草案引用；普通 Run 省略。 */
     readonly specArtifact?: RunSpecArtifact;
+    /** 归档 Run 的终结报告；旧快照或未终结归档可省略。 */
+    readonly finalization?: RunFinalization;
     /** 终态时用户放弃的提案不可作为实施授权。 */
     readonly architectureProposalDismissed?: true;
 }

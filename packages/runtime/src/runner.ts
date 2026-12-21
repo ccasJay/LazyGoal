@@ -43,7 +43,7 @@ import type {
     AssistantMessagePurpose,
     GoalMessageSource,
 } from "./domain";
-import { isSkillSelection, resolveWaitingFor } from "./domain";
+import { isRunEnded, isSkillSelection, resolveWaitingFor } from "./domain";
 import {
     appendGoalMessage,
     appendGoalMessageTextDelta,
@@ -227,6 +227,12 @@ import {
     validateMemoryPatchPhase,
 } from "../../working-memory/src/index";
 import { completionReview, hasCompletionReviewGaps, summarizeProgressGaps } from "./completion-review";
+import { readGoalVerification } from "./verification-report";
+import {
+    deriveRunFinalization,
+    type RunFinalizationEvidence,
+    type RunFinalizationTerminationHint,
+} from "./run-finalization";
 import {
     decisionProgress,
     executionProgressFromEvents,
@@ -2501,7 +2507,12 @@ class RunExecutor {
                 outcome: "cancelled",
                 reason: "blocked_run_settled",
             });
-            const committed = await this.checkpointCommitter.commit(settledGoal, { facts });
+            const finalizedGoal = await this.attachTerminalFinalization(settledGoal, {
+                reason: "blocked_run_settled",
+                code: "BLOCKED_RUN_SETTLED",
+                summary: reason,
+            });
+            const committed = await this.checkpointCommitter.commit(finalizedGoal, { facts });
             this.publishCommittedEvents(committed);
             this.publishCheckpointCommitted(committed, facts);
             return { ok: true, goalId: goal.id, runId: run.id, alreadySettled: false };
@@ -2616,7 +2627,12 @@ class RunExecutor {
             outcome: "cancelled",
             reason: "user_interrupt",
         });
-        const committed = await this.checkpointCommitter.commit(cancelledGoal, {
+        const finalizedGoal = await this.attachTerminalFinalization(cancelledGoal, {
+            reason: "user_interrupt",
+            code: "USER_INTERRUPT",
+            summary: "Run interrupted by the user.",
+        });
+        const committed = await this.checkpointCommitter.commit(finalizedGoal, {
             facts,
             ...(control === undefined ? {} : { control }),
         });
@@ -4213,13 +4229,21 @@ class RunExecutor {
             outcome: "completed",
             reason: "run_completed",
         });
+        const finalizedGoal = await this.attachTerminalFinalization(
+            completedGoal,
+            { reason: "spec_completed" },
+            {
+                workspaceEvidence: true,
+                ...(control === undefined ? {} : { control }),
+            },
+        );
         try {
-            return await this.commitDecision(completedGoal, facts, undefined, control, undefined, undefined, {
+            return await this.commitDecision(finalizedGoal, facts, undefined, control, undefined, undefined, {
                 claimUncommittedFact,
                 verifyLatest: (latest) => this.verifySpecTerminalCommit(latest, goal, pending.submissionId),
             });
         } catch (error) {
-            const verdict = await this.readCommittedSpecSubmission(completedGoal, pending.submissionId);
+            const verdict = await this.readCommittedSpecSubmission(finalizedGoal, pending.submissionId);
             if (verdict.status === "committed") return verdict.goal;
             throw error;
         }
@@ -5968,9 +5992,14 @@ class RunExecutor {
             outcome: "failed",
             reason: error.code,
         });
+        const finalizedGoal = await this.attachTerminalFinalization(
+            failedGoal,
+            { reason: "execution_error", code: error.code, summary: error.message },
+            control === undefined ? {} : { control },
+        );
 
         const checkpoint = await this.commitDecision(
-            failedGoal,
+            finalizedGoal,
             [
                 executionErrorFact,
                 ...(closedEpochFact === undefined ? [] : [closedEpochFact]),
@@ -7271,9 +7300,10 @@ class RunExecutor {
 
                     // 非协议 Executor 异常规范化为当前 fail Decision；错误文本保持
                     // 用户可见内容。
+                    const failureMessage = error instanceof Error ? error.message : String(error);
                     const decision: AgentDecision = {
                         kind: "fail",
-                        error: error instanceof Error ? error.message : String(error),
+                        error: failureMessage,
                     };
                     await this.appendTrajectory({
                         goalId: goal.id,
@@ -7284,7 +7314,7 @@ class RunExecutor {
                         payload: {
                             type: "execution_error",
                             code: "EXECUTOR_FAILURE",
-                            message: error instanceof Error ? error.message : String(error),
+                            message: failureMessage,
                         },
                     }, control);
 
@@ -7308,8 +7338,17 @@ class RunExecutor {
                         outcome: "failed",
                         reason: "EXECUTOR_FAILURE",
                     });
-                    goal = await this.commitDecision(
+                    const finalizedGoal = await this.attachTerminalFinalization(
                         nextGoal,
+                        {
+                            reason: "execution_error",
+                            code: "EXECUTOR_FAILURE",
+                            summary: failureMessage,
+                        },
+                        control === undefined ? {} : { control },
+                    );
+                    goal = await this.commitDecision(
+                        finalizedGoal,
                         [
                             ...(closedEpochFact === undefined ? [] : [closedEpochFact]),
                         ],
@@ -8116,7 +8155,7 @@ class RunExecutor {
                     ...(acceptedStage !== undefined ? { stage: acceptedStage } : {}),
                 });
                 const decisionIdentity = normalized.modelCallId ?? executionUnitId;
-                const nextGoal = normalized.decision.kind === "complete" && answerFromModelText !== undefined
+                let nextGoal = normalized.decision.kind === "complete" && answerFromModelText !== undefined
                     ? this.withRun(goal, transitionedRun)
                     : this.appendDecisionMessage(
                         this.withRun(goal, transitionedRun),
@@ -8204,6 +8243,20 @@ class RunExecutor {
                             supervision,
                         );
                     }
+                    nextGoal = await this.attachTerminalFinalization(
+                        nextGoal,
+                        normalized.decision.kind === "complete"
+                            ? { reason: "completed" }
+                            : {
+                                reason: "agent_failed",
+                                code: "AGENT_DECISION_FAILED",
+                                summary: normalized.decision.error,
+                            },
+                        {
+                            workspaceEvidence: normalized.decision.kind === "complete",
+                            ...(control === undefined ? {} : { control }),
+                        },
+                    );
                 }
                 try {
                     goal = await this.commitDecision(
@@ -9510,8 +9563,13 @@ class RunExecutor {
             outcome: "failed",
             reason,
         });
-        const checkpoint = await this.commitDecision(
+        const finalizedGoal = await this.attachTerminalFinalization(
             failedGoal,
+            { reason, code: detail.code, summary: detail.message },
+            effective === undefined ? {} : { control: effective },
+        );
+        const checkpoint = await this.commitDecision(
+            finalizedGoal,
             [{
                 goalId: goal.id,
                 runId: goal.state.run.id,
@@ -9523,6 +9581,90 @@ class RunExecutor {
             effective,
         );
         return { ok: true, state: checkpoint.state.run };
+    }
+
+    /**
+     * 在终态 Snapshot 提交前生成统一终结报告并附加到候选 Run。
+     *
+     * @remarks
+     * 只读取当前 Run 已提交边界内的事实；正常完成可额外使用已授权工作区的只读
+     * 验收证据，失败、终止与取消路径只使用已提交事实。任何证据读取或派生失败都
+     * 降级为仅基于 Goal 快照的终态报告，不阻止终态提交或取消结算，也不追加事实。
+     */
+    private async attachTerminalFinalization(
+        goal: Goal,
+        termination: RunFinalizationTerminationHint,
+        options: { readonly workspaceEvidence?: boolean; readonly control?: ExecutionControl } = {},
+    ): Promise<Goal> {
+        if (!isRunEnded(goal.state.run.status)) return goal;
+        const attach = (finalization: ReturnType<typeof deriveRunFinalization>): Goal => ({
+            ...goal,
+            state: {
+                ...goal.state,
+                run: { ...goal.state.run, finalization },
+            },
+        });
+        try {
+            let events: readonly Readonly<TrajectoryEvent>[] = [];
+            let currentIndex: CommittedEvidenceIndex | undefined;
+            if (this.trajectoryStore !== undefined) {
+                try {
+                    const read = await this.recoveryReader.readTrajectory(
+                        { goalId: goal.id, runId: goal.state.run.id },
+                        trajectoryVisibility(goal, goal.state.run.id),
+                    );
+                    events = read.committed;
+                    if (events.length > 0) {
+                        currentIndex = buildCommittedEvidenceIndex({
+                            goalId: goal.id,
+                            runId: goal.state.run.id,
+                            committedThroughSequence: goal.state.run.committedThroughSequence,
+                            events: [...events],
+                        });
+                    }
+                } catch {
+                    events = [];
+                }
+                let evidence: RunFinalizationEvidence | undefined;
+                const workspaceRoot = options.workspaceEvidence === true
+                    && options.control?.signal?.aborted !== true
+                    ? this.workspaceRoot
+                    : undefined;
+                try {
+                    const signal = workspaceRoot === undefined
+                        ? new AbortController().signal
+                        : (options.control?.signal ?? new AbortController().signal);
+                    const report = await readGoalVerification(
+                        goal,
+                        this.trajectoryStore,
+                        async () => workspaceRoot === undefined
+                            ? { ok: false as const }
+                            : { ok: true as const, root: workspaceRoot },
+                        signal,
+                        currentIndex,
+                    );
+                    evidence = {
+                        ledger: report.ledger,
+                        verificationEvidence: report.verificationEvidence,
+                    };
+                } catch {
+                    evidence = undefined;
+                }
+                return attach(deriveRunFinalization({
+                    goal,
+                    events,
+                    termination,
+                    ...(evidence === undefined ? {} : { evidence }),
+                }));
+            }
+            return attach(deriveRunFinalization({ goal, events, termination }));
+        } catch {
+            try {
+                return attach(deriveRunFinalization({ goal, events: [], termination }));
+            } catch {
+                return goal;
+            }
+        }
     }
 
     private withRun(goal: Goal, run: RunState): Goal {

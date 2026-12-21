@@ -128,6 +128,9 @@ test("a retry resumes the same failed Run after its committed Tool result withou
     assert.ok(evidenceSequence !== undefined, "the Tool Observation must be committed before the model stage fails");
     assert.equal(failedSnapshot?.state.run.status, "failed");
     assert.equal(failedSnapshot?.state.run.stepCount, 1);
+    assert.equal(failedSnapshot?.state.run.finalization?.terminationReason, "execution_error");
+    assert.equal(failedSnapshot?.state.run.finalization?.stopCode, "MODEL_REQUEST_FAILED");
+    assert.equal(failedSnapshot?.state.run.finalization?.recovery.modelStageRetryable, true);
     assert.equal(failedSnapshot?.state.run.stopReason?.kind, "execution_error");
     assert.equal(
         failedSnapshot?.state.run.stopReason?.kind === "execution_error" ? failedSnapshot.state.run.stopReason.code : undefined,
@@ -167,6 +170,7 @@ test("a retry resumes the same failed Run after its committed Tool result withou
     assert.equal(retried?.state.run.id, initial.state.run.id);
     assert.equal(retried?.state.run.status, "running");
     assert.equal(retried?.state.run.stopReason, undefined);
+    assert.equal(retried?.state.run.finalization, undefined);
     assert.equal(retried?.state.run.stepCount, 1);
     assert.equal(retried?.state.completedRuns?.length ?? 0, 0);
     assert.equal(retried?.state.inputLedger?.at(-1)?.kind, "retry");
@@ -191,6 +195,8 @@ test("a retry resumes the same failed Run after its committed Tool result withou
     assert.equal(resumed.ok, true);
     const finished = await store.restore(initial.id);
     assert.equal(finished?.state.run.status, "completed");
+    assert.equal(finished?.state.run.finalization?.terminationReason, "completed");
+    assert.equal(finished?.state.run.finalization?.recovery.modelStageRetryable, false);
     assert.equal(toolExecutions, 1);
     assert.equal(finished?.state.run.stepCount, 2);
 });

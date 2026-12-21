@@ -21,6 +21,7 @@ Runtime 是控制平面：拥有 Goal/Run/Step 状态、GoalPlan、统一推进�
 | [Runner](../src/runner.ts) | 保持 RunScheduler 调度入口并委派执行器 | Goal 状态推进和恢复读取实现 |
 | [RunExecutor](../src/runner.ts) | 持有单次活动执行的最新已提交 Goal，负责模型决策、工作区权限边界判定、Action/Observation、PTC、Evidence 和 Run 转换；失败终态与队列暂停在同一 Snapshot 提交 | 供应商协议和 UI |
 | [RunRecoveryReader](../src/run-recovery-reader.ts) | 按 Goal/Run 身份恢复最新快照，按各 Run 自身的 Snapshot 提交边界读取 Trajectory 与导航历史 | 推进 Run 或写入持久化 |
+| [RunFinalization](../src/run-finalization.ts) | 从已提交事实、验收账本与验证证据确定性派生有界终结报告与交付状态 | 调用模型或 Tool、读取文件、写入状态或回滚工作区 |
 | [WorkingMemorySession](../src/working-memory-session.ts) | 按 Snapshot 边界重建临时 Working Memory，校验 Patch/Evidence | 保存 Memory 内容到 Snapshot |
 | [TrajectoryCheckpointCommitter](../src/trajectory-checkpoint-committer.ts) | 统一事实、Patch、Snapshot 和提交 marker 的顺序；gate 内只读取一次最新 Snapshot 并通过 `prepare(latest)` 复用给前置检查或状态构造；在保存前按原提交事实确定新消息位置；维护 Goal 提交修订并在未声明会话权威时保留最新会话状态 | 业务分支和模型调用 |
 | [SessionInputAdmission](../src/session-admission.ts) | 在共享短提交边界内持久化受理会话输入、按 `inputId` 与载荷摘要去重、维护输入账本与待处理消息队列、返回稳定收据 | 推进 Run、调用模型或工具、调度后继 Run |
@@ -158,6 +159,16 @@ Trigger 创建的 Goal 只冻结宿主给出的工具 ID 集合；Runner 在 Too
 
 Gate、控制器与注册表由资源所有者创建并交付实例；宿主借出的 Adapter、Policy、Store 与宿主信号不在交付范围内。`ExitPort`、`ProcessExitPort`、进程信号与退出码属于 `goal-server` 宿主适配层，Runtime 不导入它们。`scripts/check-dependencies.mjs` 强制 `src/lifecycle/` 不依赖应用、模型或具体存储实现，也不直接请求进程退出或注册进程信号；目录之外的源码只能通过 `lifecycle/index.ts` 入口访问。
 
+## 统一运行终结与交付状态
+
+所有终结路径都经 [终结推导](../src/run-finalization.ts) 生成同一份有界、内容无关的 `RunState.finalization`，并与终态转换、终态事实、Context Epoch 关闭和队列暂停写入**同一 Snapshot 提交**：正常完成（含模型正文终答与 Spec 草案完成）、显式失败决定、Step／模型请求／时间预算耗尽、模型／上下文／Tool 执行失败与旧 Executor 失败分支，以及用户中断、运行中取消与 `settleExitedBlockedRun` 无交互等待结算。`waiting` 不是终态，不生成终结报告，恢复后仍按普通路径推进。终结不追加 Trajectory 事件、不调用模型或 Tool、不执行测试、不扫描工作区写入，也不自动回滚工作区。
+
+终结报告包含规范化 `status` 与 `terminationReason`、可选 `stopCode`／`stopSummary`、`deliveryStatus`、按路径排序的交付物、客观验证证据引用、未满足必需验收条件摘要、最近失败摘要和恢复提示；所有数组至多 16 项，路径至多 512 字符，标签与身份、错误码和摘要均有界，不含文件正文、模型推理或原始输出。交付物复用统一归因规则，只承认精确文件引用或完整归因的 `workspaceDelta` 条目，排除生成、临时、部分、不确定、并发与聚合变化；Spec 完成附加 `spec.md` 产物引用。验证证据引用排除模型建议关联，未满足条件排除建议、已取消和被取代条件。恢复提示 `modelStageRetryable` 与 `retry_model_stage` 前置条件一致，并记录是否存在结果未知的 Action 及仍挂起的 Action 身份。
+
+`deliveryStatus` 只由已提交证据、验收账本与交付物派生，不采信模型完成声明或模型证据建议：正常完成时，全部活跃必需条件已通过且存在当前有效实质证据（测试、行为、产物、数值指标，不含仅编译或执行成功）才是 `verified`；存在部分已通过条件或有效证据但仍有缺口为 `partially_verified`；没有有效验证为 `unverified`。失败或预算终止时，存在已提交交付物或通过／失败证据为 `partial`，否则存在必需条件或验证证据记录为 `unverified`，没有任何可判断事实为 `unknown`。取消时存在已提交交付物或客观证据为 `partial`，否则为 `unknown`。过期或未验证的必需条件、仅编译通过和缺失工作区印记都不会使状态升级。正常完成可在终态提交前通过既有 `readGoalVerification` 读取已授权工作区只读证据以确认时效；失败、预算终止与取消只使用当前 Run 提交边界内的事实，根不可用或读取失败时降级为基于快照与已提交事件的报告，不阻塞终态提交或取消结算。推导是确定性的，终态提交重试或回读不改变结果。
+
+终结报告仅保存在终态 Run；`GoalCoordinator.continue`／`commitContinuation` 归档旧 Run 时把报告复制到 `CompletedRunRecord.finalization`，新 Run 从干净状态开始；`retry_model_stage` 把可重试的模型请求失败 Run 恢复为 `running` 时清除 `stopReason` 与 `finalization`，保留原有重试语义；用户放弃提案时把恢复提示中的 `modelStageRetryable` 置为 false。Snapshot 中该字段可选以兼容未携带报告的终态快照，但一旦出现必须与 Run 或归档状态、终止原因、交付状态矩阵及全部边界一致，等待或运行中 Run 携带报告会被语义校验拒绝。
+
 ## 恢复与持久化
 
 Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓存第二份 Goal，也不触发调度；RunExecutor 消费经过身份校验的最新快照和 Snapshot 边界内轨迹事实，仍是唯一推进活动状态的一方。Trajectory 是恢复事实源，Snapshot 的 `committedThroughSequence` 是当前 Run 的可见边界，`excludedFactSequences` 记录已追加但被更晚决定放弃的事实序号，`memoryRevision` 是 accepted Memory Patch 链头；读取与恢复先排除这些序号再应用水位。终态提交按提交身份认领未提交 tail 中同一事实；本次追加新终态时边界照常推进，读取视图只保留该 Run 最后一种终态类型，水位内被取代的旧终态事实不再出现在已提交视图或 tail 中。模型成功响应后可随共享提交器保存 `model_context_frame`，记录请求阶段、Epoch、Conversation 插入位置，以及实际发送的 Section 文本和对应结构化投影；该 frame 不写入 Goal Conversation，也不替代其他 Trajectory 事实。恢复查询只接受 Snapshot 边界内、Goal/Run/阶段/Epoch/Conversation 起点匹配且 Section 身份仍与当前注册表一致的 frame；未知或身份不匹配的 Section 不能成为比较基线。每个 `(goalId, runId)` 有独立的 Trajectory 序号；跨 Run 历史查询必须携带完整 Run 身份。`completedRuns` 记录已归档 completed、failed 或 cancelled Run 的终态、消息区间和提交边界；浏览器消息创建后继 Run 时，还会把稳定 message ID、正文和 next Run ID 一并保存为重试收据。该收据不改变当前 Run 的 Evidence 所有权。`WorkingMemorySession` 只沿可达 revision 链重放已提交 Patch，并拒绝跨 Goal/Run、断链、循环、越界或不匹配的事实。
@@ -196,7 +207,7 @@ Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓�
 - Tool 未授权、未注册、输入不合法或 Policy 拒绝时，不调用 Tool，并追加相应稳定结果。工作区权限档位拒绝越界 Action 时也不调用 Tool、不终结 Run：Runner 提交 `TOOL_NOT_AUTHORIZED` 失败 Observation 后让模型继续决策。
 - Snapshot、Trajectory 或协议校验失败时，不继续模型/Tool 调用；保存失败保留最近已成功快照。
 - 模型调用的限流、暂时性服务、连接与超时故障由 Runner 在同一阶段内最多调用六次（首次调用加五次自动重试）；每次类型化暂时失败先以 `model_request_retry_recorded` 提交到 Trajectory，再退避或结束。Runtime 在实际模型请求退避前检查统一预算快照的请求与时间余量；额度已经用完就以预算终止原因结束且不开始等待。退避响应中止信号。鉴权、配置、协议、存储和未知错误不重试；耗尽时稳定原因写入 Run 终态，正文只含最后一次暂时故障的可读原因与脱敏细节，逐次尝试由事件保留。适配边界确认的 `ModelRequestFailure` 直接以 `MODEL_REQUEST_FAILED` 结束，不进入协议纠错或暂时故障重试。
-- 以 `MODEL_REQUEST_FAILED` 终结且没有待结算 Action 的 Run 可经 `retry` 会话输入手动重试：`GoalCoordinator.retryModelStage` 在 Goal mutation Gate 内把 Run 从 `failed` 恢复为 `running`、清除失败原因，并在同一次 Snapshot 提交中写入 `applied` 输入账本记录与 `run_retry_requested` 事实。重试沿用原 Run 身份、Step 计数与已提交的 Tool 结果，不重放已结算 Action，也不创建后继 Run；提交与重新派发分离，宿主按自己的队列状态把该 Goal 交回执行所有者继续原 Run。
+- 以 `MODEL_REQUEST_FAILED` 终结且没有待结算 Action 的 Run 可经 `retry` 会话输入手动重试：`GoalCoordinator.retryModelStage` 在 Goal mutation Gate 内把 Run 从 `failed` 恢复为 `running`、清除失败原因与终结报告，并在同一次 Snapshot 提交中写入 `applied` 输入账本记录与 `run_retry_requested` 事实。重试沿用原 Run 身份、Step 计数与已提交的 Tool 结果，不重放已结算 Action，也不创建后继 Run；提交与重新派发分离，宿主按自己的队列状态把该 Goal 交回执行所有者继续原 Run。
 - 每次 Decide 与 Think 模型请求始终使用当前 Run `modelSelection` 中选择的推理档位；省略时由连接采用供应商默认值。连接只接受其 `reasoningEfforts` 已声明的档位，不支持的值在联网前明确拒绝；截断反馈与工具执行结果不改变所选档位。
 - Decide 或 Think 输出明确到达长度上限时，阶段反馈携带中性截断问题码（工具参数、可见正文、仅推理或未知）与对应有界约束，隔离该调用的未完成过程正文与工具调用，已提交结果保持不变。工具参数截断要求一个更小的本地动作；推理截断要求最小完整动作且不改变模型或推理档位；可见正文截断在无显式续写能力时丢弃部分正文；未知截断只重试一次，重复未知条件直接停止。同一已知阶段第二次仍因长度截断时追加最小完整动作约束，第三次截断、策略无法改变、取消或额度不足时结束。每次纠错只发一次请求，不叠加网络重试或窗口整理；每次请求仍沿用用户选择的推理档位与 `maxOutputTokens` 硬上限。
 - 阶段化模型阶段的错误按类别结算，不把 Run 留在 `running`：类型化反馈回到原阶段纠错，模型请求失败写入 `MODEL_REQUEST_FAILED`；已提交 Trajectory 无法形成分层上下文来源时写入 `CONTEXT_ASSEMBLY_FAILED`，因为重新请求同一阶段不会改变该结果；其余无法归类的阶段错误写入 `INVALID_AGENT_DECISION`。已提交的 `pendingThink` 与 `pendingModelRepair` 只是仍在运行 Step 的恢复指针，不抑制结算；中止在结算前传播，保留它们供调用方继续。
@@ -205,7 +216,7 @@ Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓�
 
 ## 当前限制
 
-Runtime 当前只保存每个 Goal 的最新完整 Snapshot，不提供历史快照查询、跨进程租约或 Outbox 双写。Coordinator 实例内的 continue 闸门只保证单进程同一 Goal 串行；Web Server 与 Benchmark Composition Root 分别注入 Store、Trajectory、Tool、Agent 和 LLM 适配器。Headless Root 仍以单次 Run 返回，后续 Run 必须由持久化 Goal 的显式 continue 触发。
+Runtime 当前只保存每个 Goal 的最新完整 Snapshot，不提供历史快照查询、跨进程租约或 Outbox 双写。终态终结报告只持久化在 Run 与归档记录中，尚未投影到 Decide Working Context 或浏览器 HTTP 契约；Headless 与宿主报告继续读取现有结果字段。Coordinator 实例内的 continue 闸门只保证单进程同一 Goal 串行；Web Server 与 Benchmark Composition Root 分别注入 Store、Trajectory、Tool、Agent 和 LLM 适配器。Headless Root 仍以单次 Run 返回，后续 Run 必须由持久化 Goal 的显式 continue 触发。
 
 模型选择随快照保存当前 Run 的显式推理档位。续接提交新 Run 时应用本次输入的档位，省略时使用供应商默认值；同一 Run 的所有模型请求沿用该选择。
 

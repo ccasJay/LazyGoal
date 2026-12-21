@@ -389,6 +389,7 @@ interface CreditedChange {
     readonly path: string;
     readonly kind: "created" | "modified" | "deleted" | "renamed";
     readonly previousPath?: string;
+    readonly digest?: string;
     readonly contentKey: string;
 }
 
@@ -407,6 +408,7 @@ function creditedChanges(event: Extract<TrajectoryEvent, { readonly eventType: "
         byPath.set(ref.path, {
             path: ref.path,
             kind,
+            ...(ref.after === null ? {} : { digest: ref.after }),
             contentKey: canonicalJson([ref.before, ref.after]),
         });
     }
@@ -414,15 +416,94 @@ function creditedChanges(event: Extract<TrajectoryEvent, { readonly eventType: "
     if (delta !== undefined && deltaIsAttributable(delta)) {
         for (const entry of delta.entries) {
             if (!isCreditedEntry(entry)) continue;
+            const digest = entry.content?.kind === "digest" && typeof entry.content.after === "string"
+                ? entry.content.after
+                : undefined;
             byPath.set(entry.path, {
                 path: entry.path,
                 kind: entry.kind as CreditedChange["kind"],
                 ...(entry.previousPath === undefined ? {} : { previousPath: entry.previousPath }),
+                ...(digest === undefined ? {} : { digest }),
                 contentKey: canonicalJson([entry.content ?? null]),
             });
         }
     }
     return [...byPath.values()].sort((left, right) =>
+        left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
+}
+
+/**
+ * 一条当前仍存在的已提交交付物，按统一交付物归因规则筛选。
+ *
+ * @remarks
+ * 只来自已提交精确文件引用或完整归因的 `workspaceDelta`，排除生成、临时、
+ * 部分、不确定、并发和聚合条目；不包含文件正文。
+ *
+ * @example
+ * ```ts
+ * const deliverable: CommittedDeliverable = {
+ *     path: "src/app.ts", kind: "created", evidenceSequence: 4,
+ * };
+ * ```
+ */
+export interface CommittedDeliverable {
+    readonly path: string;
+    readonly kind: "created" | "modified" | "renamed";
+    readonly digest?: string;
+    readonly evidenceSequence: number;
+}
+
+/**
+ * 从已提交事件推导当前仍存在的交付物集合。
+ *
+ * @remarks
+ * 删除与重命名会更新当前路径集合；结果按事实顺序覆盖同一路径，再按证据新近度
+ * 限制数量并最终按路径排序。函数不读取文件、不调用模型，不依赖事件插入顺序。
+ *
+ * @param events - 同一 Run 的已提交事实，可包含其他事件类型。
+ * @param limit - 最多保留的交付物数量，默认 16。
+ * @returns 有界、去重并按路径排序的交付物。
+ * @example
+ * ```ts
+ * const deliverables = collectCommittedDeliverables(committedEvents, 16);
+ * ```
+ */
+export function collectCommittedDeliverables(
+    events: readonly Readonly<TrajectoryEvent>[],
+    limit = 16,
+): readonly CommittedDeliverable[] {
+    const bound = Math.max(0, Math.min(16, Math.trunc(limit)));
+    if (bound === 0) return [];
+    const present = new Map<string, CommittedDeliverable>();
+    const ordered = [...events].sort((left, right) => left.sequence - right.sequence);
+    for (const event of ordered) {
+        if (event.eventType !== "tool_finished") continue;
+        if (event.workspaceDelta?.attribution === "aggregate") continue;
+        for (const change of creditedChanges(event)) {
+            if (change.kind === "deleted") {
+                present.delete(change.path);
+                continue;
+            }
+            if (change.kind === "renamed" && change.previousPath !== undefined) {
+                present.delete(change.previousPath);
+            }
+            present.set(change.path, {
+                path: change.path,
+                kind: change.kind,
+                ...(change.digest === undefined ? {} : { digest: change.digest }),
+                evidenceSequence: event.sequence,
+            });
+        }
+    }
+    const entries = [...present.values()];
+    const selected = entries.length <= bound
+        ? entries
+        : [...entries]
+            .sort((left, right) =>
+                right.evidenceSequence - left.evidenceSequence
+                || (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
+            .slice(0, bound);
+    return selected.sort((left, right) =>
         left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
 }
 

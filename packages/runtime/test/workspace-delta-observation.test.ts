@@ -584,9 +584,18 @@ test("轨迹协议严格校验工作区增量且不泄漏到模型、检索或 G
     });
     const goal = await run.store.restore(run.goalId);
     assert.ok(goal);
-    for (const view of [projector.project(event), documents, goal]) {
+    for (const view of [projector.project(event), documents]) {
         const serialized = JSON.stringify(view);
         assert.equal(serialized.includes("workspaceDelta"), false);
         assert.equal(serialized.includes(digest), false);
     }
+    const serializedGoal = JSON.stringify(goal);
+    assert.equal(serializedGoal.includes("workspaceDelta"), false);
+    assert.equal(serializedGoal.includes("secret-body"), false);
+    assert.deepEqual(goal.state.run.finalization?.deliverables, [{
+        path: "secret.txt",
+        kind: "created",
+        digest,
+        sequence: event.sequence,
+    }]);
 });

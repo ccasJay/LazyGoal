@@ -967,6 +967,9 @@ export class GoalCoordinator {
                         ...(goal.state.run.specArtifact === undefined
                             ? {}
                             : { specArtifact: goal.state.run.specArtifact }),
+                        ...(goal.state.run.finalization === undefined
+                            ? {}
+                            : { finalization: goal.state.run.finalization }),
                     };
 
                     const queuedInputKind = queueState === undefined
@@ -1177,7 +1180,23 @@ export class GoalCoordinator {
             const run = goal.state.run;
             if (!isRunEnded(run.status)) return { ok: false, error: "goal_not_terminal" };
             if (run.architectureProposalDismissed !== true) {
-                await this.commitGoalWithFacts({ ...goal, state: { ...goal.state, run: { ...run, architectureProposalDismissed: true } } }, []);
+                const finalization = run.finalization === undefined
+                    ? undefined
+                    : {
+                        ...run.finalization,
+                        recovery: { ...run.finalization.recovery, modelStageRetryable: false },
+                    };
+                await this.commitGoalWithFacts({
+                    ...goal,
+                    state: {
+                        ...goal.state,
+                        run: {
+                            ...run,
+                            architectureProposalDismissed: true,
+                            ...(finalization === undefined ? {} : { finalization }),
+                        },
+                    },
+                }, []);
             }
             return { ok: true };
         });

@@ -518,6 +518,187 @@ export type GoalSnapshotStopReasonV1 =
         readonly message: string;
     };
 
+/**
+ * Snapshot 中终态 Run 的一条已提交交付物引用。
+ *
+ * @remarks
+ * 路径为工作区相对路径或 Spec 产物路径，长度至多 512；摘要为 64 位十六进制或
+ * `sha256:<64 hex>`；不保存文件正文。
+ *
+ * @example
+ * ```ts
+ * const deliverable: GoalSnapshotFinalizationDeliverableV1 = {
+ *   path: "src/app.ts", kind: "modified", digest: "a".repeat(64), sequence: 4,
+ * };
+ * ```
+ */
+export interface GoalSnapshotFinalizationDeliverableV1 {
+    /** @minLength 1
+     * @maxLength 512 */
+    readonly path: string;
+    readonly kind: "created" | "modified" | "renamed" | "artifact";
+    /** @pattern ^(?:sha256:)?[0-9a-f]{64}$ */
+    readonly digest?: string | undefined;
+    /** @minimum 1
+     * @maximum 9007199254740991 */
+    readonly sequence?: number | undefined;
+}
+
+/**
+ * Snapshot 中终结报告的一条验证证据引用。
+ *
+ * @example
+ * ```ts
+ * const evidence: GoalSnapshotFinalizationEvidenceRefV1 = {
+ *   id: "ve_1234", proofKind: "test_result", status: "passed",
+ *   freshness: "current", sequence: 8,
+ * };
+ * ```
+ */
+export interface GoalSnapshotFinalizationEvidenceRefV1 {
+    /** @minLength 1
+     * @maxLength 96 */
+    readonly id: string;
+    readonly proofKind:
+        | "tool_executed"
+        | "artifact_exists"
+        | "artifact_content"
+        | "build_result"
+        | "test_result"
+        | "behavior_result"
+        | "numeric_metric";
+    readonly status: "passed" | "failed" | "unverified";
+    readonly freshness: "current" | "stale" | "unknown";
+    /** @asType integer
+     * @minimum 0
+     * @maximum 9007199254740991 */
+    readonly sequence: number;
+}
+
+/**
+ * Snapshot 中终结报告的一条未满足必需验收条件。
+ *
+ * @example
+ * ```ts
+ * const unmet: GoalSnapshotFinalizationUnmetConditionV1 = {
+ *   id: "u_1234", source: "user", kind: "command",
+ *   status: "unverified", label: "npm test", revision: 1,
+ * };
+ * ```
+ */
+export interface GoalSnapshotFinalizationUnmetConditionV1 {
+    /** @minLength 1
+     * @maxLength 96 */
+    readonly id: string;
+    readonly source: "user" | "stage" | "observed" | "project";
+    readonly kind: "command" | "metric" | "artifact" | "deliverable" | "requirement";
+    readonly status: "failed" | "stale" | "unverified" | "unverifiable";
+    /** @minLength 1
+     * @maxLength 96 */
+    readonly label: string;
+    /** @asType integer
+     * @minimum 1
+     * @maximum 9007199254740991 */
+    readonly revision: number;
+}
+
+/**
+ * Snapshot 中终结报告的最近失败摘要。
+ *
+ * @example
+ * ```ts
+ * const failure: GoalSnapshotFinalizationFailureV1 = {
+ *   code: "MODEL_REQUEST_FAILED", summary: "Model request timed out",
+ * };
+ * ```
+ */
+export interface GoalSnapshotFinalizationFailureV1 {
+    /** @minLength 1
+     * @maxLength 80 */
+    readonly code: string;
+    /** @minLength 1
+     * @maxLength 240 */
+    readonly summary: string;
+    /** @minimum 1
+     * @maximum 9007199254740991 */
+    readonly sequence?: number | undefined;
+}
+
+/**
+ * Snapshot 中终结报告的可恢复性与未知结果提示。
+ *
+ * @example
+ * ```ts
+ * const recovery: GoalSnapshotFinalizationRecoveryV1 = {
+ *   modelStageRetryable: false, unknownActionOutcome: true,
+ *   pendingAction: { actionId: "action-1", toolId: "write_file" },
+ * };
+ * ```
+ */
+export interface GoalSnapshotFinalizationRecoveryV1 {
+    readonly modelStageRetryable: boolean;
+    readonly unknownActionOutcome: boolean;
+    readonly pendingAction?: {
+        /** @minLength 1
+         * @maxLength 256 */
+        readonly actionId: string;
+        /** @minLength 1
+         * @maxLength 128 */
+        readonly toolId: string;
+    } | undefined;
+}
+
+/**
+ * Snapshot 中终态 Run 的统一、有界、内容无关终结报告。
+ *
+ * @remarks
+ * 只允许出现在终态 Run 与归档记录中；`status` 必须与所属状态一致，交付状态与
+ * 终止原因遵守当前推导矩阵。等待状态不得携带该字段，模型阶段重试清除该字段，
+ * 继续对话时复制到归档记录。
+ *
+ * @example
+ * ```ts
+ * const finalization: GoalSnapshotFinalizationV1 = {
+ *   status: "completed",
+ *   terminationReason: "completed",
+ *   deliveryStatus: "unverified",
+ *   deliverables: [],
+ *   evidence: [],
+ *   unmetConditions: [],
+ *   recovery: { modelStageRetryable: false, unknownActionOutcome: false },
+ * };
+ * ```
+ */
+export interface GoalSnapshotFinalizationV1 {
+    readonly status: "completed" | "failed" | "cancelled";
+    readonly terminationReason:
+        | "completed"
+        | "spec_completed"
+        | "agent_failed"
+        | "max_steps_exceeded"
+        | "max_model_requests_exceeded"
+        | "time_limit_exceeded"
+        | "execution_error"
+        | "user_interrupt"
+        | "blocked_run_settled"
+        | "cancelled";
+    /** @minLength 1
+     * @maxLength 80 */
+    readonly stopCode?: string | undefined;
+    /** @minLength 1
+     * @maxLength 240 */
+    readonly stopSummary?: string | undefined;
+    readonly deliveryStatus: "verified" | "partially_verified" | "unverified" | "partial" | "unknown";
+    /** @maxItems 16 */
+    readonly deliverables: readonly GoalSnapshotFinalizationDeliverableV1[];
+    /** @maxItems 16 */
+    readonly evidence: readonly GoalSnapshotFinalizationEvidenceRefV1[];
+    /** @maxItems 16 */
+    readonly unmetConditions: readonly GoalSnapshotFinalizationUnmetConditionV1[];
+    readonly failure?: GoalSnapshotFinalizationFailureV1 | undefined;
+    readonly recovery: GoalSnapshotFinalizationRecoveryV1;
+}
+
 /** Snapshot 中的模型上下文 Epoch。 */
 export interface GoalSnapshotContextEpochV1 {
     readonly version: 1;
@@ -623,6 +804,8 @@ export interface GoalSnapshotRunStateV1 {
     readonly steerInputs?: readonly GoalSnapshotSteerInputV1[] | undefined;
     readonly interruption?: GoalSnapshotRunInterruptionV1 | undefined;
     readonly stopReason?: GoalSnapshotStopReasonV1 | undefined;
+    /** 终态 Run 的统一终结报告；等待与运行中的 Run 省略。 */
+    readonly finalization?: GoalSnapshotFinalizationV1 | undefined;
     readonly contextEpoch: GoalSnapshotContextEpochV1;
 }
 
@@ -746,6 +929,8 @@ export interface GoalSnapshotCompletedRunV1 {
     /** 该 Run 已提交的 Spec Mode 草案引用。 */
     readonly architectureProposalDismissed?: true;
     readonly specArtifact?: GoalSnapshotSpecArtifactV1 | undefined;
+    /** 归档 Run 的统一终结报告；省略表示未携带终结报告的历史形态。 */
+    readonly finalization?: GoalSnapshotFinalizationV1 | undefined;
 }
 
 /**
@@ -1213,7 +1398,32 @@ const snapshotRules: readonly SnapshotRule[] = [
     stringRule(["state", "run", "lastStep", "result", "memoryPatch", "operations", "*", "hypothesis", "statement"], { minLength: 1 }),
     stringRule(["state", "run", "lastStep", "result", "memoryPatch", "operations", "*", "blocker", "id"], { minLength: 1 }),
     stringRule(["state", "run", "lastStep", "result", "memoryPatch", "operations", "*", "blocker", "description"], { minLength: 1 }),
+    ...snapshotFinalizationRules(["state", "run", "finalization"]),
+    ...snapshotFinalizationRules(["state", "completedRuns", "*", "finalization"]),
 ];
+
+function snapshotFinalizationRules(base: SnapshotRulePath): SnapshotRule[] {
+    return [
+        stringRule([...base, "stopCode"], { minLength: 1, maxLength: 80 }),
+        stringRule([...base, "stopSummary"], { minLength: 1, maxLength: 240 }),
+        arrayRule([...base, "deliverables"], { maxLength: 16 }),
+        stringRule([...base, "deliverables", "*", "path"], { minLength: 1, maxLength: 512 }),
+        stringRule([...base, "deliverables", "*", "digest"], { pattern: /^(?:sha256:)?[0-9a-f]{64}$/ }),
+        integerRule([...base, "deliverables", "*", "sequence"], { min: 1 }),
+        arrayRule([...base, "evidence"], { maxLength: 16 }),
+        stringRule([...base, "evidence", "*", "id"], { minLength: 1, maxLength: 96 }),
+        integerRule([...base, "evidence", "*", "sequence"], { min: 0 }),
+        arrayRule([...base, "unmetConditions"], { maxLength: 16 }),
+        stringRule([...base, "unmetConditions", "*", "id"], { minLength: 1, maxLength: 96 }),
+        stringRule([...base, "unmetConditions", "*", "label"], { minLength: 1, maxLength: 96 }),
+        integerRule([...base, "unmetConditions", "*", "revision"], { min: 1 }),
+        stringRule([...base, "failure", "code"], { minLength: 1, maxLength: 80 }),
+        stringRule([...base, "failure", "summary"], { minLength: 1, maxLength: 240 }),
+        integerRule([...base, "failure", "sequence"], { min: 1 }),
+        stringRule([...base, "recovery", "pendingAction", "actionId"], { minLength: 1, maxLength: 256 }),
+        stringRule([...base, "recovery", "pendingAction", "toolId"], { minLength: 1, maxLength: 128 }),
+    ];
+}
 
 function collectSnapshotRuleIssues(goal: GoalSnapshotV1): SnapshotIssue[] {
     const issues: SnapshotIssue[] = [];
@@ -1397,6 +1607,33 @@ function validateExcludedFactSequences(
     }
 }
 
+function validateFinalizationInvariants(
+    finalization: GoalSnapshotFinalizationV1,
+    status: GoalSnapshotFinalizationV1["status"],
+    path: readonly PropertyKey[],
+    context: SnapshotInvariantContext,
+): void {
+    if (finalization.status !== status) {
+        addInvariantIssue(context, "finalization status must match the Run status", [...path, "status"]);
+    }
+    const allowedReasons: readonly GoalSnapshotFinalizationV1["terminationReason"][] = status === "completed"
+        ? ["completed", "spec_completed"]
+        : status === "failed"
+            ? ["agent_failed", "max_steps_exceeded", "max_model_requests_exceeded", "time_limit_exceeded", "execution_error"]
+            : ["user_interrupt", "blocked_run_settled", "cancelled"];
+    if (!allowedReasons.includes(finalization.terminationReason)) {
+        addInvariantIssue(context, "finalization termination reason is incompatible with the Run status", [...path, "terminationReason"]);
+    }
+    const allowedDelivery: readonly GoalSnapshotFinalizationV1["deliveryStatus"][] = status === "completed"
+        ? ["verified", "partially_verified", "unverified"]
+        : status === "failed"
+            ? ["partial", "unverified", "unknown"]
+            : ["partial", "unknown"];
+    if (!allowedDelivery.includes(finalization.deliveryStatus)) {
+        addInvariantIssue(context, "finalization delivery status is incompatible with the Run status", [...path, "deliveryStatus"]);
+    }
+}
+
 function validateSnapshotInvariants(
     goal: GoalSnapshotV1,
     context: SnapshotInvariantContext,
@@ -1421,6 +1658,14 @@ function validateSnapshotInvariants(
         }
         if (history.specArtifact !== undefined && history.status !== "completed") {
             addInvariantIssue(context, "a spec artifact requires a completed archived Run", ["state", "completedRuns", index, "specArtifact"]);
+        }
+        if (history.finalization !== undefined) {
+            validateFinalizationInvariants(
+                history.finalization,
+                history.status,
+                ["state", "completedRuns", index, "finalization"],
+                context,
+            );
         }
         validateExcludedFactSequences(
             history.excludedFactSequences,
@@ -1606,6 +1851,14 @@ function validateSnapshotInvariants(
 
     if (run.status !== "failed" && run.stopReason !== undefined) {
         addInvariantIssue(context, "stopReason is only valid for a failed Run");
+    }
+
+    if (run.finalization !== undefined) {
+        if (run.status !== "completed" && run.status !== "failed" && run.status !== "cancelled") {
+            addInvariantIssue(context, "finalization is only valid for a terminal Run", ["state", "run", "finalization"]);
+        } else {
+            validateFinalizationInvariants(run.finalization, run.status, ["state", "run", "finalization"], context);
+        }
     }
 
     const pendingAction = run.pendingAction;

@@ -530,6 +530,8 @@ test("session Interrupt persists the receipt and queue pause in one commit and s
         requestId: "interrupt-1",
         status: "finished",
     });
+    assert.equal(cancelled.state.run.finalization?.terminationReason, "user_interrupt");
+    assert.equal(cancelled.state.run.finalization?.deliveryStatus, "unknown");
     const cancelledState = await created.session.read();
     assert.equal(cancelledState?.runStatus, "cancelled");
     assert.equal(cancelledState?.interruption?.status, "finished");

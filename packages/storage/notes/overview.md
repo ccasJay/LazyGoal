@@ -11,6 +11,8 @@ Snapshot、Trajectory、Profile 和调用事实的文件 Schema 与 Store。本�
 
 Goal Snapshot 的模型选择保存当前 Run 的显式推理档位及已选 OpenCode Go 模型的档位能力，恢复时交还 Runtime；不保存目录端点或凭据。
 
+终态 Run 与 `completedRuns` 归档记录可携带有界、内容无关的 `finalization` DTO：`status`、规范化 `terminationReason`、可选 `stopCode`／`stopSummary`、`deliveryStatus`、至多 16 项交付物／证据引用／未满足必需条件、最近失败摘要与恢复提示。DTO 由封闭接口与生成 Schema 校验字段类型、枚举、字符串与数组上限、摘要格式；语义校验要求只出现在终态 Run 或归档记录、`status` 与所属状态一致、终止原因和交付状态符合当前状态矩阵。`finalization` 是可选字段，未携带报告的终态快照仍可解码，但等待或运行中 Run 携带报告会被拒绝。Codec 双向深复制该字段；Runtime 在终态 Snapshot 同一提交写入、归档时复制到 `completedRuns`、模型阶段重试时清除。
+
 等待问答的 Snapshot 保存问题顺序和稳定身份，支持四个问题与没有预设选项的自由回答题。
 
 ## 摘要
