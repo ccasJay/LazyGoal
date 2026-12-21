@@ -8,7 +8,7 @@
 
 `ModelInferenceView` 由四部分组成：冻结版本与 Profile 的 [`PromptContext`](../src/model-inference-view.ts)、只由动态 section 消费的 `ModelDynamicContext`、保留 `sourceMessageIndex` 的真实 `conversation`，以及 `workingContext`、`workingMemory`、可选 `trajectoryContext`、可选 `contextLookupResult` 与 `contextEpoch`。`trajectoryContext.hot` 只包含连续完整的执行单元投影，`warm` 是可丢弃的有损条目；预算报告 `budget` 引用 [上下文预算](../../context-budget/README.md) 的契约。
 
-`ModelWorkingContext.progress` 只携带 [Runtime](../../runtime/notes/overview.md) 从已提交事实派生的只读轮次、可选修改与检查序号及验证状态。字段缺失表示未启用，不等同于验证失败。
+`ModelWorkingContext.progress` 只携带 [Runtime](../../runtime/notes/overview.md) 从已提交事实派生的只读轮次、可选修改与检查序号及验证状态。`progress.assessment` 镜像五个独立进展维度（信息、执行、交付物、验证、质量）的状态、有界计数与事实序号；`progress.risk` 镜像有界风险信号、干预等级与显式失败标记。所有字段只含计数、枚举与序号，不含路径、命令、文件正文或推理文本；缺失表示本次请求未派生或证据不足，不等同于失败。两字段仅随 Decide Working Context 投影，Think 不携带。
 
 `ModelDynamicContext.authorizedTools` 只含本次可见的工具定义；已授权但尚未暴露的工具只在 `unexposedToolCount` 中计数，不附带 ID、描述或 Schema。
 

@@ -2,6 +2,8 @@ import { isRecord } from "../../contracts/src/index";
 import type { Goal } from "./domain";
 import { readGoalVerification, requestedCheckProgress } from "./verification-report";
 import type { CommittedEvidenceIndex } from "./evidence-gate";
+import { workspaceDeltaHasSourceChange, assessProgress } from "./progress-assessment";
+import type { ProgressAssessment, ProgressRiskAssessment } from "./progress-assessment";
 import { buildStatus, checkResult, verificationKind } from "./verification-kind";
 import { recordsFileChanges, type TrajectoryEvent, type TrajectoryStore } from "./trajectory";
 
@@ -14,6 +16,10 @@ export type ExecutionProgress = {
     readonly lastChangeSequence?: number;
     readonly lastVerificationSequence?: number;
     readonly verification: "unknown" | "passed" | "failed" | "stale";
+    /** 从同一已提交证据重建的五个独立进展维度；直接调用 `executionProgress` 时不填充。 */
+    readonly assessment?: ProgressAssessment;
+    /** 由进展评估与预算事实派生的可解释风险；缺失时不假设压力或失败。 */
+    readonly risk?: ProgressRiskAssessment;
 };
 
 
@@ -105,14 +111,29 @@ function statusAt(status: ExecutionProgress["verification"], sequence: number | 
 function changed(event: TrajectoryEvent): boolean {
     if (event.eventType !== "tool_finished") return false;
     return event.fileChanges !== undefined
-        || (recordsFileChanges(event.payload.toolId) && event.payload.observation.kind === "success");
+        || (recordsFileChanges(event.payload.toolId) && event.payload.observation.kind === "success")
+        || (event.workspaceDelta !== undefined && workspaceDeltaHasSourceChange(event.workspaceDelta));
+}
+
+/**
+ * 从按序已提交事件重建基础进展；不读取验收条件，也不填充评估与风险。
+ *
+ * @param events - 按 `sequence` 升序排列的已提交事实。
+ * @returns 仅含只读轮次、修改与检查状态的进展。
+ * @example
+ * ```ts
+ * const base = executionProgressFromEvents(committedEvents);
+ * ```
+ */
+export function executionProgressFromEvents(events: readonly Readonly<TrajectoryEvent>[]): ExecutionProgress {
+    const history = verificationHistory(events);
+    return { ...history, consecutiveReadOnlyTurns: readOnlyTurns([...events].reverse()) };
 }
 
 /** 从当前 Run 的提交边界重建，索引的插入顺序和模型历史裁剪不影响结果。 */
 export function executionProgress(index: CommittedEvidenceIndex): ExecutionProgress {
     const events = [...index.events.values()].sort((a, b) => a.sequence - b.sequence);
-    const history = verificationHistory(events);
-    return { ...history, consecutiveReadOnlyTurns: readOnlyTurns(events.reverse()) };
+    return executionProgressFromEvents(events);
 }
 
 /**
@@ -135,13 +156,22 @@ export async function decisionProgress(
     signal: AbortSignal | undefined,
 ): Promise<ExecutionProgress> {
     const progress = executionProgress(index);
-    if (!trajectory) return progress;
+    if (!trajectory) {
+        return {
+            ...progress,
+            assessment: assessProgress({ goal, evidence: index, progress }),
+        };
+    }
     const report = await readGoalVerification(goal, trajectory,
         async () => root === undefined ? { ok: false } : { ok: true, root },
         signal ?? new AbortController().signal, index);
-    return {
+    const merged: ExecutionProgress = {
         ...progress,
         ...(report.criteria ? { criteria: report.criteria } : {}),
         ...(report.requirements.length ? { requestedChecks: report.requirements.map(requestedCheckProgress) } : {}),
+    };
+    return {
+        ...merged,
+        assessment: assessProgress({ goal, evidence: index, progress: merged }),
     };
 }

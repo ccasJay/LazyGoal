@@ -4,6 +4,7 @@ import type { GenerationBudgetAllocation } from "./generation-budget";
 import { generationBudgetStopReason } from "./generation-budget";
 import type { ExecutionLifecycleEvent } from "./execution-lifecycle";
 import type { ExecutionProgress } from "./execution-progress";
+import type { ProgressAssessment, ProgressRiskAssessment } from "./progress-assessment";
 import {
     classifyTruncationTermination,
     planTruncationRecovery,
@@ -19,7 +20,8 @@ export type SupervisionGuidance =
     | "tool_failure"
     | "model_failure"
     | "resume_context"
-    | "completion";
+    | "completion"
+    | "progress_risk";
 
 /** 监督恢复可引用的稳定原因类别。 */
 export type SupervisionRecoveryReason =
@@ -152,6 +154,10 @@ export interface SupervisionContext {
     readonly interruptionPending: boolean;
     readonly batch?: SupervisionBatchContext;
     readonly progress?: SupervisionProgressSummary;
+    /** 从已提交证据重建的五个独立进展维度；不含路径、命令或正文。 */
+    readonly assessment?: ProgressAssessment;
+    /** 有界风险信号、证据序号与干预等级；缺失时不推断风险。 */
+    readonly risk?: ProgressRiskAssessment;
     /** 监督器拥有的瞬时生成事实；由 ExecutionSupervisor 评估前注入，不含正文。 */
     readonly generation?: GenerationSupervisionFacts;
 }
@@ -201,7 +207,9 @@ export function summarizeExecutionProgress(progress: ExecutionProgress): Supervi
  * 负担时返回 `Recover`，输出截断依据同一纯恢复规划决定重试（`Recover`）或收敛停止
  * （`Stop`）。截断恢复耗尽或策略无法改变时与其他停止复用既有执行错误终态路径，
  * 预算已耗尽或请求预算拒绝时复用既有预算终止路径。普通执行与非模型失败事件保持
- * `Continue`，保证既有模型请求次数与工具执行不变。
+ * `Continue`，保证既有模型请求次数与工具执行不变；当进展风险评估达到多信号或明确
+ * 失败阈值时，工具批次、请求前、预算压力与完成前事件返回非持久化 `Inform`/`Recommend`
+ * 提示，不终止 Run、不设置探索轮次上限，也不降低推理档位。
  *
  * @example
  * ```ts
@@ -211,9 +219,14 @@ export function summarizeExecutionProgress(progress: ExecutionProgress): Supervi
 export const defaultSupervisionPolicy: SupervisionPolicy = (event, context) => {
     const requestBudget = context.requestBudget;
     if (event.kind === "BudgetPressure" || event.kind === "BeforeModelRequest") {
-        return requestBudget?.admission.kind === "deny"
-            ? { kind: "Recommend", guidance: "budget_pressure" }
-            : { kind: "Continue" };
+        if (requestBudget?.admission.kind === "deny") {
+            return { kind: "Recommend", guidance: "budget_pressure" };
+        }
+        return progressRiskDecision(context.risk) ?? { kind: "Continue" };
+    }
+    if (event.kind === "AfterToolBatch" || event.kind === "AfterToolExecution"
+        || event.kind === "BeforeCompletion") {
+        return progressRiskDecision(context.risk) ?? { kind: "Continue" };
     }
     if (event.kind !== "ModelRequestFailed") return { kind: "Continue" };
     const budgetAvailable = requestBudget === undefined
@@ -245,6 +258,22 @@ export const defaultSupervisionPolicy: SupervisionPolicy = (event, context) => {
     }
     return { kind: "Continue" };
 };
+
+function progressRiskDecision(risk: ProgressRiskAssessment | undefined): SupervisionDecision | undefined {
+    if (risk === undefined || risk.intervention === "none") return undefined;
+    const kind = risk.intervention === "recommend" ? "Recommend" as const : "Inform" as const;
+    const guidance = riskGuidance(risk);
+    return guidance === undefined ? { kind } : { kind, guidance };
+}
+
+function riskGuidance(risk: ProgressRiskAssessment): SupervisionGuidance {
+    const codes = new Set(risk.signals.map((signal) => signal.code));
+    if (codes.has("missing_deliverable")) return "completion";
+    if (codes.has("repeated_failure")) return "tool_failure";
+    if (codes.has("verification_debt") || codes.has("regression")) return "unresolved_checks";
+    if (codes.has("budget_pressure")) return "budget_pressure";
+    return "progress_risk";
+}
 
 function truncationKindOf(termination: string | undefined): GenerationTruncationKind | undefined {
     switch (termination) {

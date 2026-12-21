@@ -5,6 +5,8 @@
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
 | progress.criteria | 向模型展示条件来源、验证状态、观察位置和同范围指标。 | [模型视图](../README.md) | [源码](../src/model-inference-view.ts) |
+| progress.assessment | 向模型展示五个独立进展维度的状态、有界计数与事实序号；无统一分数，证据不足为 `unknown`，不含路径、命令或正文。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 进展评估](../../runtime/src/progress-assessment.ts) |
+| progress.risk | 向模型展示有界风险信号、干预等级与显式失败标记；只指导决策，不限制探索轮次或改变预算与推理档位。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 风险派生](../../runtime/src/progress-assessment.ts) |
 | requestedChecks | 正式用户要求的验证范围、时效与缺口。 | [模型视图](../README.md) | [工作上下文](../src/model-inference-view.ts) |
 | ModelInferenceView | 一次模型推理的完整只读输入投影。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |
 | Working Context 执行余量 | 本轮 Decide 的可选 Step、时间及请求余量，Step／时间／请求消耗比例，耗时估算与验证优先提示。独立的 progress 描述只读轮次、修改和检查时效。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts) |

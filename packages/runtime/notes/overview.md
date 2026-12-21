@@ -108,7 +108,13 @@ Runner 将调度契约委派给 RunExecutor；RunExecutor 按当前 Run 的已�
 
 Runner 在交互和无人值守模式每次新的 Decide 前，从当前 Run 的已提交证据索引[重建执行进展](../src/execution-progress.ts)。连续只读轮次按 Decide 帧分组，同批多次读取只计一轮。Think、纠错请求和压缩不另计探索轮次。未知用途的操作、混合批次或拒绝会中断连续只读计数。轮次仅供模型参考。上下文裁剪不改变证据范围，恢复时不读取独立的进展快照。
 
-Runtime 使用工具返回的文件变更记录或成功的写入、编辑和补丁操作确定最近修改。对 Bash，按动作身份关联实际命令和结果。仅识别直接调用 Node 测试、pytest、npm test、Cargo 或 Go 测试的受支持形式。明确的命令失败记作失败，成功需退出码为零且存在可识别的通过终报。复合 Shell、其他验证方式和 Bash 的文件副作用未必能识别。检查只描述最近一次可识别测试，不判定是否覆盖任务要求。后续已确认修改使旧结果过期。
+[进展评估](../src/progress-assessment.ts)从同一已提交证据索引、验收结果和工作区增量元数据确定性重建五个独立维度：信息增量（新观察内容指纹、非生成非临时路径与新错误类别）、执行进度（成功操作与可归因工作区效果）、交付物进展（仅当前 Goal／阶段可确定需要工作区结果时判断，只计入归因明确、非生成非临时变更或已通过显式产物检查；只读与审计任务保持 `not_required`）、验证进度（检查与构建结果、范围及失效状态；Shell 可归因源变更通过 `workspaceDelta` 使旧检查过期，生成与临时产物不会）和质量（指标趋势与错误解决证据）。每个维度只含状态、有界计数与已提交事实序号，证据不足时显式保持 `unknown`，不提供统一分数，也不含路径、命令、文件正文或推理文本。评估不读取独立持久化快照，恢复或上下文裁剪后重建结果一致。外壳写入等仅由元数据观察到的变化仍受工作区增量归属限制：不完整、并发、后台或聚合归属不记作交付物，外部并发写入无法完全与工具副作用区分。
+
+[风险派生](../src/progress-assessment.ts)把五维评估、现有进展与预算事实组合为有界信号：重复观察、无新证据、缺失交付物、重复失败、验证债、回归与预算压力。仅在多个独立信号同时成立或存在明确失败证据（重复失败、验证／构建失败或指标回归）时提高干预等级；单个弱信号或单独预算压力不升级。风险只用于提示优先验证、优先补齐最小结果或收束范围，不设置固定探索轮次或步数上限，不强制只读任务写入，也不改变预算保留、终止路径或推理档位。
+
+Runtime 在工具提交后、Decide 输入、完成前与预算压力评估时复用同一评估与风险事实，并作为只读 `assessment`／`risk` 随 `ExecutionProgress` 传入 `SupervisionContext` 与 Decide Working Context；Think 不投影这些字段，投影只含有界计数、枚举和序号。恢复时从已提交事件重建，不写入 Goal Snapshot 或 Trajectory。
+
+Runtime 使用工具返回的文件变更记录、成功的写入／编辑／补丁操作或可归因 Shell 源变更（`workspaceDelta`）确定最近修改。对 Bash，按动作身份关联实际命令和结果。仅识别直接调用 Node 测试、pytest、npm test、Cargo 或 Go 测试的受支持形式。明确的命令失败记作失败，成功需退出码为零且存在可识别的通过终报。复合 Shell、其他验证方式和 Bash 的文件副作用未必能识别。生成、临时、部分、批次或聚合增量不会使检查过期，也不会产生验证债。检查只描述最近一次可识别测试，不判定是否覆盖任务要求。后续已确认修改使旧结果过期。
 
 [验收归约](../src/verification-report.ts)从用户消息、当前阶段和已提交的工具观察重建检查。模型、HTTP 和 Headless 共用结果。用户指定的 Node 测试由 `progress.requestedChecks` 说明范围和缺口。其他检查由 `progress.criteria` 区分用户要求、阶段提议和本轮最近 16 个不同的直接测试或构建命令。阶段修订只能改阶段条件。命令成功只说明对应检查，不能代替其他需求或外部评分。
 
@@ -230,7 +236,9 @@ Memory proposal 在模型候选边界以 `memory_patch` 来源提供字段级反
 
 [执行生命周期](../src/execution-lifecycle.ts)定义 `BeforeModelRequest`、`ModelResponseStarted`、`ModelResponseProgress`、`AfterModelResponse`、`ModelRequestFailed`、`BeforeToolExecution`、`AfterToolExecution`、`AfterToolBatch`、`BeforeCompletion`、`BudgetPressure`、`BeforeTermination` 与 `OnResume`。事件由 Runner 以及经 `StepExecutionInput.modelLifecycle` 下传的窄模型响应端口发射，携带稳定 Goal/Run/Step 身份、单调序号与时间；载荷只含阶段、计数、耗时、结果分类和稳定错误码，不含模型正文、推理、工具参数、工具输出或原始异常消息。事件不持久化，也不改变既有模型调用次数或 Tool 授权。
 
-[执行监督器](../src/execution-supervisor.ts)是 Runtime 内部协同组件，策略入口是[监督策略](../src/supervision-policy.ts)受限行为函数。策略只能返回 `Continue`、`Inform`、`Recommend`、`Recover`、`Finalize` 或 `Stop`，不指定文件、算法或工具参数。默认策略对普通执行与工具事件返回 `Continue`，保持既有模型请求与 Tool 次数；对暂时故障与上下文窗口重试返回 `Recover`，对输出截断按[生成恢复规划](../src/generation-policy.ts)返回 `Recover` 或 `Stop`。`Inform`/`Recommend` 只记录非持久化提示，并在评估上下文提供 `requestBudget` 时一并保存该客观请求预算快照，不改写尝试状态；`Recover` 继续既有恢复路径；`Finalize` 在完成前沿用完成复核与终态提交；`Stop` 在预算限制确已达到或请求预算拒绝映射到时间／请求预算原因时复用预算终止路径，`output_truncation` 与其他停止复用既有执行错误终态路径，不新增持久化终止码。`BeforeModelRequest`、`BudgetPressure`、`ModelRequestFailed` 的评估可见派生的 `requestBudget`（可用生成时间、保留、恢复容量、只读输出容量建议与准入）；默认策略在准入拒绝时对请求前事件返回 `Recommend`，对暂时故障、超时或上下文窗口重试仅在可负担时返回 `Recover`，对输出截断按真实请求预算可用性规划 `Recover` 或 `Stop`，普通执行仍返回 `Continue`。监督器不调用模型或业务工具，也不保存第二份 Goal/Snapshot 状态。
+[执行监督器](../src/execution-supervisor.ts)是 Runtime 内部协同组件，策略入口是[监督策略](../src/supervision-policy.ts)受限行为函数。策略只能返回 `Continue`、`Inform`、`Recommend`、`Recover`、`Finalize` 或 `Stop`，不指定文件、算法或工具参数。默认策略对普通执行与工具事件返回 `Continue`，保持既有模型请求与 Tool 次数；对暂时故障与上下文窗口重试返回 `Recover`，对输出截断按[生成恢复规划](../src/generation-policy.ts)返回 `Recover` 或 `Stop`。`Inform`/`Recommend` 只记录非持久化提示，并在评估上下文提供 `requestBudget` 时一并保存该客观请求预算快照，不改写尝试状态；`Recover` 继续既有恢复路径；`Finalize` 在完成前沿用完成复核与终态提交；`Stop` 在预算限制确已达到或请求预算拒绝映射到时间／请求预算原因时复用预算终止路径，`output_truncation` 与其他停止复用既有执行错误终态路径，不新增持久化终止码。`BeforeModelRequest`、`BudgetPressure`、`ModelRequestFailed` 的评估可见派生的 `requestBudget`（可用生成时间、保留、恢复容量、只读输出容量建议与准入）；默认策略在准入拒绝时对请求前事件返回 `Recommend`，对暂时故障、超时或上下文窗口重试仅在可负担时返回 `Recover`，对输出截断按真实请求预算可用性规划 `Recover` 或 `Stop`，普通执行仍返回 `Continue`。`AfterToolExecution`、`AfterToolBatch`、`BeforeModelRequest`、`BudgetPressure` 与 `BeforeCompletion` 可见已提交进展的 `assessment`／`risk`；默认策略仅在风险评估达到多信号或明确失败阈值时返回非持久化 `Inform`／`Recommend`（稳定提示主题由信号映射），不改变普通任务的 Continue 行为、预算准入分支或终态路径。监督器不调用模型或业务工具，也不保存第二份 Goal/Snapshot 状态。
+
+[进展评估](../src/progress-assessment.ts)与风险派生是纯函数模块；`executionProgress` 保持只含基础进展字段，`decisionProgress` 在同一提交边界补充 `assessment`，Runner 再结合预算事实附加 `risk`。工具提交路径在合并已提交事件后同步重建评估，供批次监督与下一步 Decide 共用；普通非只读触发的评估不产生额外模型调用或轨迹 I/O。
 
 [生成恢复规划](../src/generation-policy.ts)是纯函数模块，统一终止分类（`complete`、四种截断、`context_overflow`、`request_failed` 与 `cancelled`）、每请求生成状态、已完成请求速度摘要、截断动作与请求失败可重放性。监督器从生命周期事件归约当前请求的瞬时状态与有界历史（当前与历史上限 16 项），记录请求开始、首个响应事件、首个有效输出、推理/可见正文/工具参数阶段窗口、响应耗时、供应商实报输出 Token（缺失标记为未知）、输出分类与终止分类，并通过 `SupervisionContext.generation` 提供给策略；状态只含时间与计数，不含正文、推理或参数。恢复时监督器清空这些临时事实，不从持久化数据重建计时；非流式响应只有总请求与响应时长，阶段时长保持缺省。
 

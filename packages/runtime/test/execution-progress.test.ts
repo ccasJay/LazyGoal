@@ -125,6 +125,44 @@ test("编译检查和实际测试分开，其他程序退出 0 不代表通过",
     assert.equal(progress(shell("tsc --noEmit || true")).build, undefined);
 });
 
+test("Shell 工作区增量中的源变更会使检查过期，生成、临时与不确定增量不会", () => {
+    const delta = (
+        entries: readonly { readonly path: string; readonly kind: "created" | "modified" | "generated" | "deleted"; readonly source?: "metadata" }[],
+        overrides: { readonly coverage?: "complete" | "partial"; readonly attribution?: "action" | "batch" | "uncertain" } = {},
+    ) => ({
+        coverage: overrides.coverage ?? "complete",
+        attribution: overrides.attribution ?? "action",
+        scope: "action",
+        entries: entries.map((entry) => ({ ...entry, source: entry.source ?? "metadata" })),
+        omitted: 0,
+        reasons: [],
+    } as const);
+    const attach = (drafts: TrajectoryEventDraft[], workspaceDelta: ReturnType<typeof delta>) =>
+        drafts.map((draft) => draft.eventType === "tool_finished"
+            ? { ...draft, workspaceDelta } as TrajectoryEventDraft
+            : draft);
+    const passed = shell("pytest");
+    const source = attach(shell("sed -i s/a/b/ src.txt", false, ""), delta([{ path: "src.txt", kind: "modified" }], {}));
+    assert.equal(progress([edit, ...passed, ...source]).verification, "stale");
+    const generated = attach(shell("npm run build", false, ""), delta([
+        { path: "dist/app.js", kind: "generated" },
+        { path: "tmp/cache.tmp", kind: "created" },
+    ], {}));
+    const generatedProgress = progress([edit, ...passed, ...generated]);
+    assert.equal(generatedProgress.verification, "passed");
+    assert.equal(generatedProgress.build?.status, "passed");
+    const partial = attach(shell("sed -i s/a/b/ src.txt", false, ""), delta(
+        [{ path: "src.txt", kind: "modified" }],
+        { coverage: "partial" },
+    ));
+    const batch = attach(shell("sed -i s/a/b/ src.txt", false, ""), delta(
+        [{ path: "src.txt", kind: "modified" }],
+        { attribution: "batch" },
+    ));
+    assert.equal(progress([edit, ...passed, ...partial]).verification, "passed");
+    assert.equal(progress([edit, ...passed, ...batch]).verification, "passed");
+});
+
 test("模型核对当前 Run 的验收范围时复用同一提交边界，不再从磁盘重读历史", async () => {
     const initial = createGoal({
         ...currentProtocols, id: "g", runId: "r", promptBundleVersion: 1, maxSteps: 4,

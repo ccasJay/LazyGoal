@@ -14,6 +14,7 @@
 | 工作区增量 | 有界变化元数据：创建、修改、删除、可靠重命名、生成物与不确定条目，携带覆盖度、归属、原因与可选摘要/未知内容说明。 | [Sandbox](../README.md) | [工作区增量](../src/workspace-delta.ts)、[模块说明](./overview.md) |
 | 受控路径提示 | 调用方声明的完整相对文件或目录前缀，只收窄基线/增量核对范围；非法或受保护提示回退完整扫描并记录原因。 | [Sandbox](../README.md) | [工作区增量](../src/workspace-delta.ts)、[模块说明](./overview.md) |
 | 程序增量汇总 | 将程序子调用增量汇总为 `aggregate` 归属与 `program` 作用域的外层摘要，不独立计入单动作产物。 | [Sandbox](../README.md) | [工作区增量](../src/workspace-delta.ts)、[模块说明](./overview.md) |
+| 增量消费归属 | Runtime 只把完整、`action` 归属与动作作用域的非生成非临时条目或精确引用计入交付物与验证时效；部分、不确定、批次、程序与聚合摘要不计作结果。 | [Sandbox](../README.md) | [工作区增量](../src/workspace-delta.ts)、[Runtime 进展评估](../../runtime/src/progress-assessment.ts) |
 
 ## 测试证据的执行根版本
 

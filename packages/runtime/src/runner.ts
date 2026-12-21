@@ -227,7 +227,12 @@ import {
     validateMemoryPatchPhase,
 } from "../../working-memory/src/index";
 import { completionReview, summarizeProgressGaps } from "./completion-review";
-import { decisionProgress, type ExecutionProgress } from "./execution-progress";
+import {
+    decisionProgress,
+    executionProgressFromEvents,
+    type ExecutionProgress,
+} from "./execution-progress";
+import { assessProgress, assessProgressRisk } from "./progress-assessment";
 import {
     ExecutionLifecycleEmitter,
     type ExecutionLifecycleEvent,
@@ -1617,6 +1622,46 @@ class RunExecutor {
         };
     }
 
+    private attachProgressRisk(
+        goal: Goal,
+        progress: ExecutionProgress,
+        options: {
+            readonly supervision?: ExecutionSupervisor;
+            readonly budget?: ExecutionBudgetSnapshot;
+            readonly requestBudget?: GenerationBudgetAllocation;
+        } = {},
+    ): ExecutionProgress {
+        const assessment = progress.assessment;
+        if (assessment === undefined) return progress;
+        const budget = options.budget ?? this.executionBudgetSnapshot(goal);
+        const requestBudget = options.requestBudget ?? this.generationBudgetAllocation(goal, {
+            progress,
+            ...(options.supervision === undefined ? {} : { supervision: options.supervision }),
+        });
+        return {
+            ...progress,
+            risk: assessProgressRisk({ assessment, progress, budget, requestBudget }),
+        };
+    }
+
+    private progressAfterToolCommit(
+        goal: Goal,
+        priorEvents: Iterable<TrajectoryEvent> | undefined,
+        committedEvents: readonly Readonly<TrajectoryEvent>[],
+    ): ExecutionProgress | undefined {
+        if (priorEvents === undefined) return undefined;
+        const merged = new Map<number, Readonly<TrajectoryEvent>>();
+        for (const event of priorEvents) merged.set(event.sequence, event);
+        for (const event of committedEvents) merged.set(event.sequence, event);
+        const ordered = [...merged.values()].sort((left, right) => left.sequence - right.sequence);
+        if (ordered.length === 0) return undefined;
+        const base = executionProgressFromEvents(ordered);
+        return {
+            ...base,
+            assessment: assessProgress({ goal, evidence: ordered, progress: base }),
+        };
+    }
+
     private supervisionContext(
         goal: Goal,
         options: {
@@ -1637,6 +1682,9 @@ class RunExecutor {
             ...(supervision === undefined ? {} : { supervision }),
             ...(options.recovery === undefined ? {} : { recovery: options.recovery }),
         });
+        const progress = options.progress === undefined
+            ? undefined
+            : this.attachProgressRisk(goal, options.progress, { budget, requestBudget, ...(supervision === undefined ? {} : { supervision }) });
         return {
             goalId: goal.id,
             runId: run.id,
@@ -1650,9 +1698,11 @@ class RunExecutor {
             pendingSteerCount,
             interruptionPending: run.interruption?.status === "requested",
             ...(batch === undefined ? {} : { batch }),
-            ...(options.progress === undefined
+            ...(progress === undefined
                 ? {}
-                : { progress: summarizeExecutionProgress(options.progress) }),
+                : { progress: summarizeExecutionProgress(progress) }),
+            ...(progress?.assessment === undefined ? {} : { assessment: progress.assessment }),
+            ...(progress?.risk === undefined ? {} : { risk: progress.risk }),
         };
     }
 
@@ -5937,10 +5987,14 @@ class RunExecutor {
             readonly program?: { readonly programId: string; readonly callIndex: number };
         },
         control?: ExecutionControl,
-        options: { readonly allowSupervisionStop?: boolean } = {},
+        options: { readonly allowSupervisionStop?: boolean; readonly progress?: ExecutionProgress } = {},
     ): Promise<SupervisionStopError | undefined> {
         if (supervision === undefined) return undefined;
         const stepIndex = Math.max(1, goal.state.run.stepCount);
+        const toolContext = {
+            executionUnitId: details.executionUnitId,
+            ...(options.progress === undefined ? {} : { progress: options.progress }),
+        };
         const assessed = await this.assessLifecycle(supervision, {
             kind: "AfterToolExecution",
             goalId: goal.id,
@@ -5956,7 +6010,7 @@ class RunExecutor {
             ...(details.durationMs === undefined ? {} : { durationMs: details.durationMs }),
             ...(details.sourceSequence === undefined ? {} : { sourceSequence: details.sourceSequence }),
             ...(details.program === undefined ? {} : { program: details.program }),
-        }, goal, { executionUnitId: details.executionUnitId }, control);
+        }, goal, toolContext, control);
         if (assessed.decision.kind === "Stop" && options.allowSupervisionStop !== false) {
             return new SupervisionStopError(goal, assessed.decision, assessed.context);
         }
@@ -5972,7 +6026,7 @@ class RunExecutor {
             toolCallCount: summary.toolCallCount,
             outcomes: summary.outcomes,
         }, goal, {
-            executionUnitId: details.executionUnitId,
+            ...toolContext,
             batch: {
                 batchId: summary.batchId,
                 toolCallCount: summary.toolCallCount,
@@ -6087,6 +6141,8 @@ class RunExecutor {
         // 修订说明在执行前从已获批版本派生：实际执行的参数与原请求同时可见。
         const revision = resolveProgramCallRevision(goal.state.run.pendingAction);
         let observation: ToolObservation | undefined;
+        let startedEvent: Readonly<TrajectoryEvent> | undefined;
+        let finishedEvent: Readonly<TrajectoryEvent> | undefined;
         const replaySafe = prepared.registration.replayPolicy === "safe"
             && (program === undefined || prepared.registration.definition.isReadOnly);
         const effectivePlan = plan ?? prepared.plan;
@@ -6099,6 +6155,8 @@ class RunExecutor {
         let workspaceDelta: WorkspaceDelta | undefined;
         while (observation === undefined) {
             throwIfAborted(control);
+            startedEvent = undefined;
+            finishedEvent = undefined;
             const pending = goal.state.run.pendingAction;
             if (pending === undefined || pending.status !== "approved"
                 || pending.action.actionId !== prepared.action.actionId) {
@@ -6154,7 +6212,7 @@ class RunExecutor {
             let observationRoot: string | undefined;
             let observationWindow: WorkspaceObservationWindow | undefined;
             try {
-                await this.appendTrajectory({
+                startedEvent = await this.appendTrajectory({
                     goalId: goal.id,
                     runId: goal.state.run.id,
                     phase: "executing",
@@ -6319,7 +6377,7 @@ class RunExecutor {
                 if (latest === undefined || latest.state.run.id !== goal.state.run.id) {
                     throw new RunnerExecutionError("TOOL_EXECUTION_ERROR", "Run disappeared before Observation commit");
                 }
-                if (attempted) await this.appendTrajectory({
+                finishedEvent = attempted ? await this.appendTrajectory({
                     goalId: latest.id,
                     runId: latest.state.run.id,
                     phase: "executing",
@@ -6332,7 +6390,7 @@ class RunExecutor {
                     ...(prepared.fileChanges.length === 0 ? {} : { fileChanges: prepared.fileChanges }),
                     ...(workspaceDelta === undefined ? {} : { workspaceDelta }),
                     payload: { type: "tool_finished", actionId: prepared.action.actionId, toolId: prepared.action.toolId, observation },
-                }, control);
+                }, control) : undefined;
                 const observedRun = program === undefined
                     ? this.applyTransition(latest.state.run, {
                         kind: "observe_action",
@@ -6377,6 +6435,11 @@ class RunExecutor {
         const sourceSequence = committed.events.find((event) =>
             event.eventType === "observation_recorded"
             && event.actionId === prepared.action.actionId)?.sequence;
+        const progress = this.progressAfterToolCommit(checkpoint, committedEvents, [
+            ...committed.events,
+            ...(startedEvent === undefined ? [] : [startedEvent]),
+            ...(finishedEvent === undefined ? [] : [finishedEvent]),
+        ]);
         const stop = await this.superviseToolCompletion(supervision, checkpoint, {
             executionUnitId,
             actionId: prepared.action.actionId,
@@ -6389,7 +6452,10 @@ class RunExecutor {
             durationMs: Math.max(0, Math.round(performance.now() - executionStartedAt)),
             ...(sourceSequence === undefined ? {} : { sourceSequence }),
             ...(program === undefined ? {} : { program }),
-        }, control, options);
+        }, control, {
+            ...options,
+            ...(progress === undefined ? {} : { progress }),
+        });
         if (stop !== undefined) throw stop;
         return {
             kind: "observed",
@@ -6721,8 +6787,11 @@ class RunExecutor {
                         }
                     }
                     const stageFeedback = stageReviewFeedback(goal, executionUnitId);
-                    const refreshProgress = () => decisionProgress(goal, session.evidenceIndex, this.trajectoryStore,
-                        this.workspaceRoot, control?.signal);
+                    const refreshProgress = async () => {
+                        const progress = await decisionProgress(goal, session.evidenceIndex, this.trajectoryStore,
+                            this.workspaceRoot, control?.signal);
+                        return this.attachProgressRisk(goal, progress, { supervision });
+                    };
                     const stepInput: StepExecutionInput = {
                         goal,
                         unattended: this.unattended,

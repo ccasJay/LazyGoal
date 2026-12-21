@@ -690,6 +690,113 @@ export interface ModelRunStageView {
     readonly latestReviewRejection?: { readonly feedback: string; readonly rejectedAtSequence?: number } | undefined;
 }
 
+/**
+ * 模型可见的五个独立进展维度摘要。
+ *
+ * @remarks
+ * 只包含计数、状态枚举与已提交事实序号，不含路径、命令、文件正文或推理内容；
+ * 不提供统一分数。`unknown` 表示已提交证据不足以判断该维度。
+ *
+ * @example
+ * ```ts
+ * const assessment: ModelProgressAssessment = {
+ *     information: { status: "advanced", distinctObservations: 1, repeatedObservations: 0,
+ *         latestObservation: "new", latestObservationSequence: 4, repeatedObservationStreak: 0,
+ *         newPaths: 1, newErrorKinds: 0, evidenceSequences: [4] },
+ *     execution: { status: "advanced", successfulOperations: 1, failedOperations: 0,
+ *         consecutiveFailedOperations: 0, workspaceChanges: 1, evidenceSequences: [4] },
+ *     deliverables: { requirement: "required", status: "present", presentPaths: 1, evidenceSequences: [4] },
+ *     verification: { status: "unknown", passedChecks: 0, failedChecks: 0, unresolvedChecks: 0,
+ *         sourceChanged: true, evidenceSequences: [4] },
+ *     quality: { status: "unknown", resolvedErrorKinds: 0, unresolvedErrorKinds: 0, evidenceSequences: [] },
+ * };
+ * ```
+ */
+export interface ModelProgressAssessment {
+    readonly information: {
+        readonly status: "advanced" | "unchanged" | "unknown";
+        readonly distinctObservations: number;
+        readonly repeatedObservations: number;
+        readonly latestObservation?: "new" | "repeated";
+        readonly latestObservationSequence?: number;
+        readonly repeatedObservationStreak: number;
+        readonly newPaths: number;
+        readonly newErrorKinds: number;
+        readonly evidenceSequences: readonly number[];
+    };
+    readonly execution: {
+        readonly status: "advanced" | "unchanged" | "unknown";
+        readonly successfulOperations: number;
+        readonly failedOperations: number;
+        readonly consecutiveFailedOperations: number;
+        readonly workspaceChanges: number;
+        readonly evidenceSequences: readonly number[];
+    };
+    readonly deliverables: {
+        readonly requirement: "required" | "not_required" | "unknown";
+        readonly status: "present" | "missing" | "not_required" | "unknown";
+        readonly presentPaths: number;
+        readonly evidenceSequences: readonly number[];
+    };
+    readonly verification: {
+        readonly status: "passed" | "failed" | "stale" | "unknown";
+        readonly buildStatus?: "passed" | "failed" | "unknown" | "stale";
+        readonly passedChecks: number;
+        readonly failedChecks: number;
+        readonly unresolvedChecks: number;
+        readonly latestCheckSequence?: number;
+        readonly lastChangeSequence?: number;
+        readonly sourceChanged: boolean;
+        readonly evidenceSequences: readonly number[];
+    };
+    readonly quality: {
+        readonly status: "improved" | "regressed" | "unchanged" | "unknown";
+        readonly metricTrend?: "improved" | "regressed" | "plateau" | "initial";
+        readonly resolvedErrorKinds: number;
+        readonly unresolvedErrorKinds: number;
+        readonly evidenceSequences: readonly number[];
+    };
+}
+
+/**
+ * 模型可见的单个风险信号。
+ *
+ * @example
+ * ```ts
+ * const signal: ModelProgressRiskSignal = {
+ *     code: "repeated_observation", evidenceSequences: [4], count: 2,
+ * };
+ * ```
+ */
+export interface ModelProgressRiskSignal {
+    readonly code: "repeated_observation" | "no_new_evidence" | "missing_deliverable"
+        | "repeated_failure" | "verification_debt" | "regression" | "budget_pressure";
+    readonly evidenceSequences: readonly number[];
+    readonly count?: number;
+}
+
+/**
+ * 模型可见的可解释风险组合与干预等级。
+ *
+ * @remarks
+ * 信号最多 7 项且只引用已提交事实序号；单个弱信号或单独预算压力不升级干预。
+ * 该结果只指导当前决策，不强制写入、不限制探索轮次，也不改变预算或推理档位。
+ *
+ * @example
+ * ```ts
+ * const risk: ModelProgressRiskAssessment = {
+ *     signals: [{ code: "repeated_observation", evidenceSequences: [4] }],
+ *     intervention: "inform",
+ *     explicitFailure: false,
+ * };
+ * ```
+ */
+export interface ModelProgressRiskAssessment {
+    readonly signals: readonly ModelProgressRiskSignal[];
+    readonly intervention: "none" | "inform" | "recommend";
+    readonly explicitFailure: boolean;
+}
+
 /** 当前 Step 可见的工作上下文。Runtime 派生的运行余量只指导决策，不改变执行限制。 */
 export interface ModelWorkingContext {
     /** 单轮 Decide 进展。只读按批次计数，序号指向已提交的工具结果，检查通过只表示该次检查通过。 */
@@ -723,6 +830,10 @@ export interface ModelWorkingContext {
         readonly lastChangeSequence?: number;
         readonly lastVerificationSequence?: number;
         readonly verification: "unknown" | "passed" | "failed" | "stale";
+        /** 由已提交事实重建的五个独立进展维度；省略表示本次请求未派生。 */
+        readonly assessment?: ModelProgressAssessment;
+        /** 有界风险信号与干预等级；省略表示本次请求未派生。 */
+        readonly risk?: ModelProgressRiskAssessment;
     };
     readonly phase: "executing";
     readonly intent: string;

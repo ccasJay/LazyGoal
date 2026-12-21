@@ -24,4 +24,4 @@ Assembler 按 `(goalId, runId)` 保留至多两个进程内 committed 前缀、�
 
 [压缩证据投影](../src/compaction-evidence.ts) 从压缩来源 Run 的已提交事件派生最近文件版本、实际 Node 测试结果与失败引用。后续文件变更使相关旧版本退出投影，检查保留工作区印记并标明是否出现后续已记录的文件变更。证据列表有界，模型请求超预算时可裁剪；原始轨迹仍是权威来源。长 Bash 输出的折叠保留有限的中间诊断行。
 
-`tool_finished` 信封上的 `workspaceDelta` 工作区增量元数据不是模型输入、检索正文或压缩证据来源；事件投影只复制 payload 与有界 Observation 摘要，压缩证据继续只消费精确 `fileChanges`。增量中的路径、摘要与原因编码不会因上下文组装或压缩进入模型请求。
+`tool_finished` 信封上的 `workspaceDelta` 工作区增量元数据不是模型输入、检索正文或压缩证据来源；事件投影只复制 payload 与有界 Observation 摘要，压缩证据继续只消费精确 `fileChanges`。增量中的路径、摘要与原因编码不会因上下文组装或压缩进入模型请求。Runtime 从已提交证据与增量派生的进展 `assessment` 与 `risk` 只含有界计数、枚举和事实序号，由请求组装写入 Decide Working Context；本包不读取原始增量元数据，也不把路径或命令加入这些投影。

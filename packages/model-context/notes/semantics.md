@@ -16,4 +16,4 @@
 | 目标工作导航 | 当前阶段、缺口与重要信息的只读导航投影；历史阶段与 notes 来自 Runtime 按各 Run 提交水位重建的投影。 | [模型上下文组装](../README.md) | [导航投影](../src/goal-context-navigation.ts) |
 | 修订说明 | 下一模型请求中说明实际执行参数与原请求差异的有界说明；原生调用保持原文。 | [模型上下文组装](../README.md) | [原生历史](../src/native-model-history.ts) |
 | 压缩证据 | 从已提交的文件变化、测试收据与工具失败派生有界历史证据，携带来源序号与检查时效。 | [模型上下文组装](../README.md) | [证据投影](../src/compaction-evidence.ts) |
-| 工作区增量隔离 | `tool_finished.workspaceDelta` 仅留在事件信封，不进入模型 DTO、检索正文或压缩证据；压缩证据继续只消费 `fileChanges`。 | [模型上下文组装](../README.md) | [轨迹事件投影](../src/trajectory-event-projector.ts)、[证据投影](../src/compaction-evidence.ts) |
+| 工作区增量隔离 | `tool_finished.workspaceDelta` 仅留在事件信封，不进入模型 DTO、检索正文或压缩证据；压缩证据继续只消费 `fileChanges`。Runtime 从已提交事实派生的五维进展与风险投影只含有界计数、枚举与事实序号，不把原始增量路径或命令带入模型请求。 | [模型上下文组装](../README.md) | [轨迹事件投影](../src/trajectory-event-projector.ts)、[证据投影](../src/compaction-evidence.ts) |

@@ -43,7 +43,7 @@ import type {
 } from "../../model-view/src/index";
 
 import type { PromptBundleRenderer } from "../../prompt-renderer/src/index";
-import { buildStepRequest } from "../src/prompt";
+import { buildStepRequest, type StepPromptStageContext } from "../src/prompt";
 import { createDefaultPromptBundleRenderer } from "../../prompt-bundle/src/index";
 import {
     TrajectoryModelContextAssembler,
@@ -1027,4 +1027,99 @@ test("当前 runtime_feedback 始终位于请求末尾，不进入真实 Convers
     assert.equal(lastMessage.role, "user");
     assert.match(readModelMessageText(lastMessage), /"source":\s*"runtime_feedback"/);
     assert.match(readModelMessageText(lastMessage), /"code":\s*"semantic_gap"/);
+});
+
+test("进展评估与风险仅随 Decide Working Context 投影，Think 不携带", async () => {
+    const progress: NonNullable<StepPromptStageContext["progress"]> = {
+        consecutiveReadOnlyTurns: 2,
+        verification: "unknown",
+        assessment: {
+            information: {
+                status: "unchanged",
+                distinctObservations: 1,
+                repeatedObservations: 1,
+                latestObservation: "repeated",
+                latestObservationSequence: 2,
+                repeatedObservationStreak: 1,
+                newPaths: 0,
+                newErrorKinds: 0,
+                evidenceSequences: [1],
+            },
+            execution: {
+                status: "advanced",
+                successfulOperations: 2,
+                failedOperations: 0,
+                consecutiveFailedOperations: 0,
+                workspaceChanges: 0,
+                evidenceSequences: [1, 2],
+            },
+            deliverables: {
+                requirement: "not_required",
+                status: "not_required",
+                presentPaths: 0,
+                evidenceSequences: [],
+            },
+            verification: {
+                status: "unknown",
+                passedChecks: 0,
+                failedChecks: 0,
+                unresolvedChecks: 0,
+                sourceChanged: false,
+                evidenceSequences: [],
+            },
+            quality: {
+                status: "unknown",
+                resolvedErrorKinds: 0,
+                unresolvedErrorKinds: 0,
+                evidenceSequences: [],
+            },
+        },
+        risk: {
+            signals: [
+                { code: "repeated_observation", evidenceSequences: [2], count: 1 },
+                { code: "no_new_evidence", evidenceSequences: [2] },
+            ],
+            intervention: "inform",
+            explicitFailure: false,
+        },
+    };
+    const goal = createExecutingGoal();
+    const decide = await buildStepRequest(
+        goal,
+        [],
+        renderer,
+        contextCompactor,
+        undefined,
+        currentWorkingMemory,
+        trajectoryContextAssembler,
+        undefined,
+        undefined,
+        "decide",
+        { progress },
+    );
+    const payload = JSON.parse(readModelMessageText(decide.request.messages.at(-1)!));
+    assert.equal(payload.progress.assessment.information.latestObservation, "repeated");
+    assert.equal(payload.progress.assessment.deliverables.requirement, "not_required");
+    assert.equal(payload.progress.risk.intervention, "inform");
+    assert.deepEqual(payload.progress.risk.signals.map((signal: { code: string }) => signal.code), [
+        "repeated_observation",
+        "no_new_evidence",
+    ]);
+    assert.ok(readModelMessageText(decide.request.messages.at(-1)!).length < 4_000);
+
+    const think = await buildStepRequest(
+        goal,
+        [],
+        renderer,
+        contextCompactor,
+        undefined,
+        currentWorkingMemory,
+        trajectoryContextAssembler,
+        undefined,
+        undefined,
+        "think",
+        { thinkGoal: "确认进展", progress },
+    );
+    const thinkPayload = JSON.parse(readModelMessageText(think.request.messages.at(-1)!));
+    assert.equal(thinkPayload.progress, undefined);
 });

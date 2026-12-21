@@ -15,6 +15,27 @@ export type { FileChangeRef } from "../../tool-core/src/index";
 export { readGoalVerification, readNodeTestResult } from "./verification-report";
 export { latestCheckStatus } from "./execution-progress";
 export {
+    assessProgress,
+    assessProgressRisk,
+    workspaceDeltaHasSourceChange,
+} from "./progress-assessment";
+export type {
+    DeliverableProgress,
+    DeliverableRequirement,
+    ExecutionIncrement,
+    InformationIncrement,
+    ProgressAssessment,
+    ProgressAssessmentInput,
+    ProgressDimensionStatus,
+    ProgressIntervention,
+    ProgressRiskAssessment,
+    ProgressRiskCode,
+    ProgressRiskInput,
+    ProgressRiskSignal,
+    QualityProgress,
+    VerificationProgress,
+} from "./progress-assessment";
+export {
     parseNodeTestInvocation,
     readGoalVerificationRequests,
     readNodeTestCounts,
