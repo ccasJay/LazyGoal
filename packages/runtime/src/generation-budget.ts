@@ -208,10 +208,6 @@ export interface GenerationBudgetInput {
     readonly minimumRequests?: 1 | 2;
 }
 
-function positiveLimit(value: number | undefined): number | undefined {
-    return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : undefined;
-}
-
 function hasVerificationGap(progress: GenerationProgressFacts): boolean {
     if (progress.unresolvedCriteria > 0 || progress.unresolvedChecks > 0) return true;
     if ((progress.unresolvedAcceptance ?? 0) > 0) return true;
@@ -225,13 +221,10 @@ function outputCapacityOf(capabilities: GenerationCapabilityFacts | undefined): 
     if (contextWindowTokens === undefined && maxOutputTokens === undefined && supportsStreaming === undefined) {
         return undefined;
     }
-    return {
-        ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
-        ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
-        ...(contextWindowTokens !== undefined && maxOutputTokens !== undefined && contextWindowTokens > 0
-            ? { outputShare: maxOutputTokens / contextWindowTokens } : {}),
-        ...(supportsStreaming === undefined ? {} : { supportsStreaming }),
-    };
+    if (contextWindowTokens === undefined || maxOutputTokens === undefined || contextWindowTokens <= 0) {
+        return capabilities;
+    }
+    return { ...capabilities, outputShare: maxOutputTokens / contextWindowTokens };
 }
 
 /**
@@ -281,42 +274,55 @@ export function generationBudgetStopReason(
  */
 export function planGenerationBudget(input: GenerationBudgetInput): GenerationBudgetAllocation {
     const snapshot = deriveExecutionBudgetSnapshot(input.policy, input.usage);
-    const timeoutMs = positiveLimit(input.policy.timeoutMs);
-    const maxModelRequests = positiveLimit(input.policy.maxModelRequests);
-    const remainingTimeMs = timeoutMs === undefined ? undefined : snapshot.remainingTimeMs;
-    const finalizationReserveMs = timeoutMs === undefined || remainingTimeMs === undefined
-        ? undefined
-        : Math.ceil(timeoutMs * GENERATION_FINALIZATION_RESERVE_RATIO);
-    const verificationReserveMs = timeoutMs === undefined || remainingTimeMs === undefined || input.progress === undefined
-        ? undefined
-        : hasVerificationGap(input.progress)
-            ? Math.ceil(timeoutMs * GENERATION_VERIFICATION_RESERVE_RATIO)
-            : 0;
-    const recoveryRequired = input.failures === undefined
-        ? undefined
-        : input.failures.consecutiveFailures > 0;
-    const recoveryCapacity: GenerationRecoveryCapacity = {
-        ...(recoveryRequired === undefined ? {} : { required: recoveryRequired }),
-        ...(maxModelRequests === undefined || recoveryRequired === undefined
-            ? {} : { requests: recoveryRequired ? 1 : 0 }),
-        ...(timeoutMs === undefined || recoveryRequired === undefined
-            ? {} : { timeMs: recoveryRequired ? Math.ceil(timeoutMs * GENERATION_RECOVERY_RESERVE_RATIO) : 0 }),
-    };
+    const { remainingTimeMs, remainingModelRequests } = snapshot;
+    const timeoutMs = remainingTimeMs === undefined ? undefined : input.policy.timeoutMs;
+    const windows = guidanceWindows(timeoutMs, input.progress);
+    const recoveryCapacity = recoveryAdvice(input.failures, timeoutMs, remainingModelRequests);
     const minimumRequests = input.minimumRequests ?? 1;
-    const admission = decideAdmission(remainingTimeMs, snapshot.remainingModelRequests, minimumRequests);
-    const guidanceWindow = (finalizationReserveMs ?? 0) + (verificationReserveMs ?? 0)
-        + (input.recovery ? 0 : recoveryCapacity.timeMs ?? 0);
-    const timePressure = remainingTimeMs !== undefined
-        && remainingTimeMs <= guidanceWindow + (snapshot.recentAverageRequestMs ?? 0);
+    const admission = decideAdmission(remainingTimeMs, remainingModelRequests, minimumRequests);
+    const timePressure = isTimePressure(snapshot, windows, input.recovery ? undefined : recoveryCapacity.timeMs);
     const outputCapacity = outputCapacityOf(input.capabilities);
     return {
         ...(remainingTimeMs === undefined ? {} : { availableGenerationTimeMs: remainingTimeMs }),
-        ...(finalizationReserveMs === undefined ? {} : { finalizationReserveMs }),
-        ...(verificationReserveMs === undefined ? {} : { verificationReserveMs }),
+        ...windows,
         recoveryCapacity,
         ...(outputCapacity === undefined ? {} : { outputCapacity }),
         admission,
         prioritizeVerification: snapshot.prioritizeVerification || timePressure,
+    };
+}
+
+function isTimePressure(
+    snapshot: ReturnType<typeof deriveExecutionBudgetSnapshot>,
+    windows: ReturnType<typeof guidanceWindows>,
+    recoveryMs: number | undefined,
+): boolean {
+    const guidanceWindow = (windows.finalizationReserveMs ?? 0) + (windows.verificationReserveMs ?? 0)
+        + (recoveryMs ?? 0);
+    return snapshot.remainingTimeMs !== undefined
+        && snapshot.remainingTimeMs <= guidanceWindow + (snapshot.recentAverageRequestMs ?? 0);
+}
+
+function guidanceWindows(timeoutMs: number | undefined, progress: GenerationProgressFacts | undefined) {
+    if (timeoutMs === undefined) return {};
+    const finalizationReserveMs = Math.ceil(timeoutMs * GENERATION_FINALIZATION_RESERVE_RATIO);
+    if (progress === undefined) return { finalizationReserveMs };
+    const verificationReserveMs = hasVerificationGap(progress)
+        ? Math.ceil(timeoutMs * GENERATION_VERIFICATION_RESERVE_RATIO) : 0;
+    return { finalizationReserveMs, verificationReserveMs };
+}
+
+function recoveryAdvice(
+    failures: GenerationFailureHistory | undefined,
+    timeoutMs: number | undefined,
+    remainingRequests: number | undefined,
+): GenerationRecoveryCapacity {
+    if (failures === undefined) return {};
+    const required = failures.consecutiveFailures > 0;
+    return {
+        required,
+        ...(remainingRequests === undefined ? {} : { requests: required ? 1 : 0 }),
+        ...(timeoutMs === undefined ? {} : { timeMs: required ? Math.ceil(timeoutMs * GENERATION_RECOVERY_RESERVE_RATIO) : 0 }),
     };
 }
 

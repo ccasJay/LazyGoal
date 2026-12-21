@@ -149,3 +149,14 @@ test("共享配置错误与暂时故障分类使用既有身份", () => {
     assert.equal(failure.retryAfterMs, 2000);
     assert.equal(classifyTransientModelFailure({ status: 401 }), undefined);
 });
+
+test("实报推理用量保留零和全推理，缺失、越界与小数不参与明细", () => {
+    const base = { inputTokens: 3, outputTokens: 7 };
+    for (const reasoningTokens of [0, 7, 3]) {
+        const usage = { ...base, reasoningTokens };
+        assert.deepEqual(readNormalizedUsage({ usage }), usage);
+    }
+    for (const reasoningTokens of [undefined, -1, 8, 0.5, "7"]) {
+        assert.deepEqual(readNormalizedUsage({ usage: { ...base, reasoningTokens } }), base);
+    }
+});

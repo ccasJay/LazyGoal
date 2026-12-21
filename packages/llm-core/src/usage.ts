@@ -62,24 +62,8 @@ export function toSafeTokenCount(value: unknown): number | undefined {
 export function readNormalizedUsage(
     providerMetadata: unknown,
 ): NormalizedUsage | undefined {
-    if (
-        providerMetadata === undefined
-        || providerMetadata === null
-        || typeof providerMetadata !== "object"
-        || Array.isArray(providerMetadata)
-    ) {
-        return undefined;
-    }
-    const usage = (providerMetadata as { usage?: unknown }).usage;
-    if (
-        usage === undefined
-        || usage === null
-        || typeof usage !== "object"
-        || Array.isArray(usage)
-    ) {
-        return undefined;
-    }
-    const record = usage as Record<string, unknown>;
+    if (!isUsageObject(providerMetadata) || !isUsageObject(providerMetadata.usage)) return undefined;
+    const record = providerMetadata.usage;
     const inputTokens = toSafeTokenCount(record.inputTokens);
     const outputTokens = toSafeTokenCount(record.outputTokens);
     if (inputTokens === undefined || outputTokens === undefined) {
@@ -91,6 +75,10 @@ export function readNormalizedUsage(
         ...reasoningUsage(record.reasoningTokens, outputTokens),
         ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
     };
+}
+
+function isUsageObject(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /** 仅采纳总生成量范围内的实报推理计数，保留明确的零。 */

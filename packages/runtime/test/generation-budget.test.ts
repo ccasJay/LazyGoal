@@ -190,6 +190,7 @@ test("recovery advice leaves the last request available", () => {
         failures: { consecutiveFailures: 1 },
     });
     assert.deepEqual(exhausted.admission, { kind: "deny", reason: "model_requests_exhausted" });
+    assert.equal(generationBudgetStopReason("model_requests_exhausted"), "max_model_requests_exceeded");
 });
 
 test("recovery capacity distinguishes unknown, empty and present failure history", () => {
