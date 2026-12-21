@@ -162,9 +162,41 @@ export function readStageAcceptanceCriterion(text: string): { label: string; com
     return { label, ...parsed };
 }
 
-function applyLine(active: Map<string, Criterion>, line: string, runId: string, afterSequence: number) {
-    const event = readAcceptanceLine(line);
-    if (event === undefined) return;
+const requestedChange = /^(?:(?:please )?(?:implement|fix|refactor|modify|patch|create|write|update|ensure|preserve|prevent|support)\b|(?:请)?(?:修复|实现|创建|写入|修改|更新|重构|确保|保证|支持|防止))/iu;
+const obligation = /\b(?:must|shall)\b|必须|不得/u;
+
+/** 从原文取有明确义务的短句，长段和代码仍保留在原始消息中。自然语言绝不解析为待执行命令。 */
+export function* userAcceptanceLines(text: string): Generator<AcceptanceLine> {
+    let fence: string | undefined;
+    for (const raw of text.split("\n")) {
+        const line = raw.trim();
+        const marker = /^(?:```|~~~)/u.exec(line)?.[0];
+        if (marker) {
+            fence = fence === marker ? undefined : fence ?? marker;
+            continue;
+        }
+        if (fence || !line || line.startsWith(">")) continue;
+        const explicit = readAcceptanceLine(line);
+        if (explicit) {
+            yield explicit;
+            continue;
+        }
+        yield* userObligations(line);
+    }
+}
+
+function* userObligations(line: string): Generator<AcceptanceLine> {
+    for (const sentence of line.split(/(?:[。；]|[.!;]\s+|\.$)/u)) {
+        const text = sentence.trim().replace(/^(?:[-*]|\d+[.)])\s+/u, "");
+        if (!requestedChange.test(text) && !obligation.test(text)) continue;
+        for (const label of text.split(/，(?:并且|同时)?|, (?=ensure |prevent |preserve )/u)) {
+            if (!label.trim() || label.length > 256) continue;
+            yield { kind: "criterion", label: label.trim() };
+        }
+    }
+}
+
+function applyLine(active: Map<string, Criterion>, event: AcceptanceLine, runId: string, afterSequence: number) {
     if (event.kind === "criterion") {
         const key = readAcceptanceCriterionKey(event.label, event);
         active.delete(key);
@@ -195,8 +227,8 @@ export function acceptanceCriteria(goal: Goal, proposed = goal.state.run.current
     const active = new Map<string, Criterion>();
     for (const message of goal.state.messages) {
         if (!isRequirementMessage(message)) continue;
-        for (const line of message.content.split("\n")) {
-            applyLine(active, line.trim(), message.runId, message.position.afterSequence);
+        for (const line of userAcceptanceLines(message.content)) {
+            applyLine(active, line, message.runId, message.position.afterSequence);
         }
     }
     addStageCriteria(active, proposed, goal.state.run.id);

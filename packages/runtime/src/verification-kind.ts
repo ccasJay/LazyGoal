@@ -45,9 +45,17 @@ export function buildStatus(observation: Observation): Check {
     return isRecord(observation.output) && observation.output.exitCode === 0 ? "passed" : "unknown";
 }
 
-/** 只分类直接调用。分类不授予执行权限，脚本退出码仅用于明确绑定该命令的要求。 */
+// 复合命令只能证明执行，不能据此认定某条断言或子命令通过。
+function isScriptCheck(command: string): boolean {
+    const header = command.split("\n", 1)[0] ?? "";
+    return /(?:^|&&\s*|;\s*)(?:python[23]?|node|bash|sh)\s+(?:-\s*)?<</u.test(header)
+        || /&&\s*(?:pytest|npm test|cargo test|go test|node |python3? |cmp |test )/u.test(header);
+}
+
+/** 分类不授予执行权限，脚本退出码仅用于明确绑定该命令的要求。 */
 export function verificationKind(command: string) {
     if (parseNodeTestInvocation(command)) return "test";
+    if (isScriptCheck(command)) return "script";
     if (command.length > 256 || /[\r\n]/u.test(command)) return undefined;
     if (otherTestRunner(command)) return "test";
     if (buildCommands.has(command)) return "build";

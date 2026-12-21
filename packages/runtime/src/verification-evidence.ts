@@ -1937,8 +1937,8 @@ export async function extractVerificationEvidence(input: VerificationEvidenceInp
         const runNumber = check.runNumber ?? runNumberById.get(check.runId) ?? 1;
         const output = readAcceptanceAttemptOutput(check);
         const stamp = readAcceptanceAttemptStamp(check);
-        const command = boundedText(check.command, MAX_COMMAND_LENGTH);
         const kind = verificationKind(check.command);
+        const command = kind === "script" ? stableId(["script", check.command]) : boundedText(check.command, MAX_COMMAND_LENGTH);
         const matchedAction = actionMap.get(`${check.runId}:${check.sequence}`);
         const scopedCommand = actionMap.get(`${check.runId}:${check.startedAt}`);
         const action = matchedAction ?? scopedCommand;
@@ -2022,6 +2022,7 @@ export async function extractVerificationEvidence(input: VerificationEvidenceInp
             reason: status === "passed" ? "execution_only" : status === "failed" ? "command_failed" : "unverified",
             scope: { commands: [command] },
         }));
+        if (kind === "script") continue;
         if (status === "passed" && isRecord(check.observation) && check.observation.kind === "success"
             && isRecord(check.observation.output) && check.observation.output.exitCode === 0
             && !check.observation.output.outputTruncation && typeof check.observation.output.stdout === "string") {

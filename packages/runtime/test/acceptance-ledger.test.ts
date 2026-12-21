@@ -485,3 +485,14 @@ test("跨 Run 的用户重复要求递增修订并只接受新 Run 的证据", (
     assert.equal(ledger.revisions.find((item) => item.revision === 1)?.messageId, "m-r1");
     assert.equal(ledger.revisions.find((item) => item.revision === 1)?.runId, "r1");
 });
+
+test("用户行为约束可独立撤销，代码示例和阶段声明不能替代用户要求", () => {
+    const task = "修复支付模块，确保重复请求不会扣款，并且退款恢复余额。\n```\nResults must match sample\n```";
+    const initial = ledgerOf(goalWith(task));
+    const required = initial.conditions.filter(item => item.active && item.source === "user");
+    assert.deepEqual(required.map(item => item.label), ["修复支付模块", "确保重复请求不会扣款", "退款恢复余额"]);
+    assert.ok(required.every(item => item.status === "unverified" && item.assessment === "mandatory"));
+    const revised = ledgerOf(goalWith(task, { messages: [userMessage("取消验收：退款恢复余额")] }));
+    assert.equal(revised.conditions.find(item => item.id === required[2]?.id)?.status, "cancelled");
+    assert.equal(revised.conditions.find(item => item.id === required[1]?.id)?.status, "unverified");
+});

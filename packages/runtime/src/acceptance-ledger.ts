@@ -9,7 +9,7 @@ import {
     readAcceptanceAttemptOutput,
     readAcceptanceAttemptStamp,
     readAcceptanceCriterionKey,
-    readAcceptanceLine,
+    userAcceptanceLines,
     readStageAcceptanceCriterion,
     type AcceptanceCriterion,
     type AcceptanceTarget,
@@ -1075,9 +1075,7 @@ export function buildAcceptanceLedger(input: AcceptanceLedgerInput): AcceptanceL
     for (const message of goal.state.messages) {
         if (!isRequirementMessage(message)) continue;
         const version = userVersion(message);
-        for (const rawLine of message.content.split("\n")) {
-            const event = readAcceptanceLine(rawLine.trim());
-            if (event === undefined) continue;
+        for (const event of userAcceptanceLines(message.content)) {
             if (event.kind === "criterion") {
                 const key = readAcceptanceCriterionKey(event.label, event);
                 const kind = conditionKind(event.label, event.command, event.target);
