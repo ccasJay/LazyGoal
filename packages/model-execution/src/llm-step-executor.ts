@@ -92,7 +92,7 @@ export interface LLMStepExecutorDependencies {
     readonly contextObserver?: ModelCallContextObserver;
     /** 当前 trajectory-layered@1 调用级上下文组装器。 */
     readonly trajectoryContextAssembler?: TrajectoryModelContextAssembler;
-    /** 模型能力；配置后会向 Provider 透传 maxOutputTokens。 */
+    /** 供本地上下文规划使用的模型能力。 */
     readonly modelCapabilities?: ModelCapabilities;
     /** 可替换的模型执行绑定提供者；每次 Decide 或 Think 阶段开始时读取当前绑定。 */
     readonly bindingProvider?: ModelExecutionBindingProvider;
@@ -480,7 +480,7 @@ export class LLMStepExecutor implements StepExecutor {
      * @param adapter - 当前阶段 Adapter。
      * @param request - 已准备完成的最终请求。
      * @param input - 当前 Step 输入；只投影调用记录所需身份。
-     * @param modelCapabilities - 当前绑定模型能力；配置后透传输出上限。
+     * @param modelCapabilities - 当前绑定的本地计量能力，发送上限由模型选择决定。
      * @param stage - 调用所属阶段。
      * @param sections - 本次请求实际发送的动态 Section 正文。
      * @param stageOutputs - 本 Step 已提交的阶段输出正文。

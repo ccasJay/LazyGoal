@@ -879,3 +879,15 @@ test("completion requests a missing deliverable and respects explicit no-test sc
     assert.equal(restricted.requests.length, 2);
     assert.notEqual(restricted.result.deliveryStatus, "verified");
 });
+
+test("headless pairs each accepted batch call with a result even when the middle input fails validation", async () => {
+    const invalid: ToolReply = ["read_file", { path: "/outside/blocked.txt" }];
+    const run = await fixture([{ calls: [readA, invalid, ["read_file", { path: "b.txt" }]] }, "answer"],
+        { effort: "max", readFixtures: true });
+    assert.equal(run.code, 0, JSON.stringify(run.result));
+    assert.equal(run.requests.length, 2);
+    assert.equal(run.result.toolCalls, 2);
+    const replies = JSON.parse(run.requests[1]!).messages.filter((m: { role: string }) => m.role === "tool");
+    assert.deepEqual(replies.map((m: { tool_call_id: string }) => m.tool_call_id), ["probe-1-0", "probe-1-1", "probe-1-2"]);
+    assert.match(replies[1].content, /INVALID_TOOL_INPUT/);
+});

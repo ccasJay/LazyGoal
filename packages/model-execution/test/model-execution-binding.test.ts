@@ -292,4 +292,6 @@ test("Token 估算器保留输入预算且不要求发送生成上限", () => {
     });
     assert.equal(binding.modelContextPolicy.estimator.unit, "token");
     assert.equal(binding.selection.maxOutputTokens, undefined);
+    assert.equal(binding.modelCapabilities?.tokenEstimator, binding.modelContextPolicy.estimator);
+    assert.equal(binding.modelCapabilities?.maxOutputTokens, binding.modelContextPolicy.responseReserve);
 });

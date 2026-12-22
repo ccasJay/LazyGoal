@@ -6,6 +6,7 @@ import {
     ModelOutputTruncatedError,
     readModelAssistantText,
     sameNativeIdentity,
+    reasoningUsage,
     toSafeTokenCount,
     type GeminiContinuationPart,
     type LLMContentBlock,
@@ -441,16 +442,14 @@ function extractUsage(value: unknown): NormalizedUsage | undefined {
     const usage = asRecord(value);
     if (usage === undefined) return undefined;
     const inputTokens = toSafeTokenCount(usage.promptTokenCount);
-    const thoughts = toSafeTokenCount(usage.thoughtsTokenCount);
     const candidates = toSafeTokenCount(usage.candidatesTokenCount);
-    const outputTokens = candidates === undefined ? undefined : candidates + (thoughts ?? 0);
-    if (inputTokens === undefined || outputTokens === undefined) {
-        return undefined;
-    }
+    if (inputTokens === undefined || candidates === undefined) return undefined;
+    const details = reasoningUsage(usage.thoughtsTokenCount, Number.MAX_SAFE_INTEGER - candidates);
+    const outputTokens = candidates + (details.reasoningTokens ?? 0);
     const cachedInputTokens = toSafeTokenCount(usage.cachedContentTokenCount);
     return {
         inputTokens, outputTokens,
-        ...(thoughts === undefined ? {} : { reasoningTokens: thoughts }),
+        ...details,
         ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
     };
 }

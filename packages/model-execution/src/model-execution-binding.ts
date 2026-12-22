@@ -44,7 +44,7 @@ export interface ModelExecutionBinding {
     readonly thinkAdapter: LLMAdapter;
     /** 按供应商能力固定使用 strict 或 prompt_only 的 Decide Adapter。 */
     readonly decideAdapter: LLMAdapter;
-    /** 目标模型的 Token 容量与输出上限能力；字符模式下为 undefined。 */
+    /** 本地 Token 规划所用容量，缺少显式上限时使用输入策略的回复预留。发给供应商的上限只取自 selection。字符模式下缺省。 */
     readonly modelCapabilities?: ModelCapabilities | undefined;
     /** 模型上下文预算策略。 */
     readonly modelContextPolicy: ModelContextBudgetPolicy;
@@ -188,6 +188,11 @@ export function createModelExecutionBinding(
                 modelInputBudget: Math.floor(input.selection.contextWindowTokens * 0.95),
                 ...(modelCapabilities === undefined ? {} : { responseReserve: modelCapabilities.maxOutputTokens }),
             }, tokenEstimator);
+        modelCapabilities ??= createModelCapabilities({
+            contextWindowTokens: input.selection.contextWindowTokens,
+            maxOutputTokens: modelContextPolicy.responseReserve,
+            tokenEstimator,
+        });
     } else {
         const estimator = input.customEstimator?.unit === "character"
             ? input.customEstimator : new CharacterModelInputEstimator();
