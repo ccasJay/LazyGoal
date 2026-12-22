@@ -142,32 +142,47 @@ def timeout_settled(facts):
     return lifecycle == "cancelled" and reason in ("user_interrupt", "cancelled")
 
 
+def _control_summary(stage, error, score):
+    tolerated = stage == "oracle" and error == "NonZeroAgentExitCodeError" and score == 1
+    require(error is None and score == CONTROLS[stage] or tolerated, "Unexpected control result")
+    return "有效得分 1（参考解脚本退出非零）" if tolerated else f"有效得分 {score:g}"
+
+
+def _probe_summary(stage, error, score, facts):
+    require(facts.get("model") == stage, "Missing Agent evidence")
+    require(facts["toolCalls"] == 1 and score == 0, "Unexpected probe tool count or reward")
+    if stage == CANCEL:
+        require(error == "AgentTimeoutError" and timeout_settled(facts)
+                and facts["modelRequests"] == 3,
+                "Cancellation did not settle cleanly")
+        return "已中断并清理，不计能力分"
+    require(not error and score == 0 and facts["status"] == "completed"
+            and facts["modelRequests"] == 4, "Offline probe did not settle")
+    return "接线通过，不计能力分"
+
+
+def _live_summary(model, score, facts):
+    routes = facts.get("modelRoute")
+    if isinstance(routes, list) and any(
+        isinstance(row, dict) and row.get("error") == REQUEST_BUDGET_EXHAUSTED for row in routes
+    ):
+        raise ModelRouteError(REQUEST_BUDGET_EXHAUSTED)
+    require(facts.get("model") == model, "Missing Agent evidence")
+    require(score in (0, 1) and facts["modelRequests"] > 0, "No valid live score")
+    return "有效 1 分，已解决" if score else "有效 0 分，未解决"
+
+
 def summarize(stage, result, model):
     error = result.exception_info.exception_type if result.exception_info else None
     rewards = result.verifier_result.rewards if result.verifier_result else {}
     score = (rewards or {}).get("reward") if result.reward_valid else None
-    facts = (result.agent_result.metadata or {}).get("lazygoal", {}) if result.agent_result else {}
     if stage in CONTROLS:
-        tolerated = stage == "oracle" and error == "NonZeroAgentExitCodeError" and score == 1
-        require(error is None and score == CONTROLS[stage] or tolerated, "Unexpected control result")
-        return ("有效得分 1（参考解脚本退出非零）" if tolerated else f"有效得分 {score:g}"), None
-    routes = facts.get("modelRoute")
-    if stage == LIVE and isinstance(routes, list) and any(
-        isinstance(row, dict) and row.get("error") == REQUEST_BUDGET_EXHAUSTED for row in routes
-    ):
-        raise ModelRouteError(REQUEST_BUDGET_EXHAUSTED)
-    require(facts.get("model") == (model if stage == LIVE else stage), "Missing Agent evidence")
-    if stage == OFFLINE:
-        require(not error and score == 0 and facts["status"] == "completed"
-                and facts["modelRequests"] == 4 and facts["toolCalls"] == 1, "Offline probe did not settle")
-        return "接线通过，不计能力分", facts
-    if stage == CANCEL:
-        require(error == "AgentTimeoutError" and timeout_settled(facts)
-                and facts["modelRequests"] == 3 and facts["toolCalls"] == 1 and score == 0,
-                "Cancellation did not settle cleanly")
-        return "已中断并清理，不计能力分", facts
-    require(stage == LIVE and score in (0, 1) and facts["modelRequests"] > 0, "No valid live score")
-    return ("有效 1 分，已解决" if score else "有效 0 分，未解决"), facts
+        return _control_summary(stage, error, score), None
+    facts = (result.agent_result.metadata or {}).get("lazygoal", {}) if result.agent_result else {}
+    if stage == LIVE:
+        return _live_summary(model, score, facts), facts
+    require(stage in (OFFLINE, CANCEL), "Unknown probe stage")
+    return _probe_summary(stage, error, score, facts), facts
 
 
 def _cell(value):
