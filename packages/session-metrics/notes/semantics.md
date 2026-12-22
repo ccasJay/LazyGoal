@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 生成明细 | 在已计入调用范围内拆分推理与其他输出。 | [会话指标](../README.md) | [源码](../src/session-metrics-service.ts) |
 | SessionMetricsSnapshot | 查询时计算的指标快照；Context 容量独立于调用状态，展示用 `contextUsage` 在进行中/失败或未跨 Compact 边界的新 Run 未结算时保留同模型最近已结算占用。 | [会话指标](../README.md) | [模块说明](./overview.md) |
 | SettledContextOccupancy | `readSettledContextOccupancy` 返回的当前 Run 严格已结算上下文占用，供阈值压缩判定，绝不回退旧值。 | [会话指标](../README.md) | [模块说明](./overview.md) |
 | Context 工作窗口容量 | 模型窗口或用户配置的容量，不依赖调用用量是否已结算。 | [会话指标](../README.md) | [模块说明](./overview.md) |

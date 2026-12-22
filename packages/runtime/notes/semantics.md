@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 跨步截断恢复 | 从提交边界重建未解除的截断，按目标与进展调整下一次动作范围。 | [Goal Runtime](../README.md) | [源码](../src/progress-assessment.ts) |
 | 完成前复核 | 在余量足够时对缺失交付物、范围不明或未解决的必需条件按缺口摘要复核；项目建议、模型关联与通用不可验证条件不单独触发，允许模型报告未完成部分。 | [Runtime](../README.md) | [源码](../src/completion-review.ts) |
 | 测试验收 | 按用户范围、已提交证据与工作区版本核实指定检查，并暴露有界验证证据与账本。 | [Runtime](../README.md) | [验证归约](../src/verification-report.ts) |
 | 验收条件账本 | 从用户要求、已提交阶段与检查事实、验证证据、只读项目发现确定性重建 Goal 级条件；保留来源优先级、修订/取消历史、范围、交付物、证据链接、状态、时效与版本；不持久化，不增加模型调用。 | [Goal Runtime](../README.md) | [验收条件账本](../src/acceptance-ledger.ts)、[模块说明](./overview.md) |
@@ -28,7 +29,7 @@
 | 生成速度摘要 | 仅从已完成且供应商实报输出 Token、总生成时长已知的请求汇总平均与最近 Token/秒；缺失保持缺省。 | [Goal Runtime](../README.md) | [生成恢复规划](../src/generation-policy.ts)、[监督器](../src/execution-supervisor.ts) |
 | 请求失败可重放性 | 仅请求失败可分类：无输出为安全重放，已有输出或部分已提交正文先清理再重放，取消、超窗、截断或已提交工具动作不可重放。 | [Goal Runtime](../README.md) | [生成恢复规划](../src/generation-policy.ts) |
 | 监督恢复状态 | OnResume 从已提交 Snapshot 与 Trajectory 重建未结算批次；中止、Interrupt 或 Steer 优先并丢弃失效决定，不重放已提交动作。 | [Goal Runtime](../README.md) | [监督恢复](../src/execution-supervisor.ts)、[执行循环](../src/runner.ts) |
-| 批次监督评估 | 多调用工具批次全部动作结算后只产生一次 AfterToolBatch 评估，不增加模型请求。 | [Goal Runtime](../README.md) | [批次调度](../src/runner.ts)、[监督策略](../src/supervision-policy.ts) |
+| 批次监督评估 | 校验拒绝也单独结算，队列项不占用模型纠错次数。多调用工具批次全部动作结算后只产生一次 AfterToolBatch 评估，不增加模型请求。 | [Goal Runtime](../README.md) | [批次调度](../src/runner.ts)、[监督策略](../src/supervision-policy.ts) |
 | 模型生命周期端口 | StepExecutionInput.modelLifecycle 只报告模型响应开始与内容无关进度（完成时含可选实报 `outputTokens`），供统一生命周期与生成状态观察，不携带正文或工具参数。 | [Goal Runtime](../README.md) | [生命周期端口](../src/execution-lifecycle.ts)、[执行器输入](../src/step-executor.ts) |
 | Run | Goal 内的一次执行边界。 | [Goal Runtime](../README.md) | [模块说明](./overview.md) |
 | Run 结束状态 | `RunEndStatus` 表示当前 Run 已结束；`waiting` 仍可恢复。 | [Goal Runtime](../README.md) | [Run 领域契约](../src/domain.ts) |
@@ -139,7 +140,7 @@
 | 执行预算消耗 | Run 保存请求计数与活跃执行耗时；请求在适配器准入前记账，失败与重试计入，等待用户不计时，恢复不重置。 | [Runtime](../README.md) | [执行预算](../src/execution-budget.ts)、[Runner](../src/runner.ts) |
 | 预算快照与准入 | 按需派生剩余量、已用比例、最近请求均值、预计次数与验证优先提示；准入按同一快照拦截超限调用，快照不持久化。 | [Runtime](../README.md) | [执行预算](../src/execution-budget.ts)、[Runner](../src/runner.ts) |
 | 预算耗尽终态 | Step、请求或活跃时间耗尽均以 failed 及明确 stopReason 结束，不消费 Step；已接受请求的合法工具批次仍按 Step 与时间约束执行。 | [Runtime](../README.md) | [Runner](../src/runner.ts)、[领域契约](../src/domain.ts) |
-| 请求级生成预算 | 从统一预算策略／用量、最近请求耗时、已提交进展缺口、连续失败或截断历史与提供方能力派生 `availableGenerationTimeMs`、收尾／验证／恢复保留、只读 `outputCapacity` 与准入决定；未配置时间上限时时间字段与时间保留缺省，未知进展或历史不补零，也不修改推理档位或输出上限。 | [Runtime](../README.md) | [请求级生成预算](../src/generation-budget.ts)、[Runner](../src/runner.ts) |
+| 请求级生成预算 | 从统一预算策略／用量、最近请求耗时、已提交进展缺口、连续失败或截断历史与提供方能力派生 `availableGenerationTimeMs`、不扣减额度的收尾／验证／恢复建议窗口、只读 `outputCapacity` 与准入决定；未配置时间上限时时间字段与时间保留缺省，未知进展或历史不补零，也不修改推理档位或输出上限。 | [Runtime](../README.md) | [请求级生成预算](../src/generation-budget.ts)、[Runner](../src/runner.ts) |
 | 请求期限与超时 | 每次实际模型请求获得独立期限控制；到期只中止该调用并把 `ModelRequestFailed` 记为 `timeout`，耗时仍计入请求与最近样本；后续重试仅在预算可负担时继续，外部取消、中断与总预算中止优先。 | [Runtime](../README.md) | [请求期限](../../execution-control/notes/overview.md)、[执行器](../src/runner.ts)、[模型执行](../../model-execution/notes/overview.md) |
 | 请求预算监督事实 | `SupervisionContext.requestBudget` 提供派生请求分配；默认策略用真实准入判断压力提示与恢复，`Inform`／`Recommend` 记录的预算快照不持久化且不修改尝试，预算停止映射到既有时间或请求终止路径。 | [Runtime](../README.md) | [监督策略](../src/supervision-policy.ts)、[监督器](../src/execution-supervisor.ts) |
 | 上下文提炼模型选择 | 提炼输入携带当前 Goal 模型选择；提炼请求沿用所选 `reasoningEffort`（未配置时省略）与 `maxOutputTokens`，受同一请求预算与期限约束，超时按既有提炼失败语义收敛。 | [Runtime](../README.md) | [提炼输入](../src/context-compaction.ts)、[Runner](../src/runner.ts)、[装配](../../../apps/goal-server/src/runtime/composition.ts) |

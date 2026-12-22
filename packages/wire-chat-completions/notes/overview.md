@@ -33,3 +33,7 @@
 ## 限制
 
 只实现 Chat Completions；多模态 Part 与连接未声明支持的内容形状会被拒绝。SSE 分帧在 `llm-core`，本包只消费其事件。
+
+## 推理计量
+
+读取 `completion_tokens_details.reasoning_tokens`，按[用量契约](../../llm-core/notes/overview.md)校验，生成总量不变。

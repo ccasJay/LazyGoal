@@ -93,7 +93,7 @@ Snapshot 原样保存 Goal 级 `commitRevision`、`inputLedger` 与 `messageQueu
 追加上游已经脱敏、限长的 `TraceRecord`，不被 `GoalStore` 或 Trajectory 读取，也不参与
 恢复边界。
 
-`JsonFileMetricsStore` 按 Goal/Run 保存调用事实到 `<goals-root>/<goal>/runs/<run>/metrics.jsonl`，并在 `<goal>/indexes/metrics-coverage.jsonl` 保存覆盖状态和已知缺口。写入经共享追加原语完成；读取严格校验 JSONL、协议和身份，坏记录直接报错。完成事实中的 `requestDurationMs` 是可选的有限正毫秒数；缺少该字段的既有事实仍可读取，但不具备端到端速率的耗时输入。指标事实不进入 Goal Snapshot，不作为恢复输入；`session-metrics` 每次查询都以当前 Snapshot 和这些事实重新计算投影。
+`JsonFileMetricsStore` 按 Goal/Run 保存调用事实到 `<goals-root>/<goal>/runs/<run>/metrics.jsonl`，并在 `<goal>/indexes/metrics-coverage.jsonl` 保存覆盖状态和已知缺口。写入经共享追加原语完成；读取严格校验 JSONL、协议和身份，坏记录直接报错。供应商实报的 `reasoningTokens` 可缺省，存在时须为不超过生成总量的非负安全整数。完成事实中的 `requestDurationMs` 是可选的有限正毫秒数；缺少该字段的既有事实仍可读取，但不具备端到端速率的耗时输入。指标事实不进入 Goal Snapshot，不作为恢复输入；`session-metrics` 每次查询都以当前 Snapshot 和这些事实重新计算投影。
 
 `JsonFileContextRetrievalIndexStore` 将索引缓存写入 `<goals-root>/<goal>/indexes/retrieval/<base64url(runId)>.json`，保存前由严格 Codec 验证文档、倒排表、字段统计和查询结果，再经共享原子原语保存。读取时缺失、JSON/Schema 损坏、Goal/Run 不一致、版本失配或 Sidecar 领先当前 boundary 返回 `undefined`。落后 Sidecar 可以先恢复为候选，由 Runtime 根据旧 committed 前缀摘要校验后增量更新；Sidecar 的查询缓存按 canonical query 的键保持 oldest → newest 的确定性顺序，删除或写入失败不会影响领域状态。
 

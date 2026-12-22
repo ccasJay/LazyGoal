@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| Anthropic 容量 | 提供已登记的模型生成上限。 | [供应商适配层](../README.md) | [源码](../src/anthropic.ts) |
 | CatalogSource | 供应商目录来源：协议、静态模型与可选在线发现；类型归 `llm-core`。 | [LLM 核心契约](../../llm-core/README.md) | [模型元数据](../../llm-core/src/model-metadata.ts) |
 | ProviderModel | 在线发现映射出的统一模型事实；与静态事实共用词表。 | [LLM 核心契约](../../llm-core/README.md) | [模型元数据](../../llm-core/src/model-metadata.ts) |
 | 静态目录 | 固化在包内的模型名称、容量与模态事实。 | [供应商适配层](../README.md) | [静态目录数据](../src/static-catalog-data.json) |

@@ -25,7 +25,7 @@ thinking 块文本经 `thinking_delta` 增量到达，签名经 `signature_delta
 
 - 无原生 JSON Schema 约束：请求的结构化输出不进入协议，正文在可提取时由 `llm-core` 的文本转 JSON 提取与修复归一化；
 - `tool_choice` 映射：`required → any`、`none → none`、缺省 `auto`；
-- `max_tokens` 是协议必填项：请求值优先，其次连接默认值，最后使用包内缺省；超过模型登记上限时构造失败。
+- `max_tokens` 是协议必填项：请求值优先，其次连接默认值，再使用登记的模型容量。三者均未知才使用包内缺省；超过模型登记上限时构造失败。
 
 ## 生命周期与错误
 

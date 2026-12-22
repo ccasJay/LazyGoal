@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 恢复进度 | 当前目标未解除的截断次数和最近截断序号。 | [模型视图](../README.md) | [源码](../src/model-inference-view.ts) |
 | progress.criteria | 向模型展示条件来源、验证状态、观察位置和同范围指标。 | [模型视图](../README.md) | [源码](../src/model-inference-view.ts) |
 | progress.acceptance | 向模型展示 Goal 级活跃验收条件的有界摘要：身份、来源、类型、截断标签、状态、必需要求或建议标记、修订与证据数量；项目候选为建议未验证，不授权执行。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 验收条件账本](../../runtime/src/acceptance-ledger.ts) |
 | progress.assessment | 向模型展示五个独立进展维度的状态、有界计数、证据时效计数与事实序号；无统一分数，证据不足为 `unknown`，不含路径、命令或正文。 | [模型视图](../README.md) | [视图契约](../src/model-inference-view.ts)、[Runtime 进展评估](../../runtime/src/progress-assessment.ts) |

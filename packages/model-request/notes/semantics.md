@@ -19,4 +19,4 @@
 | system 缓存断点 | 在最终执行 Step 请求的非空 system 前缀末尾标记单个断点。 | [模型请求准备](../README.md) | [最终请求](../src/prompt.ts) |
 | 请求上下文状态 | 请求计划携带可选的压缩与截断事实，无法判定为 `null`。 | [模型请求准备](../README.md) | [请求构造](../src/prompt.ts) |
 | Chat 原生过程正文 | 同一身份已结算的交换是过程正文进入 Decide 的唯一来源。 | [模型请求准备](../README.md) | [请求投影](../src/prompt.ts) |
-| 恢复范围 | 仅本次请求聚焦未解决条件与最近完整交换，保留用户消息。 | [model-request](../README.md) | [源码](../src/prompt.ts) |
+| 恢复范围 | 即时纠错保留用户消息与关键证据单元，后续决策按未解除的截断继续聚焦。 | [model-request](../README.md) | [源码](../src/prompt.ts) |

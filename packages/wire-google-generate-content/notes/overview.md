@@ -29,3 +29,7 @@
 ## 限制
 
 只实现文本、thought 与 functionCall／functionResponse Part；inlineData 等其它 Part 明确拒绝。
+
+## 推理计量
+
+把 `thoughtsTokenCount` 与 `candidatesTokenCount` 相加得到生成总量。没有推理明细时仅使用候选计数，推理用量保持未知。

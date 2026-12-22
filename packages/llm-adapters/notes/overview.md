@@ -31,3 +31,7 @@ Mistral 官方 `/v1` 连接声明的推理档位按模型决定。Small 4（`mis
 ## 依赖与限制
 
 本包依赖 `llm-core`、各协议的 `wire-*` 包、`llm-google` 与 `execution-control`；生产源码不引用任何供应商 SDK，也不依赖 `model-catalog`。静态目录数据固化在包内，不再依赖外部目录运行时。
+
+## Anthropic 容量
+
+向 Messages 协议提供已知模型的容量，供必填生成上限的选择和校验使用。

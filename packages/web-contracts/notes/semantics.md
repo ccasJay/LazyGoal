@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 会话生成明细 | 会话和 Run 投影共享总量与可空的推理拆分。 | [Web 传输契约](../README.md) | [源码](../src/wire.ts) |
 | 验收条件投影 | 按来源展示检查状态和指标，省略原始输出与工作区印记。 | [Web Contracts](../README.md) | [源码](../src/wire.ts) |
 | Run 推理档位 | 目录声明可选档位，发送命令可指定单次 Run 的档位。 | [Web 传输契约](../README.md) | [源码](../src/wire.ts) |
 | BrowserModelSelectionCommand | 按 Goal 与 Run 选择模型；Desktop 的 blocked 或问答等待通过 `commitRevision` 绑定当前快照，失效时拒绝。Web 选择和终态预选省略该字段。 | [Web 传输契约](../README.md) | [Wire 类型](../src/wire.ts)、[模块说明](./overview.md) |

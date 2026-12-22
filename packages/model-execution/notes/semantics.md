@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 可选生成上限 | 已知上下文窗口即可使用 Token 估算。 | [模型执行协调](../README.md) | [源码](../src/model-execution-binding.ts) |
 | 阶段输入脱敏 | Decide 与 Think 传递请求计划中的诊断替换位置和摘要。 | [模型执行协调](../README.md) | [源码](../src/llm-step-executor.ts) |
 | Decide 预算快照 | 每次 Decide 及纠错重试消费 Runtime 传入的统一预算快照、进展与可选 `finalizationGuidance`／`resumeBriefing`（写入 Working Context `execution`）；Think 不发送预算、进展或简报，也不改变推理档位或输出上限。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |
 | 请求准入与耗时计量 | 进入适配器前由 Runtime 端口准入并记账；成功、流式、失败、超时与取消均记录耗时，准入拒绝不调用适配器。 | [模型执行协调](../README.md) | [执行器](../src/llm-step-executor.ts) |

@@ -172,7 +172,7 @@ Gate、控制器与注册表由资源所有者创建并交付实例；宿主借�
 
 ## 提前收尾与恢复简报
 
-[提前收尾推导](../src/finalization-guidance.ts)在当前 Decide 调用前，把已提交进展、统一预算快照、请求级生成预算分配与 `collectRunDeliverables` 派生的当前 Run 交付物压缩为有界 `execution.finalization`，只在预算/资源压力存在时出现：统一预算或请求级预算的 `prioritizeVerification` 为真、请求级准入拒绝、扣除保留后的可用生成时间按最近请求均值至多容纳两个请求，或进展风险已含 `budget_pressure`。提示固定 `priority: "verify_and_preserve"`，按需携带剩余时间、预计请求数、交付物需求/存在状态/计数与至多 4 条安全相对路径、验证状态/待复核数/未满足必需验收计数与至多 4 条短标签；预算未知或充裕时省略，进展评估缺失时不补造交付物或验证，路径与标签再次截断且不包含正文、命令输出或推理。该事实只指导模型自主选择继续修复、验证、保留已有交付物或给出准确的部分最终答复：不强制停止、不改变预算策略、推理档位、`maxOutputTokens` 或模型调用次数，也不额外扫描工作区；仅 `createDecisionSession` 的 Decide 输入携带，Think 不携带且不持久化。
+[提前收尾推导](../src/finalization-guidance.ts)在当前 Decide 调用前，把已提交进展、统一预算快照、请求级生成预算分配与 `collectRunDeliverables` 派生的当前 Run 交付物压缩为有界 `execution.finalization`，只在预算/资源压力存在时出现：统一预算或请求级预算的 `prioritizeVerification` 为真、请求级准入拒绝、剩余生成时间按最近请求均值至多容纳两个请求，或进展风险已含 `budget_pressure`。提示固定 `priority: "verify_and_preserve"`，按需携带剩余时间、预计请求数、交付物需求/存在状态/计数与至多 4 条安全相对路径、验证状态/待复核数/未满足必需验收计数与至多 4 条短标签；预算未知或充裕时省略，进展评估缺失时不补造交付物或验证，路径与标签再次截断且不包含正文、命令输出或推理。该事实只指导模型自主选择继续修复、验证、保留已有交付物或给出准确的部分最终答复：不强制停止、不改变预算策略、推理档位、`maxOutputTokens` 或模型调用次数，也不额外扫描工作区；仅 `createDecisionSession` 的 Decide 输入携带，Think 不携带且不持久化。
 
 [恢复简报推导](../src/finalization-guidance.ts)只读取 `GoalState.completedRuns` 中最新携带 `finalization` 的归档记录，生成有界 `execution.resume`：先前交付状态、终态、规范化终止原因、可选终止编码、交付物与未满足条件计数及至多 4 条安全路径或短标签、最近失败码与有界摘要、存在时的恢复提示（含截断后的未知 Action 身份）。它不读取当前 Run 的 `finalization`，因此同一 Run 等待/审批/修复恢复不出现陈旧终结，`retry_model_stage` 清除当前终结后也不会复现；较早归档 Run 存在时仍使用其中最新一份已终结报告。同级 `progress` 与 `execution` 继续从当前提交状态重建当前 Run 的进展、验收、证据与剩余预算（`execution` 额外临时携带上述两个 Decide 字段）：新 Run 的预算按当前 Run 策略与未消耗计数重新计算，不复用归档 Run 的消耗。恢复简报不持久化、不调用模型或工具，完整重建结果与截断后的历史裁剪无关。
 
@@ -203,7 +203,9 @@ Runner 的恢复读取委派给无写入能力的 RunRecoveryReader。它不缓�
 
 模型请求在进入适配器前通过 `ModelRequestMeter.admit()` 或请求级入口 `admitRequest()` 检查准入并提交 Snapshot 记账，`modelRequests` 包含失败、截断、超时与自动重试；`recordDuration` 记录每次实际请求的成功、失败、超时或取消耗时，仅保留最近三次样本。策略未限制请求或时间时不增加持久化字段与每请求记账。上下文提炼调用使用同一准入与耗时统计：普通提炼需剩余一次，超窗恢复的提炼与重发需剩余两次。请求耗尽时在发送前停止，终止 Run 并写入 `max_model_requests_exceeded`；最后一次已接受请求产生的合法工具批次仍可在 Step 与时间允许时执行完。Step 耗尽继续使用领域 Step 语义并以 `max_steps_exceeded` 结束。
 
-[请求级生成预算](../src/generation-budget.ts) 从同一策略、用量快照、最近请求耗时、已提交进展缺口、连续失败／截断历史与提供方能力派生单次请求分配：配置时间上限时固定保留收尾窗口（`GENERATION_FINALIZATION_RESERVE_RATIO`），已知仍有待验证条件、请求检查或交付物或验证失败／陈旧时追加验证保留（`GENERATION_VERIFICATION_RESERVE_RATIO`），最近存在失败历史时为正常请求保留恢复请求数与时间（`GENERATION_RECOVERY_RESERVE_RATIO`），恢复请求本身可动用该恢复容量。未配置时间上限时时间字段与时间保留保持缺省，进展或失败历史未知时不伪造零值；`outputCapacity` 仅作只读建议，不修改请求的推理档位或输出上限。`availableGenerationTimeMs` 是扣除适用保留后的可用生成时间；Runner 在发送任何 Decide、Think、截断／暂时故障重试与上下文提炼前按同一分配拒绝不可负担的请求，且不增加请求计数、不调用适配器、不发出请求生命周期事件：时间低于保留或无法容纳最近代表请求（无样本的首个请求只要扣除保留后仍有可用时间即可准入）时以 `time_limit_exceeded` 收敛，请求不足以覆盖保留或最少请求数时以 `max_model_requests_exceeded` 收敛。实际请求通过 `withModelRequestDeadline` 获得仅约束该次调用的独立期限控制；期限到达只中止当次调用并抛出 `ModelRequestDeadlineError`，由 Runner 记为 `ModelRequestFailed` 的 `timeout` 类失败并保留未知用量，耗时仍记入预算样本与用量；只有预算仍可负担时才继续既有暂时故障重试，挂起请求不会循环六次。父控制信号的用户取消、中断或总预算中止优先，仍按既有取消与 `time_limit_exceeded` 语义结算。
+[请求级生成预算](../src/generation-budget.ts)使用当前剩余时间作为请求期限。没有显式时限时不派生截止时间。收尾、验证和恢复窗口与最近请求均值只能触发验证优先提示，不扣除时间或请求额度。期限已到或实际请求数不足时拒绝发送。宿主可用类型化的时间预算耗尽原因中止正在执行的限时 Run，普通取消仍走中断流程。
+
+[进展评估](../src/progress-assessment.ts)从当前 Run 的已提交轨迹重建未解除的 Decide 截断。可归因的工作区修改、更新的通过检查、指标改善或只读目标获得新的成功观察都能解除恢复状态。阶段验收和新用户指令重置目标。重复观察不清零，跨步截断会缩小恢复动作的范围，不改变本阶段尝试计数和推理档位。
 
 时间预算按单调时钟累计 Runtime 活跃执行时间：`runUntilBlocked` 的活动会话记录会话内耗时并写入 Snapshot，等待外部输入或审批期间不计入；恢复时按已保存 `elapsedMs` 仅剩差值。超时中止当前模型或工具调用，不再继续下一动作，并以 `time_limit_exceeded` 结算 failed。三种预算终止原因都写入 Run 终态与 `run_failed` 轨迹事实，不增加 Step；排队消息按既有终态规则暂停。Headless 仍保留覆盖初始化与整个进程的外部墙钟兜底计时器，并把 CLI 的 Step、请求与时间上限写入 Goal 定义；它不再自行计算预算或包装适配器执行请求上限。Decide 每次组装由 Runtime 传入同一预算快照，Think 不发送预算字段；完成检查继续使用 Runtime 进展与同一纠错、请求、Step 和时间限制。
 
@@ -272,7 +274,7 @@ Memory proposal 在模型候选边界以 `memory_patch` 来源提供字段级反
 
 ## 批次调度与失败预算
 
-Decide 返回值可以是 `decision`、`request_think`、`assistant_message` 或 `batch`。Runner 对 `batch` 的处理：队首走既有单决策校验与暂存路径，其余按模型返回顺序写入 `Run.pendingActionBatch.remaining`（仅业务 Action）。队首结果提交后，Runner 直接把队列中下一条作为本次 Decide 结果继续，不重新请求模型，因此多个 Action 在一次模型往返内按顺序结算。队首是 `execute_program` 时，程序开始检查点与消费队首共用同一次提交：新批次写入剩余项，既有批次切片，末项消费后清除游标；父级审批等待检查点已经消费当前项，批准启动只接手已暂存的程序。
+Decide 返回值可以是 `decision`、`request_think`、`assistant_message` 或 `batch`。Runner 在首个副作用前检查整个批次的调用身份。参数或工具授权校验失败时，失败观察和批次游标一起提交，后续动作仍须逐项授权。队列项不登记新的模型纠错尝试。队首走既有单决策校验与暂存路径，其余按模型返回顺序写入 `Run.pendingActionBatch.remaining`（仅业务 Action）。队首结果提交后，Runner 直接把队列中下一条作为本次 Decide 结果继续，不重新请求模型，因此多个 Action 在一次模型往返内按顺序结算。队首是 `execute_program` 时，程序开始检查点与消费队首共用同一次提交：新批次写入剩余项，既有批次切片，末项消费后清除游标；父级审批等待检查点已经消费当前项，批准启动只接手已暂存的程序。
 
 [工具调度器](../src/tool-dispatcher.ts)只在已提交批次内预读。显式声明并发能力且安全可重放的非流式只读工具最多四个一组，逐项预检授权，遇审批、写入或额外权限即停止扩展。结果按原顺序逐项结算，各计一次 Step。交付前重新授权并核对工具、参数与沙箱计划。预读结果仅在此次循环内有效，取消或恢复时丢弃未结算读取。轨迹记录每个动作的正式调度与结算，预读重叠耗时不能用各项时长相加推算。
 

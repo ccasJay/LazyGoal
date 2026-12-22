@@ -26,3 +26,7 @@
 ## 查询路由
 
 模块提供只读 JSON 快照和 SSE 更新路由，并将其作为 Hono 子应用交给通用 [`HTTP Host`](../../http/notes/overview.md) 挂载。路由只接受 GET，检查回环 Host；`Origin` 默认必须与 Host 同源，调用方可通过 `allowOrigin` 注入其他 allowlist（桌面 sidecar）。路由本身不添加 CORS 响应头；SSE 连接断开或写入超时会取消对应订阅。
+
+## 生成明细
+
+`totalGenerationTokens` 等于 `outputTokens`。`totalTokens` 累加输入和总生成，缓存和推理不重复计入。所有已计入调用都报告推理用量时才汇总 `reasoningTokens` 和 `nonReasoningOutputTokens`。后者包括工具参数，不能当成用户可见正文。覆盖缺口单独报告。

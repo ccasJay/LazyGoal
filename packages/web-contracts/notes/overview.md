@@ -98,3 +98,7 @@ Activity 页的 `stages` 按 Run 与阶段身份提供已提交声明的有界 `
 ## 验收条件投影
 
 `BrowserGoalVerification.criteria` 可携带 [Runtime 验收归约](../../runtime/src/verification-report.ts)的条件和观测值。可选的 Run 身份与序号定位已提交观察。没有指标时不填充数值。Runtime 内部的 Goal 级验收条件账本与验证证据记录不进入该 wire 契约，浏览器路由只投影既有字段。
+
+## 会话生成明细
+
+会话指标按[聚合口径](../../session-metrics/notes/overview.md)传输已计入调用的生成总量与明细。缺少推理计量时两项拆分均为 null。

@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| 推理计量 | 提取实报的推理子集。 | [Chat Completions 线格式](../README.md) | [源码](../src/events.ts) |
 | 请求构造 | 把中性请求与历史消息编码为 Chat Completions 请求体，只发送本次显式声明的字段。 | [Chat Completions 线格式](../README.md) | [请求构造](../src/request.ts) |
 | 流式请求 | 在请求体上追加 `stream` 与可选 `stream_options.include_usage`。 | [Chat Completions 线格式](../README.md) | [请求构造](../src/request.ts) |
 | 事件映射 | 把 SSE 数据帧转换为块开始、增量、完成与唯一 `completed`。 | [Chat Completions 线格式](../README.md) | [事件映射](../src/events.ts) |

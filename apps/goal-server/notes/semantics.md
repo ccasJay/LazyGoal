@@ -70,7 +70,7 @@
 
 | Chat 文本附件 | 用户提交的有界文本快照或需要复核版本的当前 Goal 文件引用；解析后写入普通用户消息，不改变工作区授权。 | [Goal Server](../README.md) | [附件受理](../src/text-attachments.ts)、[浏览器会话端口](../src/browser-session-port.ts) |
 | 正式 Agent 定义 | 只在装配时绑定新 Goal；宿主按固定范围收窄，不接受 Profile 选择。工作区只读兼容固定旧定义，恢复不重算。 | [Goal Server](../README.md) | [定义解析](../src/runtime/agent-definition.ts) |
-| 单任务 Headless CLI | 临时工作区拒绝越界动作并回传原因，模型可继续选用已授权工具。执行指令要求尽早交付并复测。摘要记录 Agent 指纹和候选工具。Headless 将 Step、可选请求与时间上限冻结到 Goal 定义，外部墙钟计时器保留初始化与运行兜底；请求计量、活跃时间、统一预算快照、验证优先提示和耗尽判断由 [Runtime](../../../packages/runtime/notes/overview.md#多维执行预算) 负责。完成、验证证据派生的交付状态/终结摘要、最近检查和用户要求的测试验收独立报告。请求或时间预算耗尽分别以 request_limit 或 timeout 收束，轨迹保留完整已提交事件。 | [Goal Server](../README.md) | [单任务执行](./overview.md#单任务执行)、[CLI](../src/headless.ts) |
+| 单任务 Headless CLI | 临时工作区拒绝越界动作并回传原因，模型可继续选用已授权工具。执行指令要求尽早交付并复测。摘要记录 Agent 指纹和候选工具。Headless 仅冻结显式预算，提供时限时启动墙钟计时器；请求计量、活跃时间、统一预算快照、验证优先提示和耗尽判断由 [Runtime](../../../packages/runtime/notes/overview.md#多维执行预算) 负责。完成、验证证据派生的交付状态/终结摘要、最近检查和用户要求的测试验收独立报告。请求或时间预算耗尽分别以 request_limit 或 timeout 收束，轨迹保留完整已提交事件。 | [Goal Server](../README.md) | [单任务执行](./overview.md#单任务执行)、[CLI](../src/headless.ts) |
 | 单任务诊断明细 | 摘要附适配器尝试及完成数和有界枚举失败，只观察不执行预算限制；清理前按固定文件名导出逐调用用量、请求上下文估算与工具动作；按 `callId`/`actionId` 关联并限制为安全字段。输入不可读只省略缺失的步序，指标不可读只跳过调用明细，不影响其余文件或执行结果。 | [Goal Server](../README.md) | [诊断导出](../src/headless-diagnostics.ts)、[模块说明](./overview.md#单任务执行) |
 | 上下文提炼模型选择 | 提炼请求使用当前 Goal 模型选择的 `reasoningEffort`（未配置时省略）与 `maxOutputTokens`，适配器仍校验档位能力，并受 Runtime 请求预算与期限约束。 | [Goal Server](../README.md) | [运行时装配](../src/runtime/composition.ts)、[Runtime 提炼输入](../../../packages/runtime/src/context-compaction.ts) |
 
