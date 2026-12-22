@@ -26,7 +26,7 @@ from isolated import BASE, DOCKER_HOST, PACKAGE, Artifact
 from lazygoal_agent import HOST_ADAPTER_CONTRACT, INSTALL, USER
 from model_proxy import CANCEL, GO, OFFLINE, Upstream, relay
 from read_only_probe import run_packaged_probe
-from run import config_for, parse_args
+from run import config_for, parse_args, timeout_settled
 
 
 @unittest.skipUnless(os.getenv("LAZYGOAL_HEADLESS_SHA256"), "Need a trusted Linux archive checksum")
@@ -99,7 +99,10 @@ class PackagedCli(unittest.IsolatedAsyncioTestCase):
             agent.populate_context_post_run(context)
             meta = context.metadata["lazygoal"]
             self.assertEqual(meta["status"], "timeout" if model == CANCEL else "completed")
-            self.assertEqual(meta["runStatus"], "cancelled" if model == CANCEL else "completed")
+            if model == CANCEL:
+                self.assertTrue(timeout_settled(meta))
+            else:
+                self.assertEqual(meta["runStatus"], "completed")
             self.assertEqual(meta["modelRequests"], 3 if model == CANCEL else 4)
             self.assertEqual(meta["toolCalls"], 1)
             self.assertEqual(meta["hostAdapterContract"], HOST_ADAPTER_CONTRACT)

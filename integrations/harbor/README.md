@@ -178,7 +178,7 @@ Headless 在下一次模型请求超出额度时中止本次 Run，导出 `reque
 
 ## 判分与诊断
 
-实际执行的每个阶段使用独立容器。四个对照依次要求空操作得 0、官方参考解得 1、离线模型用四次请求通过 Bash 读写探针并得 0、取消探针在 7 秒超时后结算为取消且得 0。[适配器](lazygoal_agent.py)以非 root 身份执行 CLI，在评分前检查残留进程、同步结果和轨迹。模型代理通过 Docker 标准管道与容器回环通信，长期凭据留在宿主。
+实际执行的每个阶段使用独立容器。四个对照依次要求空操作得 0、官方参考解得 1、离线模型用四次请求通过 Bash 读写探针并得 0、取消探针在 7 秒超时后得 0。取消探针要求三次离线请求、一次工具调用和 `AgentTimeoutError`。按 [Headless 终态契约](../../apps/goal-server/src/headless-outcomes.json)核对 `timeout` 对应的 Run 状态与终止原因。耗尽时限时接受 `failed` 和 `time_limit_exceeded`，取消时接受 `cancelled` 和 `user_interrupt` 或 `cancelled`。[适配器](lazygoal_agent.py)以非 root 身份执行 CLI，在评分前检查残留进程、同步结果和轨迹。模型代理通过 Docker 标准管道与容器回环通信，长期凭据留在宿主。
 
 实验目录中的 `experiment.json` 保存生效参数，`summary.json` 按题记录状态。每题的 `report.html` 与各阶段的原始 Harbor 作业目录并列。仅当 Harbor 的 `reward_valid` 成立并且原验证器返回有效 0 或 1 时记录正式得分。对照通过、环境失败和无效结果的 `reward` 均为空。单题失败后继续下一题，存在未通过的题目时进程以非零状态结束。原始记录仅供本地诊断，不提交到仓库。
 

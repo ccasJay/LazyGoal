@@ -369,6 +369,27 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Blocked):
                 run.summarize(stage, trial(stage, score), MODEL)
 
+    def test_cancel_probe_requires_timeout_evidence_and_exact_counts(self):
+        result = trial(CANCEL, 0, AgentTimeoutError())
+        meta = result.agent_result.metadata["lazygoal"]
+        for lifecycle, reason in (("failed", "time_limit_exceeded"), ("cancelled", "user_interrupt"),
+                                  ("cancelled", "cancelled")):
+            final = dict(status=lifecycle, terminationReason=reason, deliveryStatus="unknown",
+                         evidenceCount=0, deliverablesCount=0, unmetCount=0)
+            raw = facts(model=CANCEL, status="timeout", reason="timeout", timeoutMs=7000,
+                        runStatus=lifecycle, deliveryStatus="unknown", finalization=final)
+            meta.update(read_summary(json.dumps(raw), CANCEL, 4, 7000), modelRequests=3)
+            self.assertEqual(run.summarize(CANCEL, result, MODEL)[1], meta)
+            for change in (dict(status="failed"), dict(runStatus="completed"), dict(modelRequests=4),
+                           dict(toolCalls=0), dict(finalization=None), dict(finalization={**final, "status": "completed"}),
+                           dict(finalization={**final, "terminationReason": "execution_error"})):
+                with self.subTest(lifecycle=lifecycle, change=change), patch.dict(meta, change), self.assertRaises(Blocked):
+                    run.summarize(CANCEL, result, MODEL)
+        for bad in (trial(CANCEL, 1, AgentTimeoutError()), trial(CANCEL, 0)):
+            bad.agent_result.metadata["lazygoal"] = meta
+            with self.assertRaises(Blocked):
+                run.summarize(CANCEL, bad, MODEL)
+
     def test_budget_outcome_preserves_runtime_lifecycle(self):
         for status in ("timeout", "request_limit"):
             for lifecycle in ("failed", "cancelled"):
@@ -731,7 +752,9 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
                 await self.begin(event)
                 result.agent_result.metadata["lazygoal"].update(image=image, archiveSha256=artifact.digest)
                 if stage == CANCEL:
-                    result.agent_result.metadata["lazygoal"].update(status="timeout", runStatus="cancelled", modelRequests=3)
+                    result.agent_result.metadata["lazygoal"].update(
+                        status="timeout", runStatus="cancelled", reason="timeout", modelRequests=3,
+                        finalization={"status": "cancelled", "terminationReason": "user_interrupt"})
                     result.exception_info = ExceptionInfo.from_exception(AgentTimeoutError())
                 if stage == LIVE:
                     self_test.assertEqual(LazyGoalAgent.live_grant, ("fifth", UPSTREAM))

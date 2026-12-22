@@ -47,7 +47,7 @@ from lifecycle import (
     attempt_path, cached_control, control_inputs, control_path, digest, is_locked, lock_run, result_hash, run_path,
     task_state, write_json,
 )
-from lazygoal_agent import HOST_ADAPTER_CONTRACT, LazyGoalAgent, model_adapter_evidence
+from lazygoal_agent import HOST_ADAPTER_CONTRACT, OUTCOMES, LazyGoalAgent, model_adapter_evidence
 from model_proxy import CANCEL, LIVE, OFFLINE, REQUEST_BUDGET_EXHAUSTED, ModelRouteError, resolve_upstream
 from viewer_jobs import jobs_directory, publish_experiment
 
@@ -128,6 +128,20 @@ async def resolve_task(spec, task, directory, output):
     return format_content_hash(resolved.content_hash)
 
 
+def timeout_settled(facts):
+    """取消探针必须同时证明 CLI 超时和对应的 Run 终止原因。"""
+    lifecycle = facts.get("runStatus")
+    final = facts.get("finalization")
+    if facts.get("status") != "timeout" or lifecycle not in OUTCOMES["timeout"]["runStatuses"]:
+        return False
+    if not isinstance(final, dict) or final.get("status") != lifecycle:
+        return False
+    reason = final.get("terminationReason")
+    if lifecycle == "failed":
+        return reason == "time_limit_exceeded"
+    return lifecycle == "cancelled" and reason in ("user_interrupt", "cancelled")
+
+
 def summarize(stage, result, model):
     error = result.exception_info.exception_type if result.exception_info else None
     rewards = result.verifier_result.rewards if result.verifier_result else {}
@@ -148,9 +162,9 @@ def summarize(stage, result, model):
                 and facts["modelRequests"] == 4 and facts["toolCalls"] == 1, "Offline probe did not settle")
         return "接线通过，不计能力分", facts
     if stage == CANCEL:
-        require(error == "AgentTimeoutError" and facts["status"] == "timeout"
-                and facts["runStatus"] == "cancelled" and facts["modelRequests"] == 3
-                and facts["toolCalls"] == 1 and score == 0, "Cancellation did not settle cleanly")
+        require(error == "AgentTimeoutError" and timeout_settled(facts)
+                and facts["modelRequests"] == 3 and facts["toolCalls"] == 1 and score == 0,
+                "Cancellation did not settle cleanly")
         return "已中断并清理，不计能力分", facts
     require(stage == LIVE and score in (0, 1) and facts["modelRequests"] > 0, "No valid live score")
     return ("有效 1 分，已解决" if score else "有效 0 分，未解决"), facts
