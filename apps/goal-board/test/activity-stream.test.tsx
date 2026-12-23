@@ -131,7 +131,7 @@ test("only user messages and confirmed supervisor answers show avatars", () => {
     { kind: "message", role: "user", itemId: "user", presentationKey: "user", runId: "run-1", content: "Question", position: position(1) },
     { kind: "message", role: "assistant", purpose: "process", itemId: "progress", presentationKey: "progress", runId: "run-1", content: "Progress", position: position(2) },
     { kind: "message", role: "assistant", purpose: "answer", itemId: "answer", presentationKey: "answer", runId: "run-1", content: "Answer", position: position(3) },
-    { kind: "live-preview", itemId: "live", runId: "run-1", content: "Live progress", liveOrder: 4, active: true },
+    { kind: "live-preview", itemId: "live", sourceKey: "live", runId: "run-1", content: "Live progress", liveOrder: 4, active: true },
   ];
   const withAvatar = (html: string) => [...html.matchAll(/<article class="message [^"]*with-avatar[^"]*"[^>]*data-item-id="([^"]+)"/g)]
     .map(match => match[1]);
@@ -142,6 +142,10 @@ test("only user messages and confirmed supervisor answers show avatars", () => {
   assert.doesNotMatch(normal, /<img[^>]*src="\/logo\.svg"/);
   assert.equal((supervised.match(/<img[^>]*src="\/logo\.svg"/g) ?? []).length, 1);
 });
+
+function timelineText(html: string): string {
+  return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
 
 function elementMarkupWithClass(html: string, className: string): string {
   const opening = new RegExp(`<div\\b(?=[^>]*\\bclass="[^"]*\\b${className}\\b[^"]*")[^>]*>`).exec(html);
@@ -170,12 +174,26 @@ test("an accepted real stage collapses its tools and leaves the final answer out
   assert.match(html, /Verified result/);
 });
 
+test("中间阶段通过时当前 Run 仍显示运行中", () => {
+  const html = render([
+    { kind: "run", itemId: "run:run-1", runId: "run-1", status: "running", position: position(0) },
+    stage("run_stage_declared", 1), activity("completed", "stage-1"), stage("run_stage_accepted", 3),
+  ], { running: true });
+  const text = timelineText(html);
+  assert.match(text, /Run 1 Current Running/);
+  assert.match(text, /Verify the implementation 1 activity Accepted/);
+});
+
 test("an acceptance-only continuation does not repeat a stage already shown", () => {
   const message = { kind: "message" as const, itemId: "progress", presentationKey: "progress", runId: "run-1",
     role: "assistant" as const, purpose: "process" as const, content: "Progress", position: position(3) };
   const entries = [stage("run_stage_declared", 1), activity("completed", "stage-1"), message, stage("run_stage_accepted", 4)];
   assert.equal((render(entries).match(/data-stage-id="stage-1"/g) ?? []).length, 1);
-  assert.equal((render(entries, { stages: [{ runId: "run-1", stageId: "stage-1", revision: 1, target: "Verify the implementation", status: "accepted", completeWithinPage: false }] }).match(/data-stage-id="stage-1"/g) ?? []).length, 2);
+  const partial = render(entries, { stages: [{
+    runId: "run-1", stageId: "stage-1", revision: 1, target: "Verify the implementation",
+    status: "accepted", firstSequence: 1, completeWithinPage: false,
+  }] });
+  assert.equal((partial.match(/data-stage-id="stage-1"/g) ?? []).length, 2);
 });
 
 test("a stage identity without a real title stays a flat activity", () => {
@@ -266,6 +284,20 @@ test("one lookup row shows a distinct not-found state and expands failure diagno
   assert.match(html, /The lookup could not be completed/);
   assert.match(html, /CONTEXT_LOOKUP_FAILED/);
   assert.doesNotMatch(html, /Looking up history|History lookup failed/);
+});
+
+test("同一阶段返工时，拒绝标记只属于被拒绝的修订", () => {
+  const html = render([
+    stage("run_stage_declared", 1), stage("run_stage_rejected", 2),
+    { ...stage("run_stage_declared", 3), stageRevision: 2, stageTarget: "Check error handling" },
+  ], {
+    running: true, showExecutionFacts: false,
+    stages: [{ runId: "run-1", stageId: "stage-1", revision: 2, target: "Check error handling",
+      status: "executing", firstSequence: 1, completeWithinPage: true }],
+  });
+  const text = timelineText(html);
+  assert.match(text, /Verify the implementation Stage revised/);
+  assert.match(text, /Check error handling In progress/);
 });
 
 test("a later acceptance resolves a prior stage rejection of the same revision", () => {
@@ -415,6 +447,19 @@ test("a plain-text reply remains readable while the Run end is neutral", () => {
   assert.match(failedWithoutMessage, /Failure reason unavailable/);
 });
 
+test("无阶段的历史 Run 保留活动摘要，空记录仍显示独立标题", () => {
+  const previous: SessionTimelineEntry = {
+    kind: "run", itemId: "run:run-1", runId: "run-1", status: "completed", position: position(0),
+  };
+  const current: SessionTimelineEntry = {
+    kind: "run", itemId: "run:run-2", runId: "run-2", status: "running",
+    position: { ...position(0), runId: "run-2", runOrder: 1 },
+  };
+  const options = { currentRunId: "run-2", running: true };
+  assert.match(timelineText(render([previous, activity(), current], options)), /Run 1 Finished .*Run tests.*Run 2 Current Running/);
+  assert.match(timelineText(render([previous, current], options)), /Run 1 Finished Run 2 Current Running/);
+});
+
 test("multi-run continuation renders symmetric collapsible run headers and hides duplicate input applied fact", () => {
   const pos = (runId: string, runOrder: number, sequence: number, itemKind: "fact" | "message" = "fact") => ({
     runId, runOrder, sequence, itemKind, order: 0,
@@ -430,7 +475,7 @@ test("multi-run continuation renders symmetric collapsible run headers and hides
   ], { currentRunId: "run-2" });
 
   assert.equal((html.match(/aria-current="true"/g) ?? []).length, 1);
-  const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  const text = timelineText(html);
   assert.match(text, /Run 1 Finished/);
   assert.match(text, /Run 2 Current Finished/);
   assert.doesNotMatch(html, /Queued input applied/);
@@ -684,7 +729,7 @@ test("Run 展开状态未记录时默认展开", () => {
 
 test("loading earlier history is announced and the action is disabled", () => {
   const html = render([
-    { kind: "message", itemId: "message:run-1", runId: "run-1", role: "assistant", content: "Current answer", position: position(1) },
+    { kind: "message", itemId: "message:run-1", presentationKey: "message:run-1", runId: "run-1", role: "assistant", content: "Current answer", position: position(1) },
   ], { olderAvailable: true, loadingEarlier: true });
   assert.match(html, /Loading earlier activity…/);
   assert.match(html, /aria-disabled="true"[^>]*>Load earlier activity/);

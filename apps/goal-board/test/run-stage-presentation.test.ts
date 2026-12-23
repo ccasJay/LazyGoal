@@ -1,170 +1,78 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type {
-  BrowserRunStageGroup,
-  BrowserSessionRun,
-  BrowserSessionStep,
-} from "../../packages/web-contracts/src/index";
-import {
-  formatRunStepsTitle,
-  groupStepsByStage,
-  renderStageStatusLabel,
-} from "../src/components/run-stage-utils";
+import { readBrowserGoalActivity, readBrowserGoalSessionState } from "../../../packages/browser/src/index";
+import { allocateImmutableEvent, createGoal, DEFAULT_GOAL_MODEL_SELECTION } from "../../../packages/runtime/src/index";
+import { collectActivityProjections } from "../src/collect-activity-projections";
+import { projectSessionTimeline } from "../src/session-timeline";
 
-function makeStep(id: string, seq: number, stageId?: string): BrowserSessionStep {
-  return {
-    runId: "run-1",
-    executionUnitId: id,
-    sequence: seq,
-    stepIndex: seq,
-    status: "completed",
-    summary: `Step ${seq} completed`,
-    ...(stageId !== undefined ? { stageId } : {}),
-  };
+async function stageTimeline() {
+  const initial = createGoal({
+    id: "stage-goal", runId: "run-1", intent: "Verify the change", promptBundleVersion: 1,
+    modelSelection: DEFAULT_GOAL_MODEL_SELECTION,
+    memoryProtocol: { kind: "structured", version: 1 },
+    modelContextProtocol: { kind: "trajectory-layered", version: 1 },
+    contextRetrievalProtocol: { kind: "bm25-lite", version: 1 },
+    profile: { id: "profile", systemPrompt: "private", instructions: [], toolIds: [] },
+  });
+  const meta = { goalId: initial.id, runId: initial.state.run.id, phase: "executing" as const };
+  const declare = (sequence: number, stageId: string, revision: number, target: string) =>
+    allocateImmutableEvent({
+      ...meta, eventType: "run_stage_declared",
+      payload: { type: "run_stage_declared", stageId, revision, target, acceptanceCriteria: ["Record evidence"] },
+    }, sequence);
+  const read = (sequence: number, path: string) => allocateImmutableEvent({
+    ...meta, eventType: "tool_started", executionUnitId: `unit-${sequence}`,
+    payload: { type: "tool_started", actionId: `read-${sequence}`, toolId: "read_file", input: { path } },
+  }, sequence);
+  const committed = [
+    read(1, "README.md"),
+    declare(2, "implementation", 1, "Inspect the change"),
+    read(3, "app.ts"),
+    read(4, "api.ts"),
+    allocateImmutableEvent({
+      ...meta, eventType: "run_stage_accepted",
+      payload: { type: "run_stage_accepted", stageId: "implementation", revision: 1 },
+    }, 5),
+    declare(6, "tests", 1, "Check tests"),
+    read(7, "app.test.ts"),
+    allocateImmutableEvent({
+      ...meta, eventType: "run_stage_rejected",
+      payload: { type: "run_stage_rejected", stageId: "tests", revision: 1, feedback: "Check the error path" },
+    }, 8),
+    declare(9, "tests", 2, "Check error handling"),
+  ];
+  const run = { ...initial.state.run, status: "running" as const, committedThroughSequence: committed.length };
+  const store = { restore: async () => ({ ...initial, state: { ...initial.state, run } }) };
+  const activity = await readBrowserGoalActivity(initial.id, {}, store, async () => ({ committed, uncommittedTail: [] }));
+  const state = await readBrowserGoalSessionState(initial.id, store);
+  assert.ok(activity.ok);
+  assert.ok(state);
+  return projectSessionTimeline(activity.page, state, collectActivityProjections(activity.page, initial.id, []));
 }
 
-test("groupStepsByStage 正确分离 Run 级控制活动与阶段分组", () => {
-  const steps: BrowserSessionStep[] = [
-    makeStep("u-1", 1), // Run-level
-    makeStep("u-2", 2, "stage-1"),
-    makeStep("u-3", 3, "stage-1"),
-    makeStep("u-4", 4, "stage-2"),
-  ];
-  const stages: BrowserRunStageGroup[] = [
-    {
-      stageId: "stage-1",
-      revision: 1,
-      target: "目标 1",
-      acceptanceCriteria: ["条件 1"],
-      status: "accepted",
-      resultSummary: "产物 1 完成",
-      steps: [],
-    },
-    {
-      stageId: "stage-2",
-      revision: 1,
-      target: "目标 2",
-      acceptanceCriteria: ["条件 2"],
-      status: "in_progress",
-      steps: [],
-    },
-  ];
-
-  const grouped = groupStepsByStage(steps, stages);
-  assert.equal(grouped.runLevelSteps.length, 1);
-  assert.equal(grouped.runLevelSteps[0]?.executionUnitId, "u-1");
-  assert.equal(grouped.stages.length, 2);
-  assert.equal(grouped.stages[0]?.steps.length, 2);
-  assert.equal(grouped.stages[0]?.steps[0]?.executionUnitId, "u-2");
-  assert.equal(grouped.stages[0]?.steps[1]?.executionUnitId, "u-3");
-  assert.equal(grouped.stages[1]?.steps.length, 1);
-  assert.equal(grouped.stages[1]?.steps[0]?.executionUnitId, "u-4");
+test("时间线按提交顺序区分 Run 直属活动和各阶段的工具调用", async () => {
+  const { items } = await stageTimeline();
+  const runs = items.filter(item => item.kind === "run");
+  assert.deepEqual(runs.map(run => [run.runId, run.status]), [["run-1", "running"]]);
+  const activities = items.filter(item => item.kind === "activity");
+  const units = activities.flatMap(({ group }) =>
+    group.members.map(member => [group.stageId, member.executionUnitId]));
+  assert.deepEqual(units, [
+    [undefined, "unit-1"],
+    ["implementation", "unit-3"],
+    ["implementation", "unit-4"],
+    ["tests", "unit-7"],
+  ]);
 });
 
-test("同一 stageId 的修订保持在同一组并更新目标", () => {
-  const stageGroup: BrowserRunStageGroup = {
-    stageId: "stage-1",
-    revision: 2,
-    target: "修订后的目标",
-    acceptanceCriteria: ["修订后的条件"],
-    status: "in_progress",
-    revisions: [
-      { revision: 1, target: "初始目标", reason: "初始计划" },
-      { revision: 2, target: "修订后的目标", reason: "增加检查" },
-    ],
-    steps: [makeStep("u-1", 1, "stage-1"), makeStep("u-2", 2, "stage-1")],
-  };
-
-  assert.equal(stageGroup.revision, 2);
-  assert.equal(stageGroup.target, "修订后的目标");
-  assert.equal(stageGroup.revisions?.length, 2);
-  assert.equal(stageGroup.steps.length, 2);
+test("阶段修订更新同一阶段的目标，保留原修订的拒绝记录", async () => {
+  const { stages, items } = await stageTimeline();
+  assert.deepEqual(stages.map(stage => [stage.stageId, stage.revision, stage.target, stage.status]), [
+    ["implementation", 1, "Inspect the change", "accepted"],
+    ["tests", 2, "Check error handling", "executing"],
+  ]);
+  const rejection = items.find(item => item.kind === "fact" && item.eventType === "run_stage_rejected");
+  assert.ok(rejection?.kind === "fact");
+  assert.equal(rejection.stageId, "tests");
+  assert.equal(rejection.stageRevision, 1);
 });
-
-test("阶段状态覆盖与审查拒绝反馈展示", () => {
-  assert.equal(renderStageStatusLabel("in_progress"), "In progress");
-  assert.equal(renderStageStatusLabel("review_pending"), "Review pending");
-  assert.equal(renderStageStatusLabel("accepted"), "Accepted");
-
-  const rejectedStage: BrowserRunStageGroup = {
-    stageId: "stage-1",
-    revision: 1,
-    target: "待审查目标",
-    acceptanceCriteria: ["完成代码测试"],
-    status: "in_progress",
-    latestReviewRejection: {
-      code: "semantic_gap",
-      issues: ["测试未覆盖边界条件", "文档未更新"],
-    },
-    steps: [makeStep("u-1", 1, "stage-1")],
-  };
-
-  assert.equal(rejectedStage.status, "in_progress");
-  assert.ok(rejectedStage.latestReviewRejection);
-  assert.equal(rejectedStage.latestReviewRejection?.issues.length, 2);
-});
-
-test("阶段接受不改变 Run 生命周期状态标签", () => {
-  const run: BrowserSessionRun = {
-    runId: "run-1",
-    status: "running",
-    stepCount: 5,
-    steps: [],
-    current: true,
-    stages: [
-      {
-        stageId: "stage-1",
-        revision: 1,
-        target: "中间阶段",
-        acceptanceCriteria: ["步骤通过"],
-        status: "accepted",
-        resultSummary: "中间阶段已接受",
-        steps: [],
-      },
-    ],
-  };
-
-  assert.equal(run.status, "running", "中间阶段 accepted 不得使 run 标签变为 completed");
-  assert.equal(run.stages?.[0]?.status, "accepted");
-});
-
-test("formatRunStepsTitle 正确格式化当前 Run 与历史 Run 标题并提取首动作摘要", () => {
-  const currentRun: BrowserSessionRun = {
-    runId: "run-2",
-    status: "running",
-    stepCount: 3,
-    steps: [makeStep("u-1", 1)],
-    current: true,
-  };
-  assert.equal(formatRunStepsTitle(currentRun, 2), "Execution activity");
-
-  const earlierRun: BrowserSessionRun = {
-    runId: "run-1",
-    status: "completed",
-    stepCount: 2,
-    steps: [
-      {
-        runId: "run-1",
-        executionUnitId: "u-1",
-        sequence: 1,
-        stepIndex: 1,
-        status: "completed",
-        toolId: "bash",
-        bashExecution: { command: "git status" },
-      },
-      makeStep("u-2", 2),
-    ],
-    current: false,
-  };
-  assert.equal(formatRunStepsTitle(earlierRun, 1), "Run 1 (2 steps), Ran git status");
-
-  const emptyEarlierRun: BrowserSessionRun = {
-    runId: "run-0",
-    status: "completed",
-    stepCount: 0,
-    steps: [],
-    current: false,
-  };
-  assert.equal(formatRunStepsTitle(emptyEarlierRun, 1), "Run 1 (0 steps)");
-});
-
