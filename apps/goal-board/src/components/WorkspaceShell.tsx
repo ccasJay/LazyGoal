@@ -78,7 +78,8 @@ type ColumnSizing = { frame: string; widths: NonNullable<DockPreference["widths"
  * {@link useProjectRegistry} 读取，项目名称与目录展示都来自该结果。切换项目会重建本组件，
  * 因此会话流、指标轮询与界面状态按项目重新建立。
  */
-export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory, fileEditorDrafts }: {
+export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory, fileEditorDrafts, onOpenAssistant }: {
+  onOpenAssistant?: () => void;
   /** 跨项目、跨视图保留但不持久化到磁盘的跟进草稿。 */
   followUpDrafts: ReturnType<typeof createFollowUpDrafts>;
   /** 当前窗口的待答问卷草稿，与普通跟进消息分开保存。 */
@@ -1141,6 +1142,7 @@ export function WorkspaceShell({ followUpDrafts, questionDrafts, mainTabsMemory,
                   label={stream.label} data-dock-connection={stream.state} onClick={() => revealChatControl("connection")}>
                   {stream.state === "linked" ? <Wifi aria-hidden="true" /> : <WifiOff aria-hidden="true" />}</DockButton>}
                 <span className="dock-seam" aria-hidden="true" />
+                {onOpenAssistant && <DockButton label="Assistant" onClick={onOpenAssistant}><MessageSquare aria-hidden="true" /></DockButton>}
                 <DockButton ref={settingsButton} label="Settings" aria-haspopup="dialog" onClick={() => { settingsReturnTarget.current = null; setSettingsOpen(true); }}><Settings aria-hidden="true" /></DockButton>
               </div>
             </footer>

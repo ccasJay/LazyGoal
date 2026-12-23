@@ -6,6 +6,7 @@
       "slash-command"
     ],
     "goal-server": [
+      "agent-execution",
       "runtime",
       "storage",
       "agent",

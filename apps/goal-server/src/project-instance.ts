@@ -1,3 +1,6 @@
+import type { LLMToolDefinition } from "../../../packages/llm-core/src/index";
+import { coordinationModelId, createRoleModel } from "./coordination/role-model.js";
+import type { RoleRun } from "./coordination/roles.js";
 import { existsSync } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -35,7 +38,6 @@ import { DEFAULT_LIFECYCLE_GRACE_PERIOD_MS, SessionInputAdmission, hasUnsettledS
 import { isLiveEvent, type BrowserGoalEvent } from "../../../packages/web-contracts/src/index";
 import {
     refreshArchitectureCrap,
-    type BrowserGoalApiPort,
     type BrowserGoalWorkspaceMount,
     type CrapRefreshResult,
 } from "../../../packages/browser/src/index";
@@ -578,7 +580,7 @@ export class ProjectInstance {
     private closePromise: Promise<void> | undefined;
     private settlementPromise: Promise<unknown | undefined> | undefined;
     private settled = false;
-    private goalApiPort: BrowserGoalApiPort | undefined;
+    private goalApiPort: ReturnType<typeof createProjectGoalApiPort> | undefined;
 
     /** @internal 由 `openProjectInstance` 在完整装配后构造。 */
     constructor(dependencies: {
@@ -608,6 +610,51 @@ export class ProjectInstance {
     /** 项目登记表中的稳定标识；项目作用域路由与宿主实例映射使用它。 */
     get projectId(): string {
         return this.projectIdentity;
+    }
+
+    /** 每个 Goal 的具名选型必须与 Composer 一样可选；不使用 GEPA 的旧 selection 或其他 Goal 的模型。 */
+    private async readCoordinationSelection(choice?: { name: string; modelId: string }): Promise<GoalModelSelection> {
+        if (this.isClosing) throw new Error("Project is closing");
+        await this.runtime.refreshSettings();
+        if (this.runtime.settingsDiagnostics()?.length) throw new Error("Current model settings could not be read");
+        if (choice !== undefined) {
+            if (!choice.name?.trim() || !choice.modelId?.trim()) throw new Error("Missing provider connection or model");
+            const selection = await this.createGoalApiPort().resolveNamedSelection(choice.name, choice.modelId);
+            if (selection?.name !== choice.name || selection.modelId !== choice.modelId) {
+                throw new Error("Selected coordination model is unavailable");
+            }
+            return selection;
+        }
+        const selection = this.runtime.defaultModelSelection;
+        if (!selection) throw new Error("Select a model for coordination before continuing");
+        return selection;
+    }
+
+    /** 为新 Run 解析明确的连接坐标；恢复时坐标必须与原检查点完全一致。 */
+    async coordinationModelId(choice?: { name: string; modelId: string }): Promise<string> {
+        return coordinationModelId(await this.readCoordinationSelection(choice));
+    }
+
+    /** 按登记项目和用户明确选择装配本次 Run；连接凭据不交给 Worker。 */
+    async coordinationModel(run: RoleRun, tools: readonly (string | LLMToolDefinition)[], choice?: { name: string; modelId: string }) {
+        if (run.environmentId !== this.projectIdentity) throw new Error("Role Run belongs to another environment");
+        const selection = await this.readCoordinationSelection(choice);
+        const definitions = tools.map(tool => {
+            if (typeof tool !== "string") return tool;
+            const definition = this.runtime.toolRegistry.get(tool)?.definition;
+            return { id: tool, description: definition?.description ?? tool, parametersSchema: {...(definition?.inputBinding.schema ?? {type:"object"})} };
+        });
+        return createRoleModel(run,selection,this.runtime.createRoleAdapterForSelection(selection),this.runtime.agentDefinition,definitions);
+    }
+
+    /** 只在本委派工作树内授予已注册的文件读写候选；Shell、网络和工作区外根不因角色而放行。 */
+    async coordinationWorkerToolNames() {
+        const {profile} = await this.runtime.permissionProfileStore.get(this.runtime.workspaceId);
+        const candidates = new Set(["read_file","list_directory","find_files","search_code"]);
+        if (profile.sandbox !== "read-only") {
+            for (const name of ["write_file","edit_file","apply_patch"]) candidates.add(name);
+        }
+        return this.runtime.agentDefinition.toolIds.filter(name => candidates.has(name) && this.runtime.toolRegistry.get(name) !== undefined);
     }
 
     /** 当前项目的规范化执行根目录。 */
@@ -833,7 +880,7 @@ export class ProjectInstance {
      * const port = project.createGoalApiPort();
      * ```
      */
-    createGoalApiPort(): BrowserGoalApiPort {
+    createGoalApiPort(): ReturnType<typeof createProjectGoalApiPort> {
         this.goalApiPort ??= createProjectGoalApiPort({
             project: this,
             runtime: this.runtime,

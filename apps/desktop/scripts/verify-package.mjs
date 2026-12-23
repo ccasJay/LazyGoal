@@ -47,6 +47,7 @@ async function verifyPackage() {
         host,
         join(sidecar, "desktop-sidecar.mjs"),
         join(sidecar, "worker-process-entry.mjs"),
+        join(sidecar, "delegation-worker.mjs"),
         join(sidecar, "program-worker.cjs"),
         join(sidecar, "bin", "rg"),
         join(sidecar, "bin", "goal-file-metadata"),

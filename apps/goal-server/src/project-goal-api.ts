@@ -71,7 +71,10 @@ export interface ProjectGoalApiDependencies {
  * const routes = createBrowserGoalRoutes(port);
  * ```
  */
-export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencies): BrowserGoalApiPort {
+export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencies): BrowserGoalApiPort & {
+    /** 与 Goal Composer 使用同一目录及可选性验证；不允许隐式选择另一个连接。 */
+    resolveNamedSelection(name: string, modelId: string): Promise<GoalModelSelection | undefined>;
+} {
     const { project, runtime, triggers, goals, scheduler, externalId } = dependencies;
     const readRecentArtifacts = createProjectArtifactSummaryReader(runtime.workspaceTrajectoryStore);
     type ModelTarget = { readonly family: string; readonly name?: string };
@@ -393,6 +396,7 @@ export function createProjectGoalApiPort(dependencies: ProjectGoalApiDependencie
     };
 
     return {
+        resolveNamedSelection: (name, modelId) => resolveModelSelection(modelId, undefined, name),
         list: () => listProjectGoals(goals, triggers, scheduler, readRecentArtifacts),
         dismissArchitectureProposal: (goalId, runId) => project.isClosing
             ? Promise.resolve({ ok: false, error: "service_shutting_down" })

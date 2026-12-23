@@ -288,3 +288,7 @@ export { decodeArchitectureCitation, encodeArchitectureCitation, MAX_ARCHITECTUR
     type ArchitectureCitation, type ArchitectureTarget } from "./architecture-citation";
 
 export type { BrowserArchitectureProposalLayer, BrowserArchitectureProposalReview, BrowserArchitectureProposalCounts } from "./wire";
+
+export type { BrowserAssistantCommand, BrowserAssistantProposal, BrowserAssistantSnapshot } from "./wire";
+export { browserAssistantCommandBinding } from "./generated/assistant-command-binding";
+export { browserAssistantSnapshotBinding } from "./generated/assistant-snapshot-binding";

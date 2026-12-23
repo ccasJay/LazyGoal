@@ -12,6 +12,8 @@ export const PACKAGED_DESKTOP_ENTRY = "desktop-sidecar.mjs";
 
 /** 独立 Worker 入口文件；sidecar 入口把它写入 `LAZYGOAL_WORKER_ENTRY`。 */
 export const PACKAGED_WORKER_ENTRY = "worker-process-entry.mjs";
+/** 原生委派 Worker 的 stdio 子进程入口。 */
+export const PACKAGED_DELEGATION_ENTRY = "delegation-worker.mjs";
 
 /** 随包提供的 ripgrep 可执行文件；sidecar 入口把它写入 `LAZYGOAL_RG_PATH`。 */
 export const PACKAGED_RIPGREP = "bin/rg";

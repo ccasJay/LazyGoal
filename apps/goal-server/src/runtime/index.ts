@@ -50,3 +50,13 @@ export type {
     GoalSessionState,
 } from "../../../../packages/runtime/src/index";
 export { SessionManager, SessionManagerCloseError } from "../../../../packages/runtime/src/index";
+
+export { workerTools } from "./delegation-worker-tools.js";
+export { DelegationWorkers, type DelegationControl } from "./delegation-worker.js";
+export type { DelegationWorkspace, DelegationMount } from "./delegation-workspace.js";
+export { CoordinationMessages, type CoordinationCondition, type CoordinationMessage } from "./coordination-messages.js";
+export { CoordinationSources } from "./coordination-source.js";
+export { patrolEnvironment } from "./coordination-patrol.js";
+export { createDeliveryTools, deliveryToolDescriptions, type CandidateVerifier } from "./delivery-tools.js";
+export { createCandidateVerifier } from "./candidate-verifier.js";
+export { GoalDelivery } from "./delivery-integration.js";

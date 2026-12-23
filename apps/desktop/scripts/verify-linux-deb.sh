@@ -19,7 +19,7 @@ dpkg-deb --extract "$deb" "$root"
 assets="$root/usr/lib/LazyGoal Desktop/sidecar"
 bin="$root/usr/bin"
 [[ -n $(find "$root/usr/share/applications" -name '*.desktop' -print -quit) ]]
-for resource in desktop-sidecar.mjs worker-process-entry.mjs program-worker.cjs prompting/profile@1.njk assets/spec-prompt.md; do
+for resource in desktop-sidecar.mjs worker-process-entry.mjs delegation-worker.mjs program-worker.cjs prompting/profile@1.njk assets/spec-prompt.md; do
     [[ -s "$assets/$resource" ]]
 done
 for exe in "$bin/lazygoal-desktop" "$bin/lazygoal-node" "$assets/bin/rg"; do

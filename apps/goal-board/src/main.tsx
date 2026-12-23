@@ -1,3 +1,5 @@
+import { AssistantDialog } from "./assistant/AssistantDialog";
+import { createAssistantDrafts } from "./assistant/assistant-drafts";
 import { createQuestionDrafts } from "./question-drafts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
@@ -51,6 +53,9 @@ function BootstrapScreen({ children }: { children: ReactNode }) {
  * 新项目重新加载。
  */
 function DesktopShell() {
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantEnvironment, setAssistantEnvironment] = useState<string | null>(null);
+  const [assistantDrafts] = useState(createAssistantDrafts);
   const [questionDrafts] = useState(createQuestionDrafts);
   const [followUpDrafts] = useState(createFollowUpDrafts);
   const [fileEditorDrafts] = useState(createFileEditorDrafts);
@@ -161,8 +166,13 @@ function DesktopShell() {
       </BootstrapScreen>
     );
   }
-  if (selectedWorkspaceId === null) return <ProjectPicker key={connection.hostEpoch} />;
-  return <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} followUpDrafts={followUpDrafts} questionDrafts={questionDrafts} mainTabsMemory={mainTabsMemory} fileEditorDrafts={fileEditorDrafts} />;
+  return <>
+    {selectedWorkspaceId === null ? <ProjectPicker key={connection.hostEpoch} onOpenAssistant={() => setAssistantOpen(true)} /> :
+      <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} onOpenAssistant={() => setAssistantOpen(true)}
+        followUpDrafts={followUpDrafts} questionDrafts={questionDrafts} mainTabsMemory={mainTabsMemory} fileEditorDrafts={fileEditorDrafts} />}
+    {assistantOpen && <AssistantDialog key={connection.hostEpoch} initialEnvironment={selectedWorkspaceId}
+      selected={assistantEnvironment} onSelect={setAssistantEnvironment} drafts={assistantDrafts} onClose={() => setAssistantOpen(false)} />}
+  </>;
 }
 
 /**
