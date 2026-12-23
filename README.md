@@ -55,6 +55,7 @@ LazyGoal 是 Goal 驱动、可恢复的 Agent Runtime。交互 Goal 在 LazyGoal
 - [通用 JSON 原语](packages/contracts/README.md)
 - [契约运行时绑定](packages/contract-binding/README.md)
 - [构建期契约 Catalog](contracts/README.md)
+- [独立执行核心](packages/agent-execution/README.md)
 - [执行控制](packages/execution-control/README.md)
 - [执行事件流](packages/execution-stream/README.md)
 - [HTTP 宿主](packages/http/README.md)
