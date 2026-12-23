@@ -6715,6 +6715,12 @@ class RunExecutor {
         let contextLookupChainCount = await this.restoreContextLookupChainCount(initialGoal, control);
 
         const dispatcher = new ToolDispatcher();
+        // 当次决定已完成授权、监督及批次绑定。只在本次持有执行权期间复用；
+        // 进程重建时没有这份临时能力，必须走已提交 Action 的恢复策略。
+        let admitted: {
+            plan: SandboxExecutionPlan | undefined;
+            events: Iterable<TrajectoryEvent>;
+        } | undefined;
         const recovery: Pick<LoopOperations, "resumeProgram" | "resumeAction"> = {
             resumeProgram: async (goal, pendingProgram) => {
                 try {
@@ -6757,8 +6763,12 @@ class RunExecutor {
 
                 const executionAction = resolveActionExecutionAction(pendingAction);
 
+                const admittedAction = admitted;
+                admitted = undefined;
                 let effectivePlan: SandboxExecutionPlan | undefined = undefined;
-                if (
+                if (admittedAction) {
+                    effectivePlan = admittedAction.plan;
+                } else if (
                     transientSandboxPlan !== undefined
                     && (transientSandboxPlan.actionId === undefined || transientSandboxPlan.actionId === pendingAction.action.actionId)
                     && (this.workspaceRoot === undefined || transientSandboxPlan.workspaceRoot === this.workspaceRoot)
@@ -6830,21 +6840,23 @@ class RunExecutor {
                 }
 
                 const executionUnitId = pendingAction.executionUnitId ?? createExecutionUnitId();
-                await this.superviseOrThrow(supervision, {
-                    kind: "BeforeToolExecution",
-                    goalId: goal.id,
-                    runId: goal.state.run.id,
-                    stepIndex: goal.state.run.stepCount + 1,
-                    executionUnitId,
-                    actionId: validated.action.actionId,
-                    toolId: validated.action.toolId,
-                    ...(goal.state.run.pendingActionBatch === undefined
-                        ? {}
-                        : { batchId: goal.state.run.pendingActionBatch.batchId }),
-                    ...(pendingAction.attemptsStarted === undefined
-                        ? {}
-                        : { attempt: pendingAction.attemptsStarted + 1 }),
-                }, goal, { executionUnitId }, control);
+                if (!admittedAction) {
+                    await this.superviseOrThrow(supervision, {
+                        kind: "BeforeToolExecution",
+                        goalId: goal.id,
+                        runId: goal.state.run.id,
+                        stepIndex: goal.state.run.stepCount + 1,
+                        executionUnitId,
+                        actionId: validated.action.actionId,
+                        toolId: validated.action.toolId,
+                        ...(goal.state.run.pendingActionBatch === undefined
+                            ? {}
+                            : { batchId: goal.state.run.pendingActionBatch.batchId }),
+                        ...(pendingAction.attemptsStarted === undefined
+                            ? {}
+                            : { attempt: pendingAction.attemptsStarted + 1 }),
+                    }, goal, { executionUnitId }, control);
+                }
                 const outcome = await this.executeToolAndObserve(
                     goal,
                     validated,
@@ -6852,7 +6864,7 @@ class RunExecutor {
                     control,
                     effectivePlan,
                     undefined,
-                    undefined,
+                    admittedAction?.events,
                     supervision,
                 );
                 transientAuthorization = undefined;
@@ -7903,25 +7915,10 @@ class RunExecutor {
                             event.eventType === "action_staged" && event.actionId === action.actionId)) return undefined;
                         return this.prepareParallelRead(goal, action, control);
                     });
-                    const outcome = await this.executeToolAndObserve(
-                        stagedCheckpoint,
-                        dispatched,
-                        executionUnitId,
-                        control,
-                        effectivePlan,
-                        undefined,
-                        session.evidenceIndex.events.values(),
-                        supervision,
-                    );
-
-                    if (outcome.kind === "stopped") {
-                        return outcome.result;
-                    }
-
-                    goal = outcome.goal;
-                    contextLookupResult = undefined;
-                    contextLookupChainCount = 0;
-                    return goal;
+                    transientAuthorization = validated.action.actionId;
+                    preparedAction = dispatched;
+                    admitted = { plan: effectivePlan, events: session.evidenceIndex.events.values() };
+                    return stagedCheckpoint;
                 }
 
                 if (normalized.decision.kind === "run_stage_update") {

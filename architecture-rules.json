@@ -42,6 +42,7 @@
     ]
   },
   "packageDependencies": {
+    "agent-execution": [],
     "contracts": [],
     "contract-binding": [
       "contracts"
@@ -187,6 +188,7 @@
       "llm-core"
     ],
     "runtime": [
+      "agent-execution",
       "contracts",
       "model-contracts",
       "execution-stream",
