@@ -10,3 +10,8 @@
 | 决定与运行控制 | 显示待决、已拒绝状态，暂停、恢复、取消绑定当前委派与运行代次。 | [Goal Board](../README.md) | [环境面板](../src/assistant/EnvironmentDesk.tsx) |
 | Settings | 宿主配置的脱敏读取与带版本写入。 | [Goal Board](../README.md) | [设置](../src/components/SettingsPage.tsx) |
 | UI 归档 | 旧呈现与回归在 Git 基线，执行和数据尚未退役。 | [Goal Board](../README.md) | [切换说明](../../../specs/environment-goal-coordination/cutover.md) |
+
+
+| 概念 | 简明含义 | 归属模块 | 权威说明 |
+|---|---|---|---|
+| 监督环境 | 监督入口先登记 Responses 连接，再创建带四类角色绑定的环境。原 Projects 工作台仍可显式打开。 | goal-board | [概览](./overview.md) |

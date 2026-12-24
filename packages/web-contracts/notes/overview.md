@@ -104,3 +104,8 @@ Activity 页的 `stages` 按 Run 与阶段身份提供已提交声明的有界 `
 ## 会话生成明细
 
 会话指标按[聚合口径](../../session-metrics/notes/overview.md)传输已计入调用的生成总量与明细。缺少推理计量时两项拆分均为 null。
+
+
+### 监督环境
+
+SupervisionCommand 与 SupervisionSnapshot 是环境和连接的 Desktop 边界。命令允许显式更新凭据；快照不含凭据。

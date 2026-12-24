@@ -81,3 +81,8 @@
 
 架构工具由宿主按当前 Goal 与 Run 装配，经正常工具发现和授权使用，不依赖打开 Architecture 页面。它复用 Browser 扫描器，但不会向工作区执行测试、采集指标或授予读写范围；Headless 和 File Search 的工具边界不变。
 | Headless 退出协议 | CLI 退出码与可接受的 Run 状态；[独立执行核心](../../../packages/agent-execution/README.md)不决定进程退出码 | Goal Server | [退出表](../src/headless-outcomes.json) |
+
+
+| 概念 | 简明含义 | 归属模块 | 权威说明 |
+|---|---|---|---|
+| 监督环境 | 独立监督库由 Desktop 认证入口 /api/supervision 管理。SQLite 读写分别在线程中运行。登记时核对仓库根及 Git 身份；响应只返回连接标识和修订，不返回凭据。 | goal-server | [概览](./overview.md) |

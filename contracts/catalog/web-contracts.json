@@ -5093,6 +5093,135 @@
         "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
       },
       "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#SupervisionCommand",
+      "declaration": "SupervisionCommand",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 4381
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "apps/goal-server/src/supervision/desktop.ts",
+        "apps/goal-board/src/assistant/SupervisionDesk.tsx"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.supervision.command"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "SupervisionCommand",
+        "declaredTypes": [
+          "SupervisionCommand",
+          "SupervisionRoles",
+          "SupervisionBinding"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "supervision-command-schema.ts",
+          "validator": "supervision-command-validator.mjs",
+          "validatorTypes": "supervision-command-validator.d.mts",
+          "manifest": "supervision-command-manifest.json",
+          "binding": "supervision-command-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "SupervisionCommand",
+          "dataTypeModule": "../wire",
+          "exportName": "supervisionCommandBinding",
+          "names": {
+            "schema": "supervisionCommandSchema",
+            "metadata": "supervisionCommandMetadata",
+            "validator": "supervisionCommandValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#SupervisionSnapshot",
+      "declaration": "SupervisionSnapshot",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 4386
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "apps/goal-server/src/supervision/desktop.ts",
+        "apps/goal-board/src/assistant/SupervisionDesk.tsx"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.supervision.snapshot"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "SupervisionSnapshot",
+        "declaredTypes": [
+          "SupervisionSnapshot",
+          "SupervisionRepository",
+          "SupervisionRoles",
+          "SupervisionBinding"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "supervision-snapshot-schema.ts",
+          "validator": "supervision-snapshot-validator.mjs",
+          "validatorTypes": "supervision-snapshot-validator.d.mts",
+          "manifest": "supervision-snapshot-manifest.json",
+          "binding": "supervision-snapshot-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "SupervisionSnapshot",
+          "dataTypeModule": "../wire",
+          "exportName": "supervisionSnapshotBinding",
+          "names": {
+            "schema": "supervisionSnapshotSchema",
+            "metadata": "supervisionSnapshotMetadata",
+            "validator": "supervisionSnapshotValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
     }
   ]
 }

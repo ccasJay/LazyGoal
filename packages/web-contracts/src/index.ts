@@ -292,3 +292,7 @@ export type { BrowserArchitectureProposalLayer, BrowserArchitectureProposalRevie
 export type { BrowserAssistantCheck, BrowserAssistantCommand, BrowserAssistantProposal, BrowserAssistantSnapshot } from "./wire";
 export { browserAssistantCommandBinding } from "./generated/assistant-command-binding";
 export { browserAssistantSnapshotBinding } from "./generated/assistant-snapshot-binding";
+
+export { supervisionCommandBinding } from "./generated/supervision-command-binding";
+
+export { supervisionSnapshotBinding } from "./generated/supervision-snapshot-binding";

@@ -4373,3 +4373,17 @@ export type BrowserAssistantSnapshot = {
         }[];
     }[];
 };
+
+/** 已冻结的 Responses 连接修订与模型。模型名不是连接或凭据的身份。 */
+export type SupervisionBinding = { connectionId: string; revision: number; modelId: string; runtimeId: "codex"; profileId: string };
+export type SupervisionRoles = { assistant: SupervisionBinding; supervisor: SupervisionBinding; worker: SupervisionBinding; verifier: SupervisionBinding };
+/** Desktop 管理命令；只有写入连接时接收秘密，读取投影永不回传。 */
+export type SupervisionCommand =
+    | { kind: "connection"; protocol: "responses"; label: string; endpoint: string; secret: string; id?: string; revision?: number }
+    | { kind: "environment"; name: string; root: string; workers: number; bindings: SupervisionRoles };
+/** 当前注册的仓库身份和基线；写入或恢复前还必须重新核对文件系统。 */
+export type SupervisionRepository = { root: string; device: string; inode: string; gitDir: string; gitDevice: string; gitInode: string; baseline: string };
+export type SupervisionSnapshot = {
+    connections: Array<{ id: string; label: string; endpoint: string; revision: number }>;
+    environments: Array<{ id: string; supervisor: string; name: string; repository: SupervisionRepository; bindings: SupervisionRoles; workers: number }>;
+};

@@ -329,3 +329,8 @@ Headless 通过 [Runtime 宿主适配器](../../../packages/runtime/src/agent-lo
 [环境宿主](../src/coordination/dispatch.ts)按已登记环境、Goal 和委派投递；[收件箱](../src/runtime/coordination-messages.ts)持久区分“已收到”和“可以唤醒”。[外部适配器](../src/runtime/coordination-source.ts)校验上游，再将授权资源映射到本地 Goal；内部事务不依赖外部连接。普通广播不启动模型，定向通知或命中订阅才唤醒，同一来源的相同事件不会重复派工。先发布后订阅可读取已存在的最新匹配。
 
 [环境巡检](../src/runtime/coordination-patrol.ts)汇总公开需求、未答邀请、依赖环和预算耗尽。有待决事项或定向汇报才推进该 Goal 的 Supervisor 会话。邀请不会自动过期。桌面宿主等最后一次在途请求结算后再申请加额。批准加额后，宿主继续处理原来的待办，不重新派发已完成的 Worker，也不解除手动暂停。每次控制携带运行身份与进程代次。
+
+
+### 监督环境
+
+独立监督库由 Desktop 认证入口 /api/supervision 管理。SQLite 读写分别在线程中运行。登记时核对仓库根及 Git 身份；响应只返回连接标识和修订，不返回凭据。

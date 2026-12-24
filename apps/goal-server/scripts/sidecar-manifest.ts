@@ -73,6 +73,7 @@ export interface SidecarAsset {
 
 /** 当前运行时读取的全部 bundle 资产。 */
 export const SIDECAR_ASSETS: readonly SidecarAsset[] = [
+    { source: "apps/goal-server/src/supervision/database-worker.mjs", specifier: "./database-worker.mjs" },
     {
         source: "packages/prompt-bundle/src/global-system-prompt/global-overview@1.njk",
         specifier: "./global-overview@1.njk",

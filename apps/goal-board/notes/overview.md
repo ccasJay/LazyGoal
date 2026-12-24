@@ -18,3 +18,8 @@
 ## 退出旧工作台
 
 旧 Goal 记录、轨迹、指标、快照、收据、SSE 和后端接口不因界面归档而删除或自动迁移。旧工作台源码及专属视觉回归可从 [Git 基线](https://github.com/ccasJay/LazyGoal/tree/f3fa0b215e4e79b707449b27edc02202604f248d/apps/goal-board) 找回。新 Assistant 暂不提供旧 Goal 的直接会话、文件编辑、架构浏览或轨迹与指标查看。正式替换和后端清理是不同验收项，详见 [切换说明](../../../specs/environment-goal-coordination/cutover.md)。
+
+
+### 监督环境
+
+监督入口先登记 Responses 连接，再创建带四类角色绑定的环境。原 Projects 工作台仍可显式打开。

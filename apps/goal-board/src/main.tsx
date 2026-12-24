@@ -1,3 +1,4 @@
+import { SupervisionDesk } from "./assistant/SupervisionDesk";
 import { AssistantWorkspace } from "./assistant/AssistantWorkspace";
 import { createAssistantDrafts } from "./assistant/assistant-drafts";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -44,6 +45,7 @@ function BootstrapScreen({ children }: { children: ReactNode }) {
  * 重新连接时读取服务端当前目标及决定。
  */
 function DesktopShell() {
+  const [openProjects,setOpenProjects] = useState(false);
   const [assistantDrafts] = useState(createAssistantDrafts);
   const { connection } = useSyncExternalStore(
     subscribeConnectionState,
@@ -128,6 +130,7 @@ function DesktopShell() {
       </BootstrapScreen>
     );
   }
+  if (!openProjects) return <SupervisionDesk key={connection.hostEpoch} openProjects={()=>setOpenProjects(true)}/>;
   return <AssistantWorkspace key={connection.hostEpoch} drafts={assistantDrafts} />;
 }
 

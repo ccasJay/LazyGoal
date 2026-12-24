@@ -1,3 +1,4 @@
+import { createSupervisionManagement } from "./supervision/desktop";
 import { createDesktopAssistant } from "./assistant/host";
 import { randomBytes } from "node:crypto";
 import {
@@ -186,7 +187,8 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
     };
     const cors = createDesktopCorsMiddleware(allowedOrigins);
     const assistant = createDesktopAssistant(homeDirectory, registry, host, options.candidateVerifierFactory);
-    const service = createHttpService({ middleware: [cors, guard, planSettings, assistant.middleware] });
+    const supervision = createSupervisionManagement(homeDirectory);
+    const service = createHttpService({ middleware: [cors, guard, supervision.middleware, planSettings, assistant.middleware] });
     const providerRegistry = createDefaultProviderRegistry();
     const providers = providerRegistry.definitions();
     const modelCatalog = createLlmModelCatalog({
@@ -280,6 +282,7 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
                     await startPromise.catch(() => undefined);
                 }
                 await plan.close();
+                await supervision.close();
                 try {
                     await service.close();
                 } catch (error) {

@@ -82,3 +82,8 @@
 `BrowserGoalVerification` 是独立只读投影，区分要求、当前版本的核验证据与历史执行；其中 Run ID、提交水位和序号可定位源记录。它不改变 Run 状态或控制请求。
 
 | 文本附件 | 普通用户消息随附的外部 UTF-8 文本、编辑器选区快照或当前 Goal 文件引用。 | [Web Contracts](../README.md) | [命令字段与错误](../src/wire.ts) |
+
+
+| 概念 | 简明含义 | 归属模块 | 权威说明 |
+|---|---|---|---|
+| 监督环境 | SupervisionCommand 与 SupervisionSnapshot 是环境和连接的 Desktop 边界。命令允许显式更新凭据；快照不含凭据。 | web-contracts | [概览](./overview.md) |
