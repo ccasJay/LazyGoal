@@ -988,7 +988,8 @@ export async function actOnRunArtifact(projectId: string, goalId: string, runId:
   );
 }
 
-async function requestJson<T>(
+/** 通过当前连接发送已授权请求，响应不符合调用方契约时拒绝。 */
+export async function requestJson<T>(
   path: string,
   guard: (value: unknown) => value is T,
   signal?: AbortSignal,

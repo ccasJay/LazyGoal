@@ -13,7 +13,7 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 
 /** 在尚未选中项目时显示工作台，允许创建或打开登记的项目和访问设置。 */
-export function ProjectPicker() {
+export function ProjectPicker({onOpenAssistant}: {onOpenAssistant?: () => void} = {}) {
   const registry = useProjectRegistry();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -65,6 +65,7 @@ export function ProjectPicker() {
             />
           </div>
           <footer className="workspace-sidebar-footer">
+            {onOpenAssistant && <Button variant="ghost" size="sm" onClick={onOpenAssistant}>Assistant</Button>}
             <Button variant="ghost" size="sm" className="workspace-settings" onClick={() => showSettings()}>
               <Settings size={16} aria-hidden="true" /><span>Settings</span>
             </Button>

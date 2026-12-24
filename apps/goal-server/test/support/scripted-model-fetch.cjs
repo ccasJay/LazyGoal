@@ -50,6 +50,11 @@ function toolFrames(toolId, args, callId) {
 function completionResponse(body) {
     const toolNames = toolNamesOf(body);
     const messagesText = JSON.stringify(body.messages ?? []);
+    if (process.env.SCRIPTED_DELEGATION_INTENT && messagesText.includes(process.env.SCRIPTED_DELEGATION_INTENT)
+        && toolNames.includes("declare_artifact") && !body.stream) {
+        return Response.json({choices: [{index: 0, finish_reason: "stop",
+            message: {role: "assistant", content: "The delegated Worker is ready."}}]});
+    }
     const specDraftPath = process.env.SCRIPTED_MODEL_SPEC_DRAFT;
     if (specDraftPath && toolNames.includes("system_submit_spec")) {
         const corrected = messagesText.includes("SPEC_STATUS_INVALID");

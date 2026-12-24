@@ -20,6 +20,18 @@ Web 创建 work Trigger 前，服务端按该命令已解析的 `GoalModelSelect
 
 Worker 遇到越界 Action 时由 [WorkerScheduler](../src/runtime/worker-scheduler.ts) 根据已持久化的 Goal 等待创建权限请求 Trigger，并在决策期读取工作区当前权限档位按边界规则裁决。手动创建的 Goal 使用持久化的 `web-manual` 来源，并保留工作区选定的审阅者：`user` 档位的待审动作留在 Chat，刷新后仍可处理；显式选择 `auto_review` 时按规则裁决，但工具策略单独要求的审批仍需人工决定。后台 Trigger 创建的 Goal 沿用无人值守规则：越界命中风险规则时等待人工，其余越界可自动放行。档位拒绝或读取失败时不执行该动作。裁决只决定是否放行，不改写 Action 输入、路径或网络范围。用户回复与自动回复都要匹配同一请求、Run、Action、提交修订和 Worker generation；Worker Runtime 应用决定后，Scheduler 才原子结算请求与回复。
 
+## 环境协作执行
+
+[Assistant 宿主](../src/assistant/host.ts)将目标、验收条件、具名模型和请求预算绑定到登记项目，协作状态保存在 Home 下的 `coordination.sqlite`。首次委派与回答等待问题时，Worker 收到目标、职责、当前验收条件和触发事件。面板从集成收据读取各仓库候选提交，尚未验收时也可以查看。旧验收快照只用于核对证据，不能代替当前候选。
+
+[公开交付目录与需求承接](./coordination-catalog.md)记录声明、版本、邀请与权属变更。[候选集成与独立验收](./delivery-integration.md)区分集成提交、核验事实与目标裁决。
+
+[角色账本](../src/coordination/roles.ts)为每个登记环境保存一个 Supervisor，为每份委派保存一个稳定的 Worker 身份。Supervisor 在不同 Goal 间不共用会话；Worker 恢复当前 Run 时不换身份，返工可以在同一委派上开始新 Run。同一委派不可并发运行。结束 Run 不等于解除委派或验收交付。
+
+Assistant、Supervisor、Worker 同用[会话执行端口](../src/coordination/role-execution.ts)。首次派送、后续事件和进程重建必须使用持久化归属，不能把来信字段当身份。每次实际请求模型前，账本原子检查当下的 Goal 与委派剩余额度。模型请求报错不退款；并发占用最后一份额度时，另一请求不会发给供应商。用户决定只解除对应的阻塞，不能增加另一 Goal 的预算。
+
+[项目模型装配](../src/coordination/role-model.ts)用与 Goal Composer 相同的目录核对用户选择的具名连接和模型。没有显式启动模型且未选型时，不发送请求，也不借用 GEPA 的旧设置。Assistant 和 Supervisor 不持有仓库或 Shell 工具；Worker 的文件工具须同时满足当前项目边界与委派工作树约束。[Supervisor 会话](../src/coordination/supervisor.ts)按已登记事件执行，等待不调用模型。重送同一事实不会重复回答新的问题；副作用收据不明确时保留原检查点，不自动重复执行。
+
 ## 职责与使用
 
 通过本模块的公开入口使用上述能力；[公开入口](../src/index.ts)。状态或副作用由调用方在所属边界控制。
@@ -101,11 +113,11 @@ Desktop 默认文件工具由[写入取证](../src/run-change-recorder.ts)在实
 
 只有成功写出 READY 才写出 CLOSED。启动期间收到关闭时不写 READY，退出码为 1；启动失败不写任何协议行，诊断只写 stderr。关闭不完整时仍写 CLOSED，退出码为 1。stdout 只承载协议行；打包模式下 Worker 不继承 stdout，stderr 继续继承，因此 Worker 日志不会阻塞协议管道。
 
-打包产物把 `desktop-sidecar-entry.mjs` 与 `worker-process-entry.mjs` 放在同一目录；入口仅在该 `.mjs` 存在时把 `LAZYGOAL_WORKER_ENTRY` 设为绝对路径。`SupervisorWorkerProcess.start()` 对该覆盖值要求绝对路径、存在且为普通文件，并切换为固定的 `--disable-warning=ExperimentalWarning`、不继承宿主 `execArgv`。开发模式不设置覆盖值，继续使用源码 `.ts` 入口。
+打包后，[委派 Worker](../src/runtime/delegation-worker.ts) 从 `desktop-sidecar.mjs` 所在目录启动 `delegation-worker.mjs`，只通过 IPC 与宿主通信。原有 Worker 仍从宿主传入的 `LAZYGOAL_WORKER_ENTRY` 读取 `worker-process-entry.mjs` 的绝对路径。`SupervisorWorkerProcess.start()` 检查该文件存在且为普通文件，使用固定的 `--disable-warning=ExperimentalWarning`，不继承宿主 `execArgv`。开发模式使用源码 `.ts` 入口。
 
 外部 Actor 身份尚未设计；sidecar 使用默认 `externalId`，令牌不写入 Trigger 来源。
 
-打包产物由 `npm --prefix apps/goal-server run build:sidecar` 生成到 `apps/goal-server/build/sidecar/`（[清单](../scripts/sidecar-manifest.ts)、[构建](../scripts/build-sidecar.ts)）。两个入口各打成一个 ESM 文件，只把 Node 内建模块留作外部依赖；被内联的 CJS 依赖需要一个基于产物位置的 `require`，构建统一注入 `createRequire` 横幅，并优先选择依赖的 ESM 入口，避免相对 `require` 在打包后失效。
+打包产物由 `npm --prefix apps/goal-server run build:sidecar` 生成到 `apps/goal-server/build/sidecar/`（[清单](../scripts/sidecar-manifest.ts)、[构建](../scripts/build-sidecar.ts)）。各入口分别打成一个 ESM 文件，只把 Node 内建模块留作外部依赖；被内联的 CJS 依赖需要一个基于产物位置的 `require`，构建统一注入 `createRequire` 横幅，并优先选择依赖的 ESM 入口，避免相对 `require` 在打包后失效。
 
 产物目录同时是资产根：`new URL(specifier, import.meta.url)` 在打包后相对产物文件解析，因此模板、Spec 资产与程序沙箱 worker 按源码 specifier 的路径复制到同一目录，不保留源码的子目录结构。`sidecar-assets.test.ts` 把清单与源码中的 specifier 双向核对，新增资产漏拷或多拷都会失败。
 
@@ -302,3 +314,18 @@ Headless 通过 [Runtime 宿主适配器](../../../packages/runtime/src/agent-lo
 ### Headless 退出协议
 
 [退出表](../src/headless-outcomes.json)按 CLI 状态声明退出码和可接受的 Run 生命周期。Runtime 的预算拒绝会产生 failed，外部计时或请求中断可产生 cancelled。接入方按表校验，不从退出码反推唯一生命周期。交付状态由 Run 终结报告独立给出。
+
+### 委派 Worker 的工作树与恢复
+
+委派宿主在环境授权的仓库中创建 Goal 内部集成分支，并为每项委派单独登记 Git 工作树和初始提交。接管时核对登记、分支与真实路径；不会还原未提交的文件，也不会把缺失的工作树重建成一个干净目录冒充恢复。调用方必须先从环境授权信息解析挂载，不接受模型传入的仓库路径。见[工作区](../src/runtime/delegation-workspace.ts)。
+
+[Worker 宿主](../src/runtime/delegation-worker.ts) 使用本地子进程与继承的 IPC 通道执行共享会话核心，不创建监听 socket。SQLite 检查点按 Run 保存；每次恢复的执行代次不同，暂停只影响匹配该代次的 Run。取消比暂停更强：保留检查点与收据供审计，但原 Run 即使重启也不能再执行。进程退出时在途的工具没有收据就保持结果未知，不能自动重做。模型和工具由宿主在原有权限内执行，子进程不持有凭据。
+
+
+委派的 `publish_artifact` 只捕获该 Worker 明确选定的普通文件及删除，不接受模型指定 Git 提交。宿主将增量固定为独立提交及只写一次的内部引用，未选的本地修改不会进入交付。消费者的 `use_artifact_version` 仅将同 Goal、同仓库已发布的准确版本放进干净的私有工作树；依赖未采用或工作树有未保存内容时拒绝。Git 已写而目录事务无收据时保持未知，不盲目重放。见[交付捕获与版本采用](../src/runtime/delegation-artifacts.ts)。
+
+### 环境协作的收件和巡检
+
+[环境宿主](../src/coordination/dispatch.ts)按已登记环境、Goal 和委派投递；[收件箱](../src/runtime/coordination-messages.ts)持久区分“已收到”和“可以唤醒”。[外部适配器](../src/runtime/coordination-source.ts)校验上游，再将授权资源映射到本地 Goal；内部事务不依赖外部连接。普通广播不启动模型，定向通知或命中订阅才唤醒，同一来源的相同事件不会重复派工。先发布后订阅可读取已存在的最新匹配。
+
+[环境巡检](../src/runtime/coordination-patrol.ts)汇总公开需求、未答邀请、依赖环和预算耗尽。有待决事项或定向汇报才推进该 Goal 的 Supervisor 会话。邀请不会自动过期。桌面宿主等最后一次在途请求结算后再申请加额。批准加额后，宿主继续处理原来的待办，不重新派发已完成的 Worker，也不解除手动暂停。每次控制携带运行身份与进程代次。

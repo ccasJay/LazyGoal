@@ -16,7 +16,7 @@ import {
 } from "./sidecar-manifest";
 
 /**
- * 构建两个 sidecar 入口并把运行时资产复制到同一目录。
+ * 构建 sidecar 与 Worker 入口并把运行时资产复制到同一目录。
  *
  * @remarks
  * 每个入口打成单文件 ESM，只把 Node 内建模块保留为外部依赖。资产复制到清单中

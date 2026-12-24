@@ -4316,3 +4316,45 @@ export interface BrowserGoalVerification {
         } | null;
     }[];
 }
+
+/** Assistant 的用户输入；环境从已认证的宿主路由绑定，角色、工具和委派不能由客户端指定。 */
+export type BrowserAssistantCommand =
+    | { kind: "delegate"; requestId: string; objective: string; acceptanceCriteria: readonly string[]; maxRequests: number; model?: {name:string;modelId:string} }
+    | { kind: "answer"; goalId: string; decisionId: string; approved: boolean }
+    | { kind: "retry"; goalId: string; model?: {name:string;modelId:string} }
+    | { kind: "control"; goalId:string; delegationId:string; runId:string; generation:string; requestId:string; action:"pause"|"resume"|"cancel" }
+    | { kind: "confirm_effect"; goalId:string; delegationId:string; runId:string; generation:string; operationId:string; revision:number; observed:string };
+
+/** 需要由用户裁决的不可变提案。权限批准仅对应原委派的具体操作，不是全局授权。 */
+export type BrowserAssistantProposal =
+    | { kind: "budget"; additionalRequests: number }
+    | { kind: "criteria"; acceptanceCriteria: readonly string[] }
+    | { kind: "permission"; operationId: string; tool: string; scope: string };
+
+/** 按环境读取的工作与决定，不带模型消息、凭证或其他 Goal 的私有上下文。 */
+export type BrowserAssistantSnapshot = {
+    environmentId: string;
+    goals: readonly {
+        goalId: string;
+        objective: string;
+        acceptanceCriteria: readonly string[];
+        usedRequests: number;
+        maxRequests: number;
+        blocked: boolean;
+        execution: "queued" | "running" | "idle" | "needs_attention";
+        candidates: readonly {repositoryId:string;commit:string}[];
+        model: {name:string;modelId:string} | null;
+        workers: readonly {
+            delegationId:string; responsibility:string; state:"available"|"running"|"waiting"|"idle"|"paused";
+            control: {runId:string;generation:string; unknown: {revision:number;operationId:string;tool:string;targetHint?:string} | null} | null;
+        }[];
+        verdict: "unreviewed" | "pending" | "failed" | "stale" | "accepted";
+        decisions: readonly {
+            decisionId: string;
+            delegationId: string;
+            impact: string;
+            proposal: BrowserAssistantProposal;
+            state: "pending" | "approved" | "declined";
+        }[];
+    }[];
+};

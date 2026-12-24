@@ -1,7 +1,7 @@
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { PACKAGED_DESKTOP_ENTRY, PACKAGED_WORKER_ENTRY } from "../src/packaging-paths";
+import { PACKAGED_DELEGATION_ENTRY, PACKAGED_DESKTOP_ENTRY, PACKAGED_WORKER_ENTRY } from "../src/packaging-paths";
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -30,13 +30,17 @@ export interface SidecarEntry {
 }
 
 /**
- * 两个入口必须放在同一目录：Worker 由 sidecar 以同目录的 `.mjs` 作为入口启动，
- * 并且两者读取同一份资产。
+ * 各入口必须放在同一目录：Worker 由 sidecar 以同目录的 `.mjs` 作为入口启动，
+ * 并且各入口读取同一份资产。
  */
 export const SIDECAR_ENTRIES: readonly SidecarEntry[] = [
     {
         entryPoint: join(appRoot, "src", "desktop-sidecar-entry.ts"),
         outfile: PACKAGED_DESKTOP_ENTRY,
+    },
+    {
+        entryPoint: join(appRoot, "src", "runtime", "delegation-worker-process.ts"),
+        outfile: PACKAGED_DELEGATION_ENTRY,
     },
     {
         entryPoint: join(appRoot, "src", "worker-process-entry.ts"),

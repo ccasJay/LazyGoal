@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
@@ -21,6 +21,7 @@ const QUESTION_GOAL_ID = "smoke-question-goal";
 const HANG_GOAL_ID = "smoke-hang-goal";
 const QUESTION_INTENT = "Ask the user one question, then wait for input.";
 const HANG_INTENT = "Run the hanging smoke goal.";
+const DELEGATION_INTENT = "Report from the packaged delegation worker.";
 const MODEL_ID = "smoke-model";
 const START_TIMEOUT_MS = 20_000;
 const GOAL_TIMEOUT_MS = 90_000;
@@ -229,6 +230,8 @@ async function run(): Promise<void> {
         const goals = `/api/projects/${projectId}/goals`;
         await completeQuestionGoal(origin, goals, projectId);
         ok("a scripted Goal completes through the bundled sidecar and Worker");
+        await verifyDelegation(origin, projectId, project);
+        ok("Assistant completes a delegated Run through the bundled Worker");
         await verifyMacEditorMetadata(origin, goals, project);
         ok("editor preserves supported metadata and rejects unsafe replacements");
 
@@ -253,6 +256,34 @@ async function run(): Promise<void> {
             child.kill("SIGKILL");
         }
     }
+}
+
+async function verifyDelegation(origin: string, projectId: string, project: string) {
+    await execFileAsync("git", ["init", "-q", "-b", "main", project]);
+    await execFileAsync("git", ["-C", project, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Smoke",
+        "-c", "user.email=smoke@localhost", "commit", "--allow-empty", "-qm", "Initial checkout"]);
+    const path = `/api/projects/${projectId}/assistant`;
+    const requestId = randomUUID();
+    const submitted = await api(origin, path, { method: "POST", body: {
+        kind: "delegate", requestId, objective: DELEGATION_INTENT, acceptanceCriteria: ["Report received"],
+        maxRequests: 1, model: { name: "primary", modelId: MODEL_ID },
+    } });
+    assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+    const deadline = Date.now() + START_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+        const result = await api(origin, path);
+        assert.equal(result.status, 200);
+        const goal = (result.body.goals as Record<string, unknown>[]).find(g => g.goalId === requestId);
+        assert.ok(goal);
+        assert.notEqual(goal.execution, "needs_attention", JSON.stringify(goal));
+        if (goal.execution === "idle" && goal.usedRequests === 1) {
+            assert.equal(goal.verdict, "unreviewed");
+            assert.equal((goal.workers as Record<string, unknown>[])[0]?.state, "idle");
+            return;
+        }
+        await delay(100);
+    }
+    throw new Error("Packaged delegation did not finish");
 }
 
 async function verifyMacEditorMetadata(origin: string, goals: string, project: string): Promise<void> {
@@ -333,7 +364,7 @@ async function verifyMacEditorMetadata(origin: string, goals: string, project: s
 async function completeQuestionGoal(origin: string, goals: string, projectId: string): Promise<void> {
     const created = await api(origin, goals, {
         method: "POST",
-        body: { goalId: QUESTION_GOAL_ID, inputId: "smoke-question", intent: QUESTION_INTENT },
+        body: { goalId: QUESTION_GOAL_ID, inputId: "smoke-question", intent: QUESTION_INTENT, name: "primary", modelId: MODEL_ID },
     });
     assert.equal(created.status, 202, JSON.stringify(created.body));
     const runId = readString(created.body, "runId");
@@ -383,7 +414,7 @@ async function startHangingGoal(
 ): Promise<void> {
     const created = await api(origin, goals, {
         method: "POST",
-        body: { goalId: HANG_GOAL_ID, inputId: "smoke-hang", intent: HANG_INTENT },
+        body: { goalId: HANG_GOAL_ID, inputId: "smoke-hang", intent: HANG_INTENT, name: "primary", modelId: MODEL_ID },
     });
     assert.equal(created.status, 202, JSON.stringify(created.body));
     await waitForSession(origin, projectId, HANG_GOAL_ID, (session) => session.runStatus === "running");
@@ -497,6 +528,7 @@ function hostEnvironment(home: string, hangMarker: string): NodeJS.ProcessEnv {
         NODE_OPTIONS: nodeOptions,
         SCRIPTED_MODEL_HANG_INTENT: HANG_INTENT,
         SCRIPTED_MODEL_HANG_MARKER: hangMarker,
+        SCRIPTED_DELEGATION_INTENT: DELEGATION_INTENT,
     };
     for (const key of Object.keys(env)) {
         if (key.startsWith("LLM_")) delete env[key];

@@ -4,6 +4,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
+| Assistant 草稿 | 本窗口按环境保存的未提交委托，只有匹配原提交的成功回执才能清除。 | [Goal Board](../README.md) | [桌面连接](./overview.md#桌面连接)、[草稿](../src/assistant/assistant-drafts.ts) |
 | 文本附件 | 当前草稿的本地文本、项目文件引用或编辑器选区快照；与消息一同发送。 | [Goal Board](../README.md) | [附件草稿](../src/text-attachments.ts)、[操作与预览](../src/components/ComposerAttachments.tsx) |
 | Thinking effort | 当前模型声明支持时可在输入栏选择，作用于发送所创建的 Run；推理身份由草稿或 Goal、供应商、连接名与模型 ID 组成，同一 Goal 续发新 Run、目录短暂刷新或草稿创建同模型 Goal 时保留选择，切换 Goal 或模型后回到 Default；非草稿 Goal 的选择按工作区与 Goal 保存在当前浏览器，重开或重载后模型身份匹配且仍支持时恢复，Default 删除记录，不同端口或设备不同步。 | [Goal Board](../README.md) | [推理偏好](../src/hooks/useSessionModel.ts)、[Goal 偏好存储](../src/goal-effort-preference.ts) |
 | Desktop 草稿模型 | 新建 Goal 的模型默认来自 Settings。草稿选模随该 Goal 发送，作用域为当前草稿。 | [Goal Board](../README.md) | [模型选择](../src/hooks/useModelSelection.ts) |

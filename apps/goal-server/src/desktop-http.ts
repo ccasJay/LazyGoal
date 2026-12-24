@@ -1,3 +1,4 @@
+import { createDesktopAssistant } from "./assistant/host";
 import { randomBytes } from "node:crypto";
 import {
     createBrowserHostSettingsRoutes,
@@ -49,6 +50,8 @@ export interface DesktopHttpServerOptions {
     readonly env?: NodeJS.ProcessEnv;
     /** 写入 Trigger 来源的外部身份；省略时使用 `desktop-host`。 */
     readonly externalId?: string;
+    /** 桌面宿主已核准的逐项验收检查。省略即无命令执行授权。 */
+    readonly candidateChecks?: Parameters<typeof createDesktopAssistant>[3];
 }
 
 /**
@@ -182,7 +185,8 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
         }
     };
     const cors = createDesktopCorsMiddleware(allowedOrigins);
-    const service = createHttpService({ middleware: [cors, guard, planSettings] });
+    const assistant = createDesktopAssistant(homeDirectory, registry, host, options.candidateChecks);
+    const service = createHttpService({ middleware: [cors, guard, planSettings, assistant.middleware] });
     const providerRegistry = createDefaultProviderRegistry();
     const providers = providerRegistry.definitions();
     const modelCatalog = createLlmModelCatalog({
@@ -258,6 +262,7 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
             if (startPromise !== undefined) return startPromise;
             startPromise = service.start(port).then(address => {
                 projectEnv[CHATGPT_PLAN_BROKER_ENV] = address.origin;
+                assistant.start();
                 return address;
             }).catch((error: unknown) => {
                 startPromise = undefined;
@@ -280,6 +285,9 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
                 } catch (error) {
                     failures.push(error);
                 }
+                try {
+                    await assistant.close();
+                } catch (error) { failures.push(error); }
                 try {
                     await host.close();
                 } catch (error) {

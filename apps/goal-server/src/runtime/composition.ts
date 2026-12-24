@@ -584,6 +584,8 @@ export interface RuntimeComposition {
      * ```
      */
     readonly createSummaryAdapterForSelection: (selection: GoalModelSelection) => LLMAdapter;
+    /** 为协调会话的已选模型建立工具决策适配器，不改写其他 Goal 的当前绑定。 */
+    readonly createRoleAdapterForSelection: (selection: GoalModelSelection) => LLMAdapter;
     /** 新建 Goal 冻结的定义；恢复中的 Goal 不使用此值。 */
     readonly agentDefinition: AgentProfile;
     readonly readFileTool?: ReadFileTool;
@@ -1760,6 +1762,7 @@ async function assembleRuntimeComposition(
         },
         modelBinding,
         createSummaryAdapterForSelection,
+        createRoleAdapterForSelection: selection => createStageAdaptersForSelection(selection).decideAdapter,
         alignModelBinding,
         goalModelSelectionCoordinator,
         resolveConnectionSelection,

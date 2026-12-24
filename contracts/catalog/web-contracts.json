@@ -4966,6 +4966,131 @@
         "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
       },
       "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#BrowserAssistantCommand",
+      "declaration": "BrowserAssistantCommand",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 4321
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "apps/goal-server/src/assistant/routes.ts",
+        "apps/goal-board/src/assistant/assistant-api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.assistant.command"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserAssistantCommand",
+        "declaredTypes": [
+          "BrowserAssistantCommand"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "assistant-command-schema.ts",
+          "validator": "assistant-command-validator.mjs",
+          "validatorTypes": "assistant-command-validator.d.mts",
+          "manifest": "assistant-command-manifest.json",
+          "binding": "assistant-command-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserAssistantCommand",
+          "dataTypeModule": "../wire",
+          "exportName": "browserAssistantCommandBinding",
+          "names": {
+            "schema": "browserAssistantCommandSchema",
+            "metadata": "browserAssistantCommandMetadata",
+            "validator": "browserAssistantCommandValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#BrowserAssistantSnapshot",
+      "declaration": "BrowserAssistantSnapshot",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 4332
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "apps/goal-server/src/assistant/routes.ts",
+        "apps/goal-board/src/assistant/assistant-api.ts"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.assistant.snapshot"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "BrowserAssistantSnapshot",
+        "declaredTypes": [
+          "BrowserAssistantSnapshot",
+          "BrowserAssistantProposal"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "assistant-snapshot-schema.ts",
+          "validator": "assistant-snapshot-validator.mjs",
+          "validatorTypes": "assistant-snapshot-validator.d.mts",
+          "manifest": "assistant-snapshot-manifest.json",
+          "binding": "assistant-snapshot-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "BrowserAssistantSnapshot",
+          "dataTypeModule": "../wire",
+          "exportName": "browserAssistantSnapshotBinding",
+          "names": {
+            "schema": "browserAssistantSnapshotSchema",
+            "metadata": "browserAssistantSnapshotMetadata",
+            "validator": "browserAssistantSnapshotValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
     }
   ]
 }
