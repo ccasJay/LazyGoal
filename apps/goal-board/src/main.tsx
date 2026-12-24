@@ -168,7 +168,10 @@ function DesktopShell() {
   }
   return <>
     {selectedWorkspaceId === null ? <ProjectPicker key={connection.hostEpoch} onOpenAssistant={() => setAssistantOpen(true)} /> :
-      <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} onOpenAssistant={() => setAssistantOpen(true)}
+      <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} onOpenAssistant={() => {
+        setAssistantEnvironment(selectedWorkspaceId);
+        setAssistantOpen(true);
+      }}
         followUpDrafts={followUpDrafts} questionDrafts={questionDrafts} mainTabsMemory={mainTabsMemory} fileEditorDrafts={fileEditorDrafts} />}
     {assistantOpen && <AssistantDialog key={connection.hostEpoch} initialEnvironment={selectedWorkspaceId}
       selected={assistantEnvironment} onSelect={setAssistantEnvironment} drafts={assistantDrafts} onClose={() => setAssistantOpen(false)} />}

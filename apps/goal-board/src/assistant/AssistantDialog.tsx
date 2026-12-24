@@ -112,12 +112,18 @@ function EnvironmentDesk({id,canSubmit,drafts}: {id:string;canSubmit:boolean;dra
     {snapshot && <section aria-label="Goals" className="grid gap-3">{snapshot.goals.map(goal =>
       <section key={goal.goalId} aria-label={goal.objective}>
         <h3>{goal.objective}</h3>
-        <p>{goal.model && goal.model.modelId+" · "}{goal.usedRequests}/{goal.maxRequests} requests · {goal.blocked ? "Awaiting decision" : goal.execution.replace("_"," ")} · {goal.verdict}</p>
+        <p className="flex flex-wrap gap-x-3">
+          {goal.model && <span>{goal.model.modelId}</span>}
+          <span>{goal.usedRequests}/{goal.maxRequests} requests</span>
+          <span>{!goal.blocked ? goal.execution.replace("_"," ") :
+            goal.decisions.some(d => d.state === "pending") ? "Awaiting decision" : "Blocked by declined decision"}</span>
+          <span>{goal.verdict}</span>
+        </p>
         {goal.execution === "needs_attention" && !goal.blocked && <Button size="sm" variant="outline" disabled={sending || (!goal.model && !model)} onClick={() => void send({kind:"retry",goalId:goal.goalId,...(!goal.model && model?{model}:{})})}>Retry execution</Button>}
         {goal.candidates.map(c => <code key={c.repositoryId}>{c.repositoryId}: {c.commit.slice(0,12)}</code>)}
         <ul>{goal.acceptanceCriteria.map((criterion,index) => <li key={index}>{criterion}</li>)}</ul>
         {goal.workers.map(w=><div key={w.delegationId} className="grid gap-1">
-          <span>{w.responsibility} · {w.state}</span>
+          <span>{w.responsibility} ({w.state})</span>
           {w.control && <WorkerControls key={w.control.generation} goalId={goal.goalId} worker={w}
             disabled={sending} send={send} environmentId={id} drafts={drafts} />}
         </div>)}
