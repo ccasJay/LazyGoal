@@ -1,6 +1,7 @@
 import { browserAssistantCommandBinding, type BrowserAssistantCommand, type BrowserAssistantSnapshot } from "../../../../packages/web-contracts/src/index";
 import type { HttpServiceMiddleware } from "../../../../packages/http/src/index";
 import { AssistantConflict } from "./inbox";
+import { validChecks } from "./checks";
 
 /** HTTP 前端口：已通过本机 Bearer 和来源检查，权限主体及目录仍由宿主解析。 */
 export type AssistantEnvironmentPort = {
@@ -23,7 +24,8 @@ function valid(command: BrowserAssistantCommand): boolean {
         && command.objective.trim().length > 0 && command.objective.length <= 8192
         && command.acceptanceCriteria.length > 0 && command.acceptanceCriteria.length <= 64
         && command.acceptanceCriteria.every(item => item.trim().length > 0 && item.length <= 8192)
-        && Number.isSafeInteger(command.maxRequests) && command.maxRequests > 0;
+        && Number.isSafeInteger(command.maxRequests) && command.maxRequests > 0
+        && (command.checks === undefined || validChecks(command.checks,command.acceptanceCriteria));
 }
 
 /** 只接受已登记环境中的用户命令。外部通知、Worker 指令和直接授予角色均无 HTTP 入口。 */

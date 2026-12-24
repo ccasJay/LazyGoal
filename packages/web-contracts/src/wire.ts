@@ -4317,9 +4317,16 @@ export interface BrowserGoalVerification {
     }[];
 }
 
+/** 用户为一条验收标准明确批准的只读检查。仓库由宿主绑定到登记时的主目录。 */
+export type BrowserAssistantCheck = {
+    criterion: string;
+    executable: string;
+    args: readonly string[];
+};
+
 /** Assistant 的用户输入；环境从已认证的宿主路由绑定，角色、工具和委派不能由客户端指定。 */
 export type BrowserAssistantCommand =
-    | { kind: "delegate"; requestId: string; objective: string; acceptanceCriteria: readonly string[]; maxRequests: number; model?: {name:string;modelId:string} }
+    | { kind: "delegate"; requestId: string; objective: string; acceptanceCriteria: readonly string[]; maxRequests: number; model?: {name:string;modelId:string}; checks?: readonly BrowserAssistantCheck[] }
     | { kind: "answer"; goalId: string; decisionId: string; approved: boolean }
     | { kind: "retry"; goalId: string; model?: {name:string;modelId:string} }
     | { kind: "control"; goalId:string; delegationId:string; runId:string; generation:string; requestId:string; action:"pause"|"resume"|"cancel" }
@@ -4334,6 +4341,8 @@ export type BrowserAssistantProposal =
 /** 按环境读取的工作与决定，不带模型消息、凭证或其他 Goal 的私有上下文。 */
 export type BrowserAssistantSnapshot = {
     environmentId: string;
+    /** 当前宿主是否具备隔离执行检查的能力；不是具体命令的权限。 */
+    checksAvailable: boolean;
     goals: readonly {
         goalId: string;
         objective: string;
@@ -4343,9 +4352,15 @@ export type BrowserAssistantSnapshot = {
         blocked: boolean;
         execution: "queued" | "running" | "idle" | "needs_attention";
         candidates: readonly {repositoryId:string;commit:string}[];
+        /** 原始授权可见；标准改变后不得用不匹配的检查执行验收。 */
+        checks: readonly BrowserAssistantCheck[];
+        /** 仅当前候选的独立检查结果；过期证据不作为现状展示。 */
+        evidence: readonly {criterion:string;passed:boolean;evidence:string}[];
         model: {name:string;modelId:string} | null;
         workers: readonly {
             delegationId:string; responsibility:string; state:"available"|"running"|"waiting"|"idle"|"paused";
+            /** 最近一次已落盘的公开汇报，并非当前 Run 的执行状态或 Goal 验收结果。 */
+            report: {runId:string;summary:string;position:string} | null;
             control: {runId:string;generation:string; unknown: {revision:number;operationId:string;tool:string;targetHint?:string} | null} | null;
         }[];
         verdict: "unreviewed" | "pending" | "failed" | "stale" | "accepted";

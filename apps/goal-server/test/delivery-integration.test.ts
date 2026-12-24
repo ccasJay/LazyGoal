@@ -123,6 +123,7 @@ test("version-bound integration, restart and independent review across two mount
     const api2=commit(aw.executionRoot,"api.cjs","module.exports=()=>2;\n");
     const v2=catalog.publish(a.delegation,"api",{repoId:"backend",baseCommit:base.backend,headCommit:api2,dependsOn:[]});
     assert.equal(delivery.getStatus(...[main.environmentId,main.goalId] as const).state,"stale");
+    assert.equal(delivery.getStatus(main.environmentId,main.goalId).evidence,undefined);
     assert.equal(delivery.integrate(supervisor,client).status,"stale");
     // The Git ref is ahead of its SQLite receipt if the process dies in this window.
     interruptReceipt = true;

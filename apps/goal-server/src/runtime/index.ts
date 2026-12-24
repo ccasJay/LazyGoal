@@ -58,5 +58,5 @@ export { CoordinationMessages, type CoordinationCondition, type CoordinationMess
 export { CoordinationSources } from "./coordination-source.js";
 export { patrolEnvironment } from "./coordination-patrol.js";
 export { createDeliveryTools, deliveryToolDescriptions, type CandidateVerifier } from "./delivery-tools.js";
-export { createCandidateVerifier } from "./candidate-verifier.js";
+export { createCandidateVerifier, type AuthorizedCandidateCheck } from "./candidate-verifier.js";
 export { GoalDelivery } from "./delivery-integration.js";

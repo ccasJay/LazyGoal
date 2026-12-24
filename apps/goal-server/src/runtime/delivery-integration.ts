@@ -8,9 +8,9 @@ import { advanceIntegration, applyIncrement, inCandidateCheckout, integrationTip
 import type { DeliveryRepository } from "./delivery-git.js";
 
 type Scope = { environmentId: string; goalId: string };
-type Notice = Scope & {id: string; kind: "delivery.rework" | "delivery.evidence" | "delivery.review"; targetId: string; subjectId: string; version?: string};
+type Notice = Scope & {id: string; kind: "delivery.rework" | "delivery.evidence" | "delivery.review"; targetId: string; subjectId: string; version?: string; text?:string};
 type DeliveryPorts = {
-    roles: Pick<EnvironmentRoles, "getRun" | "getGoal" | "getDelegation" | "beginRun">;
+    roles: Pick<EnvironmentRoles, "getRun" | "getGoal" | "getDelegation" | "beginRun" | "createDelegation">;
     catalog: Pick<GoalCatalog, "getArtifact" | "getVersion" | "latestVersion">;
     repository: (environmentId: string, goalId: string, repoId: string) => Omit<DeliveryRepository, "branch">;
     /** 必须同步写入共享事务，重复 id 不得再唤醒。 */
@@ -24,7 +24,7 @@ type ReviewRow = {id:string; supervisor:string; verifier:string; worker:string; 
 type Receipt = {repo:string; previous:string; next:string; artifact:string; version:number; removed:string};
 type Integrated = {artifact:string; version:number; repo:string};
 type IntegrationResult = {status: "integrated"; commit:string} | {status:"waiting" | "conflict" | "stale"; reason:string};
-type Selection = {state:"unreviewed" | "pending" | "failed" | "stale" | "accepted"; reviewId?:string; candidates:Readonly<Record<string,string>>};
+type Selection = {state:"unreviewed" | "pending" | "failed" | "stale" | "accepted"; reviewId?:string; candidates:Readonly<Record<string,string>>; evidence?:readonly CriterionEvidence[]};
 
 const params = (s:Scope) => [s.environmentId,s.goalId] as const;
 const key = (r:ArtifactRef) => JSON.stringify([r.artifactId,r.version]);
@@ -117,10 +117,10 @@ export class GoalDelivery {
         checked.add(key(v));
         return v.dependsOn.every(ref=>this.isCurrent(s,this.version(s,ref),checked));
     }
-    private rework(s:Scope,version:PublishedArtifact,cause:string) {
+    private rework(s:Scope,version:PublishedArtifact,cause:string,text?:string) {
         const owner = this.ports.catalog.getArtifact(...params(s), version.artifactId);
         if (!owner) throw new Error("Cannot dispatch rework for an undeclared artifact");
-        this.notice(s,"delivery.rework",owner.publisherId,version.artifactId,cause,version.version);
+        this.notice(s,"delivery.rework",owner.publisherId,version.artifactId,cause,version.version,text);
     }
     private staleVersion(s:Scope,version:PublishedArtifact) {
         const affected=new Map<string,number|undefined>();
@@ -132,9 +132,9 @@ export class GoalDelivery {
         visit(version);
         this.rework(s,version,"replaced:"+JSON.stringify([...affected.entries()].sort(([a],[b])=>a.localeCompare(b))));
     }
-    private notice(s:Scope, kind:Notice["kind"], targetId:string, subjectId:string, cause:string, version?:number) {
+    private notice(s:Scope, kind:Notice["kind"], targetId:string, subjectId:string, cause:string, version?:number, text?:string) {
         const id=createHash("sha256").update(JSON.stringify([...params(s),kind,targetId,subjectId,version,cause])).digest("hex");
-        this.ports.emit({environmentId:s.environmentId,goalId:s.goalId,id,kind,targetId,subjectId,...(version === undefined ? {} : {version:String(version)})});
+        this.ports.emit({environmentId:s.environmentId,goalId:s.goalId,id,kind,targetId,subjectId,...(version === undefined ? {} : {version:String(version)}),...(text===undefined?{}:{text})});
     }
 
     private finishPending(s:Scope):void {
@@ -267,12 +267,16 @@ export class GoalDelivery {
     }
 
     /** 创建干净会话中的独立验收 Run，并向该验收委派发送绑定 reviewId 的定向通知。 */
-    assignReview(supervisorRunId:string,verifierDelegationId:string,required:readonly ArtifactRef[]) {
+    assignReview(supervisorRunId:string,verifierDelegationId:string|undefined,required:readonly ArtifactRef[]) {
         const s=this.actor(supervisorRunId,"supervisor");
         this.finishPending(s);
         return transaction(this.db,()=>{
+            // 新验收委派与验收通知一起提交，不能先收到普通派工再争用同一活动 Run。
+            const delegationId=verifierDelegationId??this.ports.roles.createDelegation({
+                ...s,supervisorId:s.identityId,responsibility:"Independently verify the integrated candidate"
+            }).delegationId;
             const verifier=this.ports.roles.beginRun({environmentId:s.environmentId,goalId:s.goalId,
-                role:"worker",delegationId:verifierDelegationId});
+                role:"worker",delegationId});
             const reviewId=this.reviewDraft(s,verifier,required);
             this.notice(s,"delivery.review",verifier.identityId,reviewId,"assigned");
             return {reviewId,verifierRunId:verifier.runId};
@@ -303,6 +307,13 @@ export class GoalDelivery {
         const snap=JSON.parse(r.snapshot) as Snapshot;
         try {return JSON.stringify(this.snapshot(s,snap.required))===r.snapshot;}
         catch {return false;}
+    }
+
+    /** 只有绑定验收的 Run 获得检查入口。过期或已核验的候选仍拒绝执行，已保存收据可恢复。 */
+    isReviewRun(runId:string):boolean {
+        const run=this.ports.roles.getRun(runId);
+        return run.role==="worker" && run.state==="active" &&
+            !!this.db.prepare("SELECT 1 FROM delivery_reviews WHERE verifier=?").get(runId);
     }
 
     /**
@@ -358,7 +369,7 @@ export class GoalDelivery {
             this.db.prepare("UPDATE delivery_reviews SET state=? WHERE id=?").run(state,id);
             if (state==="failed") for (const ref of (JSON.parse(r.snapshot) as Snapshot).required) {
                 const v=this.version(s,ref);
-                this.rework(s,v,id);
+                this.rework(s,v,id,JSON.stringify({reviewId:id,evidence}));
             }
             return state;
         });
@@ -370,6 +381,8 @@ export class GoalDelivery {
         const row=this.db.prepare("SELECT * FROM delivery_reviews WHERE env=? AND goal=? ORDER BY rowid DESC LIMIT 1").get(...params(s)) as ReviewRow|undefined;
         const candidates = Object.fromEntries(this.tips(s).map(({repo,tip}) => [repo,tip]));
         if (!row) return {state:"unreviewed",candidates};
-        return {state:this.current(s,row)?row.state as "pending"|"failed"|"accepted":"stale",reviewId:row.id,candidates};
+        const current=this.current(s,row);
+        return {state:current?row.state as "pending"|"failed"|"accepted":"stale",reviewId:row.id,candidates,
+            ...(current && row.evidence!==null ? {evidence:JSON.parse(row.evidence) as CriterionEvidence[]}:{})};
     }
 }

@@ -12,6 +12,7 @@ import type { ProjectRegistry } from "../project-registry";
 import { mainFolderPath } from "../project-folders";
 import { AssistantConflict, AssistantInbox } from "./inbox";
 import { desktopAssistantRoutes, type AssistantEnvironmentPort } from "./routes";
+import { AssistantChecks } from "./checks";
 
 type Execution = BrowserAssistantSnapshot["goals"][number]["execution"];
 type Model = NonNullable<BrowserAssistantSnapshot["goals"][number]["model"]>;
@@ -27,11 +28,14 @@ class AssistantHost implements AssistantEnvironmentPort {
     private readonly active = new Map<string,Promise<void>>();
     private readonly patrols = new Map<string,Promise<void>>();
     private readonly authorized = new Map<string,string>();
+    private readonly mountRefreshes = new Map<string,Promise<NonNullable<Awaited<ReturnType<ProjectRegistry["findById"]>>>>>();
     private readonly clock: ReturnType<typeof setInterval>;
     private readonly stop = new AbortController();
+    private readonly checks: AssistantChecks;
+    private readonly verify: CandidateVerifier | undefined;
 
     constructor(private readonly db:DatabaseSync, directory:string,
-        private readonly registry:ProjectRegistry, private readonly host:LocalHost, private readonly verify?:CandidateVerifier) {
+        private readonly registry:ProjectRegistry, private readonly host:LocalHost, verifierFactory:typeof createCandidateVerifier) {
         db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
         this.roles = new EnvironmentRoles(db);
         this.inbox = new AssistantInbox(db,this.roles);
@@ -48,6 +52,8 @@ class AssistantHost implements AssistantEnvironmentPort {
               env TEXT NOT NULL, goal TEXT NOT NULL, delegation TEXT NOT NULL, run TEXT NOT NULL, generation TEXT NOT NULL,
               operation TEXT NOT NULL, revision INTEGER NOT NULL, tool TEXT NOT NULL, observed TEXT NOT NULL,
               PRIMARY KEY(run,operation)) STRICT;`);
+        this.checks = new AssistantChecks(db);
+        this.verify = verifierFactory(runId => this.grants(runId));
         this.clock = setInterval(() => this.tick(),3000);
         this.clock.unref();
     }
@@ -60,7 +66,9 @@ class AssistantHost implements AssistantEnvironmentPort {
             if (!folder) throw new AssistantConflict("Select a registered main folder");
             const root=await realpath(folder.path).catch(()=>undefined);
             if(!root) throw new AssistantConflict("Main folder is unavailable");
-            const intent=JSON.stringify([command.objective,command.acceptanceCriteria,command.maxRequests,...(command.model?[command.model.name,command.model.modelId]:[])]);
+            if (command.checks && !this.verify) throw new AssistantConflict("Candidate check execution is unavailable");
+            const intent=JSON.stringify([command.objective,command.acceptanceCriteria,command.maxRequests,
+                ...(command.model?[command.model.name,command.model.modelId]:[]),...(command.checks?[command.checks]:[])]);
             this.db.exec("BEGIN IMMEDIATE");
             try {
                 const prior=this.db.prepare("SELECT environmentId,intent FROM assistant_mounts WHERE goalId=?").get(command.requestId);
@@ -70,6 +78,7 @@ class AssistantHost implements AssistantEnvironmentPort {
                 this.db.prepare("INSERT INTO assistant_mounts VALUES(?,?,?,?,?,'queued') ON CONFLICT(goalId) DO NOTHING")
                     .run(env,command.requestId,folder.folderId,root,intent);
                 if(command.model) this.bindGoalModel(command.requestId,command.model);
+                if(command.checks) this.checks.bind(command.requestId,command.checks);
                 this.db.exec("COMMIT");
             } catch(error) { this.db.exec("ROLLBACK"); throw error; }
         } else {
@@ -90,18 +99,20 @@ class AssistantHost implements AssistantEnvironmentPort {
 
     /** 按实际登记和所选目标投影公开信息，不复制模型历史或凭证。 */
     snapshot(environmentId:string):BrowserAssistantSnapshot {
-        return {environmentId,goals:this.roles.listGoals(environmentId).flatMap(g=>{
+        return {environmentId,checksAvailable:!!this.verify,goals:this.roles.listGoals(environmentId).flatMap(g=>{
             const mount=this.mount(environmentId,g.goalId);
             if(!mount) return [];
             const result=this.dispatch.status(environmentId,g.goalId);
             return [{goalId:g.goalId,objective:g.objective,acceptanceCriteria:g.acceptanceCriteria,maxRequests:g.maxRequests,
                 usedRequests:g.usedRequests,blocked:g.blocked,execution:mount.execution,verdict:result.state,model:this.goalModel(g.goalId)??null,
+                checks:this.checks.original(g.goalId),evidence:result.evidence??[],
                 workers:this.roles.listDelegations(environmentId,g.goalId).map(d=>{
                     const run=this.roles.activeWorkerRun(d.delegationId);
                     const ref=run && this.dispatch.workers.current(run);
                     const unknown=run && ref ? this.dispatch.workers.unknownOperation(run):undefined;
                     return {delegationId:d.delegationId,responsibility:d.responsibility,
                         state:this.dispatch.messages.progress(environmentId,g.goalId,d.workerId).state,
+                        report:this.dispatch.latestReport(d)??null,
                         control:ref?{runId:ref.runId,generation:ref.generation,unknown:unknown && confirmable.has(unknown.tool)?unknown:null}:null};
                 }),
                 candidates:Object.entries(result.candidates).map(([repositoryId,commit])=>({repositoryId,commit})),
@@ -137,6 +148,14 @@ class AssistantHost implements AssistantEnvironmentPort {
             await this.authorizeMount(row).catch(()=>undefined);
     }
 
+    private grants(runId:string) {
+        const run=this.roles.getRun(runId);
+        if (run.role!=="worker" || run.state!=="active" || !this.dispatch.delivery.isReviewRun(runId)) return undefined;
+        const mount=this.mount(run.environmentId,run.goalId);
+        if (!mount) return undefined;
+        return this.checks.grants(run.goalId,mount.repositoryId,this.roles.getGoal(run.environmentId,run.goalId).acceptanceCriteria);
+    }
+
     private goalModel(goalId:string):Model|undefined {
         const row=this.db.prepare("SELECT connection,model FROM assistant_goal_models WHERE goal=?").get(goalId);
         return row ? {name:String(row.connection),modelId:String(row.model)} : undefined;
@@ -156,12 +175,26 @@ class AssistantHost implements AssistantEnvironmentPort {
     /** 读取登记表而不是信任客户端提供的路径；目录移走或取消挂载时停止，不跟随到新仓库。 */
     private async authorizeMount(mount:Mount) {
         const key=JSON.stringify([mount.environmentId,mount.goalId,mount.repositoryId]);
-        this.authorized.delete(key);
-        const entry=await this.registry.findById(mount.environmentId);
-        const folder=entry?.folders.find(f=>f.folderId===mount.repositoryId);
-        if (!entry || !folder || (await realpath(folder.path).catch(()=>undefined))!==mount.root) throw new Error("Registered repository is unavailable");
-        this.authorized.set(key,mount.root);
-        return entry;
+        const existing=this.mountRefreshes.get(key);
+        if (existing) return existing;
+        // 轮询快照与工具执行可同时核对同一挂载。核对同一登记期间不能人为制造一次撤权。
+        const refresh=(async()=>{
+            try {
+                const entry=await this.registry.findById(mount.environmentId);
+                const folder=entry?.folders.find(f=>f.folderId===mount.repositoryId);
+                if (!entry || !folder || (await realpath(folder.path).catch(()=>undefined))!==mount.root) {
+                    throw new Error("Registered repository is unavailable");
+                }
+                this.authorized.set(key,mount.root);
+                return entry;
+            } catch(error) {
+                this.authorized.delete(key);
+                throw error;
+            }
+        })();
+        this.mountRefreshes.set(key,refresh);
+        try {return await refresh;}
+        finally {this.mountRefreshes.delete(key);}
     }
 
     private async run(m:Mount) {
@@ -180,7 +213,8 @@ class AssistantHost implements AssistantEnvironmentPort {
             if(!active()) return;
             await this.dispatch.runWorker({environmentId:env,goalId:goal,delegationId:d.delegationId,model,
                 mount:{repositoryId:m.repositoryId,projectRoot:m.root},ports:async ({run,workspace,toolDescriptions})=>{
-                    const delivery=createDeliveryTools({delivery:this.dispatch.delivery,runId:run.runId,role:run.role,...(this.verify?{verify:this.verify}:{})});
+                    const verify=this.verify && this.grants(run.runId) ? this.verify : undefined;
+                    const delivery=createDeliveryTools({delivery:this.dispatch.delivery,runId:run.runId,role:run.role,...(verify?{verify}:{})});
                     const p=await createProductionWorkerPorts({
                         coordinationWorkerToolNames:()=>project.coordinationWorkerToolNames(),
                         coordinationModel:(r,tools)=>project.coordinationModel(r,tools,choice),
@@ -267,7 +301,11 @@ class AssistantHost implements AssistantEnvironmentPort {
             const choice=r.environmentId===env && allowed.includes(r.goalId) ? this.goalModel(r.goalId):undefined;
             if(!choice) throw new Error("No model selected for this Goal");
             return project.coordinationModel(r,tools,choice);
-        }},this.inbox,this.stop.signal,allowed);
+        }},this.inbox,this.stop.signal,allowed,async goalId=>{
+            const mount=this.mount(env,goalId);
+            if (!mount) throw new Error("Unknown Goal mount");
+            await this.authorizeMount(mount);
+        });
     }
 
     async close() {
@@ -279,14 +317,14 @@ class AssistantHost implements AssistantEnvironmentPort {
 }
 
 /** 旧版本未登记协作 Goal 时不创建数据库；sidecar 重启后恢复已授权的任务，不需要打开弹窗。 */
-export function createDesktopAssistant(home:string,registry:ProjectRegistry,host:LocalHost,checks?:Parameters<typeof createCandidateVerifier>[0]) {
+export function createDesktopAssistant(home:string,registry:ProjectRegistry,host:LocalHost,verifierFactory:typeof createCandidateVerifier=createCandidateVerifier) {
     const file=join(home,"coordination.sqlite");
     let instance:AssistantHost|undefined;
     const open=()=>{
         if(!instance) {
             mkdirSync(home,{recursive:true,mode:0o700});
             const db=new DatabaseSync(file);
-            try { instance=new AssistantHost(db,home,registry,host,createCandidateVerifier(checks)); } catch(error){db.close();throw error;}
+            try { instance=new AssistantHost(db,home,registry,host,verifierFactory); } catch(error){db.close();throw error;}
         }
         return instance;
     };

@@ -4972,7 +4972,7 @@
       "declaration": "BrowserAssistantCommand",
       "source": {
         "path": "packages/web-contracts/src/wire.ts",
-        "line": 4321
+        "line": 4328
       },
       "owner": "@lazygoal/web-contracts",
       "module": "web-contracts",
@@ -5001,7 +5001,8 @@
         "strategy": "typescript-binding",
         "rootType": "BrowserAssistantCommand",
         "declaredTypes": [
-          "BrowserAssistantCommand"
+          "BrowserAssistantCommand",
+          "BrowserAssistantCheck"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
         "artifacts": {
@@ -5034,7 +5035,7 @@
       "declaration": "BrowserAssistantSnapshot",
       "source": {
         "path": "packages/web-contracts/src/wire.ts",
-        "line": 4332
+        "line": 4342
       },
       "owner": "@lazygoal/web-contracts",
       "module": "web-contracts",
@@ -5064,7 +5065,8 @@
         "rootType": "BrowserAssistantSnapshot",
         "declaredTypes": [
           "BrowserAssistantSnapshot",
-          "BrowserAssistantProposal"
+          "BrowserAssistantProposal",
+          "BrowserAssistantCheck"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
         "artifacts": {

@@ -289,6 +289,6 @@ export { decodeArchitectureCitation, encodeArchitectureCitation, MAX_ARCHITECTUR
 
 export type { BrowserArchitectureProposalLayer, BrowserArchitectureProposalReview, BrowserArchitectureProposalCounts } from "./wire";
 
-export type { BrowserAssistantCommand, BrowserAssistantProposal, BrowserAssistantSnapshot } from "./wire";
+export type { BrowserAssistantCheck, BrowserAssistantCommand, BrowserAssistantProposal, BrowserAssistantSnapshot } from "./wire";
 export { browserAssistantCommandBinding } from "./generated/assistant-command-binding";
 export { browserAssistantSnapshotBinding } from "./generated/assistant-snapshot-binding";

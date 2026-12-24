@@ -22,3 +22,13 @@ test("an unsubmitted file observation reconnects only to the same environment an
   restored.edit("file has two lines");first.submitted("file has one line");assert.equal(restored.read(),"file has two lines");
   restored.submitted("file has two lines");assert.equal(first.read(),"");
 });
+
+test("check authorization stays with its own draft and changes the submission identity",()=>{
+  const drafts=createAssistantDrafts();
+  drafts.edit("a",{authorizeChecks:true,checks:[{criterion:"correct",executable:"/usr/bin/grep",argumentsText:"ok"}]});
+  const captured=drafts.get("a").requestId;
+  assert.equal(drafts.get("b").authorizeChecks,false);
+  drafts.edit("a",{checks:[{criterion:"correct",executable:"/usr/bin/grep",argumentsText:"fixed"}]});
+  drafts.submitted("a",captured);
+  assert.equal(drafts.get("a").checks[0]?.argumentsText,"fixed");
+});

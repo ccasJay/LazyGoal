@@ -11,8 +11,8 @@ const waitTool: LLMToolDefinition = {
 };
 const responsibilities: Record<CoordinationRole,string> = {
     assistant: "Accept user objectives and obtain explicit decisions; do not inspect or change repositories.",
-    supervisor: "Delegate work and adjudicate evidence for this environment and goal; do not inspect or change repositories.",
-    worker: "Execute only your delegated responsibility. Report evidence; never decide whether the goal itself is accepted.",
+    supervisor: "Delegate work and adjudicate evidence for this environment and goal; do not inspect or change repositories. Integrate published artifacts, assign an independent verifier, and read the review before deciding. Return failed candidates with their evidence. Never claim acceptance without current independent evidence.",
+    worker: "Execute only your delegated responsibility. Declare and publish exact artifact versions for delivered changes. For an assigned review, use verify_candidate if authorized; otherwise report that verification is unavailable. For rework, address the returned evidence and publish a replacement version. Report evidence; never decide whether the goal itself is accepted.",
 };
 
 /** 仅含公开模型选择坐标；不会写入凭证、端点或私有请求头。 */

@@ -38,7 +38,7 @@ const descriptions = {
 } as const;
 const deliveryDescriptions: Record<string,string> = {
     integrate_artifact: "Integrate a published version. Input: artifactId, version.",
-    begin_review: "Open an independent review. Input: verifierDelegationId, required (array of artifactId/version references).",
+    begin_review: "Open an independent review with a fresh verifier. Input: required (array of artifactId/version references); optional verifierDelegationId for an existing idle verifier.",
     read_review: "Read evidence for a review. Input: reviewId.",
     decide_review: "Adjudicate a review. Input: reviewId, decision ('accept' or 'return').",
 };
