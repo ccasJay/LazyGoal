@@ -47,6 +47,8 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "@a2a-js/sdk": "1.3.0",
+    "@openai/codex": "0.180.0",
     "diff": "9.0.0",
     "marked": "^18.0.13",
     "picomatch": "4.0.7"

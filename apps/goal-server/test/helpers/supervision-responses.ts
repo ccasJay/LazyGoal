@@ -1,0 +1,33 @@
+import {createServer} from "node:http";
+import {randomUUID} from "node:crypto";
+import type {TestContext} from "node:test";
+import assert from "node:assert/strict";
+
+/** Offline Responses endpoints; capture only synthetic requests. */
+export async function responsesFixture(t:TestContext){
+    const received:Array<{provider:string;model:string;auth:string|undefined;tools:string[];thread:string|undefined}>=[];
+    let overlap=0,maxOverlap=0;
+    const endpoints=await Promise.all(["one","two"].map(async provider=>{
+        const handler=createServer(async (req,res)=>{
+            const parts=[];for await(const b of req)parts.push(b);
+            if(!req.url?.endsWith("/responses")){res.writeHead(404).end();return;}
+            const body=JSON.parse(Buffer.concat(parts).toString());
+            received.push({provider,model:body.model,auth:req.headers.authorization,thread:req.headers["thread-id"] as string|undefined,tools:body.tools?.map((t:{name?:string;type:string})=>t.name??t.type)??[]});
+            overlap++;maxOverlap=Math.max(maxOverlap,overlap);await new Promise(r=>setTimeout(r,60));overlap--;
+            const hasOutput=body.input.some((i:{type:string})=>i.type==="function_call_output");
+            const responseId="resp_"+randomUUID();const item=hasOutput
+                ?{type:"message",id:"msg_"+randomUUID(),role:"assistant",status:"completed",content:[{type:"output_text",text:"ready",annotations:[]}]}
+                :{type:"function_call",id:"fc_"+randomUUID(),call_id:"call_"+randomUUID(),name:"show_status",arguments:"{}",status:"completed"};
+            const response={id:responseId,object:"response",created_at:1,status:"completed",model:body.model,output:[item],usage:{input_tokens:8,output_tokens:2,total_tokens:10}};
+            const events=[{type:"response.created",response:{...response,status:"in_progress",output:[]}},
+                {type:"response.output_item.added",output_index:0,item},
+                {type:"response.output_item.done",output_index:0,item},{type:"response.completed",response}];
+            res.writeHead(200,{"content-type":"text/event-stream"});res.end(events.map((e,i)=>"event: "+e.type+"\ndata: "+JSON.stringify({...e,sequence_number:i})+"\n\n").join(""));
+        });
+        await new Promise<void>(r=>handler.listen(0,"127.0.0.1",r));
+        t.after(()=>new Promise<void>(r=>{handler.close(()=>r());handler.closeAllConnections();}));
+        const a=handler.address();assert.ok(a && typeof a!=="string");
+        return {id:provider,endpoint:"http://127.0.0.1:"+a.port+"/v1",secret:"private-"+provider,revision:1};
+    }));
+    return {endpoints,received,overlap:()=>maxOverlap};
+}

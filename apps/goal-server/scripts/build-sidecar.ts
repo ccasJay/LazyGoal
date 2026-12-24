@@ -5,6 +5,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
+import { packageCodex } from "./package-codex";
 
 import { PACKAGED_RIPGREP } from "../src/packaging-paths";
 import {
@@ -36,6 +37,7 @@ export async function buildSidecar(options: {
 } = {}): Promise<string> {
     const outputDir = resolve(options.outputDir ?? SIDECAR_OUTPUT_DIR);
     await buildRuntimeBundles(outputDir, SIDECAR_ENTRIES);
+    await packageCodex(outputDir);
     if (process.platform === "darwin") {
         execFileSync("/usr/bin/cc", [
             "-std=c11", "-D_DARWIN_C_SOURCE", "-O2", "-Wall", "-Wextra", "-Werror",
@@ -142,6 +144,7 @@ export async function verifySidecarBuild(outputDir: string = SIDECAR_OUTPUT_DIR)
         ...SIDECAR_ENTRIES.map((entry) => entry.outfile),
         ...SIDECAR_ASSETS.map((asset) => asset.specifier),
         PACKAGED_RIPGREP,
+        "codex/bin/codex", "codex/codex-package.json", "licenses/codex-LICENSE", "licenses/codex-NOTICE", "licenses/a2a-LICENSE",
         ...(process.platform === "darwin" ? ["bin/goal-file-metadata"] : []),
     ];
     if (new Set(expected).size !== expected.length) {

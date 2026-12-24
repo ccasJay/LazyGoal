@@ -6,8 +6,8 @@
   "scripts": {
     "build": "tsc --noEmit",
     "build:headless": "node --import tsx scripts/build-headless.ts",
-    "build:sidecar": "tsx scripts/build-sidecar.ts",
-    "smoke:sidecar": "tsx scripts/smoke-sidecar.ts",
+    "build:sidecar": "node --import tsx scripts/build-sidecar.ts",
+    "smoke:sidecar": "node --import tsx scripts/smoke-sidecar.ts",
     "test": "tsx --test test/*.test.ts"
   }
 }
