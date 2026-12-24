@@ -20,6 +20,8 @@
 
 四种检索事实必须携带有界 `lookupId`，仅请求事实可携带枚举生成的 `lookupRequest`，仅失败事实可携带已知 `lookupErrorCode`。wire guard 拒绝非检索事件上的这些字段、未知错误码以及原始查询或错误正文。
 
+Assistant 的委托命令可携带用户明确授权的逐项检查：验收条件、绝对 executable 和参数数组。仓库由宿主登记绑定，客户端及模型不能替换。环境快照公开检查能力、原授权、当前候选的证据及每个委派最近已提交的公开报告，不返回模型历史。命令字段与快照均经 [生成绑定](../src/index.ts) 读取。
+
 统一输入命令中的 `queue_control.remove` 必须携带观察到的队列修订与目标消息身份；排队消息转为当前 Run 的 Steer 时，`steer.queueBinding` 携带同一来源绑定。wire parser 校验这两个边界字段，Runtime 再按持久化状态拒绝过期修订或不匹配的消息。
 
 中断收据以原 Goal、Run 和输入身份返回。`pending` 表示宿主已持久受理；`applied` 表示 Runtime 已保存中断，不意味着 Run 完结；`rejected` 携带明确拒绝代码。客户端只从权威会话读取 Run 终态，通道故障不改变收据。

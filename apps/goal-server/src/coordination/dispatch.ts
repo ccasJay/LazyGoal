@@ -129,6 +129,14 @@ export class EnvironmentDispatch {
         if(run.environmentId!==environmentId || run.goalId!==goalId || run.role!=="worker") throw new Error("Report is outside Goal");
         return this.db.prepare("SELECT revision,position,summary FROM dispatch_result WHERE run=?").get(runId);
     }
+    /** 委派最近已提交的公开报告；新 Run 不会把旧报告误认成当前运行状态。 */
+    latestReport(scope:Scope) {
+        const delegation=this.roles.getDelegation(scope.environmentId,scope.goalId,scope.delegationId);
+        const row=this.db.prepare(`SELECT result.run, result.position, result.summary FROM dispatch_result result
+            JOIN coordination_runs r ON r.runId=result.run WHERE r.delegationId=? ORDER BY r.rowid DESC LIMIT 1`)
+            .get(delegation.delegationId);
+        return row ? {runId:String(row.run),position:String(row.position),summary:String(row.summary)} : undefined;
+    }
     /** 单次宿主定时器触发。所有 Worker 休眠且无待决事项时，Supervisor 模型不会被调用。 */
     patrol(environmentId:string, decide:Parameters<typeof patrolEnvironment>[4]) {
         return patrolEnvironment(environmentId,this.roles,this.catalog,this.messages,decide);
@@ -170,9 +178,10 @@ export class EnvironmentDispatch {
         return !!this.supervisors.pending(environmentId,goalId);
     }
 
-    /** 真实宿主从显式授权环境中取项目模型；没有汇报或巡检发现时不解析模型、不扣预算。 */
+    /** 真实宿主从显式授权环境中取项目模型；没有汇报或巡检发现时不解析模型、不扣预算。
+     * 提供仓库核对入口时，Supervisor 的交付操作执行前重新确认登记。 */
     async patrolProject(environmentId:string, project:Pick<ProjectInstance,"coordinationModel">, inbox:AssistantInbox,
-        signal?:AbortSignal, allowedGoalIds?:readonly string[]) {
+        signal?:AbortSignal, allowedGoalIds?:readonly string[], authorizeRepository?:(goalId:string)=>Promise<void>) {
         return this.supervision(environmentId,async(goalId,findings,reports)=>{
             if(allowedGoalIds && !allowedGoalIds.includes(goalId)) return false;
             const goal=this.roles.getGoal(environmentId,goalId);
@@ -197,15 +206,21 @@ export class EnvironmentDispatch {
             const summary=earlier?.summary ?? JSON.stringify({findings,reports});
             const inputId=earlier?.inputId ?? createHash("sha256").update(summary).digest("hex");
             const result=await this.supervisors.advance({environmentId,goalId,inputId,summary,project,...(signal?{signal}:{}),
-                tools:run=>createSupervisorTools({db:this.db,roles:this.roles,runId:run.runId,catalog:this.catalog,inbox,
-                    assign:d=>this.assign(d),publishCatalog:e=>{this.messages.publishCatalog(e);},
-                    workerStatus:d=>{
-                        const workerRun=this.roles.activeWorkerRun(d.delegationId);
-                        const ref=workerRun && this.workers.current(workerRun);
-                        return ref ? {runId:ref.runId,generation:ref.generation,state:this.messages.progress(environmentId,goalId,d.workerId).state}:undefined;
-                    },
-                    deliveryTools:createDeliveryTools({delivery:this.delivery,runId:run.runId,role:"supervisor"}),
-                    controls:this.controlTools(run)})});
+                tools:run=>{
+                    const delivery=createDeliveryTools({delivery:this.delivery,runId:run.runId,role:"supervisor"});
+                    return createSupervisorTools({db:this.db,roles:this.roles,runId:run.runId,catalog:this.catalog,inbox,
+                        assign:d=>this.assign(d),publishCatalog:e=>{this.messages.publishCatalog(e);},
+                        workerStatus:d=>{
+                            const workerRun=this.roles.activeWorkerRun(d.delegationId);
+                            const ref=workerRun && this.workers.current(workerRun);
+                            return ref ? {runId:ref.runId,generation:ref.generation,state:this.messages.progress(environmentId,goalId,d.workerId).state}:undefined;
+                        },
+                        deliveryTools:{...delivery,async execute(op,signal){
+                            await authorizeRepository?.(goalId);
+                            return delivery.execute(op,signal);
+                        }},
+                        controls:this.controlTools(run)});
+                }});
             if(result.position.kind==="unknown") return false;
             // 新到的报告不属于卡住的旧批，下一次巡检再进入模型。
             return earlier ? (JSON.parse(summary) as {reports:{deliveryId:string}[]}).reports.map(r=>r.deliveryId):true;

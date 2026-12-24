@@ -2,6 +2,7 @@ import React, { useEffect, useReducer, useRef, useState } from "react";
 import type { BrowserAssistantCommand, BrowserAssistantProposal, BrowserAssistantSnapshot } from "../../../../packages/web-contracts/src/index";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { Checkbox } from "../components/ui/checkbox";
 import { Textarea } from "../components/ui/textarea";
 import { AssistantModelChoice } from "./AssistantModelChoice";
 import { assistantRequest } from "./assistant-api";
@@ -65,24 +66,54 @@ export function EnvironmentDesk({id,canSubmit,drafts}: {id:string;canSubmit:bool
       if (sequence.current === revision) setSending(false);
     }
   }
-  const edit = (patch: Partial<Pick<typeof draft,"objective"|"criteria"|"budget"|"name"|"modelId">>) => {drafts.edit(id,patch); redraw();};
+  const edit = (patch: Partial<Pick<typeof draft,"objective"|"criteria"|"budget"|"name"|"modelId"|"authorizeChecks"|"checks">>) => {drafts.edit(id,patch); redraw();};
   const criteria = draft.criteria.split("\n").map(line => line.trim()).filter(Boolean);
   const maxRequests = Number(draft.budget);
   const model=draft.name && draft.modelId ? {name:draft.name,modelId:draft.modelId}:undefined;
+  const distinctCriteria=[...new Set(criteria)];
+  const checks=distinctCriteria.map(criterion => draft.checks.find(c=>c.criterion===criterion) ??
+    {criterion,executable:"",argumentsText:""});
+  const checksReady=!draft.authorizeChecks || (snapshot?.checksAvailable && criteria.length===distinctCriteria.length &&
+    checks.length>0 && checks.every(check=>check.executable.startsWith("/")));
+  function editCheck(criterion:string,field:"executable"|"argumentsText",value:string) {
+    edit({checks:checks.map(check=>check.criterion===criterion?{...check,[field]:value}:check)});
+  }
   return <div className="assistant-desk">
     <section className="assistant-composer">
       <h2>New Goal</h2>
       <form className="grid gap-3" onSubmit={e => {
       e.preventDefault();
-      if (canSubmit && model && draft.objective.trim() && criteria.length && maxRequests > 0 && Number.isSafeInteger(maxRequests)) {
-        void send({kind:"delegate",requestId:draft.requestId,objective:draft.objective.trim(),acceptanceCriteria:criteria,maxRequests,model});
+      if (canSubmit && model && checksReady && draft.objective.trim() && criteria.length && maxRequests > 0 && Number.isSafeInteger(maxRequests)) {
+        void send({kind:"delegate",requestId:draft.requestId,objective:draft.objective.trim(),acceptanceCriteria:criteria,maxRequests,model,
+          ...(draft.authorizeChecks?{checks:checks.map(({criterion,executable,argumentsText})=>({
+            criterion,executable,args:argumentsText.split("\n").filter(arg=>arg.length>0),
+          }))}:{})});
       }
     }}>
       <label>Goal<Textarea aria-label="Goal" required maxLength={8192} value={draft.objective} disabled={sending} onChange={e => edit({objective:e.target.value})} /></label>
       <label>Acceptance criteria<Textarea aria-label="Acceptance criteria" required maxLength={8192} value={draft.criteria} disabled={sending} onChange={e => edit({criteria:e.target.value})} /></label>
       <label>Model request budget<Input type="number" min={1} step={1} required value={draft.budget} disabled={sending} onChange={e => edit({budget:e.target.value})} /></label>
       {canSubmit && <AssistantModelChoice id={id} name={draft.name} modelId={draft.modelId} change={(name,modelId)=>edit({name,modelId})} />}
-      <Button type="submit" disabled={sending || !canSubmit || !model}>Delegate</Button>
+      {(snapshot?.checksAvailable || draft.authorizeChecks) &&
+        <fieldset className="grid gap-2">
+          <div className="flex gap-2 items-center">
+            <Checkbox id="authorize-checks" checked={draft.authorizeChecks} disabled={sending}
+              onCheckedChange={checked=>edit({authorizeChecks:checked===true})} />
+            <label htmlFor="authorize-checks">Authorize candidate checks</label>
+          </div>
+          {draft.authorizeChecks && <>
+            {!snapshot?.checksAvailable ? <p role="status">Check execution unavailable</p> :
+              <p className="assistant-muted">Main folder · read-only · offline · 60s per check</p>}
+            {checks.map((check,index)=><fieldset className="grid gap-2" key={check.criterion}>
+              <legend>{check.criterion}</legend>
+              <label>Executable (absolute path)<Input required placeholder="/usr/bin/grep" value={check.executable}
+                aria-label={`Check ${index+1} executable`} disabled={sending} onChange={e=>editCheck(check.criterion,"executable",e.target.value)} /></label>
+              <label>Arguments (one per line)<Textarea rows={2} value={check.argumentsText}
+                aria-label={`Check ${index+1} arguments`} disabled={sending} onChange={e=>editCheck(check.criterion,"argumentsText",e.target.value)} /></label>
+            </fieldset>)}
+          </>}
+        </fieldset>}
+      <Button type="submit" disabled={sending || !canSubmit || !model || !checksReady}>{draft.authorizeChecks?"Authorize and delegate":"Delegate"}</Button>
       </form>
       {error && <p className="ui-feedback" role="alert">{error}</p>}
     </section>
@@ -103,9 +134,22 @@ export function EnvironmentDesk({id,canSubmit,drafts}: {id:string;canSubmit:bool
         </p>
         {goal.execution === "needs_attention" && !goal.blocked && <Button size="sm" variant="outline" disabled={sending || (!goal.model && !model)} onClick={() => void send({kind:"retry",goalId:goal.goalId,...(!goal.model && model?{model}:{})})}>Retry execution</Button>}
         {goal.candidates.map(c => <code key={c.repositoryId}>{c.repositoryId}: {c.commit.slice(0,12)}</code>)}
-        <ul>{goal.acceptanceCriteria.map((criterion,index) => <li key={index}>{criterion}</li>)}</ul>
+        <ul>{goal.acceptanceCriteria.map((criterion,index) => {
+          const evidence=goal.evidence.find(item=>item.criterion===criterion);
+          return <li key={index}>
+            {criterion} <span className="assistant-muted">{evidence?(evidence.passed?"Passed":"Failed"):"Not verified"}</span>
+            {evidence && <details><summary>Evidence</summary><p>{evidence.evidence}</p></details>}
+          </li>;
+        })}</ul>
+        {goal.checks.length>0 && <details><summary>Authorized checks</summary>
+          {goal.checks.map(check=><p key={check.criterion}>{check.criterion}: <code>{JSON.stringify([check.executable,...check.args])}</code></p>)}
+        </details>}
         {goal.workers.map(w=><div key={w.delegationId} className="grid gap-1">
           <span>{w.responsibility} ({w.state})</span>
+          {w.report && <details>
+            <summary>Latest report ({w.report.position})</summary>
+            <p className="whitespace-pre-wrap">{w.report.summary}</p>
+          </details>}
           {w.control && <WorkerControls key={w.control.generation} goalId={goal.goalId} worker={w}
             disabled={sending} send={send} environmentId={id} drafts={drafts} />}
         </div>)}

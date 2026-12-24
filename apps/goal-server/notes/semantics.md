@@ -6,6 +6,7 @@
 | --- | --- | --- | --- |
 | 环境协作身份 | 同一环境复用一个 Supervisor，委派绑定稳定 Worker；跨 Goal 隔离会话，等待和进程重建保留原 Run。 | [Goal Server](../README.md) | [角色绑定](../src/coordination/roles.ts)、[执行端口](../src/coordination/role-execution.ts) |
 | Goal 共享额度 | 模型调用在发送前按 Run 预扣请求，同 Goal 各角色共用上限，另设委派上限时还需同时满足。批准加额不产生新委派。 | [Goal Server](../README.md) | [请求账本](../src/coordination/roles.ts)、[决定收件箱](../src/assistant/inbox.ts) |
+| 候选检查授权 | 随 Goal 固定逐项检查及主目录，独立验收 Run 才可使用；改变标准不扩大既有权限。 | [Goal Server](../README.md) | [检查授权](../src/assistant/checks.ts)、[宿主验收器](../src/runtime/candidate-verifier.ts) |
 | 集成候选 | 每个仓库最新入账的集成提交，验收证据另行绑定到受验快照。 | [Goal Server](../README.md) | [独立验收](./delivery-integration.md) |
 | 委派信箱与待唤醒 | 收件、事件匹配和确认分别持久化。等待依赖保留原 Run；手动暂停只收件；空闲只公开协作状态。 | [Goal Server](../README.md) | [宿主](../src/coordination/dispatch.ts)、[收件箱](../src/runtime/coordination-messages.ts) |
 | 单任务验收摘要 | 从共享报告投影来源、状态和可选观察序号。 | [Goal Server](../README.md) | [源码](../src/headless.ts) |

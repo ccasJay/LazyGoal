@@ -5,7 +5,7 @@ import type { CriterionEvidence, GoalDelivery } from "./delivery-integration.js"
 
 export const deliveryToolDescriptions = {
     integrate_artifact: "Queue an exact artifact version for the Goal integration branch. Input: artifactId and version.",
-    begin_review: "Assign an independent verifier a fresh session on the integrated candidate. Input: verifierDelegationId and required (array of artifactId/version references).",
+    begin_review: "Create an independent verifier and fresh session on the integrated candidate. Input: required (array of artifactId/version references), optionally verifierDelegationId for an existing idle verifier.",
     read_review: "Read current candidate commits, criteria, evidence and verdict. Input: reviewId.",
     decide_review: "Decide a reviewed candidate only with current evidence. Input: reviewId, decision (accept or return).",
     verify_candidate: "Run the host's authorized checks on the exact candidate in clean isolated repositories. Input: reviewId.",
@@ -42,7 +42,7 @@ export function createDeliveryTools(input:{delivery:GoalDelivery;runId:string;ro
         if (op.name==="begin_review") {
             const a=record(op.input,["verifierDelegationId","required"]);
             if (!Array.isArray(a.required)) throw new Error("Missing required artifact versions");
-            return delivery.assignReview(runId,field(a.verifierDelegationId),a.required.map(ref));
+            return delivery.assignReview(runId,a.verifierDelegationId===undefined?undefined:field(a.verifierDelegationId),a.required.map(ref));
         }
         if (op.name==="decide_review") {
             const a=record(op.input,["reviewId","decision"]);

@@ -22,7 +22,7 @@ Worker 遇到越界 Action 时由 [WorkerScheduler](../src/runtime/worker-schedu
 
 ## 环境协作执行
 
-[Assistant 宿主](../src/assistant/host.ts)将目标、验收条件、具名模型和请求预算绑定到登记项目，协作状态保存在 Home 下的 `coordination.sqlite`。首次委派与回答等待问题时，Worker 收到目标、职责、当前验收条件和触发事件。面板从集成收据读取各仓库候选提交，尚未验收时也可以查看。旧验收快照只用于核对证据，不能代替当前候选。
+[Assistant 宿主](../src/assistant/host.ts)将目标、验收条件、具名模型和请求预算绑定到登记项目，协作状态保存在 Home 下的 `coordination.sqlite`。首次委派与回答等待问题时，Worker 收到目标、职责、当前验收条件和触发事件。面板从集成收据读取各仓库候选提交、当前候选逐项证据与各委派最近一次公开汇报。旧验收快照只用于核对证据，不能代替当前候选。用户可在委托时为每条验收标准明确批准一条检查；[授权记录](../src/assistant/checks.ts)与委托同事务写入，以原登记主目录、验收标准、绝对命令和参数向量为边界。固定时限 60 秒；改动标准后不使用不匹配的旧检查。只有绑定的独立验收 Run 获得检查入口，宿主隔离能力不足时拒绝含检查授权的提交。
 
 [公开交付目录与需求承接](./coordination-catalog.md)记录声明、版本、邀请与权属变更。[候选集成与独立验收](./delivery-integration.md)区分集成提交、核验事实与目标裁决。
 

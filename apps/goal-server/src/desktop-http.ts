@@ -50,8 +50,8 @@ export interface DesktopHttpServerOptions {
     readonly env?: NodeJS.ProcessEnv;
     /** 写入 Trigger 来源的外部身份；省略时使用 `desktop-host`。 */
     readonly externalId?: string;
-    /** 桌面宿主已核准的逐项验收检查。省略即无命令执行授权。 */
-    readonly candidateChecks?: Parameters<typeof createDesktopAssistant>[3];
+    /** 宿主创建隔离验收器的适配入口；默认按用户已提交的检查授权及平台隔离能力执行。 */
+    readonly candidateVerifierFactory?: Parameters<typeof createDesktopAssistant>[3];
 }
 
 /**
@@ -185,7 +185,7 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
         }
     };
     const cors = createDesktopCorsMiddleware(allowedOrigins);
-    const assistant = createDesktopAssistant(homeDirectory, registry, host, options.candidateChecks);
+    const assistant = createDesktopAssistant(homeDirectory, registry, host, options.candidateVerifierFactory);
     const service = createHttpService({ middleware: [cors, guard, planSettings, assistant.middleware] });
     const providerRegistry = createDefaultProviderRegistry();
     const providers = providerRegistry.definitions();
