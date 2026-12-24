@@ -6,7 +6,7 @@ source_spec: specs/archived/goal-multi-run-session/
 distilled_at: 2026-09-19
 reviewed_at: 2026-10-10
 tags: [runtime, coordinator, goal-plan, multi-run, session, slash-command, tui, storage]
-authorities: [packages/runtime/notes/overview.md, packages/storage/notes/overview.md, apps/goal-server/notes/overview.md, packages/runtime/src/goal-plan.ts, packages/runtime/src/goal-coordinator.ts, packages/runtime/src/runner.ts, packages/storage/src/goal-snapshot.ts, packages/storage/src/goal-snapshot-codec.ts, apps/goal-server/src/composition-root.ts, apps/goal-board/src/panels.tsx]
+authorities: [packages/runtime/notes/overview.md, packages/storage/notes/overview.md, apps/goal-server/notes/overview.md, packages/runtime/src/goal-plan.ts, packages/runtime/src/goal-coordinator.ts, packages/runtime/src/runner.ts, packages/storage/src/goal-snapshot.ts, packages/storage/src/goal-snapshot-codec.ts, apps/goal-server/src/composition-root.ts, specs/environment-goal-coordination/cutover.md]
 status_reason: "Run 模式、GoalPlan 所有权、Todo 与 Run 关系及普通模式投影已由 mode-driven-task-proposal 的当前契约完整替代"
 superseded_by: [project-memory/features/mode-driven-task-proposal.md]
 ---
@@ -54,7 +54,7 @@ superseded_by: [project-memory/features/mode-driven-task-proposal.md]
 - S10: `packages/model-contracts/src/model-output/schema-types.ts`
 - S11: `packages/model-contracts/src/model-output/system-tool-specs.ts`
 - S12: `apps/goal-server/src/composition-root.ts`
-- S13: `apps/goal-board/src/panels.tsx`
+- S13: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S14: `packages/runtime/test/goal-multi-run-session.test.ts`
 - S15: `packages/runtime/test/goal-plan.test.ts`
 - S16: `packages/storage/test/goal-snapshot-current.test.ts`

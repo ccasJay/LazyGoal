@@ -1,12 +1,13 @@
 ---
 feature: supervisor-goal-identity
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: workspace 的 supervisor 身份由 Goal 快照的 definition.supervisor 承载，经 /supergoal 在 Run 边界提升、由会话内控件卸任；身份只在显式卸任或删除 Goal 时结束，workspace 身份归并到 Git 主项目根
 source_spec: specs/supervisor-goal-identity/
 distilled_at: 2026-11-17
 reviewed_at: 2026-11-17
 tags: [supervisor, goal-identity, agent-profile, workspace-identity, git-worktree, run-boundary, singleton, worker-recovery, replay-policy, trajectory, goal-board]
-authorities: [apps/goal-server/src/runtime/workspace-identity.ts, apps/goal-server/src/runtime/supervisor-profile.ts, apps/goal-server/src/runtime/supervisor-recovery.ts, apps/goal-server/src/runtime/worker-scheduler.ts, packages/runtime/src/domain.ts, packages/runtime/src/goal-coordinator.ts, packages/runtime/src/launcher.ts, packages/storage/src/goal-snapshot.ts, packages/browser/src/browser-goal-command-service.ts, packages/web-contracts/src/wire.ts, packages/runtime/src/trajectory.ts, apps/goal-board/src/components/MessageComposer.tsx]
+authorities: [apps/goal-server/src/runtime/workspace-identity.ts, apps/goal-server/src/runtime/supervisor-profile.ts, apps/goal-server/src/runtime/supervisor-recovery.ts, apps/goal-server/src/runtime/worker-scheduler.ts, packages/runtime/src/domain.ts, packages/runtime/src/goal-coordinator.ts, packages/runtime/src/launcher.ts, packages/storage/src/goal-snapshot.ts, packages/browser/src/browser-goal-command-service.ts, packages/web-contracts/src/wire.ts, packages/runtime/src/trajectory.ts, specs/environment-goal-coordination/cutover.md]
 ---
 
 # supervisor 作为 Goal 身份

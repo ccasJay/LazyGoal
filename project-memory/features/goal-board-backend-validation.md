@@ -1,12 +1,13 @@
 ---
 feature: goal-board-backend-validation
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: "Goal 看板单会话后端接入验证、有界白名单会话投影与防误触审批交互"
 source_spec: specs/goal-board-backend-validation/
 distilled_at: 2026-10-02
 reviewed_at: 2026-11-25
 tags: [browser, goal-board, session-projection, approval-ux, safe-summary, markdown, e2e]
-authorities: [packages/browser/notes/overview.md, packages/browser/src/index.ts, packages/browser/src/browser-projection.ts, packages/browser/src/browser-goal-routes.ts, packages/browser/src/browser-goal-command-service.ts, apps/goal-board/src/main.tsx, apps/goal-board/src/panels.tsx, apps/goal-board/src/interaction-panel.tsx]
+authorities: [packages/browser/notes/overview.md, packages/browser/src/index.ts, packages/browser/src/browser-projection.ts, packages/browser/src/browser-goal-routes.ts, packages/browser/src/browser-goal-command-service.ts, apps/goal-board/src/main.tsx, specs/environment-goal-coordination/cutover.md]
 ---
 
 # Goal Board Backend Validation
@@ -42,7 +43,7 @@ authorities: [packages/browser/notes/overview.md, packages/browser/src/index.ts,
 - S3: `packages/browser/notes/overview.md`
 - S4: `packages/browser/src/browser-projection.ts`
 - S5: `apps/goal-board/src/main.tsx`
-- S6: `apps/goal-board/src/panels.tsx`
+- S6: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S7: `packages/browser/test/browser-session-inputs.test.ts`
 - S8: `packages/browser/test/browser-projection.test.ts`
 - S9: `apps/goal-board/e2e/runtime.test.mjs`

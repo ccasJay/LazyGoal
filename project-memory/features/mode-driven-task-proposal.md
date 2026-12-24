@@ -7,7 +7,7 @@ source_spec: specs/mode-driven-task-proposal/
 distilled_at: 2026-09-23
 reviewed_at: 2026-11-25
 tags: [runtime, run-mode, task-proposal, goal-plan, todo, recovery, tui, benchmark]
-authorities: [specs/remove-plan-mode/spec.md, packages/runtime/notes/overview.md, apps/goal-server/notes/overview.md, packages/runtime/src/domain.ts, packages/runtime/src/goal-coordinator.ts, packages/runtime/src/runner.ts, packages/model-contracts/src/model-output/bound-factory.ts, packages/storage/src/goal-snapshot-codec.ts, apps/goal-server/src/composition-root.ts]
+authorities: [specs/remove-plan-mode/spec.md, packages/runtime/notes/overview.md, apps/goal-server/notes/overview.md, packages/runtime/src/domain.ts, packages/runtime/src/goal-coordinator.ts, packages/runtime/src/runner.ts, packages/model-contracts/src/model-output/bound-factory.ts, packages/storage/src/goal-snapshot-codec.ts, apps/goal-server/src/composition-root.ts, specs/environment-goal-coordination/cutover.md]
 supersedes: [project-memory/features/goal-multi-run-session.md]
 ---
 
@@ -62,7 +62,7 @@ supersedes: [project-memory/features/goal-multi-run-session.md]
 - S15: `packages/runtime/notes/overview.md`
 - S16: `apps/goal-server/notes/overview.md`
 - S17: `apps/goal-server/src/composition-root.ts`
-- S18: `apps/goal-board/src/panels.tsx`
+- S18: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S19: `apps/goal-server/test/prompt-bundle-integration.test.ts`
 - S20: `packages/runtime/test/goal-multi-run-session.test.ts`
 - S21: `packages/model-contracts/src/model-output/bound-factory.ts`

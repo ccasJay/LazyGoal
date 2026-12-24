@@ -21,7 +21,7 @@ const projectErrorMessages: Record<string, string> = {
     "The project list file is invalid. Fix or delete projects.json in the LazyGoal home folder, then try again.",
   project_not_found: "That directory does not exist or is not a folder.",
   project_folder_not_found: "That folder is no longer part of this project.",
-  project_folder_ambiguous: "Several registered projects use this folder. Choose the one you want from the sidebar.",
+  project_folder_ambiguous: "Several environments use this folder. Select the intended environment.",
   project_main_folder_required: "Set a main folder before opening this project.",
   project_locked: "Another LazyGoal instance is using that project.",
   project_closing: "This project is still closing. Try again in a moment.",

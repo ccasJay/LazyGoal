@@ -4,7 +4,7 @@
 
 本模块为 LazyGoal 提供 macOS 桌面外壳与 sidecar 监管。Rust 在应用启动时生成一次性 Bearer 令牌，用 stdin 启动 sidecar（复用 `apps/goal-server` 的桌面入口），按 stdout 的 READY / CLOSED 行推进状态，把 stderr 与生命周期事件写入日志，并在非预期退出后按退避重启。
 
-页面通过 `backend_connection` 命令取得地址、令牌与启动实例，之后直接向 sidecar 的 HTTP/SSE 端口发起业务请求。当前项目由 Goal Board 在页面状态中单独保存，不由 Rust 注入。Rust 不转发业务请求、不解析 SSE、不维护项目或 Goal 状态。窗口加载 Goal Board 的生产构建产物（`apps/goal-board/dist`）；未打开项目时由页面展示项目选择页，通过 dialog 插件选择目录。
+页面通过 `backend_connection` 命令取得地址、令牌与启动实例，之后直接向 sidecar 的 HTTP/SSE 端口发起业务请求。当前项目由 Goal Board 在页面状态中单独保存，不由 Rust 注入。Rust 不转发业务请求、不解析 SSE、不维护项目或 Goal 状态。窗口加载 Goal Board 的生产构建产物（`apps/goal-board/dist`）；已连接页面直接展示 Assistant，通过 dialog 插件选择目录。
 
 ## 数据流
 
@@ -29,16 +29,9 @@ sidecar 产物由 `apps/goal-server` 的构建脚本生成；Goal Board 产物�
 
 Linux 的连接另带 `linuxPreview: true`，页面不恢复或挂载项目界面。平台入口只启动带 Bearer 的就绪检查，不创建项目或执行宿主；详见 [Linux 启动预览](../README.md#linux-amd64-启动预览)。
 
-## 项目导航
+## 环境导航
 
-页面是当前项目选择状态的唯一持有者。sidecar 就绪后尚无选择的 `workspaceId`，页面显示项目选择页：
-
-- `GET /api/projects` 列出 sidecar 已打开的项目，可选择其中一个回到 Goal Board。
-- `Open directory…` 调用 dialog 插件选择目录，再 `POST /api/projects` 打开并切换到该项目。
-- `Settings` 在零项目时即可配置 Provider。配置保存后可打开项目并读取历史；新 Goal 首次发送前须手动选模。若 `settings.json` 无效，按诊断修正文件后重试。业务端点见 [Desktop API 对齐表](../../goal-server/notes/desktop-api.md)。
-- `Close` 调用 `DELETE /api/projects/:workspaceId` 关闭项目，只影响该项目。
-
-Goal Board 的 `Switch project` 只把页面切回项目选择页，不关闭项目，也不停止其中正在执行的 Goal。切换或离开项目会随界面重建取消旧订阅；重新选择后按当前 `workspaceId` 重新加载。同一 `hostEpoch` 内重复收到 ready 连接会保留选择；sidecar 重启或连接清除会丢弃连接和选择，待重新就绪后读取新连接。迟到的旧 IPC 响应和旧项目打开结果不会覆盖当前状态；项目列表随 sidecar 进程消失，需要重新选择。
+页面从项目登记表读取环境，在 Assistant 选择、登记或管理主目录。选择另一个环境不关闭项目或停止 Worker，也不挂载旧 Goal 会话。Settings 仍走宿主 API。重连丢弃旧连接，但窗口保留环境草稿并重读服务器数据。Linux 启动预览不提供该页面。旧工作台 UI 已归档，底层接口暂保留，详见 [Goal Board](../../goal-board/README.md)。
 
 ## 生命周期
 
@@ -84,7 +77,7 @@ Linux 预览包用同一 sidecar 资源布局与独立下载校验的 x64 Node�
 
 WebdriverIO 以 embedded 方式启动 `.app/Contents/MacOS/lazygoal-desktop`，通过 `TAURI_WEBDRIVER_PORT` 连接内嵌 WebDriver 服务。入口负责构建、临时 Home 与项目准备、运行用例和进程清理。固定回归的截图按 WebView 可视区保存，去除嵌入式驱动可能附加的底部背景。窗口操作与断言见 [UI 验收说明](../README.md#ui-验收webdriverio)。脚本化模型通过 `NODE_OPTIONS=--require` 注入 sidecar 与执行子进程，流式场景通过释放标记控制响应时序。[Steer 固定用例](../ui-harness/support/model-scenario.cjs) 使用专用夹具模型，分别核对标题、首段流和续接请求；临时收据只记录步骤及结局，不记录请求正文。
 
-固定的 `wdio run` 用例在断言结束后退出；[WDIO Session](../README.md#wdio-session) 保持同一测试窗口，让外部 Agent 操作一步、读取新画面，再决定下一步。默认使用离线夹具，显式选择真实模型场景时只将指定 Mistral 连接复制到临时 Home。逐帧采样只说明实际捕获时刻的画面。测试会话对当前可编辑的 textarea 一次替换字面文本并派发输入事件，键盘动作单独发送；此桥仅运行在隔离的验收工具中，不加入正式应用。
+固定的 `wdio run` 用例验证 Assistant 目录、Settings、草稿隔离和退出，断言结束后退出；[WDIO Session](../README.md#wdio-session) 保持同一测试窗口，让外部 Agent 操作一步、读取新画面，再决定下一步。默认使用离线夹具，显式选择真实模型场景时只将指定 Mistral 连接复制到临时 Home。逐帧采样只说明实际捕获时刻的画面。测试会话对当前可编辑的 textarea 一次替换字面文本并派发输入事件，键盘动作单独发送；此桥仅运行在隔离的验收工具中，不加入正式应用。
 
 [会话证据索引](../README.md#会话证据索引) 在命令独占锁内追加，动作调用前先记录可能发送，最终清单落盘后才记录结束。索引与证据留在会话产物目录，关闭时只释放进程及临时状态；既不恢复执行也不保存业务状态。
 

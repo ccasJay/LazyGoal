@@ -1,16 +1,12 @@
 # Goal Board
 
-Desktop WebView 前端，呈现固定水位 Activity 时间线、GoalPlan 与按需会话视图。
+Desktop WebView 前端。选择环境、通过 Assistant 委托 Goal、查看 Worker 与验收结论、处理决定和运行控制；项目目录与 Provider 设置保留独立维护入口。
 
 阅读 [模块说明](./notes/overview.md)、[语义表](./notes/semantics.md)、[使用说明](./notes/usage.md)。
 
-## 代码架构与目录拓扑
+- `src/main.tsx`：宿主连接和重连，挂载 Assistant。
+- `src/assistant/`：环境目标、验收标准、请求预算、模型选择、决定与原 Run 控制。
+- `src/components/`：Provider 设置、项目创建、共享组件。
+- `src/api-connection.ts`、`src/desktop-projects.ts`、`src/api.ts`：连接、目录登记和受保护的 HTTP 契约；原协议暂保留以免破坏现有调用方。
 
-- `src/components/`：展示与交互子组件及业务主视图（`GoalBoard.tsx`、`GoalSession.tsx`、`GoalCard.tsx`、`ModelPicker.tsx`、`MessageComposer.tsx`、`PermissionControl.tsx`、`WorkspaceContext.tsx` 等）。
-- `src/hooks/`：领域自治 Hooks，封装网络流与异步状态机（`useRunStream.ts`、`useGoalSession.ts`、`useRunCommands.ts`、`useGoals.ts`、`usePermissions.ts`、`useModelSelection.ts` 等）。
-- `src/context/`：局部隔离的双 Context（`GoalSessionContext.tsx` 会话快照、`RunControlContext.tsx` 支持的运行命令）。
-- `src/main.tsx`：应用入口；先通过 `backend_connection` 取得连接，未打开项目时显示项目选择页。
-- `src/api-connection.ts`：后端连接 store、项目作用域路径改写、宿主状态解析与 Tauri 运行时判断。
-- `src/desktop-projects.ts`：桌面项目列表、打开与关闭请求，以及返回载荷的边界解析。
-- `src/components/ProjectPicker.tsx`：桌面项目选择页，串联目录选择与项目路由。
-- `src/api.ts`：HTTP/SSE 协议请求契约封装，所有请求经连接 store 解析实际地址。
+旧工作台呈现，包括 Chat、Dock、文件编辑器、架构视图、轨迹和指标，已归档至 [切换前基线](https://github.com/ccasJay/LazyGoal/tree/f3fa0b215e4e79b707449b27edc02202604f248d/apps/goal-board)。不迁移或删除旧数据。恢复方法与验收边界见 [切换说明](../../specs/environment-goal-coordination/cutover.md)。

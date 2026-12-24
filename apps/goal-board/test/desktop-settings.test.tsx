@@ -15,19 +15,20 @@ async function render(element: React.ReactElement): Promise<string> {
   return renderToStaticMarkup(element);
 }
 
-test("设置面板保持显式的 AI 与显示分区，显示宽度是受控偏好", async () => {
+test("设置保留 AI 与主题选择，不提供已退出界面的宽度或发送偏好", async () => {
   const { AppearanceSection, SettingsPage } = await import("../src/components/SettingsPage");
-  const page = await render(<SettingsPage activityWidth="wide" onActivityWidthChange={noop} />);
+  const page = await render(<SettingsPage />);
   assert.match(page, /aria-label="Settings"/);
   assert.match(page, />AI<\/button>/);
   assert.match(page, />Appearance<\/button>/);
   assert.match(page, /role="status">Loading settings/);
 
-  const appearance = await render(<AppearanceSection appearance={{ activityWidth: "wide", onActivityWidthChange: noop }} />);
-  assert.match(appearance, /Activity width/);
+  const appearance = await render(<AppearanceSection />);
+  assert.doesNotMatch(appearance, /Activity width/);
+  assert.doesNotMatch(page, />Keyboard<\/button>/);
   assert.match(appearance, /role="radiogroup"/);
-  assert.match(appearance, /role="radio"[^>]*aria-checked="true"[^>]*value="wide"/);
-  assert.match(appearance, /role="radio"[^>]*aria-checked="false"[^>]*value="standard"/);
+  assert.match(appearance, /role="radio"[^>]*aria-checked="true"[^>]*value="day"/);
+  assert.match(appearance, /role="radio"[^>]*aria-checked="false"[^>]*value="night"/);
   assert.doesNotMatch(appearance, /settings-save|Save changes/);
 });
 

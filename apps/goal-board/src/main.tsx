@@ -1,15 +1,8 @@
-import { AssistantDialog } from "./assistant/AssistantDialog";
+import { AssistantWorkspace } from "./assistant/AssistantWorkspace";
 import { createAssistantDrafts } from "./assistant/assistant-drafts";
-import { createQuestionDrafts } from "./question-drafts";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { createMainTabsMemory } from "./main-work-area";
-import { createFollowUpDrafts } from "./follow-up-drafts";
-import { createFileEditorDrafts } from "./files/file-editor-drafts";
-import { ComposerKeyboardProvider } from "./composer-keyboard";
-import { WorkspaceShell } from "./components/WorkspaceShell";
-import { ProjectPicker } from "./components/ProjectPicker";
 import { Button } from "./components/ui/button";
 import {
   clearConnection,
@@ -21,14 +14,13 @@ import {
   type BackendStatus,
 } from "./api-connection";
 import { watchDesktopBackend } from "./desktop-backend";
-import { openAndSelectProject, readLastProjectId } from "./desktop-selection";
 import { handleDesktopSelectAll } from "./desktop-text-selection";
-import { listProjectRegistry } from "./desktop-projects";
 import { readThemePreference } from "./theme-preferences";
 import "./ui.css";
 import "./patterns.css";
 import "./style.css";
 import "./workspace.css";
+import "./assistant/assistant.css";
 
 async function loadBackendConnection() {
   const { invoke } = await import("@tauri-apps/api/core");
@@ -48,33 +40,16 @@ function BootstrapScreen({ children }: { children: ReactNode }) {
  *
  * @remarks
  * 未取得连接时不挂载 Goal Board；sidecar 重启或失败时丢弃旧连接并展示当前状态，
- * 重新就绪后重新读取连接。连接就绪后先显示项目列表，再尝试恢复上次查看的项目。
- * 项目变化通过 `WorkspaceShell` 的 key 触发整棵界面重建，因此切换项目会取消旧订阅并按
- * 新项目重新加载。
+ * 重新就绪后重新读取连接。连接就绪后直接显示 Assistant；环境草稿由窗口持有，
+ * 重新连接时读取服务端当前目标及决定。
  */
 function DesktopShell() {
-  const [assistantOpen, setAssistantOpen] = useState(false);
-  const [assistantEnvironment, setAssistantEnvironment] = useState<string | null>(null);
   const [assistantDrafts] = useState(createAssistantDrafts);
-  const [questionDrafts] = useState(createQuestionDrafts);
-  const [followUpDrafts] = useState(createFollowUpDrafts);
-  const [fileEditorDrafts] = useState(createFileEditorDrafts);
-  useEffect(() => {
-    const warnIfDirty = (event: BeforeUnloadEvent) => {
-      if (!fileEditorDrafts.hasUnsavedChanges()) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warnIfDirty);
-    return () => window.removeEventListener("beforeunload", warnIfDirty);
-  }, [fileEditorDrafts]);
-  const { connection, selectedWorkspaceId } = useSyncExternalStore(
+  const { connection } = useSyncExternalStore(
     subscribeConnectionState,
     readConnectionState,
     readConnectionState,
   );
-  // 重连到另一宿主即丢弃浏览位置，切换 Workspace 则按对应作用域取回。
-  const mainTabsMemory = useMemo(createMainTabsMemory, [connection?.hostEpoch]);
   const [status, setStatus] = useState<BackendStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const backend = useRef<ReturnType<typeof watchDesktopBackend> | null>(null);
@@ -107,19 +82,6 @@ function DesktopShell() {
       session.stop();
     };
   }, []);
-
-  useEffect(() => {
-    if (connection === undefined || connection.linuxPreview === true) return;
-    const lastProject = readLastProjectId();
-    if (lastProject === null) return;
-    // 登记表已经可以读取；恢复上次查看的项目失败时保留项目列表，由列表报告原因。
-    const controller = new AbortController();
-    void listProjectRegistry(controller.signal).then(projects => {
-      const project = projects.find(entry => entry.projectId === lastProject);
-      if (project && !controller.signal.aborted) return openAndSelectProject(project);
-    }).catch(() => undefined);
-    return () => controller.abort();
-  }, [connection]);
 
   if (connection === undefined) {
     if (status?.state === "failed") {
@@ -166,16 +128,7 @@ function DesktopShell() {
       </BootstrapScreen>
     );
   }
-  return <>
-    {selectedWorkspaceId === null ? <ProjectPicker key={connection.hostEpoch} onOpenAssistant={() => setAssistantOpen(true)} /> :
-      <WorkspaceShell key={`${connection.hostEpoch}:${selectedWorkspaceId}`} onOpenAssistant={() => {
-        setAssistantEnvironment(selectedWorkspaceId);
-        setAssistantOpen(true);
-      }}
-        followUpDrafts={followUpDrafts} questionDrafts={questionDrafts} mainTabsMemory={mainTabsMemory} fileEditorDrafts={fileEditorDrafts} />}
-    {assistantOpen && <AssistantDialog key={connection.hostEpoch} initialEnvironment={selectedWorkspaceId}
-      selected={assistantEnvironment} onSelect={setAssistantEnvironment} drafts={assistantDrafts} onClose={() => setAssistantOpen(false)} />}
-  </>;
+  return <AssistantWorkspace key={connection.hostEpoch} drafts={assistantDrafts} />;
 }
 
 /**
@@ -194,7 +147,7 @@ async function bootstrap() {
     document.documentElement.dataset.runtime = "desktop";
     document.addEventListener("keydown", event => handleDesktopSelectAll(document, event));
   }
-  createRoot(document.getElementById("root")!).render(<ComposerKeyboardProvider><DesktopShell /></ComposerKeyboardProvider>);
+  createRoot(document.getElementById("root")!).render(<DesktopShell />);
 }
 
 void bootstrap();

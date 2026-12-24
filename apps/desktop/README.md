@@ -8,15 +8,15 @@ Tauri 2 桌面宿主，负责窗口、原生能力、项目目录选择、sideca
 
 Rust 启动 sidecar、完成 stdin/stdout 握手、记录日志、按退避重启，并通过 `backend_connection` 命令交付连接信息；`backend://status` 事件把启动、重启与失败状态推给页面。macOS 关闭窗口只隐藏，Cmd+Q 退出；Linux 关闭最后一个窗口即退出。两种退出路径均关闭 sidecar。
 
-页面加载 Goal Board 的生产构建产物。未打开项目时显示项目选择页：可选择本地目录打开项目、回到 sidecar 中仍打开的项目，或关闭项目。项目打开后由页面直接与 sidecar 通信；Rust 不转发业务请求。
+页面加载 Goal Board 生产产物；macOS sidecar 就绪后直接显示 Assistant。通过环境切换、目录登记、Settings、Goal 委托与运行控制使用协作链路；Rust 不解析业务请求。
 
 ## 首次配置
 
-1. 从首次启动页选择一个供应商预设；或进入 `Settings → AI` 使用受支持的 ChatGPT 登录或自定义端点。已有可用连接可以直接选文件夹。凭据与模型配置位于本机 LazyGoal Home（默认 `~/.lazygoal`）。
-2. 首次添加预设时，输入凭据，等待目录发现成功，点 `Save and choose folder…`。要先建项目也可直接点 `Open project folder…`。目录名用作项目名，首个目录自动成为主目录；创建空项目和设置多个目录的入口仍在。
-3. 选择文件夹后直接进入草稿，尚未发送。检查输入框旁显示的模型，必要时手选，输入任务并明确发送；遇到执行位置或审批提示时手动确认。
+1. 打开 `Settings → AI` 配置 Provider 或支持的 ChatGPT 登录，凭据仍保存在本机 LazyGoal Home（默认 `~/.lazygoal`）。
+2. 点 **Open folder…** 登记工作目录，或 **New project…** 后在 **Folders** 设置主目录。
+3. 选择当前环境，填写 Goal、Acceptance criteria 和 Model request budget，选定模型后点 **Delegate**。
 
-如果设置文件无效，按 Settings 中的诊断修正文件，再重新打开项目。模型配置与端点细节见 [配置模块说明](../../packages/config/notes/overview.md#设置文件)。
+旧工作台设计及恢复方式见 [切换说明](../../specs/environment-goal-coordination/cutover.md)。旧 Goal、轨迹和指标数据不会因界面替换而删除。
 
 ## 从单目录项目升级
 
@@ -110,15 +110,12 @@ npm --prefix apps/desktop run ui:session -- capture --frames 5 --interval-ms 250
 
 ```bash
 npm --prefix apps/desktop run ui:session -- open --scenario project-ready
-npm --prefix apps/desktop run ui:session -- open --scenario goal-ready
 npm --prefix apps/desktop run ui:session -- open --scenario mistral-deepseek
 ```
 
-- `project-ready` 打开临时项目，在空白新建 Goal 输入框中选好离线模型，不创建 Goal。发送 `Harness project B goal` 可体验预置回复。
-- `goal-ready` 自动发送一次上述提示，等回复、已结束的 Run 和真实指标栏可见后返回。现有离线夹具不提供实际 token 用量，也不会将未匹配的提示转给外部模型。
-- `mistral-deepseek` 打开隔离测试项目，并从本机 `~/.lazygoal/settings.json` 中唯一匹配的 Mistral 连接复制 `deepseek-v4-1-flash-1017` 及其凭据到临时 Home；模型请求会发送到 Mistral 并可能产生费用。只输入合成数据；截图、控件树、日志和模型请求可能包含 Goal 内容。关闭会话时删除临时 Home。此模式的 Node fetch 仅允许本地 HTTP 和 Mistral HTTPS，不是限制工具进程的网络沙箱。
-
-每次只打开一个会话；下一次 `open` 要先 `close`。场景可和 `--no-build` 一起使用，产物仍须与干净的当前 HEAD 匹配。本次场景写入会话及截图清单，准备失败会报告步骤并保留可取得的证据。若要手工检验首次连接，使用默认 `open`，在 **Settings → AI** 添加 OpenAI compatible 连接，端点 `http://127.0.0.1:9/v1`、占位密钥 `harness-key`、模型 `harness-model`。不要在界面中输入个人凭据。
+- `project-ready` 用隔离离线连接和目录准备 Assistant 草稿，选择模型但不委托 Goal。
+- `mistral-deepseek` 仅在明确指定时读取一个已配置的 Mistral 连接到隔离 Home，准备选模，不自动委托。使用真实模型会产生费用。
+- 原 `goal-ready` 自动发送旧 Goal 的会话准备方式已随旧工作台归档。
 
 完成或失败都要关闭会话，再跑固定回归。关闭后临时 Home 与项目被清除，截图、`snapshot.txt`、清单和 `timeline.jsonl` 保留在 `apps/desktop/ui-harness/.artifacts/sessions/<id>/`。
 
@@ -128,12 +125,9 @@ npm --prefix apps/desktop run ui:session -- close
 
 ### 固定回归
 
-生成中断线的定时采样是[单独的产品实测](../../benchmarks/board-sse-reconnect/README.md)，不随固定回归运行。
+旧 Board SSE 视觉重连基准随工作台退出，底层 SSE 契约与回归测试保留。历史基准可从 [切换前 Git 基线](https://github.com/ccasJay/LazyGoal/tree/f3fa0b215e4e79b707449b27edc02202604f248d/benchmarks/board-sse-reconnect) 恢复。
 
-`npm --prefix apps/desktop run test:ui-harness` 在真实 macOS 测试 `.app` 中验收窗口流程。入口依次构建 Goal Board 的 `ui-harness` 前端、sidecar、打包输入与测试应用，然后串行运行两条 WebdriverIO 用例：
-
-1. 在项目选择页新建项目并登记主目录，确认设置关闭恢复草稿焦点，从侧栏项目名返回概览，最后退出并确认 `.app`、sidecar 与 WebDriver 端口全部释放。
-2. 从没有设置文件的 Home 启动，配置 Provider，在首次发送前为各 Goal 选择工作模型，再在两个项目间创建与切换 Goal。流程覆盖项目指标刷新（含 Goal Board 范围与后端快照核对）及失败后保留旧快照、`/spec` 草案校验、问答等待时换模、下一轮消息队列，以及运行中的 Steer 与 `blocked` 恢复。
+`npm --prefix apps/desktop run test:ui-harness` 在真实 macOS 测试 `.app` 中验收窗口。固定用例从新的 Assistant 入口创建项目、挂载主目录、打开设置、检查两环境草稿隔离，退出后确认应用、sidecar 和 WebDriver 端口均回收。模型/委派和审批链路另由 Goal Server 的 Desktop Assistant 集成回归验证；不能用原生窗口启动代替执行验收。
 
 两个入口共用同一批用例，构建与否由调用者选择：
 
@@ -142,7 +136,7 @@ npm --prefix apps/desktop run ui:session -- close
 
 测试应用启用 `ui-harness` Cargo feature，标识为 `dev.lazygoal.desktop.uiharness`，产物在 `src-tauri/target/ui-harness/`，与正式包隔离。目录选择器由仅测试构建注册的命令替代；模型响应来自 `ui-harness/support/scripted-stream.cjs`，经 `NODE_OPTIONS` 注入 sidecar 与 Worker。每轮在临时目录生成独立 `LAZYGOAL_HOME` 与两个项目，截图、sidecar 日志与 WDIO 日志写入 `ui-harness/.artifacts/<timestamp>/`；失败时保留临时工作区并返回非零状态。
 
-固定回归以用户能找到的入口定位控件，例如在 **Projects** 中点项目名进入同一项目概览，不沿用旧界面层级。调整入口或其可访问名称时，在同一次变更检查并更新相关验收场景。
+固定回归以用户能找到的入口定位控件，例如使用 **Environment** 选择环境，不沿用旧界面层级。调整入口或其可访问名称时，在同一次变更检查并更新相关验收场景。
 
 终端显示首个失败步骤和证据路径，`report.json` 记录实际运行、耗时与跳过原因。每条用例的完整 WDIO 日志保存在 `wdio/picker/` 或 `wdio/flow/`；若采集到失败截图，它也在对应目录中。前一条失败而未执行的流程不会算成通过。
 

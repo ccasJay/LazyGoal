@@ -1,0 +1,20 @@
+.assistant-workspace .windowbar h1 { font-size: var(--font-size-base); letter-spacing: normal; }
+.assistant-header-actions { margin-left: auto; }
+.assistant-main { flex: 1; min-height: 0; width: 100%; max-width: 1200px; margin: 0 auto; overflow-y: auto; padding: var(--space-6); }
+.assistant-environment { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-6); }
+.assistant-environment label { min-width: min(220px, 100%); display: grid; gap: var(--space-1); }
+.assistant-environment [data-slot="native-select-wrapper"], .assistant-environment [data-slot="native-select"] { width: 100%; }
+.assistant-environment-actions, .assistant-folder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.assistant-desk { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); align-items: start; gap: var(--space-6); }
+.assistant-composer, .assistant-goals, .assistant-goal { display: grid; gap: var(--space-3); min-width: 0; }
+.assistant-composer h2, .assistant-goals h2 { font-size: var(--font-size-title); font-weight: 550; }
+.assistant-composer label { display: grid; gap: var(--space-1); }
+.assistant-goal, .assistant-folder { border-top: var(--border-width) solid var(--line); padding-top: var(--space-3); overflow-wrap: anywhere; }
+.assistant-goal h3 { font-size: var(--font-size-base); font-weight: 600; }
+.assistant-goal ul { list-style: disc; padding-left: var(--space-4); }
+.assistant-folder { display: grid; gap: var(--space-2); }
+.assistant-muted, .assistant-folder-actions span { color: var(--muted); font-size: var(--font-size-xs); }
+.assistant-empty { min-height: 200px; }
+@media (max-width: 760px) {
+  .assistant-desk { grid-template-columns: minmax(0, 1fr); }
+}

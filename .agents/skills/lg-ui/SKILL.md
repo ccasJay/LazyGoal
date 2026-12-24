@@ -11,9 +11,9 @@ description: 在 LazyGoal Desktop 中设计、实现或审查布局、视觉样�
 
 - 遵循根 `AGENTS.md`，优先复用现有组件和 shadcn/ui；涉及组件实现时同时使用 `shadcn` 技能。
 - 修改任意界面样式前，先检查下述共享体系与实际调用方，判断应复用、修改或新增共享 token、语义样式、组件或模式；只有业务专有布局或交互才留在视图样式中。修改共享来源后检查所有受影响视图，删除被替代的重复覆盖，不用新覆盖掩盖旧规则。
-- **Design Tokens 与语义样式：** [ui.css](../../../apps/goal-board/src/ui.css) 是 Radix 色阶、语义前景／表面／边框／交互状态、字号、4／8／12／16／24px 间距、4／6／10px 圆角、边框、浮层阴影和动效的权威来源，并映射至 Tailwind／shadcn。组件使用语义变量；只在真实复用或统一调整时新增 token，不为每个局部尺寸建立变量。轨迹事件色在 [trajectory.css](../../../apps/goal-board/src/trajectory.css) 内独立定义；Logo 与用户内容不改色。
+- **Design Tokens 与语义样式：** [ui.css](../../../apps/goal-board/src/ui.css) 是 Radix 色阶、语义前景／表面／边框／交互状态、字号、4／8／12／16／24px 间距、4／6／10px 圆角、边框、浮层阴影和动效的权威来源，并映射至 Tailwind／shadcn。组件使用语义变量；只在真实复用或统一调整时新增 token，不为每个局部尺寸建立变量。旧轨迹事件样式已归档至 [基线](https://github.com/ccasJay/LazyGoal/blob/f3fa0b215e4e79b707449b27edc02202604f248d/apps/goal-board/src/trajectory.css)；Logo 与用户内容不改色。
 - **Components：** 先复用 [components/ui](../../../apps/goal-board/src/components/ui/button.tsx) 中的 shadcn/Radix 按钮、输入、选择、弹层、菜单和反馈组件，再考虑扩展其变体；共享外观和焦点应在组件来源维护，业务状态及提交行为留给调用方。
-- **Patterns：** [patterns.css](../../../apps/goal-board/src/patterns.css) 定义 `ui-toolbar`、`ui-segmented`、`ui-empty` 和 `ui-feedback` 的跨视图外观。模式只统一视觉与布局，不替代原生按钮组、单选或 Tabs 的语义和键盘行为；弹窗使用现有 Dialog，复合输入只在外层显示焦点。各视图专属尺寸与结构分别留在 [style.css](../../../apps/goal-board/src/style.css)、[workspace.css](../../../apps/goal-board/src/workspace.css) 和 [trajectory.css](../../../apps/goal-board/src/trajectory.css)。
+- **Patterns：** [patterns.css](../../../apps/goal-board/src/patterns.css) 定义 `ui-toolbar`、`ui-segmented`、`ui-empty` 和 `ui-feedback` 的跨视图外观。模式只统一视觉与布局，不替代原生按钮组、单选或 Tabs 的语义和键盘行为；弹窗使用现有 Dialog，复合输入只在外层显示焦点。各视图专属尺寸与结构分别留在 [style.css](../../../apps/goal-board/src/style.css)、[workspace.css](../../../apps/goal-board/src/workspace.css) 和 [assistant.css](../../../apps/goal-board/src/assistant/assistant.css)。
 - 维护与使用示例见 [共享样式说明](../../../apps/goal-board/notes/overview.md#共享样式体系)。
 - 文案同时遵循 [lg-prose-standard](../lg-prose-standard/SKILL.md)。本技能中的界面约束优先于通用设计技能中的装饰性建议。
 
@@ -51,14 +51,9 @@ description: 在 LazyGoal Desktop 中设计、实现或审查布局、视觉样�
 - 操作名称描述实际行为。例如重新读取模型输入记录用 `Reload`，避免让用户误以为会重试模型请求；权限选项用 `Ask when needed` 和 `Auto-approve`，保留必要的沙箱限制信息。
 - 技术记录保留比较对象、状态和必要限制，删除面向用户无用的 Diff 算法、Adapter、Snapshot 等实现过程说明。
 
-## 涉及 Activity 展示时
+## 协作呈现
 
-- 保留 Run → Stage → Activity 层级。Stage 来自 Runtime 的真实阶段；不要根据相邻位置猜测工作意图，也不要放宽助手消息、阶段边界和不可验证间隔对分组的打断规则。
-- 优先使用现有明确标识关联事件，例如用 `lookupId` 将历史检索请求和结果显示为一个活动。检索失败与完成但未找到结果必须是不同状态。
-- 使用服务端 `stages`、`actionGroups`、阶段 `target` 和 `completeWithinPage` 恢复跨页上下文。未完整加载时给出简短状态提示，不把局部记录展示为完整活动，也不添加长篇解释。
-- 跨工具工作活动需要 Runtime 提供 `activityGroupId` 或等价的明确标识，不使用 LLM 或前端相邻位置推断关联。
-- 工具标题用确定性规则概括实际操作，例如 Git 状态、Diff、提交历史或测试；未知命令使用通用标题。完整命令、授权、重试、结果、错误和 Trajectory 入口放到展开详情中。
-- 活动摘要与技术详情分开。成功活动默认折叠；运行中、失败和等待处理的活动保持可见、可展开。关闭执行详情时隐藏普通过程记录，保留等待授权、失败、拒绝等重要状态。
+Assistant 展示 Goal、Worker、候选版本、验收裁决及待决定事项。不得以单一 Run 的成功替代 Goal 验收；明确区分待决、拒绝、暂停和运行。旧 Activity、轨迹与指标呈现已归档；后续重新接入时核对底层原契约，不复用未经验证的相邻位置推断。
 
 ## 验证与交付
 

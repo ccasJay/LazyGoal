@@ -12,7 +12,7 @@ import { reserveNative } from "./session/lease.mjs";
 
 const preloadPath = join(harnessRoot, "support", "scripted-stream.cjs");
 
-export async function runHarness({ reuseBundle = false, boardReconnectOnly = false, expectedBundle, artifactsDirectory } = {}) {
+export async function runHarness({ reuseBundle = false, expectedBundle, artifactsDirectory } = {}) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const artifacts = artifactsDirectory ?? join(harnessRoot, ".artifacts", stamp);
   const reportPath = join(artifacts, "report.json");
@@ -27,9 +27,7 @@ export async function runHarness({ reuseBundle = false, boardReconnectOnly = fal
       bundle: previousBuild,
       headSha: gitValue(["rev-parse", "HEAD"]),
       workingTreeDirty: worktreeStatus === null ? null : worktreeStatus.length > 0,
-      specs: (boardReconnectOnly
-        ? [["board-sse-reconnect", "Board SSE reconnect"]]
-        : [["picker", "project picker"], ["flow", "project flow"]]).map(([id, name]) => ({
+      specs: [["assistant", "Assistant workspace"]].map(([id, name]) => ({
           name, spec: join(harnessRoot, "test", id + ".spec.mjs"),
           logs: join(artifacts, "wdio", id), status: "not-run",
         })),
@@ -44,7 +42,7 @@ export async function runHarness({ reuseBundle = false, boardReconnectOnly = fal
         report.failureCode = "bundle-changed";
         throw new Error("The benchmark bundle changed between samples.");
       }
-      workspace = await createWorkspace(artifacts, { includeBoardReconnect: boardReconnectOnly });
+      workspace = await createWorkspace(artifacts);
       if (reuseBundle) {
         await reuseExistingBundle(previousBuild);
       } else {

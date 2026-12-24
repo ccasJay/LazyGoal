@@ -1,12 +1,13 @@
 ---
 feature: permission-modes
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: 授权收敛为 workspace 级三轴权限档位，sandbox 档位执行期决定资源边界，approvals 与 reviewer 只裁决越界 Action，Tool 级授权与逐 Goal 沙箱上限退役，仅保留边界越界豁免
 source_spec: specs/permission-modes/
 distilled_at: 2026-11-16
 reviewed_at: 2026-11-16
 tags: [permission, sandbox, boundary, approval, exemption, seatbelt, workspace-profile, security, runtime]
-authorities: [packages/permission/src/types.ts, packages/permission/src/permission-profile.ts, packages/permission/src/permission-boundary.ts, packages/permission/src/sandbox-authorization.ts, packages/storage/src/permission-profile-file.ts, packages/runtime/src/runner.ts, apps/goal-board/src/components/PermissionControl.tsx, packages/runtime/test/permission-profile-authorization.test.ts]
+authorities: [packages/permission/src/types.ts, packages/permission/src/permission-profile.ts, packages/permission/src/permission-boundary.ts, packages/permission/src/sandbox-authorization.ts, packages/storage/src/permission-profile-file.ts, packages/runtime/src/runner.ts, packages/runtime/test/permission-profile-authorization.test.ts, specs/environment-goal-coordination/cutover.md]
 supersedes: [project-memory/features/permission.md]
 ---
 
@@ -47,5 +48,5 @@ supersedes: [project-memory/features/permission.md]
 - S5: `packages/permission/src/sandbox-authorization.ts`
 - S6: `packages/storage/src/permission-profile-file.ts`
 - S7: `packages/runtime/src/runner.ts`
-- S8: `apps/goal-board/src/components/PermissionControl.tsx`
+- S8: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S9: `packages/runtime/test/permission-profile-authorization.test.ts`

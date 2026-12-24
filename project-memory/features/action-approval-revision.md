@@ -1,12 +1,13 @@
 ---
 feature: action-approval-revision
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: 工具审批可修订同一工具的最终参数并按获批版本执行，未知结果的重执行成为独立决定
 source_spec: specs/action-approval-revision/
 distilled_at: 2026-10-21
 reviewed_at: 2026-10-21
 tags: [approval, revision, review, grant, reexecution, ptc, sandbox, recovery]
-authorities: [packages/runtime/src/action-approval.ts, packages/runtime/src/goal-coordinator.ts, packages/runtime/src/transition.ts, packages/storage/src/goal-snapshot.ts, packages/storage/src/json-file-sandbox-grant-store.ts, packages/model-context/src/native-model-history.ts, packages/web-contracts/src/session-input.ts, apps/goal-board/src/interaction-panel.tsx]
+authorities: [packages/runtime/src/action-approval.ts, packages/runtime/src/goal-coordinator.ts, packages/runtime/src/transition.ts, packages/storage/src/goal-snapshot.ts, packages/storage/src/json-file-sandbox-grant-store.ts, packages/model-context/src/native-model-history.ts, packages/web-contracts/src/session-input.ts, specs/environment-goal-coordination/cutover.md]
 ---
 
 # 工具审批参数修订与未知结果重执行
@@ -53,5 +54,5 @@ authorities: [packages/runtime/src/action-approval.ts, packages/runtime/src/goal
 - S9: `packages/runtime/test/action-reexecution.test.ts`
 - S10: `packages/runtime/test/program-approval-revision.test.ts`
 - S11: `packages/model-context/test/action-revision-context.test.ts`
-- S12: `apps/goal-board/test/action-approval-revision.test.tsx`
+- S12: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S13: `apps/goal-server/test/action-approval-revision.integration.test.ts`

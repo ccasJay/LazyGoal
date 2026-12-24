@@ -18,7 +18,6 @@
     "check:quick": "./node_modules/.bin/tsc --noEmit -p apps/goal-server/tsconfig.json && cd apps/goal-board && ./node_modules/.bin/tsc --noEmit",
     "change-scope": "node scripts/change-scope.mjs",
     "benchmark:file-search": "node --import tsx benchmarks/file-search/file-search.run.ts",
-    "benchmark:board-sse-reconnect": "node benchmarks/board-sse-reconnect/board-sse.run.mjs",
     "benchmark:context-retrieval": "tsx scripts/benchmark-context-retrieval.ts",
     "memory:check": "node scripts/project-memory.mjs check",
     "maintenance:prune-model-inputs": "tsx scripts/prune-model-inputs.ts",

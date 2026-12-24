@@ -1,12 +1,13 @@
 ---
 feature: goal-creation-resilience
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: Web 手动创建 Goal 在名称摘要失败、Worker 通道或 socket 路径受限时仍可完成创建，持久化摘要短标题并以可区分错误码诊断剩余失败
 source_spec: specs/goal-creation-resilience/
 distilled_at: 2026-11-16
 reviewed_at: 2026-11-25
 tags: [goal-creation, error-mapping, worker-channel, socket-path, name-fallback, trigger-admission, worker-registration, goal-title]
-authorities: [apps/goal-server/src/runtime/trigger-name.ts, apps/goal-server/src/runtime/trigger-admission.ts, apps/goal-server/src/runtime/worker-process.ts, apps/goal-server/src/runtime/worker-execution-error.ts, apps/goal-server/test/goal-creation-error-status.test.ts, apps/goal-server/test/goal-creation-name.test.ts, apps/goal-board/src/types.ts, apps/goal-server/src/browser-session-port.ts, packages/runtime/src/domain.ts, packages/storage/src/goal-snapshot.ts, packages/web-contracts/src/wire.ts]
+authorities: [apps/goal-server/src/runtime/trigger-name.ts, apps/goal-server/src/runtime/trigger-admission.ts, apps/goal-server/src/runtime/worker-process.ts, apps/goal-server/src/runtime/worker-execution-error.ts, apps/goal-server/test/goal-creation-error-status.test.ts, apps/goal-server/test/goal-creation-name.test.ts, apps/goal-board/src/types.ts, apps/goal-server/src/browser-session-port.ts, packages/runtime/src/domain.ts, packages/storage/src/goal-snapshot.ts, packages/web-contracts/src/wire.ts, specs/environment-goal-coordination/cutover.md]
 ---
 
 # Goal 创建可靠性与失败诊断
@@ -46,4 +47,4 @@ authorities: [apps/goal-server/src/runtime/trigger-name.ts, apps/goal-server/src
 - S9: `packages/runtime/src/domain.ts`
 - S10: `packages/storage/src/goal-snapshot.ts`
 - S11: `packages/web-contracts/src/wire.ts`
-- S12: `apps/goal-board/test/board-presentation.test.ts`
+- S12: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`

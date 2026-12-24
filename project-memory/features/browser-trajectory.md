@@ -1,12 +1,13 @@
 ---
 feature: browser-trajectory
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: "以只读紧凑记录呈现已提交执行轨迹，并保存可检查的模型输入消息与 System Prompt"
 source_spec: specs/browser-trajectory/
 distilled_at: 2026-10-01
 reviewed_at: 2026-11-02
 tags: [browser, trajectory, model-input, system-prompt, read-only, compact-ui, timeline-zoom]
-authorities: [packages/browser/notes/overview.md, packages/storage/notes/overview.md, packages/runtime/src/model-input.ts, packages/runtime/src/trajectory-query.ts, packages/storage/src/json-file-model-input-store.ts, packages/browser/src/browser-model-input.ts, apps/goal-board/src/trajectory.tsx, apps/goal-board/src/trajectory-records.tsx, apps/goal-board/src/model-input-inspector.tsx]
+authorities: [packages/browser/notes/overview.md, packages/storage/notes/overview.md, packages/runtime/src/model-input.ts, packages/runtime/src/trajectory-query.ts, packages/storage/src/json-file-model-input-store.ts, packages/browser/src/browser-model-input.ts, specs/environment-goal-coordination/cutover.md]
 ---
 
 # Browser Trajectory
@@ -48,8 +49,8 @@ authorities: [packages/browser/notes/overview.md, packages/storage/notes/overvie
 - S5: `packages/runtime/src/model-input.ts`
 - S6: `packages/storage/src/json-file-model-input-store.ts`
 - S7: `packages/browser/src/browser-model-input.ts`
-- S8: `apps/goal-board/src/trajectory-records.tsx`
+- S8: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S9: `packages/storage/test/model-input-store.test.ts`
-- S10: `apps/goal-board/src/trajectory.tsx`
+- S10: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S11: `apps/goal-board/e2e/board.test.mjs`
 - S12: `project-memory/features/trajectory-query-contract.md`

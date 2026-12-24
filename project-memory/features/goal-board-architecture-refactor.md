@@ -1,12 +1,13 @@
 ---
 feature: goal-board-architecture-refactor
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: "Goal 看板前端模块化架构重构：上帝文件拆解、局部双 Context 隔离与领域自治 Hooks"
 source_spec: specs/goal-board-architecture-refactor/
 distilled_at: 2026-10-11
 reviewed_at: 2026-10-21
 tags: [browser, goal-board, architecture, refactoring, context-isolation, custom-hooks, react19]
-authorities: [apps/goal-board/notes/overview.md, apps/goal-board/notes/semantics.md, apps/goal-board/src/main.tsx, apps/goal-board/src/context/GoalSessionContext.tsx, apps/goal-board/src/context/RunControlContext.tsx, apps/goal-board/src/hooks/useRunStream.ts, apps/goal-board/src/hooks/useQueue.ts, apps/goal-board/src/session-controls.ts]
+authorities: [apps/goal-board/notes/overview.md, apps/goal-board/notes/semantics.md, apps/goal-board/src/main.tsx, specs/environment-goal-coordination/cutover.md]
 ---
 
 # Goal Board Architecture Refactor
@@ -42,10 +43,10 @@ authorities: [apps/goal-board/notes/overview.md, apps/goal-board/notes/semantics
 - S2: `specs/goal-board-architecture-refactor/plan.md`
 - S3: `apps/goal-board/notes/overview.md`
 - S4: `apps/goal-board/src/main.tsx`
-- S5: `apps/goal-board/src/context/GoalSessionContext.tsx`
-- S6: `apps/goal-board/src/context/RunControlContext.tsx`
-- S7: `apps/goal-board/src/hooks/useRunStream.ts`
-- S8: `apps/goal-board/src/hooks/useQueue.ts`
+- S5: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S6: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S7: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S8: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S9: `apps/goal-board/e2e/board.test.mjs`
 - S10: `apps/goal-board/e2e/runtime.test.mjs`
 
