@@ -1,12 +1,13 @@
 ---
 feature: trajectory-query-contract
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: "JSONL 事实账本 + 可重建 SQLite 索引 + 固定 Snapshot 水位的轨迹查询系统"
 source_spec: specs/trajectory-query-contract/
 distilled_at: 2026-11-02
 reviewed_at: 2026-11-02
 tags: [trajectory, query, sqlite-index, watermark, cursor, execution-unit, timeline, blob, model-input, visibility]
-authorities: [packages/runtime/notes/overview.md, packages/storage/notes/overview.md, packages/browser/notes/overview.md, packages/runtime/src/trajectory-query.ts, packages/storage/src/json-file-trajectory-store.ts, packages/storage/src/trajectory-index.ts, packages/browser/src/browser-trajectory.ts, packages/browser/src/browser-model-input.ts, apps/goal-board/src/trajectory.tsx]
+authorities: [packages/runtime/notes/overview.md, packages/storage/notes/overview.md, packages/browser/notes/overview.md, packages/runtime/src/trajectory-query.ts, packages/storage/src/json-file-trajectory-store.ts, packages/storage/src/trajectory-index.ts, packages/browser/src/browser-trajectory.ts, packages/browser/src/browser-model-input.ts, specs/environment-goal-coordination/cutover.md]
 ---
 
 # Trajectory Query Contract
@@ -55,7 +56,7 @@ authorities: [packages/runtime/notes/overview.md, packages/storage/notes/overvie
 - S7: `packages/storage/test/trajectory-index-write.test.ts`
 - S8: `packages/browser/src/browser-trajectory.ts`
 - S9: `packages/storage/test/trajectory-index-query.test.ts`
-- S10: `apps/goal-board/src/trajectory.tsx`
+- S10: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S11: `packages/storage/test/trajectory-encoding.test.ts`
 - S12: `packages/storage/test/trajectory-index-recovery.test.ts`
 - S13: `packages/browser/src/browser-model-input.ts`

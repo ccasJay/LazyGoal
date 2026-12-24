@@ -1,12 +1,13 @@
 ---
 feature: ask-user-settlement
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: 独立 ask_user 问卷契约、问答尝试稳定身份幂等认领、Snapshot 放弃序号排除与改答停止线性化结算
 source_spec: specs/ask-user-settlement/
 distilled_at: 2026-11-25
 reviewed_at: 2026-11-25
 tags: [ask-user, interaction, settlement, idempotency, trajectory, recovery, goal-board]
-authorities: [packages/runtime/src/ask-user-settlement.ts, packages/runtime/src/trajectory-checkpoint-committer.ts, packages/runtime/src/trajectory.ts, packages/runtime/src/trajectory-query.ts, packages/runtime/src/working-memory-session.ts, packages/storage/src/goal-snapshot-codec.ts, packages/storage/src/json-file-trajectory-store.ts, apps/goal-board/src/interaction-panel.tsx, apps/goal-board/src/interaction-state.ts]
+authorities: [packages/runtime/src/ask-user-settlement.ts, packages/runtime/src/trajectory-checkpoint-committer.ts, packages/runtime/src/trajectory.ts, packages/runtime/src/trajectory-query.ts, packages/runtime/src/working-memory-session.ts, packages/storage/src/goal-snapshot-codec.ts, packages/storage/src/json-file-trajectory-store.ts, specs/environment-goal-coordination/cutover.md]
 ---
 
 # 独立问答契约与幂等结算
@@ -48,9 +49,9 @@ authorities: [packages/runtime/src/ask-user-settlement.ts, packages/runtime/src/
 - S7: `packages/runtime/src/working-memory-session.ts`
 - S8: `packages/storage/src/goal-snapshot-codec.ts`
 - S9: `packages/storage/src/json-file-trajectory-store.ts`
-- S10: `apps/goal-board/src/interaction-panel.tsx`
-- S11: `apps/goal-board/src/interaction-state.ts`
+- S10: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S11: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S12: `packages/runtime/test/ask-user-settlement.test.ts`
 - S13: `packages/storage/test/trajectory-exclusion-view.test.ts`
 - S14: `packages/browser/test/browser-trajectory-exclusion.test.ts`
-- S15: `apps/goal-board/test/human-interaction.test.tsx`
+- S15: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`

@@ -1,12 +1,13 @@
 ---
 feature: goal-board-streaming
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: 在 Goal Board 按真实来源交错渲染正文、原生思考流、工具活动与 Run 边界，并提供临时正文隔离、统一 Steer 与长任务有界历史体验
 source_spec: specs/goal-board-streaming/
 distilled_at: 2026-10-21
 reviewed_at: 2026-11-25
 tags: [goal-board, timeline, activity-projection, candidate-presentation, history-window, reading-controls, queue-ownership, thinking-stream, steer]
-authorities: [apps/goal-board/src/session-timeline.ts, apps/goal-board/src/activity-projector.ts, apps/goal-board/src/session-output-consumer.ts, apps/goal-board/src/activity-page-window.ts, apps/goal-board/src/streaming-render.ts, apps/goal-board/src/live-timeline.ts, apps/goal-board/src/components/SessionTimeline.tsx, apps/goal-board/src/components/GoalSession.tsx, apps/goal-board/src/components/MessageComposer.tsx, apps/goal-board/src/hooks/useQueue.ts, packages/browser/src/browser-projection.ts, packages/web-contracts/src/activity.ts, packages/runtime/src/domain.ts]
+authorities: [packages/browser/src/browser-projection.ts, packages/web-contracts/src/activity.ts, packages/runtime/src/domain.ts, specs/environment-goal-coordination/cutover.md]
 ---
 
 # Goal Board 流式会话体验
@@ -48,24 +49,24 @@ authorities: [apps/goal-board/src/session-timeline.ts, apps/goal-board/src/activ
 - S2: `specs/goal-board-streaming/plan.md`
 - S3: `packages/runtime/src/domain.ts`
 - S4: `packages/runtime/test/message-timeline-position.test.ts`
-- S5: `apps/goal-board/src/activity-projector.ts`
-- S6: `apps/goal-board/test/activity-projector.test.ts`
-- S7: `apps/goal-board/src/collect-activity-projections.ts`
-- S8: `apps/goal-board/src/session-output-consumer.ts`
+- S5: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S6: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S7: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S8: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S9: `apps/goal-board/test/candidate-presentation.test.ts`
-- S10: `apps/goal-board/src/activity-page-window.ts`
-- S11: `apps/goal-board/test/activity-page-window.test.ts`
-- S12: `apps/goal-board/src/hooks/useQueue.ts`
-- S13: `apps/goal-board/src/session-controls.ts`
+- S10: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S11: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S12: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S13: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S14: `packages/browser/src/browser-projection.ts`
 - S15: `apps/goal-board/src/style.css`
 - S16: `packages/web-contracts/src/activity.ts`
 - S17: `apps/goal-server/test/goal-board-streaming.integration.test.ts`
 - S18: `specs/agent-rendering-settlement/spec.md`
-- S19: `apps/goal-board/src/streaming-render.ts`
-- S20: `apps/goal-board/src/live-timeline.ts`
-- S21: `apps/goal-board/src/components/SessionTimeline.tsx`
-- S22: `apps/goal-board/src/components/GoalSession.tsx`
-- S23: `apps/goal-board/src/components/MessageComposer.tsx`
-- S24: `apps/goal-board/test/activity-stream.test.tsx`
-- S25: `apps/goal-board/test/execution-progress.test.tsx`
+- S19: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S20: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S21: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S22: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S23: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S24: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S25: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`

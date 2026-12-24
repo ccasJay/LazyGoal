@@ -75,7 +75,7 @@ flowchart TB
 1. **冻结工作台新增功能，清理闲置界面（R1.1）**。首批仅移除旧侧栏 `ResizableSidebar.tsx` 和旧阶段展示工具 `run-stage-utils.ts`、`step-activity.ts`。逐项核对原有 5 项测试，把仍有效的断言迁到当前阶段展示和时间线，确认阶段通过不会结束 Run。运行前端类型检查和测试，对比清理前后的 Vite 生产构建，文件名与内容一致，当前侧栏和键盘操作可用。
 2. **验证核心独立性，先接入 Headless CLI（R1.1、R2.2）**。在只有核心及其声明依赖的干净目录中构建并测试，确认源码、导出类型和传递依赖均无 LazyGoal 框架引用。最小宿主注入模拟模型、工具和存储，无需 Goal、应用服务或 `~/.lazygoal`。调用一次工具后等待，重建实例并续跑原 Run 至完成，工具只执行一次。再用 `lazygoal run --headless` 核对预算、中止、结果和退出码，保留 Harbor 与文件搜索基准依赖的行为。
 3. **由 Environment 接管协作（R2.1 至 R5.2）**。沿用目录标识和挂载授权，按委派定位队列、工作区、取消和恢复目标，分别核对 Worker 身份、进程代次和 Run。通过下文的事件与交付验收，并确认同一 Goal 的两个 Worker 能各自停止和恢复后，停用按 Goal 唯一绑定 Worker 和工作区的旧逻辑。常驻 Supervisor 能派工、接收汇报并裁决验收后，撤掉 `/supergoal`、Goal 提升与卸任操作和旧角色工具白名单。
-4. **由 Assistant 接手桌面交互（R1.1、R1.2、R2.2、R5.1）**。在真实桌面窗口验证首次连接模型、选择目录、设置、委托、授权、追加预算、停止、恢复和未知副作用确认。切换环境及重连后，草稿、待处理输入和订阅不丢失、不串到其他目标，文件、差异、轨迹和指标仍可按需查看。通过后切换默认入口，再移除 `ProjectPicker`、`WorkspaceShell` 的停靠布局、项目总览和直连 Goal 的会话控制。保留桌面 sidecar 的连接与重启能力。
+4. **由 Assistant 接手桌面交互（R1.1、R1.2、R2.2、R5.1）**。在真实桌面窗口验证首次连接模型、选择目录、设置、委托、授权、追加预算、停止、恢复和未知副作用确认。切换环境及重连后，草稿、待处理输入和订阅不丢失、不串到其他目标，文件、差异、轨迹和指标仍可按需查看。原方案要求上述观察界面继续可用。2026-12-24 用户调整范围：归档全部旧工作台呈现，包括 Chat、Dock、文件编辑器、架构、轨迹和指标界面，只保留底层数据及必要的项目、模型、授权和运行控制。新 Assistant 直接成为入口；切换前固定 Git 基线，原生验收仍是 TODO 11 完成门槛。保留桌面 sidecar 的连接与重启能力。
 5. **移除旧执行链路（R1.1、R2.2、R4.1）**。确认 CLI、Worker、桌面宿主、基准和工具脚本都已切换，检查真实调用、公开导出、动态加载和订阅。无人依赖后再删除旧项目路由、事件投影、Goal 上的会话状态和旧检查点键。同步更新契约、生成物、测试与模块说明。重跑中断恢复和迟到取消场景，确认不会重复执行、重复记账或误停其他 Run。
 
 **可并行迁移的入口**　分离核心时可迁移 `createCompositionRoot` 和 `createBrowserGoalSessionPort` 的调用与测试。分别在桌面 HTTP 宿主核对指标、关闭与资源清理，在实际 Trigger 端口核对创建、去重、排队、回执和控制。确认无嵌入方依赖后才移除对应导出，保留共享的快照、收据和活动投影。
@@ -165,3 +165,8 @@ Assistant 和 Supervisor 不具备读写仓库、搜索代码或执行 Shell 的
 **Linux 离线复验结果。** 与基线使用同一 Node 加载器、同样的发现范围与并发数，逐名对比 TypeScript/TSX 测试。基线：3798 通过、70 失败、55 跳过；本批：3842 通过、70 失败、55 跳过。两方失败用例名称完全相同，新增 44 项全部通过；这不是全量绿。原始 `npm test` 的 tsx 启动器在云环境因 Unix pipe `EPERM` 无法进入测试段，因此实际对照使用 `node --import tsx --test --test-concurrency=4`。另有 185/185 项测试脚本通过。Goal Server、Board 及根 TypeScript、契约生成物、依赖边界与说明校验通过，已构建生产 Board 和 sidecar（含独立 Worker）。未运行 macOS 原生验收，未调用付费模型。
 
 复验入口：[角色与预算](../../apps/goal-server/test/coordination-roles.test.ts)、[原生工作区和恢复](../../apps/goal-server/test/delegation-worker.test.ts)、[模型可见发布](../../apps/goal-server/test/coordination-artifact-worktree.test.ts)、[多仓替换与返工](../../apps/goal-server/test/delivery-integration.test.ts)、[真实进程交付闭环](../../apps/goal-server/test/coordination-delivery-chain.test.ts)、[桌面 HTTP](../../apps/goal-server/test/desktop-assistant.integration.test.ts)。本轮不自动合并或关闭此提案。
+
+
+### 2026-12-24 · 旧工作台呈现归档
+
+用户调整第 4 批范围：本轮不再要求原文件、差异、架构、轨迹、指标等旧 UI 随 Assistant 保留；替换默认入口、保留执行与数据，后续有需要再从固定基线恢复独立呈现。源码、原型及旧呈现专属窗口回归保存在合并提交 `f3fa0b215e4e79b707449b27edc02202604f248d`。恢复及验证方法见 [cutover.md](cutover.md)。TODO 10–12 的后端迁移、原生端完整验收仍未完成，不因此勾选。

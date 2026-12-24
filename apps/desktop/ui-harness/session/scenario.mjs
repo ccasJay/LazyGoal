@@ -1,7 +1,6 @@
-import { readFile, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 
 const model = "harness-model";
-const fixtureIntent = "Harness project B goal";
 
 // Runs in the trusted test WebView. The ephemeral sidecar credential never leaves it.
 async function fixtureApi(operation, fixture) {
@@ -45,21 +44,14 @@ async function fixtureApi(operation, fixture) {
   const project = projects.find(entry => entry.state === "opened" && entry.folders.some(folder =>
     folder.folderId === entry.mainFolderId && folder.path === fixture.directory));
   if (!project || projects.length !== 1) return false;
-  const goalsPath = `/api/projects/${encodeURIComponent(project.projectId)}/api/goals`;
-  const { goals, unreadableCount } = await request(goalsPath);
-  if (unreadableCount !== 0) return false;
-  if (operation === "project") return goals.length === 0;
-  if (goals.length !== 1 || goals[0].intent !== fixture.intent || goals[0].runStatus !== "completed") return false;
-  const { goal } = await request(`${goalsPath}/${encodeURIComponent(goals[0].goalId)}`);
-  return goal.runStatus === "completed"
-    && goal.messages.some(message => message.role === "user" && message.content === fixture.intent)
-    && goal.messages.some(message => message.role === "assistant" && message.content === fixture.reply);
+  const { goals } = await request(`/api/projects/${encodeURIComponent(project.projectId)}/assistant`);
+  return Array.isArray(goals) && goals.length === 0;
 }
 
 // Runs in the existing WDIO session. Controls stay semantic, and checks do not submit or retry a command.
 async function prepareWindow(browser, api, fixture) {
   const deadline = Date.now() + 55_000;
-  let step = "waiting for the project picker";
+  let step = "waiting for Assistant";
   const wait = async predicate => {
     const timeout = Math.min(30_000, deadline - Date.now());
     if (timeout <= 0) throw Error("Fixture preparation timed out.");
@@ -75,10 +67,12 @@ async function prepareWindow(browser, api, fixture) {
     await wait(() => clickable(selector));
     await (await browser.$(selector)).click();
   };
-  const folder = '//button[normalize-space(.)="Open project folder…"]';
-  const draft = 'textarea[aria-label="Goal intent"]';
-  const modelButton = '#dock-chat button[aria-label^="Current model: "]';
-  const selected = `#dock-chat button[aria-label^="Current model: ${fixture.model}."]`;
+  const folder = '//button[normalize-space(.)="Open folder…"]';
+  const draft = 'textarea[aria-label="Goal"]';
+  const modelButton = '//button[normalize-space(.)="Choose model"]';
+  const connection = '[aria-label="Model connection"]';
+  const modelSelect = '[aria-label="Goal model"]';
+  const selected = `//button[normalize-space(.)="${fixture.connection} / ${fixture.model}"]`;
   try {
     await wait(() => clickable(folder));
     if (!fixture.realModel) {
@@ -89,30 +83,15 @@ async function prepareWindow(browser, api, fixture) {
     step = "opening the fixture project";
     await click(folder);
     await wait(() => displayed(draft));
-    await wait(() => browser.execute(api, "project", fixture));
-
     step = "selecting the model";
-    if (!await displayed(selected)) {
-      await click(modelButton);
-      await click(`[aria-label="Choose model"] [role="option"][aria-label="${fixture.model}"]`);
-    }
+    await click(modelButton);
+    await wait(() => clickable(connection));
+    await (await browser.$(connection)).selectByAttribute("value", fixture.connection);
+    await wait(() => clickable(modelSelect));
+    await (await browser.$(modelSelect)).selectByAttribute("value", fixture.model);
     await wait(() => clickable(selected));
-    if (!fixture.seedGoal) return { ready: true };
-
-    step = "sending the fixture Goal";
-    await (await browser.$(draft)).setValue(fixture.intent);
-    await click('#dock-chat button[aria-label="Start Goal"]');
-
-    step = "waiting for the saved Goal, reply and metrics";
-    await wait(async () => {
-      if (!await browser.execute(expected => {
-        const metrics = document.querySelector('#dock-chat [aria-label="Goal metrics"]');
-        const messages = document.querySelectorAll("#dock-chat .message.assistant:not(.transient-message) .message-body");
-        return metrics?.getClientRects().length > 0 && !metrics.querySelector('[role="status"]')
-          && Array.from(messages).some(message => message.textContent.trim() === expected && message.getClientRects().length > 0);
-      }, fixture.reply)) return false;
-      return browser.execute(api, "goal", fixture);
-    });
+    step = "checking the empty environment";
+    await wait(() => browser.execute(api, "project", fixture));
     return { ready: true };
   } catch {
     // Return a fixed step, not transport errors or payloads which may contain credentials.
@@ -123,20 +102,13 @@ async function prepareWindow(browser, api, fixture) {
 /** 在已连接的测试窗口完成固定场景；不上报部分完成的窗口，也不接受外部 URL 或脚本。 */
 export async function prepareScenario(call, scenario, workspace) {
   if (scenario === "empty") return;
-  if (!["project-ready", "goal-ready", "mistral-deepseek"].includes(scenario)) throw Error("Unknown UI scenario.");
+  if (!["project-ready", "mistral-deepseek"].includes(scenario)) throw Error("Unknown UI scenario.");
   const fixture = {
     directory: await realpath(workspace.projectB),
     model: scenario === "mistral-deepseek" ? "deepseek-v4-1-flash-1017" : model,
     realModel: scenario === "mistral-deepseek",
-    seedGoal: scenario === "goal-ready",
+    connection: scenario === "mistral-deepseek" ? "mistral" : "harness-offline",
   };
-  if (fixture.seedGoal) {
-    const { goals } = JSON.parse(await readFile(workspace.scenarioPath, "utf8"));
-    const goal = goals.find(goal => goal.intent === fixtureIntent);
-    if (!goal) throw Error("The offline Goal fixture is missing.");
-    fixture.intent = goal.intent;
-    fixture.reply = goal.partial + goal.rest;
-  }
 
   const reply = await call("exec", {
     code: `return await (${prepareWindow})(browser, ${fixtureApi}, ${JSON.stringify(fixture)});`,

@@ -24,7 +24,6 @@ import { ChevronLeft, ChevronRight, ExternalLink, Eye, EyeOff, Plus, Search } fr
 
 import { browserApi, BrowserApiError } from "../api";
 import { modelSourceKey, type ModelConnection } from "../model-directory";
-import { errorMessage } from "../types";
 import {
   PROVIDER_PRESETS,
   PROVIDER_PROTOCOLS,
@@ -61,7 +60,6 @@ import type {
   BrowserSettingsSelection,
 } from "../../../../packages/web-contracts/src/index";
 
-import { useComposerKeyboard } from "../composer-keyboard";
 
 const CONFLICT_NOTICE = "Settings changed while you were editing. Your draft is unchanged; saving applies only your edits to the latest settings.";
 const CHATGPT_PLAN_NAME = "chatgpt-plan";
@@ -71,7 +69,6 @@ const settingsClient: SettingsClient = {
   write: input => browserApi.writeSettings(input),
 };
 
-type ActivityWidth = "standard" | "wide";
 
 type SettingsSectionDefinition = {
   readonly value: string;
@@ -126,7 +123,7 @@ function usePresetModels(editor: EditorState, preset: ProviderPreset | undefined
       void browserApi.fetchProviderModels(request, controller.signal).then(({ models }) => {
         if (!controller.signal.aborted) setResult({ request, attempt, kind: "loaded", models });
       }).catch((cause: unknown) => {
-        if (!controller.signal.aborted) setResult({ request, attempt, kind: "failed", message: errorMessage(cause) });
+        if (!controller.signal.aborted) setResult({ request, attempt, kind: "failed", message: providerConnectionTestError(cause) });
       });
     }, request.apiKey === undefined ? 0 : 500);
     return () => {
@@ -488,7 +485,7 @@ export function ProviderEditor(props: {
       setBrowseModels(result.models.filter(isDiscoverableProviderModel));
     }).catch((failure: unknown) => {
       if (controller.signal.aborted) return;
-      setBrowseError(errorMessage(failure));
+      setBrowseError(providerConnectionTestError(failure));
     }).finally(() => {
       if (!controller.signal.aborted) setBrowseLoading(false);
     });
@@ -757,14 +754,7 @@ export function ExecutionSection(props: { readonly settings: BrowserSettings }) 
 }
 
 /** 浏览器本地显示偏好；由外层持有并且立即生效。 */
-export function AppearanceSection(props: {
-  readonly appearance: {
-    readonly activityWidth: ActivityWidth;
-    readonly onActivityWidthChange: (width: ActivityWidth) => void;
-    readonly saveError?: string | undefined;
-  };
-}) {
-  const widthId = useId();
+export function AppearanceSection() {
   const themeId = useId();
   const [theme, setTheme] = useState<ThemePreference>(() => readThemePreference() ?? "day");
   return <>
@@ -781,17 +771,6 @@ export function AppearanceSection(props: {
         <RadioGroupItem value="night">Night</RadioGroupItem>
       </RadioGroup>
     </SettingsRow>
-    <SettingsGroup label="Layout" />
-    <SettingsRow title="Activity width" titleId={`${widthId}-label`}>
-      <RadioGroup className="ui-segmented settings-segmented" aria-labelledby={`${widthId}-label`} value={props.appearance.activityWidth}
-        onValueChange={value => {
-          if (value === "standard" || value === "wide") props.appearance.onActivityWidthChange(value);
-        }}>
-        <RadioGroupItem value="standard">Standard</RadioGroupItem>
-        <RadioGroupItem value="wide">Wide</RadioGroupItem>
-      </RadioGroup>
-    </SettingsRow>
-    {props.appearance.saveError !== undefined && <p className="settings-row-warning" role="alert">{props.appearance.saveError}</p>}
   </>;
 }
 
@@ -804,13 +783,10 @@ export function AppearanceSection(props: {
  *
  * @example
  * ```tsx
- * <SettingsPage activityWidth="standard" onActivityWidthChange={() => {}} />
+ * <SettingsPage />
  * ```
  */
 export function SettingsPage(props: {
-  readonly activityWidth?: ActivityWidth;
-  readonly onActivityWidthChange?: (width: ActivityWidth) => void;
-  readonly widthSaveError?: string | undefined;
   /** 首次使用界面选定的预设；普通设置页无此参数。 */
   readonly initialPresetId?: string | undefined;
   /** 仅在用户明确从首屏保存预设后继续选择目录。 */
@@ -820,7 +796,6 @@ export function SettingsPage(props: {
   /** 写入已确认的连接坐标；在设置回读前触发。 */
   readonly onProvidersCommitted?: (connections: readonly ModelConnection[]) => void;
 }) {
-  const keyboard = useComposerKeyboard();
   const openedPreset = useRef(false);
   const [settings, setSettings] = useState<BrowserSettings | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -1165,35 +1140,12 @@ export function SettingsPage(props: {
     {notice !== undefined && <p className="ui-feedback settings-notice" role="status">{notice}</p>}
   </>;
 
-  const appearanceSection: readonly SettingsSectionDefinition[] = props.activityWidth === undefined
-    || props.onActivityWidthChange === undefined ? [] : [{
-      value: "appearance",
-      label: "Appearance",
-      matchCount: matches("appearance theme day night activity width standard wide layout display") ? 1 : 0,
-      searchable: true,
-      content: <AppearanceSection appearance={{
-        activityWidth: props.activityWidth,
-        onActivityWidthChange: props.onActivityWidthChange,
-        saveError: props.widthSaveError,
-      }} />,
-      footer: listFooter,
-    }];
-
-  const keyboardSection: SettingsSectionDefinition = {
-    value: "keyboard", label: "Keyboard",
-    matchCount: matches("keyboard shortcuts typing send enter command control newline") ? 1 : 0,
+  const appearanceSection: SettingsSectionDefinition = {
+    value: "appearance",
+    label: "Appearance",
+    matchCount: matches("appearance theme day night") ? 1 : 0,
     searchable: true,
-    content: <>
-      <div className="settings-page-head"><h3 className="settings-page-title">Keyboard</h3></div>
-      <SettingsGroup label="Message composer" />
-      <SettingsRow title="Send with">
-        <div className="settings-segmented" role="group" aria-label="Send with">
-          <button type="button" aria-pressed={keyboard.mode === "enter"} onClick={() => keyboard.setMode("enter")}>Enter</button>
-          <button type="button" aria-pressed={keyboard.mode === "modifier"} onClick={() => keyboard.setMode("modifier")}>{keyboard.modifierLabel}</button>
-        </div>
-      </SettingsRow>
-      {keyboard.saveFailed && <p role="alert" className="settings-row-warning">This preference could not be saved and will reset when you reopen the app.</p>}
-    </>,
+    content: <AppearanceSection />,
     footer: listFooter,
   };
 
@@ -1209,8 +1161,7 @@ export function SettingsPage(props: {
         </p>,
         footer: listFooter,
       },
-      keyboardSection,
-      ...appearanceSection,
+      appearanceSection,
     ]
     : [
       editor.kind === "list" ? {
@@ -1286,8 +1237,7 @@ export function SettingsPage(props: {
         content: <ExecutionSection settings={settings} />,
         footer: listFooter,
       },
-      keyboardSection,
-      ...appearanceSection,
+      appearanceSection,
     ];
 
   const matchingSections = normalizedQuery.length === 0 ? sections : sections.filter(candidate => candidate.matchCount > 0);

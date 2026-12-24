@@ -1,12 +1,13 @@
 ---
 feature: run-stage-review-and-context-projection
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: "在同一 Run 内支持模型自主组织阶段、按阶段审查与修订、上下文去重与折叠展示"
 source_spec: specs/run-stage-review-and-context-projection/
 distilled_at: 2026-10-15
 reviewed_at: 2026-10-17
 tags: [run-stage, review, stage-revision, context-projection, deduplication, goal-board, recovery]
-authorities: [packages/runtime/notes/overview.md, packages/agent/notes/overview.md, packages/runtime/src/run-stage.ts, packages/runtime/src/runner.ts, packages/model-contracts/src/model-output/system-tool-specs.ts, packages/model-request/src/completion-review.ts, packages/storage/src/goal-snapshot-codec.ts, packages/browser/src/browser-projection.ts, packages/runtime/test/run-stage-execution.test.ts, packages/runtime/test/run-stage-review.test.ts, packages/runtime/test/run-stage-recovery.test.ts, packages/storage/test/run-stage-snapshot.test.ts, packages/model-execution/test/completion-review.test.ts, apps/goal-board/test/run-stage-presentation.test.ts]
+authorities: [packages/runtime/notes/overview.md, packages/agent/notes/overview.md, packages/runtime/src/run-stage.ts, packages/runtime/src/runner.ts, packages/model-contracts/src/model-output/system-tool-specs.ts, packages/model-request/src/completion-review.ts, packages/storage/src/goal-snapshot-codec.ts, packages/browser/src/browser-projection.ts, packages/runtime/test/run-stage-execution.test.ts, packages/runtime/test/run-stage-review.test.ts, packages/runtime/test/run-stage-recovery.test.ts, packages/storage/test/run-stage-snapshot.test.ts, packages/model-execution/test/completion-review.test.ts, specs/environment-goal-coordination/cutover.md]
 ---
 
 # Run Stage Review and Context Projection
@@ -52,4 +53,4 @@ authorities: [packages/runtime/notes/overview.md, packages/agent/notes/overview.
 - S12: `packages/runtime/test/run-stage-recovery.test.ts`
 - S13: `packages/storage/test/run-stage-snapshot.test.ts`
 - S14: `packages/model-execution/test/completion-review.test.ts`
-- S15: `apps/goal-board/test/run-stage-presentation.test.ts`
+- S15: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`

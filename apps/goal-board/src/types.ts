@@ -10,20 +10,10 @@ import type {
   BrowserWorkspaceContext,
   SessionMetricsSnapshot,
 } from "../../../packages/web-contracts/src/index";
-import {
-  createSlashCommandRegistry,
-  compactCommandDefinition,
-  modelCommandDefinition,
-  supergoalCommandDefinition,
-  specCommandDefinition,
-  type ModelCommandEffect,
-  type SlashCommandEffect,
-} from "../../../packages/slash-command/src/index";
 import { BrowserApiError } from "./api";
 import { isDesktopRuntime } from "./api-connection";
 
 export type GoalStatus = "Ready" | "Running" | "Needs input" | "Interrupted" | "Finished" | "Failed" | "Stopped";
-export type SessionTab = "Activity" | "Plan" | "Trajectory";
 /**
  * Goal 会话指标的页面状态。
  *
@@ -195,16 +185,6 @@ export function fromSessionInteractionResponse(
       return { kind: "reject_action", runId: view.runId, actionId: response.actionId, reason: response.reason };
   }
 }
-
-export const slashCommands = createSlashCommandRegistry<SlashCommandEffect>();
-slashCommands.register(modelCommandDefinition);
-slashCommands.register(compactCommandDefinition);
-slashCommands.register(supergoalCommandDefinition);
-slashCommands.register(specCommandDefinition);
-
-export type ModelPickerTarget =
-  | { readonly kind: "draft" }
-  | { readonly kind: "goal"; readonly goalId: string; readonly runId: string };
 
 type RunStatus = BrowserGoalListItem["runStatus"];
 
@@ -410,29 +390,4 @@ export function errorMessage(error: unknown): string {
     return "Could not reach the local service. Check that LazyGoal is still running, then retry.";
   }
   return "Could not load the latest saved state. Retry to reconnect.";
-}
-
-export type BrowserInputDispatch =
-  | { readonly kind: "text"; readonly content: string }
-  | { readonly kind: "model" }
-  | { readonly kind: "compact" }
-  | { readonly kind: "spec"; readonly requirement: string }
-  | { readonly kind: "supervisor" }
-  | { readonly kind: "error"; readonly message: string };
-
-export async function dispatchBrowserInput(input: string): Promise<BrowserInputDispatch> {
-  const result = await slashCommands.dispatch(input);
-  switch (result.kind) {
-    case "text":
-      return { kind: "text", content: input };
-    case "escaped_text":
-      return { kind: "text", content: result.content };
-    case "rejected":
-      return { kind: "error", message: result.message };
-    case "executed":
-      if (result.effect.kind === "compact_context") return { kind: "compact" };
-      if (result.effect.kind === "promote_supervisor") return { kind: "supervisor" };
-      if (result.effect.kind === "start_spec") return { kind: "spec", requirement: result.effect.requirement };
-      return { kind: "model" };
-  }
 }

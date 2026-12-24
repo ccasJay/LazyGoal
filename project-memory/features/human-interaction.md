@@ -1,12 +1,13 @@
 ---
 feature: human-interaction
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: 统一提问与工具审批／恢复的交互协议、宿主处理函数和 Web 交互区域，所有决定都经 Runtime 提交（原任务审批已废弃）
 source_spec: specs/human-interaction/
 distilled_at: 2026-10-21
 reviewed_at: 2026-11-25
 tags: [interaction, ask-user, task-approval, action-approval, session, host-handler, web-ui, recovery]
-authorities: [packages/runtime/src/interaction-view.ts, packages/runtime/src/interaction-handlers.ts, packages/runtime/src/session-input.ts, packages/runtime/src/session.ts, packages/browser/src/browser-goal-routes.ts, packages/web-contracts/src/session.ts, apps/goal-board/src/interaction-panel.tsx, apps/goal-board/src/interaction-state.ts]
+authorities: [packages/runtime/src/interaction-view.ts, packages/runtime/src/interaction-handlers.ts, packages/runtime/src/session-input.ts, packages/runtime/src/session.ts, packages/browser/src/browser-goal-routes.ts, packages/web-contracts/src/session.ts, specs/environment-goal-coordination/cutover.md]
 ---
 
 # 人机交互协议与 Web 交互区域
@@ -48,12 +49,12 @@ authorities: [packages/runtime/src/interaction-view.ts, packages/runtime/src/int
 - S4: `packages/runtime/src/interaction-handlers.ts`
 - S5: `packages/runtime/src/session-input.ts`
 - S6: `packages/browser/src/browser-goal-routes.ts`
-- S7: `apps/goal-board/src/interaction-panel.tsx`
-- S8: `apps/goal-board/src/interaction-state.ts`
+- S7: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S8: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S9: `packages/runtime/test/session-interaction-handlers.test.ts`
 - S10: `packages/runtime/test/session-question-responses.test.ts`
 - S11: `packages/runtime/test/session-interaction-races.test.ts`
-- S12: `apps/goal-board/test/human-interaction.test.tsx`
+- S12: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S13: `apps/goal-board/e2e/human-interaction.test.mjs`
 - S14: `packages/runtime/test/session-interaction-handler-recovery.test.ts`
 - S15: `specs/remove-plan-mode/spec.md`

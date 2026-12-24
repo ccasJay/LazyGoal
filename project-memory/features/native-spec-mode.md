@@ -1,12 +1,13 @@
 ---
 feature: native-spec-mode
-status: active
+status: needs-review
+status_reason: "旧工作台呈现已归档，涉及的历史来源保留于 dev@f3fa0b21；执行数据与后端保障仍保留，重新核对后才能恢复默认召回。"
 summary: 单轮原生 Spec Writing Run 的模式入口、固定上游规则校验、只读工具边界与按 Run 原子落盘结算
 source_spec: specs/native-spec-mode/
 distilled_at: 2026-11-25
 reviewed_at: 2026-11-25
 tags: [spec-mode, spec-writing, ask-user, validation, recovery, artifacts, goal-board]
-authorities: [packages/spec-writing/notes/overview.md, packages/spec-writing/src/index.ts, packages/runtime/src/spec-writing.ts, packages/runtime/src/runner.ts, packages/runtime/src/trajectory-checkpoint-committer.ts, packages/storage/src/run-spec-store.ts, packages/browser/src/browser-run-spec.ts, apps/goal-server/src/runtime/spec-writing-service.ts, packages/slash-command/src/commands/spec.ts, apps/goal-board/src/components/GoalSession.tsx, apps/goal-board/src/spec-drafts.tsx]
+authorities: [packages/spec-writing/notes/overview.md, packages/spec-writing/src/index.ts, packages/runtime/src/spec-writing.ts, packages/runtime/src/runner.ts, packages/runtime/src/trajectory-checkpoint-committer.ts, packages/storage/src/run-spec-store.ts, packages/browser/src/browser-run-spec.ts, apps/goal-server/src/runtime/spec-writing-service.ts, packages/slash-command/src/commands/spec.ts, specs/environment-goal-coordination/cutover.md]
 ---
 
 # 原生 Spec Mode
@@ -49,8 +50,8 @@ authorities: [packages/spec-writing/notes/overview.md, packages/spec-writing/src
 - S8: `packages/browser/src/browser-run-spec.ts`
 - S9: `apps/goal-server/src/runtime/spec-writing-service.ts`
 - S10: `packages/slash-command/src/commands/spec.ts`
-- S11: `apps/goal-board/src/components/GoalSession.tsx`
-- S12: `apps/goal-board/src/spec-drafts.tsx`
+- S11: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
+- S12: `specs/environment-goal-coordination/cutover.md#旧工作台归档范围与恢复`
 - S13: `packages/runtime/test/native-spec-mode.test.ts`
 - S14: `packages/runtime/test/spec-draft-settlement.test.ts`
 - S15: `packages/storage/test/run-spec-store.test.ts`
