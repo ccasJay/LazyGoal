@@ -161,16 +161,16 @@ export const browserApi = {
     return readAccessToken().length > 0;
   },
 
-  chatGPTPlan(signal?: AbortSignal, method: "GET" | "PATCH" | "DELETE" = "GET") {
-    return requestJson("/api/providers/chatgpt-plan", isChatGPTPlanState, signal, { method });
+  chatGPTPlan(signal?: AbortSignal, method: "GET" | "PATCH" | "DELETE" = "GET",supervision=false) {
+    return requestJson(supervision?"/api/supervision/login":"/api/providers/chatgpt-plan", isChatGPTPlanState, signal, { method });
   },
 
-  refreshChatGPTPlanModels() {
-    return requestJson("/api/providers/chatgpt-plan/models", isChatGPTPlanState, undefined, { method: "POST" });
+  refreshChatGPTPlanModels(supervision=false) {
+    return requestJson(supervision?"/api/supervision/login/models":"/api/providers/chatgpt-plan/models", isChatGPTPlanState, undefined, { method: "POST" });
   },
 
-  startChatGPTPlan() {
-    return requestJson("/api/providers/chatgpt-plan", (value): value is { authorizationURL: string } =>
+  startChatGPTPlan(supervision=false) {
+    return requestJson(supervision?"/api/supervision/login":"/api/providers/chatgpt-plan", (value): value is { authorizationURL: string } =>
       isRecord(value) && typeof value.authorizationURL === "string", undefined, { method: "POST" });
   },
 

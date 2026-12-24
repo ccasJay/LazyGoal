@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { BrowserApiError, browserApi, type ChatGPTPlanState } from "../api";
 import { Button } from "./ui/button";
 
@@ -18,7 +18,7 @@ function errorText(code: string | undefined): string | undefined {
   }
 }
 
-export function ChatGPTPlanSettings({ onChange }: { readonly onChange: (connected: boolean) => void }) {
+export function ChatGPTPlanSettings({ onChange,supervision=false }: { readonly supervision?:boolean; readonly onChange: (connected: boolean) => void }) {
   const [state, setState] = useState<ChatGPTPlanState>();
   const [busy, setBusy] = useState(false);
   const [modelsRefreshed, setModelsRefreshed] = useState(false);
@@ -31,7 +31,7 @@ export function ChatGPTPlanSettings({ onChange }: { readonly onChange: (connecte
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async (wasPending: boolean) => {
       try {
-        const next = await browserApi.chatGPTPlan(controller.signal);
+        const next = await browserApi.chatGPTPlan(controller.signal,"GET",supervision);
         if (controller.signal.aborted) return;
         setState(next);
         if (next.status === "pending") timer = setTimeout(() => { void read(true); }, 750);
@@ -48,18 +48,18 @@ export function ChatGPTPlanSettings({ onChange }: { readonly onChange: (connecte
       controller.abort();
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [polling, onChange]);
+  }, [polling, onChange,supervision]);
 
   const signIn = async () => {
     setBusy(true);
     setActionError(undefined);
     setModelsRefreshed(false);
     try {
-      const { authorizationURL } = await browserApi.startChatGPTPlan();
+      const { authorizationURL } = await browserApi.startChatGPTPlan(supervision);
       try {
         await invoke("open_chatgpt_authorization", { url: authorizationURL });
       } catch {
-        await browserApi.chatGPTPlan(undefined, "PATCH");
+        await browserApi.chatGPTPlan(undefined, "PATCH",supervision);
         throw new Error("Browser unavailable");
       }
       setState({ status: "pending" });
@@ -73,7 +73,7 @@ export function ChatGPTPlanSettings({ onChange }: { readonly onChange: (connecte
     setActionError(undefined);
     setModelsRefreshed(false);
     try {
-      const next = await browserApi.refreshChatGPTPlanModels();
+      const next = await browserApi.refreshChatGPTPlanModels(supervision);
       setState(next);
       setModelsRefreshed(true);
       onChange(true);
@@ -90,7 +90,7 @@ export function ChatGPTPlanSettings({ onChange }: { readonly onChange: (connecte
     setActionError(undefined);
     setModelsRefreshed(false);
     try {
-      const next = await browserApi.chatGPTPlan(undefined, method);
+      const next = await browserApi.chatGPTPlan(undefined, method,supervision);
       setState(next);
       if (method === "DELETE") {
         reportedConnection.current = false;

@@ -14,7 +14,7 @@ test("Desktop persists distinct environments and never returns the connection se
     const root=join(home,"repo");await mkdir(root);
     execFileSync("git",["init","-q",root]);
     execFileSync("git",["-C",root,"-c","user.name=Test","-c","user.email=test@example.invalid","commit","--allow-empty","-qm","initial"]);
-    const legacy=join(home,"unrelated-legacy.sqlite");await writeFile(legacy,"old snapshot");
+    const legacy=join(home,"coordination.sqlite");await writeFile(legacy,"old snapshot");
     const start=async ()=>{
         const server=createDesktopHttpServer({token:"test",env:{LAZYGOAL_HOME:home}});
         const {origin}=await server.start();
@@ -22,6 +22,10 @@ test("Desktop persists distinct environments and never returns the connection se
             headers:{authorization:"Bearer test","content-type":"application/json"},...(cmd===undefined?{}:{body:JSON.stringify(cmd)})})};
     };
     const one=await start();t.after(()=>one.server.close());
+    const loginOrigin=(await one.server.start()).origin;
+    const signIn=await fetch(loginOrigin+"/api/supervision/login",{headers:{authorization:"Bearer test"}});
+    assert.equal(signIn.status,200);assert.deepEqual(await signIn.json(),{status:"idle"});
+    assert.equal((await fetch(loginOrigin+"/api/supervision/login")).status,401);
     const connection={kind:"connection",label:"local",endpoint:"http://127.0.0.1:9988/v1",protocol:"responses",secret:"test-private"};
     assert.equal((await one.request({...connection,protocol:"chat"})).status,400);
     assert.equal((await one.request({...connection,extra:1})).status,400);

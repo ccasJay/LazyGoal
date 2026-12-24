@@ -5,3 +5,10 @@ export type WorkResult = "completed"|"interrupted";
 /** 停止请求本身不证明实际停止；只有 done 的终态可作为当前尝试的执行回执。 */
 export type WorkHandle = {done:Promise<WorkResult>; interrupt():Promise<void>};
 export type RoleExecutor = (work:RoleWork)=>Promise<WorkHandle>;
+
+/** 只在宿主装配阶段安装角色能力，不能从 HTTP、模型或项目文件提供代码。 */
+export type RoleOperation = {
+    name:string; description:string;
+    inputSchema:{type:"object";properties:Record<string,unknown>;required?:string[];additionalProperties:false};
+    perform(call:{identity:WorkIdentity;connectionId:string;modelId:string;threadId:string;turnId:string;callId:string;args:unknown}):Promise<string>;
+};

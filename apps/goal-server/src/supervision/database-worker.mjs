@@ -18,12 +18,26 @@ if (role === "writer") {
     db.exec(`BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY, label TEXT NOT NULL, endpoint TEXT NOT NULL, secret TEXT NOT NULL, revision INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS environments(id TEXT PRIMARY KEY, supervisor TEXT UNIQUE NOT NULL, name TEXT NOT NULL, repository TEXT NOT NULL, bindings TEXT NOT NULL, workers INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS dispatches(env TEXT NOT NULL,owner TEXT NOT NULL,key TEXT NOT NULL,digest TEXT NOT NULL,work TEXT NOT NULL,
+          messageId TEXT NOT NULL,contextId TEXT NOT NULL,taskId TEXT UNIQUE,wire TEXT,state INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(env,owner,key));
+        CREATE TABLE IF NOT EXISTS login_models(model TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS codex_runs(env TEXT NOT NULL, role TEXT NOT NULL, goal TEXT, delegation TEXT, attempt TEXT NOT NULL,
+          generation TEXT NOT NULL, connection TEXT NOT NULL, model TEXT NOT NULL, revision INTEGER NOT NULL,cwd TEXT NOT NULL,phase TEXT NOT NULL,
+          threadId TEXT,turnId TEXT,processGeneration TEXT,PRIMARY KEY(env,attempt,generation));
+        CREATE UNIQUE INDEX IF NOT EXISTS one_open_worker ON codex_runs(env,delegation) WHERE role='worker' AND phase IN ('opening','running','unknown');
         PRAGMA application_id=${applicationId}; PRAGMA user_version=1; COMMIT`);
 }
 const read = {
+    loginModels(){return db.prepare("SELECT model FROM login_models ORDER BY model").all().map(x=>x.model);},
+    codexRun({environmentId,attemptId,generation}) {
+        return db.prepare("SELECT * FROM codex_runs WHERE env=? AND attempt=? AND generation=?").get(environmentId,attemptId,generation) ?? null;
+    },
+    taskById({env,owner,id}) {
+        return db.prepare("SELECT * FROM dispatches WHERE env=? AND owner=? AND taskId=?").get(env,owner,id) ?? null;
+    },
     snapshot() {
         return {
-            connections: db.prepare("SELECT id, label, endpoint, revision FROM connections ORDER BY rowid").all(),
+            connections: db.prepare("SELECT id, label, endpoint, revision FROM connections WHERE id!='codex-login' OR EXISTS(SELECT 1 FROM login_models) ORDER BY rowid").all(),
             environments: db.prepare("SELECT * FROM environments ORDER BY rowid").all().map(row => ({
                 ...row, repository: JSON.parse(row.repository), bindings: JSON.parse(row.bindings),
             })),
@@ -32,7 +46,54 @@ const read = {
     connection({ id }) { return db.prepare("SELECT * FROM connections WHERE id=?").get(id) ?? null; },
 };
 const write = {
+    loginModels({models}) {
+        const had=read.loginModels().length>0;
+        db.exec("DELETE FROM login_models");
+        for(const id of models??[])db.prepare("INSERT INTO login_models(model) VALUES(?)").run(id);
+        if(models?.length)db.prepare("INSERT OR IGNORE INTO connections VALUES('codex-login','ChatGPT','https://api.openai.com/v1','',1)").run();
+        if(had!==!!models?.length && had)db.prepare("UPDATE connections SET revision=revision+1 WHERE id='codex-login'").run();
+    },
+    reserveRun({identity:x,connectionId,modelId,revision,cwd}) {
+        const prior=x.role==="worker" && db.prepare("SELECT * FROM codex_runs WHERE env=? AND role='worker' AND delegation=? ORDER BY rowid DESC LIMIT 1").get(x.environmentId,x.delegationId);
+        if(prior && (prior.phase!=="completed" && prior.phase!=="interrupted" || prior.goal!==x.goalId || prior.connection!==connectionId || prior.model!==modelId || prior.revision!==revision || prior.cwd!==cwd || !prior.threadId))throw Error("Worker reconciliation required");
+        db.prepare("INSERT INTO codex_runs(env,role,goal,delegation,attempt,generation,connection,model,revision,cwd,phase) VALUES(?,?,?,?,?,?,?,?,?,?,'opening')")
+          .run(x.environmentId,x.role,x.goalId,x.delegationId,x.attemptId,x.generation,connectionId,modelId,revision,cwd);
+        return prior?.threadId ?? null;
+    },
+    bindRun({identity:x,threadId,turnId,processGeneration}) {
+        const r=read.codexRun(x);
+        if(!r || r.phase!=="opening" || r.threadId && r.threadId!==threadId || r.processGeneration && r.processGeneration!==processGeneration) throw Error("Role binding changed");
+        db.prepare("UPDATE codex_runs SET threadId=?,turnId=?,processGeneration=?,phase=? WHERE env=? AND attempt=? AND generation=?")
+          .run(threadId,turnId??null,processGeneration,turnId?"running":"opening",x.environmentId,x.attemptId,x.generation);
+    },
+    finishRun({identity:x,phase}) {
+        if(!["completed","interrupted","unknown"].includes(phase))throw Error("Unknown role outcome");
+        db.prepare("UPDATE codex_runs SET phase=? WHERE env=? AND attempt=? AND generation=? AND phase IN ('opening','running')")
+          .run(phase,x.environmentId,x.attemptId,x.generation);
+    },
+    intent({env,owner,key,digest,work,messageId,contextId}) {
+        const old=db.prepare("SELECT * FROM dispatches WHERE env=? AND owner=? AND key=?").get(env,owner,key);
+        if(old){if(old.digest!==digest)throw Error("Dispatch conflict");return {messageId:old.messageId,contextId:old.contextId};}
+        db.prepare("INSERT INTO dispatches (env,owner,key,digest,work,messageId,contextId) VALUES(?,?,?,?,?,?,?)").run(env,owner,key,digest,work,messageId,contextId);
+        return {messageId,contextId};
+    },
+    claimTask({env,owner,key,prompt,id,contextId}) {
+        const row=db.prepare("SELECT * FROM dispatches WHERE env=? AND owner=? AND key=?").get(env,owner,key);
+        if(!row || JSON.parse(row.work).prompt!==prompt || row.messageId!==id || row.contextId!==contextId)throw Error("Dispatch conflict");
+        if(row.taskId)return {created:false,row};
+        const taskId=randomUUID();
+        const wire=JSON.stringify({id:taskId,contextId:row.contextId,status:{state:"TASK_STATE_SUBMITTED"}});
+        db.prepare("UPDATE dispatches SET taskId=?,wire=?,state=1 WHERE env=? AND owner=? AND key=?").run(taskId,wire,env,owner,key);
+        return {created:true,row:{...row,wire,taskId}};
+    },
+    taskUpdate({env,owner,id,wire,state}) {
+        const old=db.prepare("SELECT state FROM dispatches WHERE env=? AND owner=? AND taskId=?").get(env,owner,id);
+        if(!old)throw Error("Unknown task");
+        if(old.state===2 && state===1 || [3,4,5,7].includes(old.state) && old.state!==state)throw Error("Terminal task cannot change state");
+        db.prepare("UPDATE dispatches SET wire=?,state=? WHERE env=? AND owner=? AND taskId=?").run(wire,state,env,owner,id);
+    },
     connection({ label, endpoint, secret, id, revision }) {
+        if(id==="codex-login")throw Error("Managed connection");
         if (id == null) {
             const key = randomUUID();
             db.prepare("INSERT INTO connections VALUES(?,?,?,?,1)").run(key, label, endpoint, secret);
@@ -46,7 +107,7 @@ const write = {
         for (const role of ["assistant", "supervisor", "worker", "verifier"]) {
             const binding = bindings[role];
             const row = db.prepare("SELECT revision FROM connections WHERE id=?").get(binding.connectionId);
-            if (!row || row.revision !== binding.revision) throw Error("Connection changed");
+            if (!row || row.revision !== binding.revision || binding.connectionId==="codex-login" && !read.loginModels().includes(binding.modelId)) throw Error("Connection changed");
         }
         const key = randomUUID();
         db.prepare("INSERT INTO environments VALUES(?,?,?,?,?,?)").run(key, randomUUID(), name, JSON.stringify(repository), JSON.stringify(bindings), workers);
@@ -64,7 +125,7 @@ parentPort.on("message", request => {
         parentPort.postMessage({ id: request.id, ok: true, result });
     } catch (error) {
         if (db.isTransaction) db.exec("ROLLBACK");
-        parentPort.postMessage({ id: request.id, ok: false, error: error.message === "Connection changed" ? error.message : "Database command failed" });
+        parentPort.postMessage({ id: request.id, ok: false, error: ["Connection changed","Dispatch conflict"].includes(error.message) ? error.message : "Database command failed" });
     }
 });
 parentPort.postMessage({ready:true});

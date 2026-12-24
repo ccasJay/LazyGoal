@@ -1,29 +1,14 @@
-import { execFile } from "node:child_process";
-import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
-import { promisify } from "node:util";
+import { join } from "node:path";
+import { repositoryIdentity } from "./repository";
+import { ChatGPTPlan,planErrorCode } from "../chatgpt-plan";
+import { SupervisionRuntime } from "./runtime";
 import { supervisionCommandBinding } from "../../../../packages/web-contracts/src/index";
-import type { SupervisionCommand, SupervisionRepository, SupervisionSnapshot } from "../../../../packages/web-contracts/src/wire";
+import type { SupervisionCommand, SupervisionSnapshot } from "../../../../packages/web-contracts/src/wire";
 import type { HttpServiceMiddleware } from "../../../../packages/http/src/index";
 import { SupervisionDatabase } from "./database";
 
-const git = promisify(execFile);
 export const roleNames = ["assistant","supervisor","worker","verifier"] as const;
 const bounded = (s: string, limit: number) => s.length > 0 && s.trim() === s && s.length <= limit;
-
-export async function repositoryIdentity(input: string): Promise<SupervisionRepository> {
-    if (!isAbsolute(input)) throw Error("Choose an absolute repository root");
-    const root = await realpath(input);
-    const {stdout} = await git("git",["-C",root,"rev-parse","--show-toplevel","--absolute-git-dir","HEAD^{commit}"],
-        {timeout:4000, maxBuffer:32*1024,env: {PATH:process.env.PATH, GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null"}});
-    const [top,dir,baseline] = stdout.trimEnd().split("\n");
-    if (!top || !dir || root !== await realpath(top) || !baseline || !/^(?:[a-f\d]{40}|[a-f\d]{64})$/.test(baseline)) {
-        throw Error("Choose the root of a repository with a commit");
-    }
-    const gitDir = await realpath(dir);
-    const [folder,gitFolder] = await Promise.all([stat(root,{bigint:true}),stat(gitDir,{bigint:true})]);
-    return {root,device:String(folder.dev),inode:String(folder.ino),gitDir,gitDevice:String(gitFolder.dev),gitInode:String(gitFolder.ino),baseline};
-}
 
 export function validEndpoint(text: string) {
     const url = new URL(text);
@@ -52,9 +37,26 @@ async function apply(db: SupervisionDatabase, command: SupervisionCommand) {
 }
 
 /** 仅挂载在 Desktop 的来源与 Bearer 门控之后；与旧项目库没有读写交集。 */
-export function createSupervisionManagement(home: string) {
+export function createSupervisionManagement(home: string,binary?:string) {
     const db = new SupervisionDatabase(join(home,"supervision"));
+    const login=new ChatGPTPlan({LAZYGOAL_HOME:join(home,"supervision")},async models=>{
+        await db.request("writer","loginModels",{models:models?.map(m=>m.id)??[]});
+    });
+    const runtime=new SupervisionRuntime(db,join(home,"supervision"),binary,login);
     const middleware: HttpServiceMiddleware = async (ctx,next) => {
+        if(ctx.req.path==="/api/supervision/login" || ctx.req.path==="/api/supervision/login/models"){
+            ctx.header("cache-control","no-store");
+            try{
+                if(ctx.req.path.endsWith("/models"))return ctx.req.method==="POST"?ctx.json(await login.refreshModels()):ctx.json({error:"method_not_allowed"},405);
+                switch(ctx.req.method){
+                    case "GET":return ctx.json(await login.status());
+                    case "POST":return ctx.json({authorizationURL:(await login.start()).href});
+                    case "PATCH":login.cancel();return ctx.json(await login.status());
+                    case "DELETE":return ctx.json(await login.disconnect());
+                    default:return ctx.json({error:"method_not_allowed"},405);
+                }
+            }catch(error){return ctx.json({error:planErrorCode(error)},409);}
+        }
         if (ctx.req.path !== "/api/supervision") return next();
         ctx.header("cache-control","no-store");
         if (ctx.req.method !== "GET" && ctx.req.method !== "POST") return ctx.json({error:"method_not_allowed"},405);
@@ -67,5 +69,5 @@ export function createSupervisionManagement(home: string) {
         try { return ctx.json(await db.request<SupervisionSnapshot>("reader","snapshot")); }
         catch { return ctx.json({error:"unsupported_or_unavailable_supervision_database"},409); }
     };
-    return {db,middleware,close:()=>db.close()};
+    return {db,runtime,middleware,async close(){await runtime.close();await login.close();await db.close();}};
 }

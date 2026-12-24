@@ -14,7 +14,8 @@ export async function responsesFixture(t:TestContext){
             const body=JSON.parse(Buffer.concat(parts).toString());
             received.push({provider,model:body.model,auth:req.headers.authorization,thread:req.headers["thread-id"] as string|undefined,tools:body.tools?.map((t:{name?:string;type:string})=>t.name??t.type)??[]});
             overlap++;maxOverlap=Math.max(maxOverlap,overlap);await new Promise(r=>setTimeout(r,60));overlap--;
-            const hasOutput=body.input.some((i:{type:string})=>i.type==="function_call_output");
+            const latest=body.input.findLastIndex((i:{role?:string})=>i.role==="user");
+            const hasOutput=body.input.slice(latest+1).some((i:{type:string})=>i.type==="function_call_output");
             const responseId="resp_"+randomUUID();const item=hasOutput
                 ?{type:"message",id:"msg_"+randomUUID(),role:"assistant",status:"completed",content:[{type:"output_text",text:"ready",annotations:[]}]}
                 :{type:"function_call",id:"fc_"+randomUUID(),call_id:"call_"+randomUUID(),name:"show_status",arguments:"{}",status:"completed"};

@@ -1,4 +1,5 @@
-import React, {useEffect, useRef, useState} from "react";
+import React, {useCallback, useEffect, useRef, useState} from "react";
+import { ChatGPTPlanSettings } from "../components/ChatGPTPlanSettings";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
@@ -36,6 +37,7 @@ export function SupervisionDesk({openProjects}:{openProjects():void}) {
             if(active.current)setError("Could not save. Check the repository, endpoint and role bindings.");
         } finally {if(active.current)setBusy(false);}
     }
+    const reload=useCallback(()=>{void requestJson("/api/supervision",valid).then(next=>{if(active.current)setData(next);}).catch(()=>setError("Cannot read connections."));},[]);
     const current = data?.environments.find(e=>e.id===selected) ?? data?.environments[0];
     const editing = data?.connections.find(c=>c.id===connectionId);
     const showEnvironment = !!data?.connections.length && (creating || !current);
@@ -46,6 +48,7 @@ export function SupervisionDesk({openProjects}:{openProjects():void}) {
         </div></header>
         <main className="assistant-main">
             {error && <p role="alert">{error}</p>}
+            {data && (connections || data.connections.length===0) && <ul><ChatGPTPlanSettings supervision onChange={reload}/></ul>}
             {data && (connections || data.connections.length===0) && <form key={connectionId} onSubmit={async e=>{
                 e.preventDefault(); const form=e.currentTarget;const f=new FormData(form);
                 const result=await save({kind:"connection",protocol:"responses",label:String(f.get("name")),endpoint:String(f.get("endpoint")),secret:String(f.get("secret")),
@@ -54,7 +57,7 @@ export function SupervisionDesk({openProjects}:{openProjects():void}) {
             }}><h2>Responses connections</h2>
                 <NativeSelect aria-label="Edit connection" value={connectionId} onChange={e=>setConnectionId(e.target.value)}>
                     <NativeSelectOption value="">New connection</NativeSelectOption>
-                    {data.connections.map(c=><NativeSelectOption value={c.id} key={c.id}>{c.label}</NativeSelectOption>)}
+                    {data.connections.filter(c=>c.id!=="codex-login").map(c=><NativeSelectOption value={c.id} key={c.id}>{c.label}</NativeSelectOption>)}
                 </NativeSelect>
                 <label>Name<Input name="name" required defaultValue={editing?.label}/></label>
                 <label>Responses base URL<Input name="endpoint" required type="url" defaultValue={editing?.endpoint}/></label>

@@ -47,6 +47,8 @@ import {
 export interface DesktopHttpServerOptions {
     /** 本次启动的随机 Bearer 令牌；不能为空。 */
     readonly token: string;
+    /** 受信任的装配端可提供已打包的目标二进制；不从 WebView 或项目配置接收。 */
+    readonly supervisionBinary?: string;
     /** 解析 `LAZYGOAL_HOME`、模型配置、Worker 与 `LAZYGOAL_ALLOWED_ORIGINS` 的环境；省略时使用当前进程环境。 */
     readonly env?: NodeJS.ProcessEnv;
     /** 写入 Trigger 来源的外部身份；省略时使用 `desktop-host`。 */
@@ -73,6 +75,8 @@ export interface DesktopHttpServerOptions {
 export interface DesktopHttpServer {
     /** 承载所有打开项目的本地宿主。 */
     readonly host: LocalHost;
+    /** 仅供受信任的宿主角色调度器使用，不通过 HTTP 暴露。 */
+    readonly supervision: ReturnType<typeof createSupervisionManagement>["runtime"];
     /**
      * 在 `127.0.0.1` 监听。
      *
@@ -187,7 +191,7 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
     };
     const cors = createDesktopCorsMiddleware(allowedOrigins);
     const assistant = createDesktopAssistant(homeDirectory, registry, host, options.candidateVerifierFactory);
-    const supervision = createSupervisionManagement(homeDirectory);
+    const supervision = createSupervisionManagement(homeDirectory,options.supervisionBinary);
     const service = createHttpService({ middleware: [cors, guard, supervision.middleware, planSettings, assistant.middleware] });
     const providerRegistry = createDefaultProviderRegistry();
     const providers = providerRegistry.definitions();
@@ -257,6 +261,7 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
 
     return {
         host,
+        supervision: supervision.runtime,
         start(port = 0) {
             if (closePromise !== undefined) {
                 return Promise.reject(new Error("Desktop HTTP server is closed"));
@@ -264,7 +269,7 @@ export function createDesktopHttpServer(options: DesktopHttpServerOptions): Desk
             if (startPromise !== undefined) return startPromise;
             startPromise = service.start(port).then(address => {
                 projectEnv[CHATGPT_PLAN_BROKER_ENV] = address.origin;
-                assistant.start();
+                // Only an explicit legacy Assistant request may reopen its old database.
                 return address;
             }).catch((error: unknown) => {
                 startPromise = undefined;
