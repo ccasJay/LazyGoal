@@ -22,6 +22,8 @@ Worker 遇到越界 Action 时由 [WorkerScheduler](../src/runtime/worker-schedu
 
 ## 环境协作执行
 
+[Assistant 宿主](../src/assistant/host.ts)将目标、验收条件、具名模型和请求预算绑定到登记项目，协作状态保存在 Home 下的 `coordination.sqlite`。首次委派与回答等待问题时，Worker 收到目标、职责、当前验收条件和触发事件。面板从集成收据读取各仓库候选提交，尚未验收时也可以查看。旧验收快照只用于核对证据，不能代替当前候选。
+
 [公开交付目录与需求承接](./coordination-catalog.md)记录声明、版本、邀请与权属变更。[候选集成与独立验收](./delivery-integration.md)区分集成提交、核验事实与目标裁决。
 
 [角色账本](../src/coordination/roles.ts)为每个登记环境保存一个 Supervisor，为每份委派保存一个稳定的 Worker 身份。Supervisor 在不同 Goal 间不共用会话；Worker 恢复当前 Run 时不换身份，返工可以在同一委派上开始新 Run。同一委派不可并发运行。结束 Run 不等于解除委派或验收交付。
@@ -111,7 +113,7 @@ Desktop 默认文件工具由[写入取证](../src/run-change-recorder.ts)在实
 
 只有成功写出 READY 才写出 CLOSED。启动期间收到关闭时不写 READY，退出码为 1；启动失败不写任何协议行，诊断只写 stderr。关闭不完整时仍写 CLOSED，退出码为 1。stdout 只承载协议行；打包模式下 Worker 不继承 stdout，stderr 继续继承，因此 Worker 日志不会阻塞协议管道。
 
-打包产物把桌面入口、原有 Worker 入口与委派 Worker 入口 `delegation-worker.mjs` 放在同一目录；入口仅在该 `.mjs` 存在时把 `LAZYGOAL_WORKER_ENTRY` 设为绝对路径。`SupervisorWorkerProcess.start()` 对该覆盖值要求绝对路径、存在且为普通文件，并切换为固定的 `--disable-warning=ExperimentalWarning`、不继承宿主 `execArgv`。开发模式不设置覆盖值，继续使用源码 `.ts` 入口。
+打包后，[委派 Worker](../src/runtime/delegation-worker.ts) 从 `desktop-sidecar.mjs` 所在目录启动 `delegation-worker.mjs`，只通过 IPC 与宿主通信。原有 Worker 仍从宿主传入的 `LAZYGOAL_WORKER_ENTRY` 读取 `worker-process-entry.mjs` 的绝对路径。`SupervisorWorkerProcess.start()` 检查该文件存在且为普通文件，使用固定的 `--disable-warning=ExperimentalWarning`，不继承宿主 `execArgv`。开发模式使用源码 `.ts` 入口。
 
 外部 Actor 身份尚未设计；sidecar 使用默认 `externalId`，令牌不写入 Trigger 来源。
 
@@ -326,4 +328,4 @@ Headless 通过 [Runtime 宿主适配器](../../../packages/runtime/src/agent-lo
 
 [环境宿主](../src/coordination/dispatch.ts)按已登记环境、Goal 和委派投递；[收件箱](../src/runtime/coordination-messages.ts)持久区分“已收到”和“可以唤醒”。[外部适配器](../src/runtime/coordination-source.ts)校验上游，再将授权资源映射到本地 Goal；内部事务不依赖外部连接。普通广播不启动模型，定向通知或命中订阅才唤醒，同一来源的相同事件不会重复派工。先发布后订阅可读取已存在的最新匹配。
 
-[环境巡检](../src/runtime/coordination-patrol.ts)汇总公开需求、未答邀请、依赖环和预算耗尽；有待决事项或定向汇报才推进该 Goal 的 Supervisor 会话。没有事项不调用模型，邀请不会自动过期；接受预算调整也不解除用户的主动暂停。每次控制携带运行身份与进程代次。Worker 汇报与 Goal 验收是不同的事实。
+[环境巡检](../src/runtime/coordination-patrol.ts)汇总公开需求、未答邀请、依赖环和预算耗尽。有待决事项或定向汇报才推进该 Goal 的 Supervisor 会话。邀请不会自动过期。桌面宿主等最后一次在途请求结算后再申请加额。批准加额后，宿主继续处理原来的待办，不重新派发已完成的 Worker，也不解除手动暂停。每次控制携带运行身份与进程代次。

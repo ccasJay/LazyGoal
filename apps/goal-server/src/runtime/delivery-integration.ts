@@ -232,6 +232,11 @@ export class GoalDelivery {
         return result;
     }
 
+    private tips(s:Scope) {
+        return this.db.prepare("SELECT repo,tip FROM delivery_tips WHERE env=? AND goal=? ORDER BY repo")
+            .all(...params(s)) as {repo:string;tip:string}[];
+    }
+
     private snapshot(s:Scope, required:readonly ArtifactRef[]):Snapshot {
         if (!required.length || new Set(required.map(v=>v.artifactId)).size!==required.length)
             throw new Error("A review needs distinct required artifacts");
@@ -244,8 +249,7 @@ export class GoalDelivery {
             if (!this.isCurrent(s,v) || v.dependsOn.some(dep=>!applied.has(key(dep)))) throw new Error("Integrated dependency is stale");
         }
         const commits:Record<string,string>=Object.create(null);
-        const tips=this.db.prepare("SELECT repo,tip FROM delivery_tips WHERE env=? AND goal=? ORDER BY repo").all(...params(s)) as {repo:string;tip:string}[];
-        for (const r of tips) {
+        for (const r of this.tips(s)) {
             if (r.tip!==integrationTip(this.repo(s,r.repo))) throw new Error("Candidate branch changed outside the sequencer");
             commits[r.repo]=r.tip;
         }
@@ -360,11 +364,12 @@ export class GoalDelivery {
         });
     }
 
-    /** 取该 Goal 最近一次裁决；提交或版本替换后只返回 stale，不沿用旧的通过结论。 */
+    /** 候选提交来自当前集成收据；裁决只适用于被核验的快照，提交或版本替换后返回 stale。 */
     getStatus(environmentId:string,goalId:string):Selection {
         const s={environmentId,goalId};
         const row=this.db.prepare("SELECT * FROM delivery_reviews WHERE env=? AND goal=? ORDER BY rowid DESC LIMIT 1").get(...params(s)) as ReviewRow|undefined;
-        if (!row) return {state:"unreviewed",candidates:{}};
-        return {state:this.current(s,row)?row.state as "pending"|"failed"|"accepted":"stale",reviewId:row.id,candidates:(JSON.parse(row.snapshot) as Snapshot).commits};
+        const candidates = Object.fromEntries(this.tips(s).map(({repo,tip}) => [repo,tip]));
+        if (!row) return {state:"unreviewed",candidates};
+        return {state:this.current(s,row)?row.state as "pending"|"failed"|"accepted":"stale",reviewId:row.id,candidates};
     }
 }

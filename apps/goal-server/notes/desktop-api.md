@@ -21,6 +21,7 @@
 
 | 桌面操作 | 项目段后的实际请求 | 后端与验收证据 |
 | --- | --- | --- |
+| Assistant 查看、委托、审批和控制 | `GET/POST /assistant` | [路由](../src/assistant/routes.ts)按已登记项目返回协作快照。控制操作绑定委派、Run 和执行代次。参见[隔离与恢复测试](../test/desktop-assistant.integration.test.ts)和[模型传输测试](../test/desktop-assistant-transport.test.ts)。 |
 | Goal 文件树、当前文本及 ArchViewer 函数 | `GET /api/projects/{projectId}/goals/{goalId}/files/{directory,text,function}` | [受鉴权项目路由](../src/desktop-project-read-routes.ts)每次复核仍挂载的冻结根。目录按相对路径/游标分层查询，正文上限 256 KiB；函数凭据失效不回退到当前文件。[真实 HTTP 验收](../test/desktop-project-routes.integration.test.ts) |
 | Goal 当前文件编辑 | `GET /api/projects/{projectId}/goals/{goalId}/files/editor?path=…`，`PUT` 同路径接收 `version` 与 `text`；`GET .../files/previous?path=…` | 只向鉴权的已打开项目提供。打开时预检父目录权限与文件元数据。macOS 随包辅助程序在 APFS 上可保留已支持的 Finder 标签和备注；不能安全保留时返回 `415 file_metadata_unsupported`，只读正文另行授权。保存复核通过、版本匹配且冻结执行根仍授权时，才原子替换已有普通 UTF-8 文件；版本变更返回 `409`。上一版来自私有恢复副本，读取不自动恢复。 |
 | 查看 Goal 测试验收 | `GET /api/goals/{goalId}/verification` | 只读已提交的受支持测试收据和仍挂载的执行根；明确要求、历史执行、当前覆盖分别给出。不触发测试或模型。见 [持久证据回归](../test/goal-verification.test.ts)。 |

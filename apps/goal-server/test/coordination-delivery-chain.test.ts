@@ -53,6 +53,7 @@ test("a native writer publishes its own changed file and an independent native W
         canWriteArtifact:async()=>true,
     })});
     assert.equal(writer?.position.kind,"completed",JSON.stringify(writer?.position));
+    assert.ok(writer?.history.some(entry => entry.kind === "input" && entry.text.includes("version is 2")));
     const version = host.catalog.getVersion(scope.environmentId,scope.goalId,ref);
     assert.ok(version,JSON.stringify(writer?.history));
     assert.equal(version.publisherId,delegation.workerId); assert.equal(version.baseCommit,original);

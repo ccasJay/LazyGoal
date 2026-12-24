@@ -318,17 +318,22 @@ export class EnvironmentDispatch {
             for(const wake of commandOrder) {
                 const previous=this.db.prepare("SELECT run,input FROM dispatch_commands WHERE delivery=? AND worker=?").get(wake.deliveryId,worker);
                 if(previous) return {wake,run:this.roles.getRun(String(previous.run)),input:JSON.parse(String(previous.input)) as SessionInput};
-                if(pending?.position==="waiting" && wake.kind!=="delegation.resume" && (!waiting || !this.messages.matches(wake,waiting.condition))) continue;
+                if (pending?.position === "waiting" && wake.kind !== "delegation.resume") {
+                    const reply = wake.kind === "peer.notice" && wake.targetId === worker;
+                    if (waiting ? !this.messages.matches(wake,waiting.condition) : !reply) continue;
+                }
                 if(pending?.position==="unknown" && wake.kind!=="delegation.resume") continue;
                 // 返工开启新 Run；不可占用仍未结束、可能持有未知副作用的原执行。
                 if(active && wake.kind==="delivery.rework") continue;
                 if(wake.kind==="delivery.review" && (!active || this.delivery.reviewRun(environmentId,goalId,wake.subjectId)!==active.runId)) continue;
                 const run=active ?? this.roles.beginRun({environmentId,goalId,delegationId,role:"worker"});
-                const task=this.roles.getDelegation(environmentId,goalId,delegationId).responsibility;
+                const {responsibility} = this.roles.getDelegation(environmentId,goalId,delegationId);
+                const {objective,acceptanceCriteria} = this.roles.getGoal(environmentId,goalId);
+                const task = JSON.stringify({objective,responsibility,acceptanceCriteria,event:wake});
                 const input:SessionInput=!active || (wake.kind==="delivery.review" && !pending && !this.workers.current(run))
-                    ? {kind:"start",runId:run.runId,model:job.model,task:task+"\n"+JSON.stringify(wake)}
+                    ? {kind:"start",runId:run.runId,model:job.model,task}
                     : {kind:"resume",runId:run.runId,...(pending?.position==="waiting" ?
-                        {reply:{revision:Number(pending.revision),text:JSON.stringify(wake)}}:{})};
+                        {reply:{revision:Number(pending.revision),text:task}}:{})};
                 this.db.prepare("INSERT INTO dispatch_commands VALUES(?,?,?,?)").run(wake.deliveryId,worker,run.runId,JSON.stringify(input));
                 return {wake,run,input};
             }
@@ -393,8 +398,16 @@ export class EnvironmentDispatch {
         },[...Object.keys(descriptions),...(external.toolNames??[])]);
         this.messages.running(env,goal,worker,run.runId);
         const authorization=this.db.prepare("SELECT control FROM dispatch_resume WHERE delivery=? AND run=?").get(wake.deliveryId,run.runId);
-        const result=await this.workers.advance(run,workspace,input,routed,wake.deliveryId,
-            authorization ? JSON.parse(String(authorization.control)) as DelegationControl:undefined);
+        let result: SessionCheckpoint;
+        try {
+            result = await this.workers.advance(run,workspace,input,routed,wake.deliveryId,
+                authorization ? JSON.parse(String(authorization.control)) as DelegationControl:undefined);
+        } catch (error) {
+            // 已受理的暂停或取消会中止在途调用，不能由此把整个 Goal 标成执行失败。
+            if (this.roles.getRun(run.runId).state === "finished" ||
+                this.messages.progress(env,goal,worker).state === "paused") return undefined;
+            throw error;
+        }
         transaction(this.db,()=>{
             const p=result.position;
             const summary=p.kind==="completed" ? p.answer : p.kind==="waiting" ? p.question : p.kind==="stopped" ? p.reason : p.kind;

@@ -15,12 +15,14 @@ test("Desktop Assistant dispatches through the configured model transport, accou
     const base=await mkdtemp(join(tmpdir(),"lg-assistant-transport-")),home=join(base,"home"),project=join(base,"project");
     await Promise.all([home,project].map(p=>mkdir(p)));
     const witness=randomUUID(),modelId="gpt-4o-mini",requests:string[]=[];
+    const firstResponse = Promise.withResolvers<void>();
     const model=createServer(async(req,res)=>{
         if(req.method==="GET"){res.writeHead(200,{"Content-Type":"application/json"});res.end(JSON.stringify({data:[{id:modelId}]}));return;}
         let raw="";for await(const chunk of req)raw+=chunk;
         const {input,tools}=JSON.parse(raw) as {input:unknown;tools:{name?:string}[]};
         const history=JSON.stringify(input),isWorker=tools.some(t=>t.name==="read_file");
         requests.push(isWorker ? (history.includes(witness)?"worker read witness":"worker without witness"):"supervisor");
+        if (requests.length === 1) await firstResponse.promise;
         const output=isWorker&&!history.includes(witness)
             ? [{type:"function_call",id:"fc_read",call_id:"call_read",name:"read_file",arguments:JSON.stringify({path:"witness.txt"}),status:"completed"}]
             : [{type:"message",id:"msg_answer",role:"assistant",status:"completed",content:[{type:"output_text",text:isWorker?"Observed "+witness:"Report received."}]}];
@@ -28,7 +30,7 @@ test("Desktop Assistant dispatches through the configured model transport, accou
         res.end("data: "+JSON.stringify({type:"response.completed",response:{status:"completed",output}})+"\n\n");
     });
     const token=randomUUID();const sidecar=createDesktopHttpServer({token,env:{LAZYGOAL_HOME:home,LAZYGOAL_ALLOWED_ORIGINS:"tauri://localhost"}});
-    t.after(async()=>{try{await sidecar.close();}finally{try{await new Promise<void>(done=>model.close(()=>done()));}finally{await rm(base,{recursive:true,force:true});}}});
+    t.after(async()=>{firstResponse.resolve();try{await sidecar.close();}finally{try{await new Promise<void>(done=>model.close(()=>done()));}finally{await rm(base,{recursive:true,force:true});}}});
     model.listen(0,"127.0.0.1");await once(model,"listening");
     const address=model.address();assert.ok(address&&typeof address!=="string");
     const config={providers:{openai:{loopback:{protocol:"responses",apiKey:"synthetic",baseUrl:"http://127.0.0.1:"+address.port+"/v1",
@@ -53,6 +55,11 @@ test("Desktop Assistant dispatches through the configured model transport, accou
         for(let i=0;i<120;i++){latest=await snapshot();if(done(latest))return latest;await wait(75);}
         assert.fail("Timed out: "+JSON.stringify({latest,requests}));
     };
+    await until(() => requests.length === 1);
+    // 一次真实巡检跨过在途请求，不得提前冻结已扣费的工具操作。
+    await wait(3200);
+    assert.equal((await snapshot()).blocked,false);
+    firstResponse.resolve();
     const paused=await until(g=>g.decisions.some(d=>d.state==="pending"));
     assert.equal(paused.usedRequests,1);assert.equal(paused.blocked,true);assert.deepEqual(requests,["worker without witness"]);
     const decision=paused.decisions.find(d=>d.state==="pending")!;assert.equal(decision.proposal.kind,"budget");

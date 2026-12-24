@@ -10,7 +10,7 @@ import { AssistantInbox } from "../src/assistant/inbox.js";
 import { EnvironmentDispatch } from "../src/coordination/dispatch.js";
 import { EnvironmentRoles } from "../src/coordination/roles.js";
 
-for(const mode of ["dependency","manual pause"] as const) test("a durable assignment reaches an isolated child; resume and report after "+mode, async () => {
+for(const mode of ["dependency","manual pause","direct reply"] as const) test("a durable assignment reaches an isolated child; resume and report after "+mode, async () => {
     const base=mkdtempSync(join(tmpdir(),"lg-dispatch-"));
     const root=join(base,"repo");mkdirSync(root);
     const git=(...args:string[])=>execFileSync("git",["-c","user.name=test","-c","user.email=user@example.test","-C",root,...args],{stdio:"ignore"});
@@ -32,7 +32,7 @@ for(const mode of ["dependency","manual pause"] as const) test("a durable assign
                         return {kind:"complete",answer:"The dependency is ready."};
                     if(!checkpoint.history.some(h=>h.kind==="tool"&&h.operation.name==="fixture_write"))
                         return {kind:"tool",name:"fixture_write",input:null};
-                    if(!checkpoint.history.some(h=>h.kind==="tool"&&h.operation.name==="subscribe_event"))
+                    if(mode!=="direct reply" && !checkpoint.history.some(h=>h.kind==="tool"&&h.operation.name==="subscribe_event"))
                         return {kind:"tool",name:"subscribe_event",input:{kind:"artifact.published",subjectId:"api"}};
                     return {kind:"wait",question:"Waiting for the API."};
                 };
@@ -60,15 +60,21 @@ for(const mode of ["dependency","manual pause"] as const) test("a durable assign
             const resume={...control,action:"resume" as const,requestId:"resume-1"};
             host.controlByUser(resume);
             assert.deepEqual(host.controlByUser(resume),{accepted:true,delegationId:delegation.delegationId,runId:first.runId});
+        } else if (mode === "direct reply") {
+            const sender = roles.ensureEnvironment("env").supervisorId;
+            const notice = {environmentId:"env",goalId:"goal",subjectId:"answer",text:"The API is ready."};
+            host.messages.notice(sender,{...notice,id:"broadcast"});
+            assert.equal(await host.runWorker(job),undefined);
+            host.messages.notice(sender,{...notice,id:"direct",targetId:delegation.workerId});
         } else publish();
         const final=await host.runWorker(job);
         assert.equal(final?.runId,first.runId);
         assert.equal(final?.position.kind,"completed");
-        assert.equal(calls,4);
+        assert.equal(calls,mode==="direct reply" ? 3 : 4);
         const summary=host.report("env","goal",final!.runId);
         assert.equal(summary?.summary,"The dependency is ready.");
         assert.equal(host.status("env","goal").state,"unreviewed");
-        assert.equal(roles.getGoal("env","goal").usedRequests,4);
+        assert.equal(roles.getGoal("env","goal").usedRequests,calls);
         let supervisorCalls=0;
         await host.supervision("env",async(goal,findings,reports)=>{
             supervisorCalls++;assert.equal(goal,"goal");
@@ -79,6 +85,70 @@ for(const mode of ["dependency","manual pause"] as const) test("a durable assign
         await host.supervision("env",async()=>{supervisorCalls++;});
         assert.equal(supervisorCalls,1);
     } finally {db.close();rmSync(base,{recursive:true,force:true});}
+});
+
+test("pausing and cancelling in-flight model calls leave the delegation under explicit control", {timeout:15000}, async t => {
+    const base = mkdtempSync(join(tmpdir(),"lg-dispatch-control-"));
+    const projectRoot = join(base,"repo");
+    const db = new DatabaseSync(":memory:");
+    t.after(() => { db.close(); rmSync(base,{recursive:true,force:true}); });
+    execFileSync("git",["init","-q",projectRoot]);
+    execFileSync("git",["-C",projectRoot,"-c","user.name=Test","-c","user.email=test@localhost","commit","-qm","base","--allow-empty"]);
+    const roles = new EnvironmentRoles(db);
+    const host = new EnvironmentDispatch(db,roles,join(base,"home"));
+    const {delegation} = host.submit({environmentId:"env",goalId:"goal",objective:"Work",acceptanceCriteria:["Done"],maxRequests:5});
+    for (const action of ["pause","cancel"] as const) {
+        const started = Promise.withResolvers<void>();
+        const pending = host.runWorker({...delegation,mount:{projectRoot,repositoryId:"repo"},model:"fixture",
+            ports:() => ({
+                authorize:async()=>false, execute:async()=>null,
+                decide:async(_,signal) => {
+                    started.resolve();
+                    return new Promise<never>((_,reject) => signal!.addEventListener("abort",()=>reject(signal!.reason),{once:true}));
+                },
+            })});
+        await started.promise;
+        const run = roles.activeWorkerRun(delegation.delegationId)!;
+        const {generation} = host.workers.current(run)!;
+        const target = {...delegation,runId:run.runId,generation};
+        host.controlByUser({...target,action,requestId:action});
+        assert.equal(await pending,undefined);
+        if (action === "pause") {
+            assert.equal(host.messages.progress("env","goal",delegation.workerId).state,"paused");
+            host.controlByUser({...target,action:"resume",requestId:"resume"});
+        }
+    }
+    assert.equal(roles.activeWorkerRun(delegation.delegationId),undefined);
+    assert.deepEqual(host.messages.pendingWakes("env","goal",delegation.workerId),[]);
+    assert.equal(roles.getGoal("env","goal").usedRequests,2);
+});
+
+test("adding budget for a pending report does not restart a completed Worker", async t => {
+    const base = mkdtempSync(join(tmpdir(), "lg-report-budget-"));
+    const db = new DatabaseSync(":memory:");
+    t.after(() => { db.close(); rmSync(base, {recursive:true,force:true}); });
+    const roles = new EnvironmentRoles(db);
+    const host = new EnvironmentDispatch(db, roles, base);
+    const inbox = new AssistantInbox(db, roles);
+    const scope = {environmentId:"env",goalId:"report"};
+    const {delegation,supervisor} = host.submit({...scope,objective:"Report",acceptanceCriteria:["Reported"],maxRequests:1});
+    const run = roles.beginRun({...scope,role:"worker",delegationId:delegation.delegationId});
+    roles.chargeRequest(run.runId,1);
+    roles.finishRun(run.runId);
+    const worker = delegation.workerId;
+    host.messages.ackWake("env","report",worker,host.messages.pendingWakes("env","report",worker)[0]!.deliveryId);
+    host.messages.dispatch(worker,{...scope,kind:"worker.report",id:"report",version:run.runId,
+        subjectId:delegation.delegationId,targetId:supervisor.supervisorId});
+    const project = {coordinationModel:async()=>({model:"fixture",decide:async()=>({kind:"complete" as const,answer:"Received"})})};
+    await host.patrolProject("env",project,inbox);
+    const decision = inbox.list("env","report")[0]!;
+    inbox.answer("env","report",decision.decisionId,true);
+    inbox.publishResumes(address => host.notifyResume(address));
+    assert.deepEqual(host.messages.pendingWakes("env","report",worker),[]);
+    await host.patrolProject("env",project,inbox);
+    assert.equal(roles.getGoal("env","report").usedRequests,2);
+    assert.deepEqual(host.messages.pendingWakes("env","report",supervisor.supervisorId),[]);
+    assert.equal(roles.activeWorkerRun(delegation.delegationId),undefined);
 });
 
 test("registered Supervisor runs only on real findings; budget approval never spends the last request twice", async () => {

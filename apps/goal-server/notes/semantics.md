@@ -5,8 +5,8 @@
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
 | 环境协作身份 | 同一环境复用一个 Supervisor，委派绑定稳定 Worker；跨 Goal 隔离会话，等待和进程重建保留原 Run。 | [Goal Server](../README.md) | [角色绑定](../src/coordination/roles.ts)、[执行端口](../src/coordination/role-execution.ts) |
-| Goal 共享额度 | 模型调用在发送前按 Run 预扣请求；同 Goal 各角色共用上限，另设委派上限时还需同时满足。 | [Goal Server](../README.md) | [请求账本](../src/coordination/roles.ts) |
-
+| Goal 共享额度 | 模型调用在发送前按 Run 预扣请求，同 Goal 各角色共用上限，另设委派上限时还需同时满足。批准加额不产生新委派。 | [Goal Server](../README.md) | [请求账本](../src/coordination/roles.ts)、[决定收件箱](../src/assistant/inbox.ts) |
+| 集成候选 | 每个仓库最新入账的集成提交，验收证据另行绑定到受验快照。 | [Goal Server](../README.md) | [独立验收](./delivery-integration.md) |
 | 委派信箱与待唤醒 | 收件、事件匹配和确认分别持久化。等待依赖保留原 Run；手动暂停只收件；空闲只公开协作状态。 | [Goal Server](../README.md) | [宿主](../src/coordination/dispatch.ts)、[收件箱](../src/runtime/coordination-messages.ts) |
 | 单任务验收摘要 | 从共享报告投影来源、状态和可选观察序号。 | [Goal Server](../README.md) | [源码](../src/headless.ts) |
 | 单任务终结摘要 | 终态 Run 输出已提交证据派生的 `deliveryStatus` 与紧凑 `finalization`（状态、终止原因、可选 `stopCode`、交付物/证据/未满足计数、最近失败码与恢复提示）；与执行状态/退出码/验证分开，不包含路径、标签或失败正文，未终结或等待 Run 省略；浏览器 HTTP 契约不变。 | [Goal Server](../README.md) | [Headless](../src/headless.ts)、[模块说明](./overview.md#单任务执行) |

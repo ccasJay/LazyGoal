@@ -81,7 +81,9 @@ export class AssistantInbox {
             if (approved && proposal.kind === "budget") this.roles.addBudget(environmentId, goalId, proposal.additionalRequests, decisionId);
             if (approved && proposal.kind === "criteria") this.roles.setAcceptanceCriteria(environmentId, goalId, proposal.acceptanceCriteria, decisionId);
             this.roles.settleGoalGate(environmentId, goalId, decisionId, approved);
-            this.db.prepare("UPDATE assistant_decisions SET state=?, notify=? WHERE decisionId=?").run(state, approved ? 1 : 0, decisionId);
+            // 额度耗尽时原投递仍待处理，可能只剩 Supervisor 的汇报。加额不能再给 Worker 派一轮工作。
+            const notify = approved && proposal.kind !== "budget";
+            this.db.prepare("UPDATE assistant_decisions SET state=?, notify=? WHERE decisionId=?").run(state, notify ? 1 : 0, decisionId);
         });
     }
 

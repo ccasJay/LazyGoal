@@ -27,6 +27,23 @@ function newRepo(dir:string) {
     return commit(dir,"README","baseline\n");
 }
 
+test("authorized macOS checks read the candidate but cannot modify it", {skip: process.platform !== "darwin"}, async t => {
+    const root = mkdtempSync(join(tmpdir(),"lg-checks-"));
+    t.after(() => rmSync(root, {recursive:true,force:true}));
+    newRepo(join(root,"repo"));
+    const dirs = {repo:join(root,"repo")};
+    const check = {repoId:"repo",timeoutMs:5000};
+    const verify = createCandidateVerifier(id => id === "review" ? [
+        {...check,criterion:"baseline",executable:"/usr/bin/grep",args:["-q","baseline","README"]},
+        {...check,criterion:"write",executable:"/usr/bin/touch",args:["unapproved"]},
+    ] : undefined);
+    assert.ok(verify);
+    await assert.rejects(verify("other",dirs,["baseline","write"]), /not been authorized/);
+    const evidence = await verify("review",dirs,["baseline","write"]);
+    assert.deepEqual(evidence.map(item => item.passed), [true,false]);
+    assert.equal(git(dirs.repo,"status","--porcelain"),"");
+});
+
 test("version-bound integration, restart and independent review across two mounted repositories",async t=>{
     const dir=mkdtempSync(join(tmpdir(),"delivery-chain-"));
     const path=join(dir,"state.sqlite");
@@ -82,6 +99,10 @@ test("version-bound integration, restart and independent review across two mount
     assert.equal(git(roots.backend,"show",aw.integrationBranch+":client.cjs"),"if(require('./api.cjs')()!==1)process.exit(1);");
     assert.equal(delivery.integrate(supervisor,client).status,"integrated");
     assert.equal(delivery.integrate(supervisor,web).status,"integrated");
+    assert.deepEqual(delivery.getStatus(main.environmentId,main.goalId),{
+        state:"unreviewed", candidates:{backend:git(roots.backend,"rev-parse",aw.integrationBranch),
+            web:git(roots.web,"rev-parse",webw.integrationBranch)},
+    });
     const verifyRun=run(main,auditor);
     assert.throws(()=>delivery.beginReview(supervisor,aRun,[v1,client,web]),/Implementer/);
     const review=delivery.beginReview(supervisor,verifyRun,[v1,client,web]);
@@ -110,6 +131,7 @@ test("version-bound integration, restart and independent review across two mount
     db.close(); db=new DatabaseSync(path); ({roles,catalog,delivery,messages,workspaces}=reopen());
     assert.equal(delivery.integrate(supervisor,v2).status,"integrated");
     assert.equal(git(roots.backend,"rev-parse",aw.integrationBranch),recoveredTip);
+    assert.equal(delivery.getStatus(main.environmentId,main.goalId).candidates.backend,recoveredTip);
     assert.throws(()=>git(roots.backend,"cat-file","-e",aw.integrationBranch+":client.cjs"));
     assert.equal(notices.filter(n=>n.kind==="delivery.rework" && n.targetId===b.workerId).length,1);
     assert.equal(messages.pendingWakes(main.environmentId,main.goalId,b.workerId).filter(n=>n.kind==="delivery.rework").length,1);

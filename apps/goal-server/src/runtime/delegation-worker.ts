@@ -1,14 +1,14 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import type { Operation, SessionCheckpoint, SessionInput, SessionPorts } from "../../../../packages/agent-execution/src/index.js";
 import { protectedFilePath, validRelativePath } from "../../../../packages/sandbox/src/index";
 import { SupervisorOwnership } from "../../../../packages/storage/src/supervisor-ownership";
 import { bindArtifactWorkspace, installArtifactWorkspace } from "./delegation-artifacts";
-import { PACKAGED_DELEGATION_ENTRY } from "../packaging-paths";
+import { PACKAGED_DELEGATION_ENTRY, PACKAGED_DESKTOP_ENTRY } from "../packaging-paths";
 import { DelegationWorkspaces, type DelegationMount, type DelegationWorkspace } from "./delegation-workspace";
 
 /** 来自已核对委派的宿主身份，不能由模型指定工作区、进程或 Run。 */
@@ -277,8 +277,9 @@ export class DelegationWorkers {
     }
     private fork(cwd: string, input: SessionInput, saved: SessionCheckpoint | undefined, controller: AbortController,
         onCall: (method: string, payload: unknown) => Promise<unknown>): Promise<void> {
-        const packaged = process.env.LAZYGOAL_WORKER_ENTRY;
-        const entry = packaged ? join(dirname(packaged),PACKAGED_DELEGATION_ENTRY) : fileURLToPath(new URL("./delegation-worker-process.ts", import.meta.url));
+        // 打包后 import.meta.url 指向 sidecar 自身，委派入口与它同目录。
+        const packaged = import.meta.url.endsWith("/" + PACKAGED_DESKTOP_ENTRY);
+        const entry = fileURLToPath(new URL(packaged ? PACKAGED_DELEGATION_ENTRY : "./delegation-worker-process.ts", import.meta.url));
         const child = fork(entry, [], {
             cwd, execArgv: packaged ? [] : ["--import",import.meta.resolve("tsx")],
             env: {}, stdio: ["ignore","ignore","ignore","ipc"],

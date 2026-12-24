@@ -243,7 +243,12 @@ class AssistantHost implements AssistantEnvironmentPort {
 
     private async patrol(env:string,mounts:Mount[]) {
         // 只轮询本入口委派的环境。项目未打开且没有新报告或真实待处理事项时不启动模型。
-        const active=mounts.filter(m=>m.execution!=="needs_attention" && !this.roles.getGoal(env,m.goalId).blocked);
+        const active = mounts.filter(m => {
+            const goal = this.roles.getGoal(env,m.goalId);
+            // 最后一次请求在发出前已经扣费。等在途 Worker 保存回答或工具结果后再请求加额。
+            const finishing = this.active.has(m.goalId) && goal.usedRequests >= goal.maxRequests;
+            return !finishing && m.execution !== "needs_attention" && !goal.blocked;
+        });
         if(!active.length) return;
         const supervisor=this.roles.ensureEnvironment(env).supervisorId;
         const reports=active.some(m=>this.dispatch.hasPendingSupervisor(env,m.goalId) || this.dispatch.messages.pendingWakes(env,m.goalId,supervisor).length>0);
