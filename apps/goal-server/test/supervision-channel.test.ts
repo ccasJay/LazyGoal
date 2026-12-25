@@ -1,3 +1,4 @@
+import {realpathSync} from "node:fs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {mkdtemp,rm} from "node:fs/promises";
@@ -10,7 +11,7 @@ import {openRoleChannel} from "../src/supervision/role-channel";
 import type {RoleWork,RoleExecutor,WorkResult} from "../src/supervision/work-contract";
 
 test("concurrent A2A deliveries, lost response and handler restart reuse one task without claiming an unobserved stop",async t=>{
-    const dir=await mkdtemp(join(tmpdir(),"lg-channel-"));t.after(()=>rm(dir,{recursive:true,force:true}));
+    const dir=await mkdtemp(join(realpathSync(tmpdir()),"lg-channel-"));t.after(()=>rm(dir,{recursive:true,force:true}));
     const db=new SupervisionDatabase(dir);t.after(()=>db.close());
     const done=Promise.withResolvers<WorkResult>();let count=0;
     const run:RoleExecutor=async()=>{count++;return {done:done.promise,async interrupt(){done.resolve("interrupted");}};};

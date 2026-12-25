@@ -1,3 +1,4 @@
+import {realpathSync} from "node:fs";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {responsesFixture} from "./helpers/supervision-responses";
@@ -8,7 +9,7 @@ import {packageCodex} from "../scripts/package-codex";
 import {CodexRoles,type RoleCall} from "../src/supervision/codex/roles";
 
 test("one pinned App Server routes overlapping restricted and persistent threads to their own Responses connections", {timeout:60000},async t=>{
-    const home=await mkdtemp(join(tmpdir(),"lg-codex-"));t.after(()=>rm(home,{recursive:true,force:true}));
+    const home=await mkdtemp(join(realpathSync(tmpdir()),"lg-codex-"));t.after(()=>rm(home,{recursive:true,force:true}));
     const packaged=join(home,"packaged");await packageCodex(packaged);
     const calls:RoleCall[]=[];const {endpoints,received,overlap}=await responsesFixture(t);
     const engine=await CodexRoles.launch({binary:join(packaged,"codex/bin/codex"),home:join(home,"engine"),environmentId:"env",connections:endpoints,models:["gpt-5.4","gpt-5.3-codex"],call:async x=>{

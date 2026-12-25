@@ -1,3 +1,4 @@
+import {realpathSync} from "node:fs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
@@ -12,7 +13,7 @@ import type {SupervisionSnapshot} from "../../../packages/web-contracts/src/wire
 import {responsesFixture} from "./helpers/supervision-responses";
 
 test("Desktop registers role bindings; actual A2A and packaged Codex share durable task, private worktree and role receipts across restart", {timeout:60000},async t=>{
-    const home=await mkdtemp(join(tmpdir(),"lg-combined-"));t.after(()=>rm(home,{recursive:true,force:true}));
+    const home=await mkdtemp(join(realpathSync(tmpdir()),"lg-combined-"));t.after(()=>rm(home,{recursive:true,force:true}));
     const root=join(home,"repo");await mkdir(root);
     const git=(...args:string[])=>execFileSync("git",args,{stdio:"pipe"});
     git("init","-q",root);git("-C",root,"-c","user.name=Test","-c","user.email=test@example.invalid","commit","--allow-empty","-qm","initial");

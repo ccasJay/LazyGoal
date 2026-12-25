@@ -1,3 +1,4 @@
+import {realpathSync} from "node:fs";
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {execFileSync} from "node:child_process";
@@ -9,7 +10,7 @@ import {createDesktopHttpServer} from "../src/desktop-http";
 import {SupervisionDatabase} from "../src/supervision/database";
 
 test("Desktop persists distinct environments and never returns the connection secret", async t=>{
-    const home=await mkdtemp(join(tmpdir(),"lg-env-"));
+    const home=await mkdtemp(join(realpathSync(tmpdir()),"lg-env-"));
     t.after(()=>rm(home,{recursive:true,force:true}));
     const root=join(home,"repo");await mkdir(root);
     execFileSync("git",["init","-q",root]);
@@ -43,7 +44,7 @@ test("Desktop persists distinct environments and never returns the connection se
 });
 
 test("foreign SQLite format is rejected without journaling or schema changes",async t=>{
-    const dir=await mkdtemp(join(tmpdir(),"lg-old-"));t.after(()=>rm(dir,{recursive:true,force:true}));
+    const dir=await mkdtemp(join(realpathSync(tmpdir()),"lg-old-"));t.after(()=>rm(dir,{recursive:true,force:true}));
     const path=join(dir,"supervision.sqlite");const old=new DatabaseSync(path);old.exec("CREATE TABLE old_data(id)");old.close();
     const before=await readFile(path);const db=new SupervisionDatabase(dir);t.after(()=>db.close());
     await assert.rejects(db.request("reader","snapshot"),/Unsupported supervision database format/);
