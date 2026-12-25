@@ -58,5 +58,5 @@ test("Desktop registers role bindings; actual A2A and packaged Codex share durab
     await assert.rejects(reopened.submit({...worker,prompt:"changed"}));
     const again=await reopened.submit(submit("worker","third"));await waitDone(reopened,"worker",again.id);
     assert.equal(received.length,6);
-    assert.equal(new Set(received.filter(r=>r.tools.includes("exec_command")).map(r=>r.thread)).size,1,"restored original Worker thread");
+    assert.equal(new Set(received.filter(r=>r.tools.includes("edit_files")).map(r=>r.thread)).size,1,"restored original Worker thread");
 });

@@ -4,7 +4,8 @@ import type {TestContext} from "node:test";
 import assert from "node:assert/strict";
 
 /** Offline Responses endpoints; capture only synthetic requests. */
-export async function responsesFixture(t:TestContext){
+export type Script=(request:{tools:string[];prompt:string;outputs:string[];thread:string})=>{name:string;args:unknown}|undefined;
+export async function responsesFixture(t:TestContext,script?:Script){
     const received:Array<{provider:string;model:string;auth:string|undefined;tools:string[];thread:string|undefined}>=[];
     let overlap=0,maxOverlap=0;
     const endpoints=await Promise.all(["one","two"].map(async provider=>{
@@ -16,9 +17,12 @@ export async function responsesFixture(t:TestContext){
             overlap++;maxOverlap=Math.max(maxOverlap,overlap);await new Promise(r=>setTimeout(r,60));overlap--;
             const latest=body.input.findLastIndex((i:{role?:string})=>i.role==="user");
             const hasOutput=body.input.slice(latest+1).some((i:{type:string})=>i.type==="function_call_output");
-            const responseId="resp_"+randomUUID();const item=hasOutput
+            const action=script?.({tools:received.at(-1)!.tools,prompt:body.input[latest]?.content?.[0]?.text??"",
+                thread:String(req.headers["thread-id"]),outputs:body.input.slice(latest+1)
+                .filter((i:{type:string})=>i.type==="function_call_output").map((i:{output:unknown})=>JSON.stringify(i.output))});
+            const responseId="resp_"+randomUUID();const item=(script?!action:hasOutput)
                 ?{type:"message",id:"msg_"+randomUUID(),role:"assistant",status:"completed",content:[{type:"output_text",text:"ready",annotations:[]}]}
-                :{type:"function_call",id:"fc_"+randomUUID(),call_id:"call_"+randomUUID(),name:"show_status",arguments:"{}",status:"completed"};
+                :{type:"function_call",id:"fc_"+randomUUID(),call_id:"call_"+randomUUID(),name:action?.name??"show_status",arguments:JSON.stringify(action?.args??{}),status:"completed"};
             const response={id:responseId,object:"response",created_at:1,status:"completed",model:body.model,output:[item],usage:{input_tokens:8,output_tokens:2,total_tokens:10}};
             const events=[{type:"response.created",response:{...response,status:"in_progress",output:[]}},
                 {type:"response.output_item.added",output_index:0,item},

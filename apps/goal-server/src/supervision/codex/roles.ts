@@ -94,7 +94,7 @@ export class CodexRoles {
                 if(!active || active.connectionId!==c.id)return;
                 const tools=new Set(active.tools);
                 if(active.identity.role==="worker")for(const tool of ["exec_command","write_stdin","apply_patch","view_image"])tools.add(tool);
-                return {model:active.modelId,tools};
+                return {model:active.modelId,tools,restricted:active.identity.role==="worker" && active.tools.has("edit_files")?active.tools:undefined};
             });
             gates.push(gate);
             env[envKey(c.id)]=gate.token;

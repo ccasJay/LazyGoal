@@ -1,11 +1,16 @@
+import {Workspaces,type Workspace} from "./workspace";
+import {workerTools} from "./worker";
 import type {SupervisionRuntime} from "./runtime";
 import type {RoleOperation} from "./work-contract";
 import {writableFile} from "./brief";
 
-type Dispatch=Parameters<SupervisionRuntime["submit"]>[0];
+type Dispatch=Parameters<SupervisionRuntime["submit"]>[0] & {work?:Workspace};
 
 export function scheduler(runtime:SupervisionRuntime){
     const {db}=runtime;
+    const trees=new Workspaces(runtime.home);
+    const controllers=new Map<string,AbortController>();
+    runtime.registerOperations("worker",workerTools(runtime,trees,controllers));
     let closed=false;
     let requested=false;
     let loop:Promise<void>|undefined;
@@ -28,6 +33,10 @@ export function scheduler(runtime:SupervisionRuntime){
     async function dispatch(input:Dispatch){
         const {identity}=input;
         try{
+            if(input.work){
+                const receipt=await trees.prepare(input.work);
+                await db.request("writer","prepared",{identity,receipt});
+            }
             const task=await runtime.submit(input);
             await db.request("writer","dispatched",{identity,task:task.id});
         }catch{

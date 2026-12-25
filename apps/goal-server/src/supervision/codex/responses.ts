@@ -4,7 +4,7 @@ import {randomBytes} from "node:crypto";
 import {Readable} from "node:stream";
 import {pipeline} from "node:stream/promises";
 
-export type ResponseGrant = {model:string;tools:ReadonlySet<string>};
+export type ResponseGrant = {model:string;tools:ReadonlySet<string>;restricted?:ReadonlySet<string>|undefined};
 /** 不向 Codex 及其子进程提供供应商密钥。按可信 thread-id 在第一个字节离开本机前校验真实工具清单。 */
 export async function openResponsesGate(endpoint:string,credential:string|(()=>Promise<string>),grant:(thread:string)=>ResponseGrant|undefined) {
     const token=randomBytes(32).toString("base64url");
@@ -25,15 +25,19 @@ export async function openResponsesGate(endpoint:string,credential:string|(()=>P
                 !payload.tools.every((x:{type?:unknown;name?:unknown})=>x && (x.type==="function" || x.type==="custom") && typeof x.name==="string" && allowed.has(x.name))){
                 res.writeHead(403).end();return;
             }
+            if(g.restricted){
+                payload.tools=payload.tools.filter((item:{name:string})=>g.restricted!.has(item.name));
+                if(!payload.tools.some((item:{name:string})=>item.name==="edit_files"))throw Error("Worker tools unavailable");
+            }
             const headers=new Headers({authorization:"Bearer "+(typeof credential==="string"?credential:await credential()),"content-type":"application/json",accept:"text/event-stream"});
             // Some Responses-compatible gateways require a session header. Only forward the verified thread's opaque ID.
             headers.set("thread-id",threads![0]!);headers.set("session_id",threads![0]!);headers.set("x-opencode-session",threads![0]!);
-            const reply=await fetch(upstream,{method:"POST",headers,body:raw,signal:abort.signal,redirect:"error"});
+            const reply=await fetch(upstream,{method:"POST",headers,body:g.restricted?JSON.stringify(payload):raw,signal:abort.signal,redirect:"error"});
             if(!reply.ok || !reply.body || !reply.headers.get("content-type")?.toLowerCase().startsWith("text/event-stream")){
                 await reply.body?.cancel();res.writeHead(reply.status===401||reply.status===403?reply.status:502).end();return;
             }
             res.writeHead(200,{"content-type":"text/event-stream","cache-control":"no-store"});
-            await pipeline(Readable.from(verifiedResponseStream(reply.body,allowed,g.model)),res);
+            await pipeline(Readable.from(verifiedResponseStream(reply.body,g.restricted??allowed,g.model)),res);
         }catch{if(!res.headersSent)res.writeHead(502);res.end();}
     });
     await new Promise<void>((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});

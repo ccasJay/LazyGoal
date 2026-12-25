@@ -35,8 +35,8 @@ export class SupervisionRuntime {
         }
         this.operations.set(role,ops.map(op=>({...op,inputSchema:structuredClone(op.inputSchema)})));
     }
-    constructor(readonly db:SupervisionDatabase,private home:string,
-        private binary=fileURLToPath(new URL(import.meta.url.endsWith(".ts")?"../../build/sidecar/codex/bin/codex":"./codex/bin/codex",import.meta.url)),private login?:Pick<ChatGPTPlan,"accessToken">) {}
+    constructor(readonly db:SupervisionDatabase,readonly home:string,
+        readonly binary=fileURLToPath(new URL(import.meta.url.endsWith(".ts")?"../../build/sidecar/codex/bin/codex":"./codex/bin/codex",import.meta.url)),private login?:Pick<ChatGPTPlan,"accessToken">) {}
     private async environment(id:string) {
         const snap=await this.db.request<SupervisionSnapshot>("reader","snapshot");
         const env=snap.environments.find(x=>x.id===id);

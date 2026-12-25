@@ -7,6 +7,9 @@ export function ledger(db, writer) {
             id TEXT PRIMARY KEY, env TEXT NOT NULL, goal TEXT NOT NULL REFERENCES goals(id),
             role TEXT NOT NULL, delegation TEXT, generation TEXT NOT NULL,
             phase TEXT NOT NULL, charge TEXT NOT NULL, prompt TEXT NOT NULL, task TEXT);
+        CREATE TABLE IF NOT EXISTS effects(
+            id TEXT PRIMARY KEY, attempt TEXT NOT NULL REFERENCES turns(id), generation TEXT NOT NULL,
+            process TEXT, thread TEXT, turn TEXT, kind TEXT NOT NULL, intent TEXT NOT NULL, proof TEXT);
         CREATE TABLE IF NOT EXISTS operations(
             attempt TEXT NOT NULL REFERENCES turns(id), call TEXT NOT NULL, input TEXT NOT NULL,
             result TEXT, PRIMARY KEY(attempt,call));
@@ -47,10 +50,19 @@ export function ledger(db, writer) {
     function phase(t,value) {
         db.prepare("UPDATE turns SET phase=? WHERE id=?").run(value,t.id);
     }
+    function workspace(t,g) {
+        const d=g.delegations.find(d=>d.id===t.delegation);
+        if(!d)throw Error("Missing delegation");
+        const repo=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
+        return {repository:repo,env:t.env,id:d.id,base:d.base,files:d.files,inode:d.inode,device:d.device};
+    }
+    function unresolved(t){
+        return db.prepare("SELECT 1 FROM effects e JOIN turns a ON a.id=e.attempt WHERE a.goal=? AND a.delegation IS ? AND proof IS NULL").get(t.goal,t.delegation);
+    }
     function admission(identity) {
         if(!identity.goalId || !db.prepare("SELECT 1 FROM goals WHERE id=?").get(identity.goalId))return;
         const t=verify(identity);
-        if(t.phase!=="admitted" || t.charge!=="reserved")throw Error("No reservation");
+        if(t.phase!=="admitted" || t.charge!=="reserved" || unresolved(t))throw Error("No reservation");
         phase(t,"opening");
     }
     function bind(identity,turnId) {
@@ -69,7 +81,16 @@ export function ledger(db, writer) {
         const g=goal(t.env,t.goal);
         if(!["opening","running","admitted"].includes(t.phase))return;
         if(result==="released")charge(t,g,"released");
+        if(unresolved(t))result="unknown";
         phase(t,result);
+        if(t.role==="worker"){
+            const d=g.delegations.find(d=>d.id===t.delegation);
+            if(result==="completed" && d.state==="published")fact(g,"Published "+d.id+" "+d.version);
+            else if(d.state==="running"){
+                d.state="blocked";
+                g.reason="Worker ended without a verified version";
+            }
+        }
         if(["released","unknown"].includes(result)){
             g.reason=result==="unknown"?"Execution outcome unknown":"Role could not start";
             g.state="blocked";
@@ -91,6 +112,7 @@ export function ledger(db, writer) {
             const g=goal(t.env,t.goal);
             if(!["queued","running","reviewing"].includes(g.state))continue;
             if(t.role==="worker"){
+                if(db.prepare("SELECT 1 FROM turns WHERE delegation=? AND phase IN ('admitted','opening','running','unknown','stopping')").get(t.delegation))continue;
                 const {workers}=db.prepare("SELECT workers FROM environments WHERE id=?").get(t.env);
                 const {n}=db.prepare(`SELECT count(*) AS n FROM turns WHERE env=? AND role='worker'
                     AND phase IN ('admitted','opening','running','unknown','stopping')`).get(t.env);
@@ -108,7 +130,13 @@ export function ledger(db, writer) {
             phase(t,"admitted");
             if(g.state==="queued")g.state="running";
             save(g);
-            return {key:t.id,prompt:t.prompt,identity:{environmentId:t.env,goalId:t.goal,role:t.role,
+            let work;
+            if(t.role==="worker"){
+                work=workspace(t,g);
+                db.prepare("INSERT INTO effects(id,attempt,generation,kind,intent) VALUES(?,?,?,?,?)")
+                    .run(t.id,t.id,t.generation,"prepare",JSON.stringify(work));
+            }
+            return {key:t.id,prompt:t.prompt,work,identity:{environmentId:t.env,goalId:t.goal,role:t.role,
                 delegationId:t.delegation,attemptId:t.id,generation:t.generation}};
         }
         return null;
@@ -120,6 +148,22 @@ export function ledger(db, writer) {
         const state=approve?"approved":"declined";
         if(d.state===state)return;
         const t=row(d.attempt);
+        if(d.path){
+            const worker=g.delegations.find(x=>x.id===t.delegation);
+            if(d.state!=="pending" || g.revision!==revision || worker.state!=="waiting" ||
+                !["running","completed"].includes(t.phase) || g.state!=="running")throw Error("Decision closed");
+            d.state=state;
+            if(approve){
+                worker.files.push(d.path);
+                worker.state="queued";
+                enqueue(t.env,g,"worker",worker.id,"File approved: "+d.path+". Continue the original task and publish.");
+            }else{
+                worker.state="blocked";
+                fact(g,"File request declined for "+worker.id);
+            }
+            save(g);
+            return;
+        }
         if(d.state!=="pending" || g.revision!==revision || t.phase!=="budget" ||
             !["running","reviewing"].includes(g.state))throw Error("Decision closed");
         d.state=state;
@@ -149,15 +193,64 @@ export function ledger(db, writer) {
         if(name==="delegate" && t.role==="supervisor"){
             if(g.state!=="running" || !args.files.every(path=>g.brief.files.includes(path)))throw Error("Unauthorized files");
             const id=randomUUID();
-            g.delegations.push({id,instruction:args.instruction,files:args.files,state:"queued",version:""});
+            const repo=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
+            g.delegations.push({id,base:g.candidate||repo.baseline,instruction:args.instruction,files:args.files,state:"queued",version:""});
             enqueue(t.env,g,"worker",id,JSON.stringify({objective:g.brief.objective,...args}));
             result={id};
+        }else if(t.role==="worker"){
+            const d=g.delegations.find(d=>d.id===t.delegation);
+            if(!d || d.state!=="running" || unresolved(t))throw Error("Worker frozen");
+            if(name==="request_file"){
+                if(d.files.includes(args.path))throw Error("Already authorized");
+                const id=randomUUID();
+                g.decisions.push({id,revision:g.revision,attempt:t.id,state:"pending",path:args.path,
+                    detail:"Allow "+d.id+" to edit "+args.path+" in its private worktree?"});
+                d.state="waiting";
+                result={id};
+            }else if(["edit_files","publish","read_file"].includes(name)){
+                const work=workspace(t,g);
+                const id=randomUUID();
+                db.prepare("INSERT INTO effects VALUES(?,?,?,?,?,?,?,?,NULL)").run(id,t.id,t.generation,
+                    run.processGeneration,threadId,turnId,name,JSON.stringify({work,callId,args}));
+                result={id,work};
+            }else throw Error("Invalid operation");
         }else throw Error("Unauthorized operation");
         db.prepare("INSERT INTO operations VALUES(?,?,?,?)").run(t.id,callId,input,JSON.stringify(result));
         save(g);
         return result;
     }
     return {admission,bind,finish,commands:{nextTurn,answer,operation,
+        prepared({identity,receipt}){
+            const t=verify(identity);
+            if(t.phase!=="admitted")throw Error("Work frozen");
+            const g=goal(t.env,t.goal);
+            const d=g.delegations.find(d=>d.id===t.delegation);
+            if(d.state!=="queued")throw Error("Delegation changed");
+            db.prepare("UPDATE effects SET proof=? WHERE id=? AND proof IS NULL").run(JSON.stringify(receipt),t.id);
+            Object.assign(d,receipt,{state:"running"});
+            save(g);
+        },
+        pinIntent({identity,id,version,ref}){
+            const t=verify(identity);
+            if(t.phase!=="running" || db.prepare("UPDATE effects SET intent=json_set(intent,'$.version',?,'$.ref',?) WHERE id=? AND attempt=? AND kind='publish' AND proof IS NULL")
+                .run(version,ref,id,t.id).changes!==1)throw Error("Publication frozen");
+        },
+        effectDone({identity,id,proof}){
+            const t=verify(identity);
+            const e=db.prepare("SELECT * FROM effects WHERE id=? AND attempt=? AND generation=? AND proof IS NULL").get(id,t.id,t.generation);
+            if(!e)throw Error("Stale effect");
+            db.prepare("UPDATE effects SET proof=? WHERE id=?").run(JSON.stringify(proof),id);
+            if(t.phase!=="running")return false;
+            const g=goal(t.env,t.goal);
+            const d=g.delegations.find(d=>d.id===t.delegation);
+            if(e.kind==="publish" && proof.version){
+                if(d.state!=="running" || g.state!=="running")return false;
+                d.version=proof.version;
+                d.state="published";
+                save(g);
+            }
+            return true;
+        },
         dispatchFailedIfManaged(identity){
             if(row(identity.attemptId))this.dispatchFailed({identity});
         },
