@@ -127,7 +127,10 @@ export function createSupervisionManagement(home: string,binary?:string) {
                     schedule.wake();
                 }else await apply(db,command);
             }
-            catch (error) { return ctx.json({error:error instanceof OpenCodeGoCatalogError ? error.code : "supervision_command_rejected"},409); }
+            catch (error) {
+                const stale=error instanceof Error && ["Proposal changed","Proposal is no longer pending","Stale exploration request"].includes(error.message);
+                return ctx.json({error:error instanceof OpenCodeGoCatalogError?error.code:stale?"stale_supervision_decision":"supervision_command_rejected"},409);
+            }
         }
         try { return ctx.json(await db.request<SupervisionSnapshot>("reader","snapshot")); }
         catch { return ctx.json({error:"unsupported_or_unavailable_supervision_database"},409); }

@@ -6,6 +6,10 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         CREATE TABLE IF NOT EXISTS assistant_topics (
             env TEXT NOT NULL REFERENCES environments(id), id TEXT NOT NULL, turn TEXT NOT NULL,
             goal TEXT REFERENCES goals(id), PRIMARY KEY(env,id));
+        CREATE TABLE IF NOT EXISTS assistant_status_reads (env TEXT NOT NULL,attempt TEXT NOT NULL,goal TEXT NOT NULL REFERENCES goals(id),PRIMARY KEY(env,attempt));
+        CREATE TABLE IF NOT EXISTS assistant_events (
+            env TEXT NOT NULL,goal TEXT NOT NULL REFERENCES goals(id),event TEXT NOT NULL,
+            PRIMARY KEY(env,goal,event));
         CREATE TABLE IF NOT EXISTS assistant_proposals (
             env TEXT NOT NULL, topic TEXT NOT NULL, id TEXT UNIQUE NOT NULL, body TEXT NOT NULL,
             PRIMARY KEY(env,topic), FOREIGN KEY(env,topic) REFERENCES assistant_topics(env,id));
@@ -67,7 +71,16 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         db.prepare("INSERT INTO assistant_inputs VALUES(?,?,?,?)").run(env,id,topicId,payload);
         append(env,"user",command.message,topicId,goalId,id);
         // 不向新委托发送其他委托中的模型输出或探索材料。保留来源明确的本项用户指令。
-        const messages=desk(env).messages.filter(m=>m.topicId===topicId && m.speaker==="user").slice(-12).map(m=>m.text);
+        const transcript=desk(env).messages;
+        const messages=transcript.filter(m=>m.topicId===topicId && m.speaker==="user").slice(-12).map(m=>m.text);
+        // 普通讨论可以延续，但受目标、提案或探索约束的材料不能借助历史回复进入其他委托。
+        const publicTopics=new Set(db.prepare(`SELECT t.id FROM assistant_topics t WHERE t.env=? AND t.goal IS NULL
+            AND NOT EXISTS(SELECT 1 FROM assistant_grants g WHERE g.env=t.env AND g.topic=t.id)
+            AND NOT EXISTS(SELECT 1 FROM assistant_proposals p WHERE p.env=t.env AND p.topic=t.id)
+            AND NOT EXISTS(SELECT 1 FROM assistant_status_reads s WHERE s.env=t.env AND s.attempt=t.turn)`).all(env).map(t=>t.id));
+        const discussion=transcript.filter(m=>m.id!==id && !m.goalId && publicTopics.has(m.topicId) &&
+            (t?m.topicId===topicId:true) && (m.speaker==="user" || m.speaker==="assistant")).slice(-8)
+            .map(m=>({speaker:m.speaker,text:m.text.slice(0,2048)}));
         const goals=db.prepare("SELECT id FROM goals WHERE env=? ORDER BY rowid DESC LIMIT 32").all(env).map(row=>row.id);
         const row=goalId?db.prepare("SELECT body FROM goals WHERE env=? AND id=?").get(env,goalId):null;
         const authorization=grant(env,topicId);
@@ -77,13 +90,14 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         const facts=goal?{id:goal.id,state:goal.state,used:goal.used,reserved:goal.reserved,remaining:goal.remaining,
             candidate:goal.candidate,reason:goal.reason,delegations:goal.delegations.map(d=>({id:d.id,state:d.state,version:d.version})),
             checks:goal.evidence.length}:null;
-        return {topicId,id,messages,goals,goal:facts,
+        return {topicId,id,messages,discussion,goals,goal:facts,
             ...(includePrevious?{previousProposal:previous.brief}:{}),
             ...(authorization?{explorationState:authorization.state,...(authorization.state==="approved"?{approvedFiles:authorization.paths}:{})}:{})};
     }
     function reply(call){
         const t=active(call);
-        append(t.env,"assistant",call.text,t.id,t.goal);
+        const status=db.prepare("SELECT goal FROM assistant_status_reads WHERE env=? AND attempt=?").get(t.env,t.turn);
+        append(t.env,"assistant",call.text,t.id,t.goal??status?.goal);
     }
     function scope(env){
         const row=db.prepare("SELECT repository,bindings FROM environments WHERE id=?").get(env);
@@ -117,9 +131,15 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             db.prepare("UPDATE assistant_topics SET turn='' WHERE env=? AND id=?").run(cmd.environmentId,p.topicId);
             return;
         }
-        const current=scope(cmd.environmentId);
-        if(!cmd.baselineValid || JSON.stringify(current.bindings)!==JSON.stringify(p.bindings) ||
-            JSON.stringify(current.destinations)!==JSON.stringify(p.destinations))throw Error("Proposal authorization changed");
+        let current;
+        try{current=scope(cmd.environmentId);}catch{ /* A previously visible destination is no longer current. */ }
+        if(!cmd.baselineValid || !current || JSON.stringify(current.bindings)!==JSON.stringify(p.bindings) ||
+            JSON.stringify(current.destinations)!==JSON.stringify(p.destinations)){
+            p.state="expired";saveProposal(cmd.environmentId,p);
+            append(cmd.environmentId,"host",!cmd.baselineValid?"Proposal expired: the repository baseline changed. Select the current repository before requesting a new proposal.":
+                "Proposal expired: a role connection changed. Check the environment bindings before requesting a new proposal.",p.topicId,null);
+            return "expired";
+        }
         p.goalId=createGoal(cmd.environmentId,p.brief,p.id+":"+p.revision,JSON.stringify([p.id,p.revision,p.brief,current]));
         p.state="started";saveProposal(cmd.environmentId,p);
         db.prepare("UPDATE assistant_topics SET goal=?,turn='' WHERE env=? AND id=?").run(p.goalId,cmd.environmentId,p.topicId);
@@ -155,6 +175,11 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
     function outbound(identity){
         const env=identity.environmentId;
         const t=topic(env,identity.generation);
+        if(t){
+            const binding=JSON.parse(db.prepare("SELECT bindings FROM environments WHERE id=?").get(env).bindings).assistant;
+            if(db.prepare("SELECT revision FROM connections WHERE id=?").get(binding.connectionId)?.revision!==binding.revision)
+                throw Error("Assistant connection changed");
+        }
         if(!t)return null; // Runtime can also execute standalone, non-conversational role checks.
         if(t.turn!==identity.attemptId)throw Error("Conversation moved on");
         const g=grant(env,t.id);
@@ -182,5 +207,42 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         db.prepare("UPDATE assistant_grants SET body=? WHERE env=? AND id=?").run(JSON.stringify(g),env,id);
         append(env,"host","Exploration expired. Continue without repository context.",g.topicId,null);
     }
-    return {message,reply,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
+    function status(call){
+        const t=active(call);
+        const records=db.prepare("SELECT body FROM goals WHERE env=? ORDER BY rowid").all(t.env).map(projectGoal);
+        const input=db.prepare("SELECT payload FROM assistant_inputs WHERE env=? AND id=?").get(t.env,t.turn);
+        const words=input?String(JSON.parse(input.payload)[0]).toLowerCase():"";
+        const matches=records.filter(g=>words.includes(g.id.toLowerCase()) || words.includes(g.brief.objective.toLowerCase()));
+        const allowed=t.goal?records.filter(g=>g.id===t.goal):matches.length?matches:records.length===1?records:[];
+        if(allowed.length!==1 || call.goalId && allowed[0].id!==call.goalId)
+            return {clarify:"Choose a goal by its exact name or ID, or select Ask about this goal. Do not guess."};
+        const g=allowed[0];
+        db.prepare("INSERT OR REPLACE INTO assistant_status_reads VALUES(?,?,?)").run(t.env,t.turn,g.id);
+        return {id:g.id,state:g.state,reason:g.reason,used:g.used,reserved:g.reserved,remaining:g.remaining,candidate:g.candidate,
+            workers:g.delegations.map(d=>({id:d.id,state:d.state,version:d.version})),checkCount:g.evidence.length,
+            accepted:g.state==="accepted",userBranchUpdated:false};
+    }
+    function observe(env,before,g){
+        function emit(key,text){
+            if(!db.prepare("INSERT OR IGNORE INTO assistant_events VALUES(?,?,?)").run(env,g.id,key).changes)return;
+            let t=db.prepare("SELECT id FROM assistant_topics WHERE env=? AND goal=?").get(env,g.id);
+            if(!t){
+                t={id:randomUUID()};
+                db.prepare("INSERT INTO assistant_topics VALUES(?,?,?,?)").run(env,t.id,"",g.id);
+            }
+            append(env,"host",text,t.id,g.id);
+        }
+        for(const worker of g.delegations){
+            const old=before.delegations.find(d=>d.id===worker.id);
+            if(worker.state==="published" && worker.version && (old?.state!=="published" || old.version!==worker.version))
+                emit("delivery:"+worker.id+":"+worker.version,"Worker delivered "+worker.version+". Goal acceptance is still pending.");
+        }
+        if(g.reason==="Changes requested" && before.review?.id && !g.review)
+            emit("return:"+before.review.id,"Candidate "+before.candidate+" returned for rework. "+before.evidence.join("\n"));
+        if(g.state===before.state || !["accepted","cancelled","failed"].includes(g.state))return;
+        const conclusion=g.state==="accepted"?"Independently verified and accepted. Candidate "+g.candidate+". "+g.evidence.join("\n"):
+            (g.state==="cancelled"?"Cancelled.":"Failed.")+" Not accepted. "+g.reason;
+        emit("terminal:"+g.state,conclusion+" Your branch was not updated.");
+    }
+    return {message,reply,status,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
 }

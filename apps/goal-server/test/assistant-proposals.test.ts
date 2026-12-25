@@ -6,7 +6,17 @@ import {product} from "./helpers/supervision-product";
 test("conversation proposals bind editable criteria and duplicate user confirmation to one actual dispatch",{timeout:60_000},async t=>{
     const brief={objective:"Write a summary",files:["summary.md"],maxTurns:8,
         checks:[{criterion:"Mentions the project",executable:"/usr/bin/grep",args:["-Fq","project","summary.md"]}]};
+    const statusReceipts:string[]=[];
     const p=await product(t,({tools,prompt,outputs})=>{
+        if(tools.includes("propose_goal")){
+            const context=JSON.parse(prompt.split("Context: ").at(-1)!);
+            prompt=JSON.stringify({...context,discussion:undefined});
+        }
+        if(tools.includes("goal_status") && prompt.includes("status inquiry")){
+            if(!outputs.length)return {name:"goal_status",args:{}};
+            if(outputs.length===1){statusReceipts.push(outputs[0]!);return {name:"suggest_goal",args:{text:"Status received."}};}
+            return;
+        }
         if(outputs.length)return;
         if(tools.includes("propose_goal")){
             if(prompt.includes("unsupported"))return {name:"propose_goal",args:{brief:{...brief,checks:[{criterion:"External",executable:"/bin/sh",args:["summary.md"]}]}}};
@@ -43,4 +53,12 @@ test("conversation proposals bind editable criteria and duplicate user confirmat
     assert.equal((await p.desk()).goals.length,1);
     assert.equal((await p.desk()).proposals?.[0]?.goalId,g.id);
     assert.equal(g.delegations[0]?.instruction,"Write the report");
+    await p.start({...brief,objective:"Second task",maxTurns:1});
+    await p.request({kind:"ask",environmentId:env,revision:0,message:"status inquiry",messageId:"which"});
+    await waitFor(async()=>statusReceipts.length===1?true:undefined);
+    assert.match(statusReceipts[0]!,/clarify/);
+    await p.request({kind:"ask",environmentId:env,revision:0,message:"status inquiry",goalId:g.id,messageId:"selected"});
+    await waitFor(async()=>statusReceipts.length===2?true:undefined);
+    assert.ok(statusReceipts[1]!.includes(g.id));
+    assert.ok(statusReceipts[1]!.includes(g.delegations[0]!.id));
 });

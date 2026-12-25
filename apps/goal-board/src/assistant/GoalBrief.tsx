@@ -16,10 +16,11 @@ export function GoalBrief({environment, busy, save}: Props) {
     const [target,setTarget]=useState<{topicId?:string;goalId?:string;revise?:{id:string;revision:number}}>({});
     const input=useRef<HTMLTextAreaElement>(null);
     const [message,setMessage]=useState("");
+    const targetLabel=desk.goals.find(g=>g.id===target.goalId)?.brief.objective ?? desk.messages.find(m=>m.topicId===target.topicId && m.speaker==="user")?.text;
     return <div className="assistant-desk">
         <section className="assistant-composer">
             <h2>Assistant</h2>
-            {desk.messages.map((m,i)=><div key={m.id??i}><p><strong>{m.speaker==="user"?"You":m.speaker==="host"?"LazyGoal":"Assistant"} </strong>{m.text}</p>{m.topicId && <Button variant="ghost" onClick={()=>setTarget({topicId:m.topicId!,...(m.goalId?{goalId:m.goalId}:{})})}>Reply</Button>}</div>)}
+            {desk.messages.map((m,i)=><div key={m.id??i}><p><strong>{m.speaker==="user"?"You":m.speaker==="host"?"LazyGoal":"Assistant"} </strong>{m.text}</p>{m.goalId && <small>Goal {m.goalId}</small>}{m.topicId && <Button variant="ghost" onClick={()=>setTarget(m.goalId?{goalId:m.goalId}:{topicId:m.topicId!})}>Reply</Button>}</div>)}
             {desk.explorations?.map(grant=><article className="assistant-goal" key={grant.id}><h3>Read repository files</h3>
                 <p>{grant.reason}</p><p>{grant.repository.root} at {grant.repository.baseline}</p><ul>{grant.paths.map(p=><li key={p}>{p}</li>)}</ul>
                 <p>{grant.binding.modelId} via {grant.endpoint} (connection revision {grant.binding.revision})</p>
@@ -31,21 +32,23 @@ export function GoalBrief({environment, busy, save}: Props) {
             <form aria-label="Ask Assistant" className="assistant-composer" onSubmit={e=>{
                 e.preventDefault();
                 const sent=message;
-                void save({kind:"ask",environmentId,revision,message:sent,messageId:crypto.randomUUID(),...target}).then(next=>{if(next){setMessage(current=>current===sent?"":current);if(target.revise)setTarget({topicId:target.topicId!});}});
+                void save({kind:"ask",environmentId,revision,message:sent,messageId:crypto.randomUUID(),...target}).then(next=>{if(next){setMessage(current=>current===sent?"":current);setTarget({});}});
             }}>
                 <label>Message Assistant<Textarea ref={input} name="message" autoFocus value={message} onChange={e=>setMessage(e.target.value)} required maxLength={4096}/></label>
-                {(target.topicId||target.goalId) && <Button type="button" variant="ghost" onClick={()=>setTarget({})}>Clear reply target</Button>}
+                {(target.topicId||target.goalId) && <div className="assistant-folder-actions"><span>{target.revise?"Revising":"Replying to"}: {targetLabel??target.goalId??target.topicId}</span>
+                    <Button type="button" variant="ghost" onClick={()=>setTarget({})}>Clear reply target</Button></div>}
                 <Button variant="outline" disabled={busy || !message.trim()}>Send</Button>
             </form>
         </section>
         <section className="assistant-goals"><h2>Goals</h2>
             {!desk.goals.length && <p className="assistant-muted">No confirmed goals in this environment.</p>}
             {desk.goals.map(g=><article className="assistant-goal" key={g.id}>
-                <h3>{g.brief.objective}</h3><Button variant="ghost" onClick={()=>setTarget({goalId:g.id})}>Ask about this goal</Button><p>{g.id} · {g.state}</p>
+                <h3>{g.brief.objective}</h3><Button variant="ghost" onClick={()=>{setTarget({goalId:g.id});input.current?.focus();}}>Ask about this goal</Button><p>{g.id} · {g.state}</p>
                 <p>Turns · {g.used} used · {g.reserved} reserved · {g.remaining} remaining · Tokens unknown</p>
                 {g.reason && <p>{g.reason}</p>}
                 {!["accepted","failed","cancelled","stopping"].includes(g.state) && <Button variant="outline" disabled={busy}
                     onClick={()=>void save({kind:"control",environmentId,goalId:g.id,delegationId:null,revision:g.revision,action:"cancel"})}>Cancel goal</Button>}
+                <details><summary>Workers and evidence ({g.delegations.length})</summary>
                 {g.delegations.map(d=><div key={d.id} className="assistant-folder-actions">
                     <span>{d.instruction} · {d.state} {d.version}</span>
                     {["running","blocked"].includes(g.state) && !["published","cancelled","stopping"].includes(d.state) &&
@@ -55,6 +58,7 @@ export function GoalBrief({environment, busy, save}: Props) {
                 </div>)}
                 {g.candidate && <p>Candidate {g.candidate}</p>}
                 {g.evidence.map((text,i)=><p key={i}>{text}</p>)}
+                {g.state==="accepted" && <p>Your branch was not updated.</p>}</details>
                 {g.decisions.filter(d=>d.state==="pending").map(d=><div key={d.id} role="alert">
                     <p>{d.detail}</p>{[true,false].map(approve=><Button disabled={busy} key={String(approve)}
                         onClick={()=>void save({kind:"answer",environmentId,goalId:g.id,decisionId:d.id,revision:d.revision,approve})}>

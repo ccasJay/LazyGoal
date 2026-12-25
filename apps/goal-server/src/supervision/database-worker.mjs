@@ -86,10 +86,11 @@ const read = {
     },
     connection({ id }) { return db.prepare("SELECT * FROM connections WHERE id=?").get(id) ?? null; },
 };
-const turns=ledger(db,role==="writer");
+const turns=ledger(db,role==="writer",chat.observe);
 const write = {
     ...turns.commands,
     chatMessage: chat.message,
+    chatStatus:chat.status,
     propose:chat.propose,
     decideProposal:chat.decideProposal,
     chatReply: chat.reply,
@@ -217,7 +218,7 @@ parentPort.on("message", request => {
         parentPort.postMessage({ id: request.id, ok: true, result });
     } catch (error) {
         if (db.isTransaction) db.exec("ROLLBACK");
-        parentPort.postMessage({ id: request.id, ok: false, error: ["Connection changed","Dispatch conflict"].includes(error.message) ? error.message : "Database command failed" });
+        parentPort.postMessage({ id: request.id, ok: false, error: ["Connection changed","Dispatch conflict","Proposal changed","Proposal is no longer pending","Stale exploration request"].includes(error.message) ? error.message : "Database command failed" });
     }
 });
 parentPort.postMessage({ready:true});

@@ -10,4 +10,6 @@
 | POST /api/supervision/login/models | 刷新可用的登录模型。 |
 | GET /api/supervision/opencode-go/models?connectionId=…&revision=… | 认证后按已登记 Go 连接修订读取文本工具模型目录，不返回凭据。 |
 
+`ask` 携带稳定消息标识，可显式指定委托、Goal 或待修订的提案。`exploration` 和 `proposal` 按各自标识与修订接收用户决定，普通对话不是确认。提案只支持单进程的 `grep`、`diff`、`cmp` 或 `test` 验收；使用受限环境中的绝对路径与独立参数，至少一个参数必须关联拟写文件。
+
 服务拒绝额外身份字段与旧预算字段。格式错误返回 400，过期决定、冲突修订或不可用库返回 409。控制请求收到 202 时尚未确认写入，应继续读取目标状态。HTTP 成功不代表目标达成。角色端点只供本机宿主使用，页面不持有它们的令牌。

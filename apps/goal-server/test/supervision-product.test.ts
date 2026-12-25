@@ -220,4 +220,7 @@ test("a fresh valid review succeeds and a decision before reading evidence has n
     }finally{db.close();}
     assert.equal(p.git("show",g.candidate+":target"),"hello");
     assert.match(g.evidence[0]!,/exit 0/);
+    const messages=(await p.desk()).messages.filter(m=>m.goalId===g.id && m.speaker==="host");
+    assert.equal(messages.filter(m=>m.text.includes("Independently verified and accepted.")).length,1);
+    assert.ok(messages.some(m=>m.text.includes("Goal acceptance is still pending.")));
 });

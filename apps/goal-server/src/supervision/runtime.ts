@@ -135,6 +135,7 @@ export class SupervisionRuntime {
                     await this.db.request("writer","expireGrant",{env:work.identity.environmentId,id:grant.id});
                     await this.db.request("reader","chatOutbound",work.identity);
                 }
+                if(grant)await this.db.request("reader","chatOutbound",work.identity);
             }}:{}),...(resume?{resumeThreadId:resume}:{}),tools:[roleTool,...(this.operations.get(work.identity.role)??[]).map(op=>({type:"function" as const,name:op.name,description:op.description,inputSchema:op.inputSchema as typeof roleTool.inputSchema}))],
                 bind:async ref=>{await this.db.request("writer","bindRun",{identity:work.identity,...ref});}});
             const binding={threadId:run.threadId,turnId:run.turnId,processGeneration:run.processGeneration};

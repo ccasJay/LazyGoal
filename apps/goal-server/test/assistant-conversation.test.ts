@@ -15,9 +15,12 @@ test("the Desktop conversation only shares approved committed text for the selec
     const p=await product(t,({tools,prompt,outputs})=>{
         if(!tools.includes("request_exploration"))return;
         sent.push(JSON.stringify([prompt,outputs]));
+        const context=JSON.parse(prompt.split("Context: ").at(-1)!);
+        const current=JSON.stringify({...context,discussion:undefined});
         if(outputs.length)return;
-        if(prompt.includes('"approvedFiles"'))return {name:"read_baseline",args:{path:"note.txt"}};
-        if(prompt.includes("Investigate the note"))return {name:"request_exploration",args:{paths:["note.txt"],reason:"Read the note to plan a change."}};
+        if(current.includes('"explorationState":"declined"'))return {name:"suggest_goal",args:{text:"We can continue without the repository."}};
+        if(current.includes('"approvedFiles"'))return {name:"read_baseline",args:{path:"note.txt"}};
+        if(current.includes("Investigate the note"))return {name:"request_exploration",args:{paths:["note.txt"],reason:"Read the note to plan a change."}};
         return {name:"suggest_goal",args:{text:"What result would you like?"}};
     }, async root=>{
         await writeFile(join(root,"note.txt"),"COMMITTED_SAMPLE");
@@ -43,8 +46,13 @@ test("the Desktop conversation only shares approved committed text for the selec
     const other=await until(async()=>(await p.desk()).explorations?.[1]);
     await p.request({kind:"exploration",environmentId:env,grantId:other.id,revision:1,approve:false});
     const before=sent.length;
-    await ask("Can we just discuss options?","third");
+    await p.request({kind:"ask",environmentId:env,revision:0,messageId:"third",topicId:other.topicId,message:"Can we just discuss options?"});
     await until(async()=>sent.length>before?true:undefined);
     assert.ok(!sent.slice(before).join("").includes("COMMITTED_SAMPLE"));
+    p.git("-c","user.name=Test","-c","user.email=test@example.invalid","commit","--allow-empty","-qm","new baseline");
+    const afterCommit=sent.length;
+    await p.request({kind:"ask",environmentId:env,revision:0,messageId:"after-commit",topicId:g.topicId,message:"Read the approved note"});
+    await until(async()=>(await p.desk()).explorations?.find(x=>x.id===g.id && x.state==="expired"));
+    assert.ok(!sent.slice(afterCommit).join("").includes("COMMITTED_SAMPLE"));
     assert.deepEqual((await p.desk()).goals,[]);
 });

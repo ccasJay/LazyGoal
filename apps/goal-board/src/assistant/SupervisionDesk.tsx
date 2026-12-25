@@ -36,7 +36,7 @@ export function SupervisionDesk() {
             if(active.current)setData(next);
             return next;
         } catch (error) {
-            if(active.current)setError(goConnectionError(error) ?? "Could not save. Check the repository, endpoint and role bindings.");
+            if(active.current)setError(error instanceof Error && error.message==="stale_supervision_decision"?"This decision is no longer current. Review the latest card.":goConnectionError(error) ?? "Could not complete the request. Check the current environment and try again.");
         } finally {if(active.current)setBusy(false);}
     }
     const reload=useCallback(()=>{void requestJson("/api/supervision",valid).then(next=>{if(active.current)setData(next);}).catch(()=>setError("Cannot read connections."));},[]);

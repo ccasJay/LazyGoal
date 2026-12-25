@@ -47,15 +47,18 @@ async function choose(selector,value){
 }
 
 describe("Desktop supervision",()=>{
+  const cleanups=[];
+  after(async()=>{for(const cleanup of cleanups)await cleanup();});
   it("registers two environments, restores drafts and releases processes on quit",async()=>{
     await waitForText("h1","LazyGoal");
     await waitForDisplayed(field("endpoint"));
     await saveViewportScreenshot(join(artifacts,"01-connections.png"));
     await fill("name","Fixture");
     const {responsesFixture}=await tsImport("../../../goal-server/test/helpers/supervision-responses.ts",import.meta.url);
-    const fixture=await responsesFixture({after:fn=>after(fn)},({tools,prompt,outputs})=>{
+    const fixture=await responsesFixture({after:fn=>cleanups.push(fn)},({tools,prompt,outputs})=>{
         if(outputs.length || !tools.includes("propose_goal"))return;
-        const name=prompt.includes("Prepare Beta report")?"Beta":"Alpha";
+        const context=JSON.parse(prompt.split("Context: ").at(-1));
+        const name=context.messages.some(m=>m.includes("Prepare Beta report"))?"Beta":"Alpha";
         return {name:"propose_goal",args:{brief:{objective:name+" report",files:["report.md"],maxTurns:4,
             checks:[{criterion:name+" criterion",executable:"/usr/bin/grep",args:["-Fq",name,"report.md"]}]}}};
     });

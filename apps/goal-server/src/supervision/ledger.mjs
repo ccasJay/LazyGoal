@@ -2,7 +2,7 @@ import {coordinate,versions,invalidate} from "./collaboration.mjs";
 import {randomUUID} from "node:crypto";
 
 // 所有变更由同一个 BEGIN IMMEDIATE 保护。外部执行只能在事务提交之后发生。
-export function ledger(db, writer) {
+export function ledger(db, writer, observe) {
     if(writer) db.exec(`
         CREATE TABLE IF NOT EXISTS turns(
             id TEXT PRIMARY KEY, env TEXT NOT NULL, goal TEXT NOT NULL REFERENCES goals(id),
@@ -23,7 +23,9 @@ export function ledger(db, writer) {
     }
     function save(g) {
         if(g.used+g.reserved>g.brief.maxTurns || g.reserved<0) throw Error("Turn limit exceeded");
+        const previous=observe?db.prepare("SELECT env,body FROM goals WHERE id=?").get(g.id):null;
         db.prepare("UPDATE goals SET body=? WHERE id=?").run(JSON.stringify(g),g.id);
+        if(previous)observe(previous.env,JSON.parse(previous.body),g);
     }
     function fact(g,detail) {
         db.prepare("INSERT INTO facts(goal,detail) VALUES(?,?)").run(g.id,detail);
