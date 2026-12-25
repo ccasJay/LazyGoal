@@ -244,14 +244,21 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             accepted:g.state==="accepted",userBranchUpdated:false};
     }
     function observe(env,before,g){
-        function emit(key,text){
+        function emit(key,text,messageId){
             if(!db.prepare("INSERT OR IGNORE INTO assistant_events VALUES(?,?,?)").run(env,g.id,key).changes)return;
             let t=db.prepare("SELECT id FROM assistant_topics WHERE env=? AND goal=?").get(env,g.id);
             if(!t){
                 t={id:randomUUID()};
                 db.prepare("INSERT INTO assistant_topics VALUES(?,?,?,?)").run(env,t.id,"",g.id);
             }
-            append(env,"host",text,t.id,g.id);
+            append(env,"host",text,t.id,g.id,messageId);
+        }
+        for(const decision of g.decisions??[]){
+            const old=before.decisions?.find(d=>d.id===decision.id);
+            if(old?.state===decision.state)continue;
+            const pending=decision.state==="pending";
+            const text=pending?decision.detail:"Decision "+decision.state+": "+decision.detail;
+            emit("decision:"+decision.id+":"+decision.state,text,pending?decision.id:undefined);
         }
         for(const worker of g.delegations){
             const old=before.delegations.find(d=>d.id===worker.id);

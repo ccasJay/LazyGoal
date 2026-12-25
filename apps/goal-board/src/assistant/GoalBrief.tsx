@@ -20,7 +20,17 @@ export function GoalBrief({environment, busy, save}: Props) {
     return <div className="assistant-desk">
         <section className="assistant-composer">
             <h2>Assistant</h2>
-            {desk.messages.map((m,i)=><div key={m.id??i}><p><strong>{m.speaker==="user"?"You":m.speaker==="host"?"LazyGoal":"Assistant"} </strong>{m.text}</p>{m.goalId && <small>Goal {m.goalId}</small>}{m.topicId && <Button variant="ghost" onClick={()=>setTarget(m.goalId?{goalId:m.goalId}:{topicId:m.topicId!})}>Reply</Button>}</div>)}
+            {desk.messages.map((m,i)=>{
+                const goal=m.speaker==="host" && desk.goals.find(g=>g.id===m.goalId);
+                const decision=goal && goal.decisions.find(d=>d.id===m.id);
+                return <div key={m.id??i}><p><strong>{m.speaker==="user"?"You":m.speaker==="host"?"LazyGoal":"Assistant"} </strong>{m.text}</p>{m.goalId && <small>Goal {m.goalId}</small>}{m.topicId && <Button variant="ghost" onClick={()=>setTarget(m.goalId?{goalId:m.goalId}:{topicId:m.topicId!})}>Reply</Button>}
+                    {goal && decision && <div aria-label="Execution decision" className="assistant-folder-actions">
+                        <strong>{goal.brief.objective}</strong>
+                        {decision.state==="pending"?[true,false].map(approve=><Button key={String(approve)} disabled={busy}
+                            onClick={()=>void save({kind:"answer",environmentId,goalId:goal.id,decisionId:decision.id,revision:decision.revision,approve})}>
+                            {approve?"Approve":"Decline"}</Button>):<span>{decision.state}</span>}
+                    </div>}
+                </div>;})}
             {desk.explorations?.map(grant=><article className="assistant-goal" key={grant.id}><h3>Read repository files</h3>
                 <p>{grant.reason}</p><p>{grant.repository.root} at {grant.repository.baseline}</p><ul>{grant.paths.map(p=><li key={p}>{p}</li>)}</ul>
                 <p>{grant.binding.modelId} via {grant.endpoint} (connection revision {grant.binding.revision})</p>
@@ -59,11 +69,6 @@ export function GoalBrief({environment, busy, save}: Props) {
                 {g.candidate && <p>Candidate {g.candidate}</p>}
                 {g.evidence.map((text,i)=><p key={i}>{text}</p>)}
                 {g.state==="accepted" && <p>Your branch was not updated.</p>}</details>
-                {g.decisions.filter(d=>d.state==="pending").map(d=><div key={d.id} role="alert">
-                    <p>{d.detail}</p>{[true,false].map(approve=><Button disabled={busy} key={String(approve)}
-                        onClick={()=>void save({kind:"answer",environmentId,goalId:g.id,decisionId:d.id,revision:d.revision,approve})}>
-                        {approve?"Approve":"Decline"}</Button>)}
-                </div>)}
             </article>)}
         </section>
     </div>;

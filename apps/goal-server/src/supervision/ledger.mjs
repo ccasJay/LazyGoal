@@ -23,6 +23,9 @@ export function ledger(db, writer, observe) {
     }
     function save(g) {
         if(g.used+g.reserved>g.brief.maxTurns || g.reserved<0) throw Error("Turn limit exceeded");
+        if(["accepted","failed","cancelled","stopping"].includes(g.state)){
+            for(const d of g.decisions)if(d.state==="pending")d.state="expired";
+        }
         const previous=observe?db.prepare("SELECT env,body FROM goals WHERE id=?").get(g.id):null;
         db.prepare("UPDATE goals SET body=? WHERE id=?").run(JSON.stringify(g),g.id);
         if(previous)observe(previous.env,JSON.parse(previous.body),g);
@@ -296,7 +299,7 @@ export function ledger(db, writer, observe) {
             if(t.charge==='none' && g.used+g.reserved===g.brief.maxTurns){
                 phase(t,"budget");
                 g.decisions.push({id:randomUUID(),revision:g.revision,attempt:t.id,state:"pending",
-                    detail:"Allow one extra turn for "+t.role+" "+(t.delegation??t.id)+"?"});
+                    detail:"The turn limit was reached. Allow one extra turn for "+t.role+" "+(t.delegation??t.id)+"? If declined, this attempt will not start."});
                 g.reason="Turn limit reached";
                 save(g);
                 continue;
@@ -470,7 +473,7 @@ export function ledger(db, writer, observe) {
                 if(d.files.includes(args.path))throw Error("Already authorized");
                 const id=randomUUID();
                 g.decisions.push({id,revision:g.revision,attempt:t.id,state:"pending",path:args.path,
-                    detail:"Allow "+d.id+" to edit "+args.path+" in its private worktree?"});
+                    detail:"Worker "+d.id+" needs a file outside its write scope for: "+d.instruction+". Allow this worker to edit "+args.path+" in its private worktree? If declined, this worker remains blocked."});
                 d.state="waiting";
                 result={id};
             }else if(["edit_files","publish","read_file"].includes(name)){
