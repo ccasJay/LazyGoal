@@ -23,6 +23,12 @@ export function GoalBrief({environment, busy, save}: Props) {
         <section className="assistant-composer">
             <h2>Assistant</h2>
             {desk.messages.map((m,i)=><div key={m.id??i}><p><strong>{m.speaker==="user"?"You":m.speaker==="host"?"LazyGoal":"Assistant"} </strong>{m.text}</p>{m.topicId && <Button variant="ghost" onClick={()=>setTarget({topicId:m.topicId!,...(m.goalId?{goalId:m.goalId}:{})})}>Reply</Button>}</div>)}
+            {desk.explorations?.map(grant=><article className="assistant-goal" key={grant.id}><h3>Read repository files</h3>
+                <p>{grant.reason}</p><p>{grant.repository.root} at {grant.repository.baseline}</p><ul>{grant.paths.map(p=><li key={p}>{p}</li>)}</ul>
+                <p>{grant.binding.modelId} via {grant.endpoint} (connection revision {grant.binding.revision})</p>
+                {grant.state==="pending"?<div className="assistant-folder-actions">{[true,false].map(approve=><Button disabled={busy} key={String(approve)}
+                    onClick={()=>void save({kind:"exploration",environmentId,grantId:grant.id,revision:grant.revision,approve})}>{approve?"Allow read":"Decline read"}</Button>)}</div>:<p>{grant.state}</p>}
+            </article>)}
             <form aria-label="Ask Assistant" className="assistant-composer" onSubmit={e=>{
                 e.preventDefault();
                 const sent=message;

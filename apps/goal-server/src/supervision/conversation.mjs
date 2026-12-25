@@ -6,10 +6,16 @@ export function conversation(db, writer, desk, saveDesk, projectGoal) {
         CREATE TABLE IF NOT EXISTS assistant_topics (
             env TEXT NOT NULL REFERENCES environments(id), id TEXT NOT NULL, turn TEXT NOT NULL,
             goal TEXT REFERENCES goals(id), PRIMARY KEY(env,id));
+        CREATE TABLE IF NOT EXISTS assistant_reads (env TEXT NOT NULL, attempt TEXT NOT NULL, grant TEXT NOT NULL, PRIMARY KEY(env,attempt));
+        CREATE TABLE IF NOT EXISTS assistant_grants (
+            env TEXT NOT NULL, topic TEXT NOT NULL, id TEXT UNIQUE NOT NULL, body TEXT NOT NULL,
+            PRIMARY KEY(env,topic), FOREIGN KEY(env,topic) REFERENCES assistant_topics(env,id));
         CREATE TABLE IF NOT EXISTS assistant_inputs (
             env TEXT NOT NULL, id TEXT NOT NULL, topic TEXT NOT NULL, payload TEXT NOT NULL,
             PRIMARY KEY(env,id), FOREIGN KEY(env,topic) REFERENCES assistant_topics(env,id));
     `);
+    const grants=(env)=>db.prepare("SELECT body FROM assistant_grants WHERE env=? ORDER BY rowid").all(env).map(row=>JSON.parse(row.body));
+    const grant=(env,id)=>{const row=db.prepare("SELECT body FROM assistant_grants WHERE env=? AND topic=?").get(env,id);return row?JSON.parse(row.body):null;};
     const topic = (env,id) => db.prepare("SELECT * FROM assistant_topics WHERE env=? AND id=?").get(env,id);
     const append = (env,speaker,text,topicId,goalId,id=randomUUID()) => {
         const current=desk(env);
@@ -54,5 +60,61 @@ export function conversation(db, writer, desk, saveDesk, projectGoal) {
         const t=active(call);
         append(t.env,"assistant",call.text,t.id,t.goal);
     }
-    return {message,reply};
+    function requestGrant(call){
+        const t=active(call);
+        if(t.goal || grant(t.env,t.id))throw Error("Exploration was already decided or requested");
+        const row=db.prepare("SELECT repository,bindings FROM environments WHERE id=?").get(t.env);
+        const binding=JSON.parse(row.bindings).assistant;
+        const connection=db.prepare("SELECT endpoint,revision FROM connections WHERE id=?").get(binding.connectionId);
+        if(connection?.revision!==binding.revision)throw Error("Connection changed");
+        const g={id:randomUUID(),topicId:t.id,revision:1,state:"pending",paths:call.paths,reason:call.reason,
+            repository:JSON.parse(row.repository),binding,endpoint:connection.endpoint};
+        db.prepare("INSERT INTO assistant_grants VALUES(?,?,?,?)").run(t.env,t.id,g.id,JSON.stringify(g));
+    }
+    function decideGrant(cmd){
+        const row=db.prepare("SELECT * FROM assistant_grants WHERE env=? AND id=?").get(cmd.environmentId,cmd.grantId);
+        if(!row)throw Error("Unknown exploration request");
+        const g=JSON.parse(row.body);
+        if(g.state!=="pending" || g.revision!==cmd.revision)throw Error("Stale exploration request");
+        const connection=db.prepare("SELECT revision FROM connections WHERE id=?").get(g.binding.connectionId);
+        g.state=!cmd.approve?"declined":cmd.baselineValid && connection?.revision===g.binding.revision?"approved":"expired";
+        g.revision++;
+        db.prepare("UPDATE assistant_grants SET body=? WHERE env=? AND id=?").run(JSON.stringify(g),row.env,g.id);
+        append(row.env,"host",g.state==="approved"?"Exploration allowed.":g.state==="declined"?"Exploration declined. You can continue without repository context.":"Exploration expired. No repository content was sent.",row.topic,null);
+        if(g.state!=="approved")return null;
+        const id=randomUUID();
+        db.prepare("UPDATE assistant_topics SET turn=? WHERE env=? AND id=?").run(id,row.env,row.topic);
+        return {id,topicId:g.topicId,messages:desk(row.env).messages.filter(m=>m.speaker==="user" && m.topicId===g.topicId).slice(-12).map(m=>m.text),approvedFiles:g.paths};
+    }
+    function outbound(identity){
+        const env=identity.environmentId;
+        const t=topic(env,identity.generation);
+        if(!t)return null; // Runtime can also execute standalone, non-conversational role checks.
+        if(t.turn!==identity.attemptId)throw Error("Conversation moved on");
+        const g=grant(env,t.id);
+        if(!g || g.state!=="approved"){
+            if(db.prepare("SELECT 1 FROM assistant_reads WHERE env=? AND attempt=?").get(env,identity.attemptId))throw Error("Exploration no longer valid");
+            return null;
+        }
+        const c=db.prepare("SELECT revision,endpoint FROM connections WHERE id=?").get(g.binding.connectionId);
+        if(c?.revision!==g.binding.revision || c.endpoint!==g.endpoint)throw Error("Exploration connection changed");
+        return g;
+    }
+    function admitRead(call){
+        active(call);
+        const g=outbound(call.identity);
+        if(!g || !g.paths.includes(call.path))throw Error("File not authorized");
+        db.prepare("INSERT OR IGNORE INTO assistant_reads VALUES(?,?,?)").run(call.identity.environmentId,call.identity.attemptId,g.id);
+        return g;
+    }
+    function expireGrant({env,id}){
+        const row=db.prepare("SELECT body FROM assistant_grants WHERE env=? AND id=?").get(env,id);
+        if(!row)return;
+        const g=JSON.parse(row.body);
+        if(g.state!=="approved")return;
+        g.state="expired";g.revision++;
+        db.prepare("UPDATE assistant_grants SET body=? WHERE env=? AND id=?").run(JSON.stringify(g),env,id);
+        append(env,"host","Exploration expired. Continue without repository context.",g.topicId,null);
+    }
+    return {message,reply,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
 }

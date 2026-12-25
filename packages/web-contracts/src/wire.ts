@@ -10,6 +10,7 @@ export type SupervisionBrief = {
 };
 /** 草稿修订只在所属环境内递增。提交后保留修订，旧确认不能消费另一份草稿。 */
 export type SupervisionDeskState = {
+    explorations?: Array<{id:string;topicId:string;revision:number;state:"pending"|"approved"|"declined"|"expired";paths:string[];repository:SupervisionRepository;binding:SupervisionBinding;endpoint:string;reason:string}>;
     revision: number;
     draft?: SupervisionBrief;
     messages: Array<{ id?: string; topicId?: string; goalId?: string; speaker: "user" | "assistant" | "host"; text: string }>;
@@ -23,6 +24,7 @@ export type SupervisionDeskState = {
 /** Desktop 管理命令；只有写入连接时接收秘密，读取投影永不回传。 */
 export type SupervisionCommand =
     | { kind: "control"; environmentId: string; goalId: string; delegationId: string | null; revision: number; action: "pause" | "resume" | "cancel" }
+    | { kind:"exploration"; environmentId:string; grantId:string; revision:number; approve:boolean }
     | { kind: "draft"; environmentId: string; revision: number; brief: SupervisionBrief }
     | { kind: "ask"; environmentId: string; revision: number; message: string; messageId?: string; topicId?: string; goalId?: string }
     | { kind: "confirm"; environmentId: string; revision: number; requestId: string; brief: SupervisionBrief }

@@ -52,6 +52,7 @@ function projectGoal(row) {
 }
 const chat=conversation(db,role==="writer",desk,saveDesk,projectGoal);
 const read = {
+    chatOutbound:chat.outbound,
     reviewTarget({environmentId,goalId}){
         const row=db.prepare("SELECT repository,body FROM environments e JOIN goals g ON g.env=e.id WHERE e.id=? AND g.id=?").get(environmentId,goalId);
         return {root:JSON.parse(row.repository).root,candidate:JSON.parse(row.body).candidate};
@@ -72,7 +73,7 @@ const read = {
         return {
             connections: db.prepare("SELECT id, label, endpoint, revision FROM connections WHERE id!='codex-login' OR EXISTS(SELECT 1 FROM login_models) ORDER BY rowid").all(),
             environments: db.prepare("SELECT * FROM environments ORDER BY rowid").all().map(row => ({
-                ...row, desk:{...desk(row.id), goals:db.prepare("SELECT body FROM goals WHERE env=? ORDER BY rowid DESC").all(row.id).map(projectGoal)}, repository: JSON.parse(row.repository), bindings: JSON.parse(row.bindings),
+                ...row, desk:{...desk(row.id), explorations:chat.grants(row.id),goals:db.prepare("SELECT body FROM goals WHERE env=? ORDER BY rowid DESC").all(row.id).map(projectGoal)}, repository: JSON.parse(row.repository), bindings: JSON.parse(row.bindings),
             })),
         };
     },
@@ -83,6 +84,10 @@ const write = {
     ...turns.commands,
     chatMessage: chat.message,
     chatReply: chat.reply,
+    requestGrant:chat.requestGrant,
+    admitRead:chat.admitRead,
+    expireGrant:chat.expireGrant,
+    decideGrant:chat.decideGrant,
     deskCommand(command) {
         const {kind,environmentId:env,revision,brief,requestId} = command;
         const current = desk(env);

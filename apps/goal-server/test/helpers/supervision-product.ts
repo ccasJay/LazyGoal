@@ -12,7 +12,7 @@ import {packageCodex} from "../../scripts/package-codex";
 import {responsesFixture,type Script} from "./supervision-responses";
 import type {SupervisionSnapshot,SupervisionBrief} from "../../../../packages/web-contracts/src/wire";
 
-export async function product(t:TestContext,script:Script){
+export async function product(t:TestContext,script:Script,seed?:(root:string)=>Promise<void>){
     const home=await mkdtemp(join(await realpath(tmpdir()),"lg-product-"));
     const token=randomBytes(32).toString("base64url");
     const app=process.env.LAZYGOAL_TEST_APP;
@@ -25,6 +25,7 @@ export async function product(t:TestContext,script:Script){
     await mkdir(root);
     const git=(...args:string[])=>execFileSync("git",["-C",root,...args],{encoding:"utf8"}).trim();
     git("init","-q");
+    if(seed){await seed(root);git("add","--all");}
     git("-c","user.name=Test","-c","user.email=test@example.invalid","commit","--allow-empty","-qm","base");
     const base=git("rev-parse","HEAD");
     const {endpoints,received}=await responsesFixture(t,script);

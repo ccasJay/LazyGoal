@@ -4,7 +4,7 @@ import {randomBytes} from "node:crypto";
 import {Readable} from "node:stream";
 import {pipeline} from "node:stream/promises";
 
-export type ResponseGrant = {model:string;tools:ReadonlySet<string>;restricted?:ReadonlySet<string>|undefined};
+export type ResponseGrant = {model:string;tools:ReadonlySet<string>;authorizeSend?:(()=>Promise<void>)|undefined;restricted?:ReadonlySet<string>|undefined};
 /** 不向 Codex 及其子进程提供供应商密钥。按可信 thread-id 在第一个字节离开本机前校验真实工具清单。 */
 export async function openResponsesGate(endpoint:string,credential:string|(()=>Promise<string>),grant:(thread:string)=>ResponseGrant|undefined) {
     const token=randomBytes(32).toString("base64url");
@@ -33,6 +33,7 @@ export async function openResponsesGate(endpoint:string,credential:string|(()=>P
             const headers=new Headers({authorization:"Bearer "+(typeof credential==="string"?credential:await credential()),"content-type":"application/json",accept:"text/event-stream"});
             // Some Responses-compatible gateways require a session header. Only forward the verified thread's opaque ID.
             headers.set("thread-id",threads![0]!);headers.set("session_id",threads![0]!);headers.set("x-opencode-session",threads![0]!);
+            await g.authorizeSend?.();
             const reply=await fetch(upstream,{method:"POST",headers,body:g.restricted?JSON.stringify(payload):raw,signal:abort.signal,redirect:"error"});
             if(!reply.ok || !reply.body || (reply.headers.has("content-type") && !reply.headers.get("content-type")?.toLowerCase().startsWith("text/event-stream"))){
                 await reply.body?.cancel();res.writeHead(reply.status===401||reply.status===403?reply.status:502).end();return;

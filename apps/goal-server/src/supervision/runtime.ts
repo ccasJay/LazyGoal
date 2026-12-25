@@ -1,3 +1,4 @@
+import {verifyBaseline} from "./exploration";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {realpath} from "node:fs/promises";
@@ -128,7 +129,13 @@ export class SupervisionRuntime {
             this.onSettled();
         };
         try {
-            const run=await engine.start({...work,...(resume?{resumeThreadId:resume}:{}),tools:[roleTool,...(this.operations.get(work.identity.role)??[]).map(op=>({type:"function" as const,name:op.name,description:op.description,inputSchema:op.inputSchema as typeof roleTool.inputSchema}))],
+            const run=await engine.start({...work,...(work.identity.role==="assistant"?{authorizeSend:async()=>{
+                const grant=await this.db.request<{id:string;repository:Env["repository"]}|null>("reader","chatOutbound",work.identity);
+                if(grant)try{await verifyBaseline(grant.repository);}catch{
+                    await this.db.request("writer","expireGrant",{env:work.identity.environmentId,id:grant.id});
+                    await this.db.request("reader","chatOutbound",work.identity);
+                }
+            }}:{}),...(resume?{resumeThreadId:resume}:{}),tools:[roleTool,...(this.operations.get(work.identity.role)??[]).map(op=>({type:"function" as const,name:op.name,description:op.description,inputSchema:op.inputSchema as typeof roleTool.inputSchema}))],
                 bind:async ref=>{await this.db.request("writer","bindRun",{identity:work.identity,...ref});}});
             const binding={threadId:run.threadId,turnId:run.turnId,processGeneration:run.processGeneration};
             return {done:run.done.then(async state=>{if(state!=="completed" && state!=="interrupted")throw Error("Unknown state");await finish(state,binding);return state;},

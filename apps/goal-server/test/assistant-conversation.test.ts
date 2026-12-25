@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {writeFile,symlink} from "node:fs/promises";
+import {join} from "node:path";
+import {setTimeout as delay} from "node:timers/promises";
+import {product} from "./helpers/supervision-product";
+import {readBaseline,readablePaths} from "../src/supervision/exploration";
+
+async function until<T>(get:()=>Promise<T|undefined>){
+    for(let i=0;i<200;i++){const value=await get();if(value!==undefined)return value;await delay(50);}
+    throw Error("Expected conversation state was not observed");
+}
+test("the Desktop conversation only shares approved committed text for the selected delegation", {timeout:60_000},async t=>{
+    const sent:string[]=[];
+    const p=await product(t,({tools,prompt,outputs})=>{
+        if(!tools.includes("request_exploration"))return;
+        sent.push(JSON.stringify([prompt,outputs]));
+        if(outputs.length)return;
+        if(prompt.includes('"approvedFiles"'))return {name:"read_baseline",args:{path:"note.txt"}};
+        if(prompt.includes("Investigate the note"))return {name:"request_exploration",args:{paths:["note.txt"],reason:"Read the note to plan a change."}};
+        return {name:"suggest_goal",args:{text:"What result would you like?"}};
+    }, async root=>{
+        await writeFile(join(root,"note.txt"),"COMMITTED_SAMPLE");
+        await writeFile(join(root,"secrets.txt"),"PRIVATE_SAMPLE");
+        await symlink("note.txt",join(root,"alias.txt"));
+    });
+    await writeFile(join(p.root,"note.txt"),"UNCOMMITTED_SAMPLE");
+    const env=p.environmentId;
+    const ask=(message:string,id:string)=>p.request({kind:"ask",environmentId:env,revision:0,messageId:id,message});
+    await ask("What does an assistant do?","discussion");
+    await until(async()=>(await p.desk()).messages.find(m=>m.speaker==="assistant"));
+    assert.deepEqual((await p.desk()).goals,[]);
+    assert.deepEqual((await p.desk()).explorations,[]);
+    await ask("Investigate the note","first");
+    const g=await until(async()=>(await p.desk()).explorations?.[0]);
+    assert.ok(!sent.join("").includes("COMMITTED_SAMPLE"));
+    await p.request({kind:"exploration",environmentId:env,grantId:g.id,revision:g.revision,approve:true});
+    await until(async()=>sent.some(x=>x.includes("COMMITTED_SAMPLE"))?true:undefined);
+    assert.ok(!sent.join("").includes("UNCOMMITTED_SAMPLE"));
+    assert.equal(readablePaths(["secrets.txt"]),false);
+    await assert.rejects(readBaseline(g.repository,"alias.txt"));
+    await ask("Investigate the note again","second");
+    const other=await until(async()=>(await p.desk()).explorations?.[1]);
+    await p.request({kind:"exploration",environmentId:env,grantId:other.id,revision:1,approve:false});
+    const before=sent.length;
+    await ask("Can we just discuss options?","third");
+    await until(async()=>sent.length>before?true:undefined);
+    assert.ok(!sent.slice(before).join("").includes("COMMITTED_SAMPLE"));
+    assert.deepEqual((await p.desk()).goals,[]);
+});

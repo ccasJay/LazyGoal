@@ -16,7 +16,7 @@ import {AppServerRpc,record} from "./rpc";
 import type {WorkIdentity as RoleIdentity} from "../work-contract";
 export type Connection = {id:string;endpoint:string;secret:string;revision:number;credential?:()=>Promise<string>};
 export type RoleCall = {identity:RoleIdentity;connectionId:string;modelId:string;threadId:string;turnId:string;callId:string;tool:string;args:unknown};
-type Active = {identity:RoleIdentity;connectionId:string;modelId:string;tools:Set<string>;turnId:string|null;
+type Active = {authorizeSend?:(()=>Promise<void>)|undefined;identity:RoleIdentity;connectionId:string;modelId:string;tools:Set<string>;turnId:string|null;
     started:ReturnType<typeof Promise.withResolvers<string>>;done:ReturnType<typeof Promise.withResolvers<string>>;
     calls:Map<string,{digest:string;reply:Promise<DynamicToolCallResponse>}>};
 const key=(s:string)=>createHash("sha256").update(s).digest("hex").slice(0,26);
@@ -95,7 +95,7 @@ export class CodexRoles {
                 if(!active || active.connectionId!==c.id)return;
                 const tools=new Set(active.tools);
                 if(active.identity.role==="worker")for(const tool of ["exec_command","write_stdin","apply_patch","view_image"])tools.add(tool);
-                return {model:active.modelId,tools,restricted:active.identity.role==="worker" && active.tools.has("edit_files")?active.tools:undefined};
+                return {model:active.modelId,tools,authorizeSend:active.authorizeSend,restricted:active.identity.role==="worker" && active.tools.has("edit_files")?active.tools:undefined};
             });
             gates.push(gate);
             env[envKey(c.id)]=gate.token;
@@ -115,7 +115,7 @@ export class CodexRoles {
         }catch(error){await rpc.close();throw error;}
         }catch(error){await Promise.all(gates.map(g=>g.close()));throw error;}
     }
-    async start(input:{identity:RoleIdentity;connectionId:string;revision:number;modelId:string;cwd:string;prompt:string;resumeThreadId?:string;bind?:(ref:{threadId:string;turnId?:string;processGeneration:string})=>Promise<void>;tools:NonNullable<ThreadStartParams["dynamicTools"]>}) {
+    async start(input:{identity:RoleIdentity;connectionId:string;revision:number;modelId:string;cwd:string;prompt:string;authorizeSend?:()=>Promise<void>;resumeThreadId?:string;bind?:(ref:{threadId:string;turnId?:string;processGeneration:string})=>Promise<void>;tools:NonNullable<ThreadStartParams["dynamicTools"]>}) {
         const connection=this.owned.get(input.connectionId);
         if(!connection || connection.revision!==input.revision || input.identity.environmentId!==this.environmentId)throw Error("Invalid role binding");
         const worker=input.identity.role==="worker";
@@ -152,7 +152,7 @@ export class CodexRoles {
             started.cwd!==cwd || (!worker && started.isolatedDynamicTools!==true) ||
             (worker && (record(started.activePermissionProfile).id!=="lazygoal_worker" || !Array.isArray(started.runtimeWorkspaceRoots) ||
                 started.runtimeWorkspaceRoots.length!==1 || started.runtimeWorkspaceRoots[0]!==cwd)) )throw Error("Role sandbox or binding was not confirmed");
-        const active:Active={identity:{...input.identity},connectionId:connection.id,modelId:input.modelId,
+        const active:Active={authorizeSend:input.authorizeSend,identity:{...input.identity},connectionId:connection.id,modelId:input.modelId,
             tools:new Set(input.tools.flatMap(x=>x.type==="function"?[x.name]:[])),turnId:null,
             started:Promise.withResolvers<string>(),done:Promise.withResolvers<string>(),calls:new Map()};
         // 未结 Turn 的拒绝可以先于调用者得到句柄。
