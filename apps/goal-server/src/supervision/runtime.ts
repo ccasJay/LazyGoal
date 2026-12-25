@@ -152,6 +152,9 @@ export class SupervisionRuntime {
     }
     async get(environmentId:string,role:keyof SupervisionRoles,id:string){return (await this.channel(environmentId,role)).get(id);}
     async cancel(environmentId:string,role:keyof SupervisionRoles,id:string){return (await this.channel(environmentId,role)).cancel(id);}
+    async drainCallbacks(){
+        while(this.callbacks.size)await Promise.allSettled([...this.callbacks]);
+    }
     async close(){
         this.closed=true;
         await Promise.all([...this.engines.values()].map(x=>x.engine.then(e=>e.close(),()=>{})));

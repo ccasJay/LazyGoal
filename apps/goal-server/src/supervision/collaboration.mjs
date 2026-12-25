@@ -39,7 +39,7 @@ export function invalidate(g,source){
     for(const d of g.delegations){
         if(d.id!==source && d.waiting!==source && dependencies(g,d).has(source)){
             d.version="";
-            d.state="stale";
+            if(!["paused","stopping","cancelled","blocked"].includes(d.state))d.state="stale";
         }
     }
 }

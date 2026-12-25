@@ -72,14 +72,41 @@ export function scheduler(runtime:SupervisionRuntime){
     }
     runtime.onSettled=wake;
     let ready:Promise<void>|undefined;
+    let online=false;
+    let shuttingDown=false;
+    let gate:ReturnType<typeof Promise.withResolvers<void>>|undefined;
     function open(){
-        return ready??=reconcile(db,trees).then(wake);
+        return ready??=reconcile(db,trees).then(()=>{online=true;wake();});
     }
-    function freeze(){
+    function abortWork(){
         closed=true;
         for(const controller of controllers.values())controller.abort();
     }
+    function freeze(){
+        abortWork();
+        if(online && !gate){
+            gate=Promise.withResolvers<void>();
+            ready=gate.promise;
+        }
+    }
     db.onFreeze=freeze;
+    db.onRecovered=async request=>{
+        if(shuttingDown)return;
+        await runtime.drainCallbacks();
+        await loop?.catch(()=>undefined);
+        await Promise.allSettled([...pending]);
+        await reconcile(db,trees,request);
+    };
+    db.onResume=()=>{
+        if(shuttingDown)return;
+        closed=false;
+        online=true;
+        const current=gate;
+        gate=undefined;
+        ready=current?.promise??Promise.resolve();
+        current?.resolve();
+        wake();
+    };
     async function control(command:Extract<SupervisionCommand,{kind:"control"}>){
         const tasks=await db.request<Array<{attempt:string;role:Dispatch["identity"]["role"];task:string|null}>>("writer","control",command);
         for(const target of tasks){
@@ -89,9 +116,12 @@ export function scheduler(runtime:SupervisionRuntime){
         wake();
     }
     return {open,wake,control,async close(){
-        freeze();
+        shuttingDown=true;
+        abortWork();
+        gate?.resolve();
+        gate=undefined;
         await ready?.catch(()=>{});
-        await loop;
-        await Promise.allSettled(pending);
+        await loop?.catch(()=>{});
+        await Promise.allSettled([...pending]);
     }};
 }

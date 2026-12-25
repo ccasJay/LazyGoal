@@ -56,7 +56,7 @@ const read = {
     },
     pendingRefs(){
         return db.prepare(`SELECT e.id,e.intent,e.kind,t.env,t.goal,t.id AS attempt FROM effects e
-            JOIN turns t ON t.id=e.attempt WHERE proof IS NULL AND kind IN ('integrate','publish')`)
+            JOIN turns t ON t.id=e.attempt WHERE proof IS NULL AND kind IN ('integrate','publish') ORDER BY e.rowid`)
             .all().map(row=>({...row,intent:JSON.parse(row.intent)})).filter(row=>row.intent.version);
     },
     loginModels(){return db.prepare("SELECT model FROM login_models ORDER BY model").all().map(x=>x.model);},

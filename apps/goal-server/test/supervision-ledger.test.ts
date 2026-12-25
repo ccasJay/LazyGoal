@@ -75,3 +75,34 @@ test("a lost COMMIT reply freezes both lanes and retains the execution lease unt
     const snapshot=await reopened.request<SupervisionSnapshot>("reader","snapshot");
     assert.deepEqual(snapshot.connections.map(c=>c.label),["one"]);
 });
+
+test("cold recovery settles an active turn from its A2A task receipt instead of marking it unknown",async t=>{
+    const path=await mkdtemp(join(await realpath(tmpdir()),"lg-recover-"));
+    t.after(()=>rm(path,{recursive:true,force:true}));
+    const db=new SupervisionDatabase(path);
+    t.after(()=>db.close());
+    const write=<T=unknown>(method:string,input:unknown={})=>db.request<T>("writer",method,input);
+    const connectionId=await write<string>("connection",{label:"fixture",endpoint:"http://localhost",secret:"fake"});
+    const binding={connectionId,revision:1,modelId:"local"};
+    const environmentId=await write<string>("environment",{name:"fixture",repository:{},workers:1,
+        bindings:{assistant:binding,worker:binding,supervisor:binding,verifier:binding}});
+    const brief={objective:"Recover",maxTurns:3,files:["a"],checks:[]};
+    await write("deskCommand",{kind:"draft",environmentId,revision:0,brief});
+    const goalId=await write<string>("deskCommand",{kind:"confirm",environmentId,revision:1,brief,requestId:"request"});
+    const turn=await write<{key:string;prompt:string;identity:WorkIdentity}>("nextTurn");
+    assert.ok(turn);
+    await write("reserveRun",{identity:turn.identity,...binding,cwd:path});
+    await write("bindRun",{identity:turn.identity,threadId:"thread",turnId:"turn",processGeneration:"one"});
+    const owner="lazygoal-host:supervisor",messageId="message",contextId="context";
+    await write("intent",{env:environmentId,owner,key:turn.key,digest:"digest",work:JSON.stringify({prompt:turn.prompt}),messageId,contextId});
+    const claim=await write<{created:boolean;row:{taskId:string}}>("claimTask",{env:environmentId,owner,key:turn.key,prompt:turn.prompt,id:messageId,contextId});
+    assert.equal(claim.created,true);
+    await write("taskUpdate",{env:environmentId,owner,id:claim.row.taskId,state:3,
+        wire:JSON.stringify({id:claim.row.taskId,contextId,status:{state:"TASK_STATE_COMPLETED"}})});
+    await write("recover");
+    const snapshot=await db.request<SupervisionSnapshot>("reader","snapshot");
+    const goal=snapshot.environments[0]!.desk.goals.find(g=>g.id===goalId)!;
+    assert.equal(goal.state,"running");
+    assert.equal(goal.used,1);
+    assert.equal(goal.reserved,0);
+});

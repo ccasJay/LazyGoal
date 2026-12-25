@@ -60,6 +60,70 @@ export function ledger(db, writer) {
     function unresolved(t){
         return db.prepare("SELECT 1 FROM effects e JOIN turns a ON a.id=e.attempt WHERE a.goal=? AND a.delegation IS ? AND proof IS NULL").get(t.goal,t.delegation);
     }
+    const TASK_STATE_CODES={TASK_STATE_SUBMITTED:1,TASK_STATE_WORKING:2,TASK_STATE_COMPLETED:3,TASK_STATE_FAILED:4,TASK_STATE_CANCELED:5,TASK_STATE_INPUT_REQUIRED:6,TASK_STATE_REJECTED:7,TASK_STATE_AUTH_REQUIRED:8};
+    function identityOf(t){
+        return {attemptId:t.id,generation:t.generation,goalId:t.goal,role:t.role,environmentId:t.env,delegationId:t.delegation};
+    }
+    function dispatchTaskState(t){
+        const row=db.prepare("SELECT * FROM dispatches WHERE env=? AND key=? AND taskId IS NOT NULL").get(t.env,t.id);
+        if(!row)return null;
+        try{
+            const state=JSON.parse(row.wire)?.status?.state;
+            if(typeof state==="string" && Object.hasOwn(TASK_STATE_CODES,state))return state;
+        }catch{}
+        return Object.keys(TASK_STATE_CODES).find(key=>TASK_STATE_CODES[key]===row.state)??null;
+    }
+    function settleTask(t,state){
+        const row=db.prepare("SELECT * FROM dispatches WHERE env=? AND key=? AND taskId IS NOT NULL").get(t.env,t.id);
+        if(!row)return;
+        let wire;
+        try{wire=JSON.parse(row.wire);}catch{return;}
+        wire.status={...(wire.status??{}),state};
+        db.prepare("UPDATE dispatches SET wire=?, state=? WHERE env=? AND owner=? AND taskId=?")
+            .run(JSON.stringify(wire),TASK_STATE_CODES[state]??row.state,t.env,row.owner,row.taskId);
+    }
+    function dependenciesReady(g,peer,source,version){
+        for(const [id,expected] of Object.entries(peer.requires??{})){
+            if(!expected)return false;
+            const dependency=g.delegations.find(item=>item.id===id);
+            if(!dependency)return false;
+            if(dependency===source){if(expected!==version)return false;continue;}
+            if(dependency.state!=="published" || dependency.version!==expected)return false;
+        }
+        return true;
+    }
+    function scheduleDependents(g,source,version,env){
+        for(const peer of g.delegations){
+            if(peer===source || !peer.requires || !Object.hasOwn(peer.requires,source.id))continue;
+            const waiting=peer.waiting===source.id;
+            peer.requires[source.id]=version;
+            if(waiting)delete peer.waiting;
+            if(["paused","stopping","cancelled","blocked"].includes(peer.state))continue;
+            if(!dependenciesReady(g,peer,source,version)){
+                if(waiting && peer.state==="waiting-version")peer.state="stale";
+                continue;
+            }
+            if(waiting || peer.state==="stale" || peer.state==="waiting-version"){
+                peer.state="queued";
+                peer.revision++;
+                const pending=db.prepare("SELECT 1 FROM turns WHERE delegation=? AND phase IN ('queued','funded','admitted','opening','unknown','budget')").get(peer.id);
+                if(!pending)enqueue(env,g,"worker",peer.id,"Dependency published: "+version+". Update your work for "+source.id+" and publish.");
+            }
+        }
+    }
+    function recordPublish(g,d,version,complete,env){
+        const processed=d.version===version && (d.state==="publishing" || d.state==="published");
+        if(!processed){
+            invalidate(g,d.id);
+            scheduleDependents(g,d,version,env);
+            d.version=version;
+            if(!["stopping","cancelled","paused"].includes(d.state))d.state="publishing";
+        }
+        if(complete && d.state!=="published"){
+            d.state="published";
+            fact(g,"Published "+d.id+" "+version);
+        }
+    }
     function admission(identity) {
         if(!identity.goalId || !db.prepare("SELECT 1 FROM goals WHERE id=?").get(identity.goalId))return;
         const t=verify(identity);
@@ -424,20 +488,71 @@ export function ledger(db, writer) {
             for(const t of db.prepare("SELECT * FROM turns WHERE phase IN ('admitted','opening','running')").all()){
                 const g=goal(t.env,t.goal);
                 const run=db.prepare("SELECT * FROM codex_runs WHERE attempt=? AND generation=? AND env=?").get(t.id,t.generation,t.env);
+                const dispatch=db.prepare("SELECT * FROM dispatches WHERE env=? AND key=?").get(t.env,t.id);
                 if(!run && t.phase==="admitted" && !t.stopping && !unresolved(t)){
                     // 适配器在登记运行之前不可能启动 Turn。只恢复未发出的意图。
-                    if(!db.prepare("SELECT 1 FROM dispatches WHERE env=? AND key=? AND taskId IS NOT NULL").get(t.env,t.id)){
+                    if(!dispatch?.taskId){
                         if(t.delegation)g.delegations.find(x=>x.id===t.delegation).state="queued";
                         phase(t,"funded");
                         save(g);
                         continue;
                     }
                 }
+                if(!["accepted","cancelled","failed","stopping"].includes(g.state) && !t.stopping){
+                    const publish=db.prepare("SELECT proof FROM effects WHERE attempt=? AND kind='publish' AND proof IS NOT NULL").get(t.id);
+                    if(publish && t.role==="worker"){
+                        let proof;
+                        try{proof=JSON.parse(publish.proof);}catch{}
+                        const d=proof?.version?g.delegations.find(x=>x.id===t.delegation):undefined;
+                        if(d){
+                            recordPublish(g,d,proof.version,true,t.env);
+                            save(g);
+                            phase(t,"completed");
+                            if(run)db.prepare("UPDATE codex_runs SET phase='completed' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
+                            settleTask(t,"TASK_STATE_COMPLETED");
+                            continue;
+                        }
+                    }
+                    const integrated=db.prepare("SELECT proof FROM effects WHERE attempt=? AND kind='integrate' AND proof IS NOT NULL").get(t.id);
+                    if(integrated && t.role==="supervisor" && g.integrated && !g.integrating){
+                        finish(identityOf(t),"interrupted");
+                        if(run)db.prepare("UPDATE codex_runs SET phase='interrupted' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
+                        if(g.state==="running"){
+                            const current=goal(t.env,t.goal);
+                            fact(current,"Integration recovered");
+                            save(current);
+                        }
+                        continue;
+                    }
+                    if(t.role==="verifier" && g.review?.attempt===t.id && g.review.complete && !t.stopping){
+                        const checked=db.prepare("SELECT proof FROM effects WHERE attempt=? AND kind='run_checks' AND proof IS NOT NULL").get(t.id);
+                        if(checked){
+                            finish(identityOf(t),"completed");
+                            if(run)db.prepare("UPDATE codex_runs SET phase='completed' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
+                            settleTask(t,"TASK_STATE_COMPLETED");
+                            continue;
+                        }
+                    }
+                }
+                let result=null;
+                if(run && (run.phase==="completed" || run.phase==="interrupted"))result=run.phase;
+                else {
+                    const task=dispatchTaskState(t);
+                    if(task==="TASK_STATE_COMPLETED")result="completed";
+                    else if(task==="TASK_STATE_CANCELED")result="interrupted";
+                }
+                if(result && !unresolved(t)){
+                    finish(identityOf(t),result);
+                    if(run)db.prepare("UPDATE codex_runs SET phase=? WHERE env=? AND attempt=? AND generation=?").run(result,t.env,t.id,t.generation);
+                    settleTask(t,result==="completed"?"TASK_STATE_COMPLETED":"TASK_STATE_CANCELED");
+                    continue;
+                }
                 phase(t,"unknown");
-                db.prepare("UPDATE codex_runs SET phase='unknown' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
+                if(run)db.prepare("UPDATE codex_runs SET phase='unknown' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
                 if(["accepted","cancelled","failed"].includes(g.state))continue;
+                const wasBlocked=g.state==="blocked";
                 if(g.state!=="stopping")g.state="blocked";
-                g.reason="Unconfirmed "+t.role+" attempt "+t.id+". Check the original execution before retrying.";
+                if(!wasBlocked || !g.reason)g.reason="Unconfirmed "+t.role+" attempt "+t.id+". Check the original execution before retrying.";
                 save(g);
             }
         },
@@ -462,22 +577,43 @@ export function ledger(db, writer) {
             if(!effect)return;
             const intent=JSON.parse(effect.intent);
             const t=row(effect.attempt);
-            const g=goal(t.env,t.goal);
+            let g=goal(t.env,t.goal);
             if(matched && intent.version){
-                db.prepare("UPDATE effects SET proof=? WHERE id=?").run(JSON.stringify({version:intent.version,recovered:true}),id);
+                db.prepare("UPDATE effects SET proof=? WHERE id=?").run(JSON.stringify({version:intent.version,ref:intent.ref,recovered:true}),id);
                 if(effect.kind==="publish"){
                     const d=g.delegations.find(d=>d.id===t.delegation);
-                    d.version=intent.version;
+                    if(d && !t.stopping && !["stopping","cancelled"].includes(g.state)){
+                        recordPublish(g,d,intent.version,true,t.env);
+                        save(g);
+                        if(["admitted","opening","running"].includes(t.phase)){
+                            finish(identityOf(t),"completed");
+                            db.prepare("UPDATE codex_runs SET phase='completed' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
+                            settleTask(t,"TASK_STATE_COMPLETED");
+                        }
+                    }else if(d){
+                        d.version=intent.version;
+                        save(g);
+                    }
                 }else if(g.integrating===id && JSON.stringify(versions(g))===JSON.stringify(intent.versions)){
                     g.candidate=intent.version;
                     g.integrated=intent.versions;
+                    g.reason="";
                     delete g.integrating;
+                    save(g);
+                    if(["admitted","opening","running"].includes(t.phase) && !t.stopping){
+                        finish(identityOf(t),"interrupted");
+                        db.prepare("UPDATE codex_runs SET phase='interrupted' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
+                        const current=goal(t.env,t.goal);
+                        if(current.state==="running"){fact(current,"Integration recovered");save(current);}
+                    }
                 }
             }else{
-                if(g.state!=="stopping")g.state="blocked";
-                g.reason="Unconfirmed Git reference "+intent.ref;
+                if(g.state!=="stopping"){
+                    g.state="blocked";
+                    g.reason="Unconfirmed Git reference "+intent.ref;
+                }
+                save(g);
             }
-            save(g);
         },
         integrationFailed({identity,id}){
             const {g}=integrationPlan(identity,id);
@@ -539,18 +675,7 @@ export function ledger(db, writer) {
             const d=g.delegations.find(d=>d.id===t.delegation);
             if(e.kind==="publish" && proof.version){
                 if(d.state!=="running" || g.state!=="running")return false;
-                invalidate(g,d.id);
-                for(const peer of g.delegations){
-                    if(peer.waiting!==d.id)continue;
-                    peer.requires[d.id]=proof.version;
-                    delete peer.waiting;
-                    if(peer.state!=="paused"){
-                        peer.state="queued";
-                        enqueue(t.env,g,"worker",peer.id,"Dependency published: "+proof.version);
-                    }
-                }
-                d.version=proof.version;
-                d.state="publishing";
+                recordPublish(g,d,proof.version,false,t.env);
                 save(g);
             }
             return true;
