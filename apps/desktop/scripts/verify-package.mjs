@@ -61,7 +61,7 @@ async function verifyPackage() {
 
     const codex=join(sidecar,"codex/bin/codex");
     for(const file of [host,node,codex]){
-        await execFileAsync("lipo",["-verify_arch","arm64",file]);
+        await execFileAsync("lipo",[file,"-verify_arch","arm64"]);
         await execFileAsync("codesign",["--verify","--strict",file]);
     }
     if(!(await execFileAsync(codex,["--version"])).stdout.includes("0.180.0"))throw Error("Unexpected Codex version");
