@@ -82,6 +82,16 @@ export function ledger(db, writer) {
         db.prepare("UPDATE dispatches SET wire=?, state=? WHERE env=? AND owner=? AND taskId=?")
             .run(JSON.stringify(wire),TASK_STATE_CODES[state]??row.state,t.env,row.owner,row.taskId);
     }
+    function executionBound(t,run){
+        if(!run)return false;
+        if(run.env!==t.env || run.attempt!==t.id || run.generation!==t.generation || run.role!==t.role ||
+            run.goal!==t.goal || (run.delegation??null)!==(t.delegation??null))return false;
+        if(typeof run.threadId!=="string" || !run.threadId || typeof run.turnId!=="string" || !run.turnId ||
+            typeof run.processGeneration!=="string" || !run.processGeneration)return false;
+        return !db.prepare(`SELECT 1 FROM effects WHERE attempt=? AND generation=? AND
+            ((process IS NOT NULL AND process<>?) OR (thread IS NOT NULL AND thread<>?) OR (turn IS NOT NULL AND turn<>?))`)
+            .get(t.id,t.generation,run.processGeneration,run.threadId,run.turnId);
+    }
     function dependenciesReady(g,peer,source,version){
         for(const [id,expected] of Object.entries(peer.requires??{})){
             if(!expected)return false;
@@ -191,21 +201,41 @@ export function ledger(db, writer) {
         save(g);
         return tasks;
     }
-    function finish(identity,result) {
-        if(!row(identity.attemptId))return;
+    function finish(identity,result,receipt) {
+        if(!row(identity.attemptId))return true;
         const t=verify(identity);
         const g=goal(t.env,t.goal);
-        if(!["opening","running","admitted"].includes(t.phase))return;
+        const active=["opening","running","admitted"].includes(t.phase);
+        if(!active && t.phase!=="unknown")return true;
+        let recovered=false;
+        if(t.phase==="unknown"){
+            if(result!=="completed" && result!=="interrupted")return false;
+            const run=db.prepare("SELECT * FROM codex_runs WHERE env=? AND attempt=? AND generation=?").get(t.env,t.id,t.generation);
+            if(!run || !["opening","running","unknown","completed","interrupted"].includes(run.phase) || !executionBound(t,run))return false;
+            if((run.phase==="completed" || run.phase==="interrupted") && run.phase!==result)return false;
+            if(receipt){
+                if(receipt.threadId!==undefined && receipt.threadId!==run.threadId ||
+                    receipt.turnId!==undefined && receipt.turnId!==run.turnId ||
+                    receipt.processGeneration!==undefined && receipt.processGeneration!==run.processGeneration)
+                    throw Error("Stale execution receipt");
+            }
+            if(unresolved(t))return false;
+            recovered=true;
+        }
+        const recoveryBlocked=t.phase==="unknown" && g.state==="blocked" ? g.reason : null;
+        if(recovered){
+            settleTask(t,result==="completed"?"TASK_STATE_COMPLETED":"TASK_STATE_CANCELED");
+        }
         if(result==="released")charge(t,g,"released");
         if(t.stopping){
             phase(t,result);
             settle(g);
             save(g);
-            return;
+            return true;
         }
         if(unresolved(t))result="unknown";
         phase(t,result);
-        if(["accepted","cancelled","failed"].includes(g.state))return;
+        if(["accepted","cancelled","failed"].includes(g.state))return true;
         if(t.role==="verifier" && g.review?.attempt===t.id){
             if(result==="completed" && g.review.complete){
                 g.review.finished=true;
@@ -227,7 +257,14 @@ export function ledger(db, writer) {
             g.reason=result==="unknown"?"Execution outcome unknown":"Role could not start";
             g.state="blocked";
         }
+        if(recovered && g.state==="blocked" && recoveryBlocked!==null && g.reason===recoveryBlocked &&
+            !db.prepare("SELECT 1 FROM turns WHERE goal=? AND phase IN ('running','opening','admitted','unknown')").get(g.id) &&
+            !db.prepare("SELECT 1 FROM effects e JOIN turns t ON e.attempt=t.id WHERE t.goal=? AND proof IS NULL").get(g.id)){
+            g.state="running";
+            g.reason="";
+        }
         save(g);
+        return true;
     }
     function nextTurn() {
         for(const {env,body} of db.prepare(`SELECT env,body FROM goals WHERE EXISTS
@@ -485,7 +522,8 @@ export function ledger(db, writer) {
                 g.reason="Native termination is unconfirmed. Automatic execution is blocked.";
                 save(g);
             }
-            for(const t of db.prepare("SELECT * FROM turns WHERE phase IN ('admitted','opening','running')").all()){
+            for(const t of db.prepare("SELECT * FROM turns WHERE phase IN ('admitted','opening','running','unknown')").all()){
+                const active=["admitted","opening","running"].includes(t.phase);
                 const g=goal(t.env,t.goal);
                 const run=db.prepare("SELECT * FROM codex_runs WHERE attempt=? AND generation=? AND env=?").get(t.id,t.generation,t.env);
                 const dispatch=db.prepare("SELECT * FROM dispatches WHERE env=? AND key=?").get(t.env,t.id);
@@ -518,14 +556,16 @@ export function ledger(db, writer) {
                     if(task==="TASK_STATE_COMPLETED")result="completed";
                     else if(task==="TASK_STATE_CANCELED")result="interrupted";
                 }
-                if(result && !unresolved(t)){
-                    finish(identityOf(t),result);
-                    if(run)db.prepare("UPDATE codex_runs SET phase=? WHERE env=? AND attempt=? AND generation=?").run(result,t.env,t.id,t.generation);
+                if(result && !unresolved(t) && finish(identityOf(t),result)){
+                    if(run)db.prepare("UPDATE codex_runs SET phase=? WHERE env=? AND attempt=? AND generation=? AND phase IN ('opening','running','unknown')")
+                        .run(result,t.env,t.id,t.generation);
                     settleTask(t,result==="completed"?"TASK_STATE_COMPLETED":"TASK_STATE_CANCELED");
                     continue;
                 }
-                phase(t,"unknown");
-                if(run)db.prepare("UPDATE codex_runs SET phase='unknown' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
+                if(active){
+                    phase(t,"unknown");
+                    if(run)db.prepare("UPDATE codex_runs SET phase='unknown' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
+                }
                 if(["accepted","cancelled","failed"].includes(g.state))continue;
                 const wasBlocked=g.state==="blocked";
                 if(g.state!=="stopping")g.state="blocked";

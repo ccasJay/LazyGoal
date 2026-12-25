@@ -123,15 +123,16 @@ export class SupervisionRuntime {
         if(work.connectionId==="codex-login" && !(await this.db.request<string[]>("reader","loginModels")).includes(work.modelId))throw Error("Login model unavailable");
         const engine=await this.engine(env);
         const resume=await this.db.request<string|null>("writer","reserveRun",work);
-        const finish=async(phase:string)=>{
-            await this.db.request("writer","finishRun",{identity:work.identity,phase});
+        const finish=async(phase:string,binding?:{threadId:string;turnId:string;processGeneration:string})=>{
+            await this.db.request("writer","finishRun",{identity:work.identity,phase,...(binding??{})});
             this.onSettled();
         };
         try {
             const run=await engine.start({...work,...(resume?{resumeThreadId:resume}:{}),tools:[roleTool,...(this.operations.get(work.identity.role)??[]).map(op=>({type:"function" as const,name:op.name,description:op.description,inputSchema:op.inputSchema as typeof roleTool.inputSchema}))],
                 bind:async ref=>{await this.db.request("writer","bindRun",{identity:work.identity,...ref});}});
-            return {done:run.done.then(async state=>{if(state!=="completed" && state!=="interrupted")throw Error("Unknown state");await finish(state);return state;},
-                async error=>{await finish("unknown");throw error;}),interrupt:()=>engine.interrupt(run.threadId,run.turnId,run.processGeneration)};
+            const binding={threadId:run.threadId,turnId:run.turnId,processGeneration:run.processGeneration};
+            return {done:run.done.then(async state=>{if(state!=="completed" && state!=="interrupted")throw Error("Unknown state");await finish(state,binding);return state;},
+                async error=>{await finish("unknown",binding);throw error;}),interrupt:()=>engine.interrupt(run.threadId,run.turnId,run.processGeneration)};
         } catch(error){await finish("unknown");throw error;}
     };
     private channel(env:string,role:keyof SupervisionRoles){

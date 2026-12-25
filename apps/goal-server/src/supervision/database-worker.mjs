@@ -138,10 +138,14 @@ const write = {
         db.prepare("UPDATE codex_runs SET threadId=?,turnId=?,processGeneration=?,phase=? WHERE env=? AND attempt=? AND generation=?")
           .run(threadId,turnId??null,processGeneration,turnId?"running":"opening",x.environmentId,x.attemptId,x.generation);
     },
-    finishRun({identity:x,phase}) {
-        turns.finish(x,phase);
+    finishRun({identity:x,phase,threadId,turnId,processGeneration}) {
+        const receipt={};
+        if(threadId!==undefined)receipt.threadId=threadId;
+        if(turnId!==undefined)receipt.turnId=turnId;
+        if(processGeneration!==undefined)receipt.processGeneration=processGeneration;
+        const settled=turns.finish(x,phase,receipt);
         if(!["completed","interrupted","unknown"].includes(phase))throw Error("Unknown role outcome");
-        db.prepare("UPDATE codex_runs SET phase=? WHERE env=? AND attempt=? AND generation=? AND phase IN ('opening','running')")
+        if(settled)db.prepare("UPDATE codex_runs SET phase=? WHERE env=? AND attempt=? AND generation=? AND phase IN ('opening','running','unknown')")
           .run(phase,x.environmentId,x.attemptId,x.generation);
     },
     intent({env,owner,key,digest,work,messageId,contextId}) {
