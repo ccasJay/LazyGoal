@@ -152,11 +152,20 @@ const write = {
     },
     bindRun({identity:x,threadId,turnId,processGeneration}) {
         turns.bind(x,turnId);
-        chat.receiveGuidance(x,turnId);
         const r=read.codexRun(x);
         if(!r || r.phase!=="opening" || r.threadId && r.threadId!==threadId || r.processGeneration && r.processGeneration!==processGeneration) throw Error("Role binding changed");
         db.prepare("UPDATE codex_runs SET threadId=?,turnId=?,processGeneration=?,phase=? WHERE env=? AND attempt=? AND generation=?")
           .run(threadId,turnId??null,processGeneration,turnId?"running":"opening",x.environmentId,x.attemptId,x.generation);
+    },
+    receiveGuidance({identity:x,threadId,turnId,processGeneration}) {
+        const r=read.codexRun(x);
+        if(!r || x.role!=="supervisor" || r.role!==x.role || r.goal!==x.goalId || r.delegation!==x.delegationId ||
+            r.threadId!==threadId || r.turnId!==turnId || r.processGeneration!==processGeneration ||
+            r.phase!=="running" || !turnId)return;
+        const t=db.prepare("SELECT * FROM turns WHERE id=?").get(x.attemptId);
+        if(!t || t.env!==x.environmentId || t.generation!==x.generation || t.role!==x.role ||
+            t.goal!==x.goalId || t.delegation!==x.delegationId || t.phase!=="running")return;
+        chat.receiveGuidance(x,turnId);
     },
     finishRun({identity:x,phase,threadId,turnId,processGeneration,finalText}) {
         const receipt={};

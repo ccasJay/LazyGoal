@@ -24,7 +24,7 @@ export class SupervisionRuntime {
     private channels=new Map<string,Promise<Channel>>();
     private engines=new Map<string,{key:string;engine:Promise<CodexRoles>}>();
     private closed=false;
-    private callbacks=new Set<Promise<string>>();
+    private callbacks=new Set<Promise<unknown>>();
     onSettled=()=>{};
     private readonly operations=new Map<WorkIdentity["role"],readonly RoleOperation[]>();
     /** 在创建任何角色通道前绑定领域操作；不能动态扩大已启动的角色能力。 */
@@ -136,6 +136,11 @@ export class SupervisionRuntime {
                     await this.db.request("reader","chatOutbound",work.identity);
                 }
                 if(grant)await this.db.request("reader","chatOutbound",work.identity);
+            }}:{}),...(work.identity.role==="supervisor"?{onModelOutput:async ref=>{
+                if(this.closed)return;
+                const receipt=this.db.request("writer","receiveGuidance",{identity:work.identity,...ref});
+                this.callbacks.add(receipt);
+                try{await receipt;}finally{this.callbacks.delete(receipt);}
             }}:{}),...(resume?{resumeThreadId:resume}:{}),tools:[roleTool,...(this.operations.get(work.identity.role)??[]).map(op=>({type:"function" as const,name:op.name,description:op.description,inputSchema:op.inputSchema as typeof roleTool.inputSchema}))],
                 bind:async ref=>{await this.db.request("writer","bindRun",{identity:work.identity,...ref});}});
             const binding={threadId:run.threadId,turnId:run.turnId,processGeneration:run.processGeneration};

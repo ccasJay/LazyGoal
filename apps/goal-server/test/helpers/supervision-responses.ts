@@ -10,6 +10,7 @@ export type FixtureScript=(request:Parameters<Script>[0])=>Reply|Promise<Reply>;
 export async function responsesFixture(t:TestContext,script?:FixtureScript){
     const received:Array<{provider:string;model:string;auth:string|undefined;tools:string[];thread:string|undefined}>=[];
     let overlap=0,maxOverlap=0;
+    const handlers=new Map<string,ReturnType<typeof createServer>>();
     const endpoints=await Promise.all(["one","two"].map(async provider=>{
         const handler=createServer(async (req,res)=>{
             const parts=[];for await(const b of req)parts.push(b);
@@ -32,9 +33,13 @@ export async function responsesFixture(t:TestContext,script?:FixtureScript){
             res.writeHead(200,{"content-type":"text/event-stream"});res.end(events.map((e,i)=>"event: "+e.type+"\ndata: "+JSON.stringify({...e,sequence_number:i})+"\n\n").join(""));
         });
         await new Promise<void>(r=>handler.listen(0,"127.0.0.1",r));
+        handlers.set(provider,handler);
         t.after(()=>new Promise<void>(r=>{handler.close(()=>r());handler.closeAllConnections();}));
         const a=handler.address();assert.ok(a && typeof a!=="string");
         return {id:provider,endpoint:"http://127.0.0.1:"+a.port+"/v1",secret:"private-"+provider,revision:1};
     }));
-    return {endpoints,received,overlap:()=>maxOverlap};
+    return {endpoints,received,overlap:()=>maxOverlap,async stopProvider(provider:string){
+        const handler=handlers.get(provider);assert.ok(handler?.listening);
+        await new Promise<void>(r=>{handler.close(()=>r());handler.closeAllConnections();});
+    }};
 }

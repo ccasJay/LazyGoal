@@ -16,7 +16,8 @@ import {AppServerRpc,record} from "./rpc";
 import type {WorkIdentity as RoleIdentity} from "../work-contract";
 export type Connection = {id:string;endpoint:string;secret:string;revision:number;credential?:()=>Promise<string>};
 export type RoleCall = {identity:RoleIdentity;connectionId:string;modelId:string;threadId:string;turnId:string;callId:string;tool:string;args:unknown};
-type Active = {authorizeSend?:(()=>Promise<void>)|undefined;identity:RoleIdentity;connectionId:string;modelId:string;tools:Set<string>;turnId:string|null;finalText?:string;
+type TurnBinding={threadId:string;turnId:string;processGeneration:string};
+type Active = {receipt?:{prompt:string;received:()=>Promise<void>};authorizeSend?:(()=>Promise<void>)|undefined;identity:RoleIdentity;connectionId:string;modelId:string;tools:Set<string>;turnId:string|null;finalText?:string;
     started:ReturnType<typeof Promise.withResolvers<string>>;done:ReturnType<typeof Promise.withResolvers<string>>;
     calls:Map<string,{digest:string;reply:Promise<DynamicToolCallResponse>}>};
 const key=(s:string)=>createHash("sha256").update(s).digest("hex").slice(0,26);
@@ -107,7 +108,7 @@ export class CodexRoles {
                 if(!active || active.connectionId!==c.id)return;
                 const tools=new Set(active.tools);
                 if(active.identity.role==="worker")for(const tool of ["exec_command","write_stdin","apply_patch","view_image"])tools.add(tool);
-                return {model:active.modelId,tools,authorizeSend:active.authorizeSend,restricted:active.identity.role==="worker" && active.tools.has("edit_files")?active.tools:undefined};
+                return {model:active.modelId,tools,authorizeSend:active.authorizeSend,...(active.receipt?{receipt:active.receipt}:{}),restricted:active.identity.role==="worker" && active.tools.has("edit_files")?active.tools:undefined};
             });
             gates.push(gate);
             env[envKey(c.id)]=gate.token;
@@ -127,7 +128,7 @@ export class CodexRoles {
         }catch(error){await rpc.close();throw error;}
         }catch(error){await Promise.all(gates.map(g=>g.close()));throw error;}
     }
-    async start(input:{identity:RoleIdentity;connectionId:string;revision:number;modelId:string;cwd:string;prompt:string;authorizeSend?:()=>Promise<void>;resumeThreadId?:string;bind?:(ref:{threadId:string;turnId?:string;processGeneration:string})=>Promise<void>;tools:NonNullable<ThreadStartParams["dynamicTools"]>}) {
+    async start(input:{identity:RoleIdentity;connectionId:string;revision:number;modelId:string;cwd:string;prompt:string;authorizeSend?:()=>Promise<void>;onModelOutput?:(ref:TurnBinding)=>Promise<void>;resumeThreadId?:string;bind?:(ref:{threadId:string;turnId?:string;processGeneration:string})=>Promise<void>;tools:NonNullable<ThreadStartParams["dynamicTools"]>}) {
         const connection=this.owned.get(input.connectionId);
         if(!connection || connection.revision!==input.revision || input.identity.environmentId!==this.environmentId)throw Error("Invalid role binding");
         const worker=input.identity.role==="worker";
@@ -171,6 +172,13 @@ export class CodexRoles {
         void active.started.promise.catch(()=>{});void active.done.promise.catch(()=>{});
         this.active.set(thread.id,active);
         const threadId=thread.id;
+        if(input.identity.role==="supervisor" && input.onModelOutput)active.receipt={
+            prompt:input.prompt,
+            received:async()=>{
+                const turnId=await active.started.promise;
+                if(this.active.get(threadId)!==active || active.turnId!==turnId)return;
+                await input.onModelOutput!({threadId,turnId,processGeneration:this.generation});
+            }};
         try{
             await input.bind?.({threadId,processGeneration:this.generation});
             const r=record(await this.rpc.request("turn/start",{threadId,input:[{type:"text",text:input.prompt,text_elements:[]}],...(worker?{}:{environments:[]})} satisfies TurnStartParams));

@@ -28,7 +28,7 @@ export async function product(t:TestContext,script:FixtureScript,seed?:(root:str
     if(seed){await seed(root);git("add","--all");}
     git("-c","user.name=Test","-c","user.email=test@example.invalid","commit","--allow-empty","-qm","base");
     const base=git("rev-parse","HEAD");
-    const {endpoints,received}=await responsesFixture(t,script);
+    const {endpoints,received,stopProvider}=await responsesFixture(t,script);
     const bin=join(home,"bin");
     if(!app)await packageCodex(bin);
     const launch=async()=>{
@@ -69,7 +69,7 @@ export async function product(t:TestContext,script:FixtureScript,seed?:(root:str
         await request({kind:"draft",environmentId,revision,brief});
         await request({kind:"confirm",environmentId,revision:revision+1,requestId:"goal-"+revision,brief});
     }
-    return {home,root,git,environmentId,request,base,start,wait,received,desk,goal,async reopen(offline?:()=>void){
+    return {home,root,git,environmentId,request,base,start,wait,received,stopProvider,desk,goal,async reopen(offline?:()=>void){
         await instance.server.close();offline?.();instance=await launch();
     }};
 }

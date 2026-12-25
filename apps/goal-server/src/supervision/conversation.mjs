@@ -54,6 +54,11 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             run.threadId!==threadId || run.turnId!==turnId || run.goal!==null) throw Error("Stale reply");
         return t;
     }
+    function unconfirmedReplacement(env,topicId){
+        const t=topic(env,topicId);
+        if(!t || t.goal)return null;
+        return db.prepare("SELECT original FROM assistant_replacements WHERE env=? AND topic=?").get(env,topicId)?.original??null;
+    }
     function userMessages(env,topicId){
         const from=db.prepare("SELECT source FROM assistant_replacements WHERE env=? AND topic=?").get(env,topicId);
         return desk(env).messages.filter(m=>m.speaker==="user" && (m.topicId===topicId || m.id===from?.source)).slice(-12).map(m=>m.text);
@@ -105,7 +110,8 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         const facts=goal?{id:goal.id,state:goal.state,used:goal.used,reserved:goal.reserved,remaining:goal.remaining,
             candidate:goal.candidate,reason:goal.reason,delegations:goal.delegations.map(d=>({id:d.id,state:d.state,version:d.version})),
             checks:goal.evidence.length}:null;
-        return {topicId,id,messages,discussion,goals,goal:facts,
+        const replacementFor=unconfirmedReplacement(env,topicId);
+        return {topicId,id,messages,discussion,goals,goal:facts,...(replacementFor?{replacementFor}:{}),
             ...(includePrevious?{previousProposal:previous.brief}:{}),
             ...(authorization?{explorationState:authorization.state,...(authorization.state==="approved"?{approvedFiles:authorization.paths}:{})}:{})};
     }
@@ -207,7 +213,8 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         if(g.state!=="approved")return null;
         const id=randomUUID();
         db.prepare("UPDATE assistant_topics SET turn=? WHERE env=? AND id=?").run(id,row.env,row.topic);
-        return {id,topicId:g.topicId,messages:userMessages(row.env,g.topicId),approvedFiles:g.paths};
+        const replacementFor=unconfirmedReplacement(row.env,g.topicId);
+        return {id,topicId:g.topicId,messages:userMessages(row.env,g.topicId),approvedFiles:g.paths,...(replacementFor?{replacementFor}:{})};
     }
     function outbound(identity){
         const env=identity.environmentId;
@@ -245,6 +252,8 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         append(env,"host","Exploration expired. Continue without repository context.",g.topicId,null);
     }
     function resolveTarget(t,requested){
+        // 独立待确认提案不是原 Goal 的继续。即使仅有原来一个 Goal 也不能推断绑定。
+        if(unconfirmedReplacement(t.env,t.id))return null;
         const records=db.prepare("SELECT body FROM goals WHERE env=? ORDER BY rowid").all(t.env).map(projectGoal);
         const input=db.prepare("SELECT payload FROM assistant_inputs WHERE env=? AND id=?").get(t.env,t.turn);
         const words=input?String(JSON.parse(input.payload)[0]).toLowerCase():"";
@@ -265,6 +274,8 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
     }
     function startReplacement(call){
         const t=active(call);
+        if(unconfirmedReplacement(t.env,t.id))
+            throw Error("This is already a separate proposal");
         const original=resolveTarget(t,call.goalId);
         if(!original || !["queued","running","reviewing","blocked"].includes(original.state))throw Error("Identify an active goal first");
         if(db.prepare("SELECT 1 FROM assistant_guidance WHERE env=? AND message=?").get(t.env,t.turn))throw Error("Message already sent as guidance");
@@ -273,8 +284,6 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             if(prior.original!==original.id)throw Error("Original goal changed");
             return null;
         }
-        if(db.prepare("SELECT 1 FROM assistant_replacements WHERE env=? AND topic=?").get(t.env,t.id) && !t.goal)
-            throw Error("This is already a separate proposal");
         const source=db.prepare("SELECT payload FROM assistant_inputs WHERE env=? AND id=?").get(t.env,t.turn);
         if(!source)throw Error("Missing user message");
         if(!t.goal)db.prepare("UPDATE assistant_topics SET goal=? WHERE env=? AND id=?").run(original.id,t.env,t.id);
@@ -307,6 +316,8 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
     }
     function guide(call){
         const t=active(call);
+        if(unconfirmedReplacement(t.env,t.id))
+            return "This is an independent unconfirmed proposal. Continue preparing it; do not send guidance to the original goal.";
         const g=resolveTarget(t,call.goalId);
         if(!g)return "Ask the user to identify the goal before passing guidance.";
         if(db.prepare("SELECT 1 FROM assistant_replacements WHERE env=? AND source=?").get(t.env,t.turn))throw Error("Message already opened a separate delegation");
