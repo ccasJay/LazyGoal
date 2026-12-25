@@ -10,6 +10,32 @@ async function until<T>(get:()=>Promise<T|undefined>){
     for(let i=0;i<200;i++){const value=await get();if(value!==undefined)return value;await delay(50);}
     throw Error("Expected conversation state was not observed");
 }
+test("a conventional final reply is persisted exactly once alongside the bound Assistant Turn",{timeout:60_000},async t=>{
+    const p=await product(t,({prompt,outputs})=>{
+        if(prompt.includes("tool reply") && !outputs.length)
+            return {name:"suggest_goal",args:{text:"A tool reply"}};
+    });
+    const ask=(message:string,id:string)=>p.request({kind:"ask",environmentId:p.environmentId,revision:0,message,messageId:id});
+    await ask("Say ready.","ordinary");
+    const ready=await until(async()=>(await p.desk()).messages.find(m=>m.speaker==="assistant" && m.text==="ready"));
+    assert.equal(ready.topicId,(await p.desk()).messages.find(m=>m.id==="ordinary")!.topicId);
+    await ask("Say ready.","ordinary");
+    await ask("Use a tool reply.","tool");
+    const tool=await until(async()=>(await p.desk()).messages.find(m=>m.speaker==="assistant" && m.text==="A tool reply"));
+    assert.equal(tool.topicId,(await p.desk()).messages.find(m=>m.id==="tool")!.topicId);
+    await until(async()=>p.received.length>=3?true:undefined);
+    // Read the actual durable receipt, rather than relying on the provider
+    // completion timestamp or a sleep.
+    const {DatabaseSync}=await import("node:sqlite");
+    const db=new DatabaseSync(join(p.home,"supervision","supervision.sqlite"),{readOnly:true});
+    try{await until(async()=>db.prepare("SELECT phase FROM codex_runs WHERE env=? AND attempt='tool'").get(p.environmentId)?.phase==="completed"?true:undefined);}
+    finally{db.close();}
+    await p.reopen();
+    const desk=await p.desk();
+    assert.deepEqual(desk.messages.filter(m=>m.speaker==="assistant").map(m=>m.text),["ready","A tool reply"]);
+    assert.equal(desk.goals.length,0);
+    assert.equal(desk.explorations?.length,0);
+});
 test("the Desktop conversation only shares approved committed text for the selected delegation", {timeout:60_000},async t=>{
     const sent:string[]=[];
     const p=await product(t,({tools,prompt,outputs})=>{

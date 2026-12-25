@@ -6,6 +6,8 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         CREATE TABLE IF NOT EXISTS assistant_topics (
             env TEXT NOT NULL REFERENCES environments(id), id TEXT NOT NULL, turn TEXT NOT NULL,
             goal TEXT REFERENCES goals(id), PRIMARY KEY(env,id));
+        CREATE TABLE IF NOT EXISTS assistant_reply_receipts (
+            env TEXT NOT NULL,attempt TEXT NOT NULL,PRIMARY KEY(env,attempt));
         CREATE TABLE IF NOT EXISTS assistant_status_reads (env TEXT NOT NULL,attempt TEXT NOT NULL,goal TEXT NOT NULL REFERENCES goals(id),PRIMARY KEY(env,attempt));
         CREATE TABLE IF NOT EXISTS assistant_events (
             env TEXT NOT NULL,goal TEXT NOT NULL REFERENCES goals(id),event TEXT NOT NULL,
@@ -98,6 +100,16 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         const t=active(call);
         const status=db.prepare("SELECT goal FROM assistant_status_reads WHERE env=? AND attempt=?").get(t.env,t.turn);
         append(t.env,"assistant",call.text,t.id,t.goal??status?.goal);
+        db.prepare("INSERT OR IGNORE INTO assistant_reply_receipts VALUES(?,?)").run(t.env,t.turn);
+    }
+    // A conventional final message is also a valid assistant answer. Commit it
+    // with the role outcome, never from deltas or a non-current Turn.
+    function finalize(call){
+        let t;
+        try{t=active(call);}catch{return;}
+        if(db.prepare("SELECT 1 FROM assistant_reply_receipts WHERE env=? AND attempt=?").get(t.env,t.turn))return;
+        if(call.phase==="completed" && typeof call.finalText==="string" && call.finalText.trim())
+            reply({...call,text:call.finalText});
     }
     function scope(env){
         const row=db.prepare("SELECT repository,bindings FROM environments WHERE id=?").get(env);
@@ -244,5 +256,5 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             (g.state==="cancelled"?"Cancelled.":"Failed.")+" Not accepted. "+g.reason;
         emit("terminal:"+g.state,conclusion+" Your branch was not updated.");
     }
-    return {message,reply,status,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
+    return {message,reply,finalize,status,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
 }

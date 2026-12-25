@@ -16,7 +16,7 @@ import {AppServerRpc,record} from "./rpc";
 import type {WorkIdentity as RoleIdentity} from "../work-contract";
 export type Connection = {id:string;endpoint:string;secret:string;revision:number;credential?:()=>Promise<string>};
 export type RoleCall = {identity:RoleIdentity;connectionId:string;modelId:string;threadId:string;turnId:string;callId:string;tool:string;args:unknown};
-type Active = {authorizeSend?:(()=>Promise<void>)|undefined;identity:RoleIdentity;connectionId:string;modelId:string;tools:Set<string>;turnId:string|null;
+type Active = {authorizeSend?:(()=>Promise<void>)|undefined;identity:RoleIdentity;connectionId:string;modelId:string;tools:Set<string>;turnId:string|null;finalText?:string;
     started:ReturnType<typeof Promise.withResolvers<string>>;done:ReturnType<typeof Promise.withResolvers<string>>;
     calls:Map<string,{digest:string;reply:Promise<DynamicToolCallResponse>}>};
 const key=(s:string)=>createHash("sha256").update(s).digest("hex").slice(0,26);
@@ -48,8 +48,20 @@ export class CodexRoles {
             return reply;
         };
         rpc.onNotification=(method,p)=>{
-            if(method!=="turn/completed" || typeof p.threadId!=="string")return;
+            if(typeof p.threadId!=="string")return;
             const b=this.active.get(p.threadId);if(!b)return;
+            if(method==="item/completed" && b.identity.role==="assistant"){
+                const item=record(p.item);
+                if(item.type!=="agentMessage" || typeof item.text!=="string" ||
+                    (item.phase!=null && item.phase!=="final_answer"))return;
+                const text=item.text;
+                void b.started.promise.then(id=>{
+                    if(id===p.turnId && this.active.get(p.threadId as string)===b && text.trim())
+                        b.finalText=text.slice(0,12000);
+                }).catch(()=>{});
+                return;
+            }
+            if(method!=="turn/completed")return;
             const turn=record(p.turn);
             void b.started.promise.then(id=>{
                 if(id!==turn.id || this.active.get(p.threadId as string)!==b)return;
@@ -165,7 +177,7 @@ export class CodexRoles {
             const id=record(r.turn).id;if(typeof id!=="string")throw Error("Unknown Turn");
             await input.bind?.({threadId,turnId:id,processGeneration:this.generation});
             active.turnId=id;active.started.resolve(id);
-            return {threadId,turnId:id,processGeneration:this.generation,done:active.done.promise.finally(()=>this.active.delete(threadId))};
+            return {threadId,turnId:id,processGeneration:this.generation,finalText:()=>active.finalText,done:active.done.promise.finally(()=>this.active.delete(threadId))};
         }catch(error){active.started.reject(error);active.done.reject(error);this.active.delete(threadId);throw error;}
     }
     async interrupt(threadId:string,turnId:string,processGeneration:string) {
