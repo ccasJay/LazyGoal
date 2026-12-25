@@ -59,16 +59,18 @@ export function EnvironmentRoleFields({connections}: {connections: Connections})
             const state = connection && catalogs[connection.id];
             const catalog = state && "catalog" in state && state.catalog.revision === connection.revision ? state.catalog : undefined;
             return <fieldset key={role}><legend>{role}</legend>
-                <label>Connection<NativeSelect name={role} value={connection?.id ?? ""} onChange={event =>
-                    setChoices(previous => ({...previous, [role]:event.target.value}))}>
+                <label>Connection<NativeSelect name={role} aria-label={role + " connection"} value={connection?.id ?? ""} onChange={event => {
+                    const id = event.target.value;
+                    setChoices(previous => ({...previous, [role]:id}));
+                }}>
                     {connections.map(c => <NativeSelectOption value={c.id} key={c.id}>{c.label}</NativeSelectOption>)}
                 </NativeSelect></label>
                 <label key={connection?.id + ":" + connection?.revision}>Model{go
-                    ? <NativeSelect name={role + "Model"} required defaultValue="">
+                    ? <NativeSelect name={role + "Model"} aria-label={role + " model"} required defaultValue="">
                         <NativeSelectOption value="" disabled>{catalog ? "Choose model" : state && "error" in state ? "Models unavailable" : "Loading models…"}</NativeSelectOption>
                         {catalog?.models.map(model => <NativeSelectOption key={model.id} value={model.id}>{model.name}</NativeSelectOption>)}
                     </NativeSelect>
-                    : <Input required name={role + "Model"}/>}
+                    : <Input required name={role + "Model"} aria-label={role + " model"}/>}
                 </label>
                 {go && state && "error" in state && <p role="alert">{state.error}</p>}
             </fieldset>;

@@ -66,7 +66,7 @@ export function SupervisionDesk() {
                     <NativeSelectOption value="">New connection</NativeSelectOption>
                     {data.connections.filter(c=>c.id!=="codex-login").map(c=><NativeSelectOption value={c.id} key={c.id}>{c.label}</NativeSelectOption>)}
                 </NativeSelect>
-                {!editing && <label>Provider<NativeSelect value={newConnectionType} onChange={event =>
+                {!editing && <label>Provider<NativeSelect aria-label="Provider" value={newConnectionType} onChange={event =>
                     setNewConnectionType(event.target.value === "go" ? "go" : "custom")}>
                     <NativeSelectOption value="custom">Custom Responses</NativeSelectOption>
                     <NativeSelectOption value="go">OpenCode Go</NativeSelectOption>
