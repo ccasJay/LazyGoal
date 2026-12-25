@@ -22,10 +22,20 @@ export async function openRoleChannel(db:SupervisionDatabase,environmentId:strin
     const scope={env:environmentId,owner};
     const token=randomBytes(32).toString("base64url");
     const stopping=new Set<string>();
+    const receipts=new Map<string,ReturnType<typeof Promise.withResolvers<void>>>();
     const inflight=new Map<string,WorkHandle>();
     const read=(id:string)=>db.request<TaskRow|null>("reader","taskById",{...scope,id});
     const store:TaskStore={
-        async save(task){await db.request("writer","taskUpdate",{...scope,id:task.id,wire:JSON.stringify(Task.toJSON(task)),state:task.status?.state});},
+        async save(task){
+            const state=task.status?.state;
+            try{await db.request("writer","taskUpdate",{...scope,id:task.id,wire:JSON.stringify(Task.toJSON(task)),state});}
+            finally{
+                if(state===TaskState.TASK_STATE_COMPLETED || state===TaskState.TASK_STATE_CANCELED || state===TaskState.TASK_STATE_FAILED){
+                    receipts.get(task.id)?.resolve();
+                    receipts.delete(task.id);
+                }
+            }
+        },
         async load(id){const r=await read(id);return r?decode(r):undefined;},
         async list(){throw new UnsupportedOperationError("Task listing is not advertised");}
     };
@@ -35,6 +45,7 @@ export async function openRoleChannel(db:SupervisionDatabase,environmentId:strin
             const task=decode(row);
             const work=JSON.parse(row.work) as RoleWork;
             if(work.identity.environmentId!==environmentId || work.identity.role!==role)throw new RequestMalformedError("Wrong execution scope");
+            receipts.set(ctx.taskId,Promise.withResolvers<void>());
             bus.publish(AgentEvent.task({...task,status:{state:TaskState.TASK_STATE_WORKING,message:undefined,timestamp:undefined}}));
             try{
                 const handle=await run(work);inflight.set(ctx.taskId,handle);
@@ -112,6 +123,9 @@ export async function openRoleChannel(db:SupervisionDatabase,environmentId:strin
         },
         get:(id:string)=>client.getTask(GetTaskRequest.fromJSON({id})),
         cancel:(id:string)=>client.cancelTask(CancelTaskRequest.fromJSON({id})),
-        async close(){await new Promise<void>(r=>{server.close(()=>r());server.closeIdleConnections();});}
+        async close(){
+            await new Promise<void>(r=>{server.close(()=>r());server.closeIdleConnections();});
+            await Promise.all([...receipts.values()].map(item=>item.promise));
+        }
     };
 }

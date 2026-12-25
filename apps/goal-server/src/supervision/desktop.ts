@@ -64,6 +64,8 @@ export function createSupervisionManagement(home: string,binary?:string) {
         if (ctx.req.path !== "/api/supervision") return next();
         ctx.header("cache-control","no-store");
         if (ctx.req.method !== "GET" && ctx.req.method !== "POST") return ctx.json({error:"method_not_allowed"},405);
+        try{await schedule.open();}
+        catch{return ctx.json({error:"unsupported_or_unavailable_supervision_database"},409);}
         if (ctx.req.method === "POST") {
             const parsed = supervisionCommandBinding.read(await ctx.req.json().catch(()=>null),"reject");
             if (!parsed.ok) return ctx.json({error:"invalid_supervision_command"},400);

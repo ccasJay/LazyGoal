@@ -42,8 +42,10 @@ export class SupervisionDatabase {
     private writer?: Lane;
     private failure?: Error;
     private opening?: Promise<void>;
+    onFreeze=()=>{};
     constructor(private readonly directory: string) {}
     private freeze = (error: Error) => {
+        if(!this.failure)this.onFreeze();
         this.failure ??= error;
         this.reader?.fail(this.failure);
         this.writer?.fail(this.failure);
@@ -56,6 +58,10 @@ export class SupervisionDatabase {
         const path = join(this.directory,"supervision.sqlite");
         const existing = await lstat(path).catch((e: NodeJS.ErrnoException) => { if(e.code !== "ENOENT") throw e; });
         if (existing && (!existing.isFile() || existing.nlink !== 1)) throw Error("Unsupported supervision database");
+        for(const suffix of [".writer.lease",".reader.lease"]){
+            const info=await lstat(path+suffix).catch((e:NodeJS.ErrnoException)=>{if(e.code!=="ENOENT")throw e;});
+            if(info && (!info.isFile() || info.nlink!==1))throw Error("Invalid supervision lease");
+        }
         this.writer = new Lane(path,"writer",this.freeze);
         await this.writer.ready.promise;
         this.reader = new Lane(path,"reader",this.freeze);

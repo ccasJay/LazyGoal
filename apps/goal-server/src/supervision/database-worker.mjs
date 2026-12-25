@@ -6,6 +6,10 @@ import { randomUUID } from "node:crypto";
 const applicationId = 0x4c475350;
 const { path, role } = workerData;
 if (!parentPort || !["reader", "writer"].includes(role)) throw Error("Invalid database worker");
+// 两条连接各持独立的 OS 文件锁。写线程故障后，读线程在宿主完成回调收尾前仍保留执行租约。
+const lease = new DatabaseSync(path+"."+role+".lease");
+try { lease.exec("BEGIN EXCLUSIVE"); }
+catch { throw Error("Another supervision owner is active"); }
 const db = new DatabaseSync(path, { readOnly: role === "reader" });
 db.exec("PRAGMA busy_timeout=3500; PRAGMA foreign_keys=ON;");
 const id = db.prepare("PRAGMA application_id").get().application_id;
@@ -46,6 +50,11 @@ function projectGoal(row) {
         delegations:delegations.map(({id,instruction,state,version,revision})=>({id,instruction,state,version,revision}))};
 }
 const read = {
+    pendingRefs(){
+        return db.prepare(`SELECT e.id,e.intent,e.kind,t.env,t.goal,t.id AS attempt FROM effects e
+            JOIN turns t ON t.id=e.attempt WHERE proof IS NULL AND kind IN ('integrate','publish')`)
+            .all().map(row=>({...row,intent:JSON.parse(row.intent)})).filter(row=>row.intent.version);
+    },
     loginModels(){return db.prepare("SELECT model FROM login_models ORDER BY model").all().map(x=>x.model);},
     codexRun({environmentId,attemptId,generation}) {
         return db.prepare("SELECT * FROM codex_runs WHERE env=? AND attempt=? AND generation=?").get(environmentId,attemptId,generation) ?? null;

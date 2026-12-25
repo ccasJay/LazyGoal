@@ -50,3 +50,28 @@ test("only one competing worker gets the last turn and a grant funds exactly the
     const after=await snapshot();
     assert.deepEqual([after.used,after.reserved,after.remaining],[1,1,1]);
 });
+
+test("a lost COMMIT reply freezes both lanes and retains the execution lease until close",async t=>{
+    const path=await mkdtemp(join(await realpath(tmpdir()),"lg-owner-"));
+    t.after(()=>rm(path,{recursive:true,force:true}));
+    const first=new SupervisionDatabase(path);
+    t.after(()=>first.close());
+    await first.request("reader","snapshot");
+    async function locked(){
+        const second=new SupervisionDatabase(path);
+        try{await assert.rejects(second.request("reader","snapshot"),/owner/);}
+        finally{await second.close();}
+    }
+    await locked();
+    const writer=first["writer"]!.worker;
+    writer.removeAllListeners("message");
+    writer.once("message",()=>void writer.terminate());
+    await assert.rejects(first.request("writer","connection",{label:"one",endpoint:"http://localhost",secret:"fake"}),/reconciliation/);
+    await assert.rejects(first.request("reader","snapshot"),/reconciliation/);
+    await locked();
+    await first.close();
+    const reopened=new SupervisionDatabase(path);
+    t.after(()=>reopened.close());
+    const snapshot=await reopened.request<SupervisionSnapshot>("reader","snapshot");
+    assert.deepEqual(snapshot.connections.map(c=>c.label),["one"]);
+});

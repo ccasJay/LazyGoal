@@ -23,6 +23,7 @@ export class SupervisionRuntime {
     private channels=new Map<string,Promise<Channel>>();
     private engines=new Map<string,{key:string;engine:Promise<CodexRoles>}>();
     private closed=false;
+    private callbacks=new Set<Promise<string>>();
     onSettled=()=>{};
     private readonly operations=new Map<WorkIdentity["role"],readonly RoleOperation[]>();
     /** 在创建任何角色通道前绑定领域操作；不能动态扩大已启动的角色能力。 */
@@ -93,7 +94,10 @@ export class SupervisionRuntime {
                     if(!op)throw Error("Unauthorized role operation");
                     // The domain implementation validates the fields, rechecks authorization and
                     // commits its action and receipt together; a model schema is not authorization.
-                    return op.perform(call);
+                    if(this.closed)throw Error("Runtime closed");
+                    const callback=op.perform(call);
+                    this.callbacks.add(callback);
+                    try{return await callback;}finally{this.callbacks.delete(callback);}
                 }
                 if(Object.keys(call.args).length)throw Error("Unknown status fields");
                 return JSON.stringify({environmentId:env.id,role:call.identity.role,attemptId:call.identity.attemptId});
@@ -150,6 +154,7 @@ export class SupervisionRuntime {
     async close(){
         this.closed=true;
         await Promise.all([...this.engines.values()].map(x=>x.engine.then(e=>e.close(),()=>{})));
+        await Promise.allSettled(this.callbacks);
         await Promise.all([...this.channels.values()].map(x=>x.then(c=>c.close(),()=>{})));
     }
 }

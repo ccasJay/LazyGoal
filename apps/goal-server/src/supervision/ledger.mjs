@@ -191,7 +191,7 @@ export function ledger(db, writer) {
             let work;
             if(t.role==="worker"){
                 work=workspace(t,g);
-                db.prepare("INSERT INTO effects(id,attempt,generation,kind,intent) VALUES(?,?,?,?,?)")
+                db.prepare("INSERT OR IGNORE INTO effects(id,attempt,generation,kind,intent) VALUES(?,?,?,?,?)")
                     .run(t.id,t.id,t.generation,"prepare",JSON.stringify(work));
             }
             return {key:t.id,prompt:t.prompt,work,identity:{environmentId:t.env,goalId:t.goal,role:t.role,
@@ -306,6 +306,64 @@ export function ledger(db, writer) {
         return result;
     }
     return {admission,bind,finish,commands:{nextTurn,answer,operation,control,
+        recover(){
+            for(const t of db.prepare("SELECT * FROM turns WHERE phase IN ('admitted','opening','running')").all()){
+                const g=goal(t.env,t.goal);
+                const run=db.prepare("SELECT * FROM codex_runs WHERE attempt=? AND generation=? AND env=?").get(t.id,t.generation,t.env);
+                if(!run && t.phase==="admitted" && !t.stopping && !unresolved(t)){
+                    // 适配器在登记运行之前不可能启动 Turn。只恢复未发出的意图。
+                    if(!db.prepare("SELECT 1 FROM dispatches WHERE env=? AND key=? AND taskId IS NOT NULL").get(t.env,t.id)){
+                        if(t.delegation)g.delegations.find(x=>x.id===t.delegation).state="queued";
+                        phase(t,"funded");
+                        save(g);
+                        continue;
+                    }
+                }
+                phase(t,"unknown");
+                db.prepare("UPDATE codex_runs SET phase='unknown' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
+                if(g.state!=="stopping")g.state="blocked";
+                g.reason="Unconfirmed "+t.role+" attempt "+t.id+". Check the original execution before retrying.";
+                save(g);
+            }
+        },
+        mayRecoverRef({id}){
+            const e=db.prepare("SELECT * FROM effects WHERE id=? AND proof IS NULL").get(id);
+            if(!e)return false;
+            const t=row(e.attempt);
+            const g=goal(t.env,t.goal);
+            const intent=JSON.parse(e.intent);
+            if(t.stopping || g.state==="stopping" || !["running","blocked"].includes(g.state))return false;
+            const env=db.prepare("SELECT bindings FROM environments WHERE id=?").get(t.env);
+            const binding=JSON.parse(env.bindings)[t.role];
+            if(db.prepare("SELECT revision FROM connections WHERE id=?").get(binding.connectionId)?.revision!==binding.revision)return false;
+            if(e.kind==="integrate")return g.integrating===id && g.candidate===intent.previous &&
+                JSON.stringify(versions(g))===JSON.stringify(intent.versions);
+            if(e.kind!=="publish")return false;
+            const d=g.delegations.find(d=>d.id===t.delegation);
+            return d.state==="running" && d.base===intent.work.base && JSON.stringify(d.files)===JSON.stringify(intent.work.files);
+        },
+        recoverRef({id,matched}){
+            const effect=db.prepare("SELECT * FROM effects WHERE id=? AND proof IS NULL").get(id);
+            if(!effect)return;
+            const intent=JSON.parse(effect.intent);
+            const t=row(effect.attempt);
+            const g=goal(t.env,t.goal);
+            if(matched && intent.version){
+                db.prepare("UPDATE effects SET proof=? WHERE id=?").run(JSON.stringify({version:intent.version,recovered:true}),id);
+                if(effect.kind==="publish"){
+                    const d=g.delegations.find(d=>d.id===t.delegation);
+                    d.version=intent.version;
+                }else if(g.integrating===id && JSON.stringify(versions(g))===JSON.stringify(intent.versions)){
+                    g.candidate=intent.version;
+                    g.integrated=intent.versions;
+                    delete g.integrating;
+                }
+            }else{
+                if(g.state!=="stopping")g.state="blocked";
+                g.reason="Unconfirmed Git reference "+intent.ref;
+            }
+            save(g);
+        },
         integrationFailed({identity,id}){
             const {g}=integrationPlan(identity,id);
             delete g.integrating;

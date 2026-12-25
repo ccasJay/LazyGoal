@@ -1,3 +1,4 @@
+import {reconcile} from "./recovery";
 import type {SupervisionCommand} from "../../../../packages/web-contracts/src/wire";
 import {collaboration,integration} from "./integration";
 import {Workspaces,type Workspace} from "./workspace";
@@ -67,6 +68,15 @@ export function scheduler(runtime:SupervisionRuntime){
         });
     }
     runtime.onSettled=wake;
+    let ready:Promise<void>|undefined;
+    function open(){
+        return ready??=reconcile(db,trees).then(wake);
+    }
+    function freeze(){
+        closed=true;
+        for(const controller of controllers.values())controller.abort();
+    }
+    db.onFreeze=freeze;
     async function control(command:Extract<SupervisionCommand,{kind:"control"}>){
         const tasks=await db.request<Array<{attempt:string;role:Dispatch["identity"]["role"];task:string|null}>>("writer","control",command);
         for(const target of tasks){
@@ -75,8 +85,9 @@ export function scheduler(runtime:SupervisionRuntime){
         }
         wake();
     }
-    return {wake,control,async close(){
-        closed=true;
+    return {open,wake,control,async close(){
+        freeze();
+        await ready?.catch(()=>{});
         await loop;
         await Promise.allSettled(pending);
     }};

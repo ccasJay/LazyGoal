@@ -91,3 +91,4 @@
 | 发布版本 | 由获准文件生成并经内部引用核实的提交。 | goal-server | [概览](./overview.md) |
 | 集成候选 | 由确切交付版本形成、仍待独立验收的内部提交。 | goal-server | [概览](./overview.md) |
 | 停止中 | 已冻结工作，等待执行和原生操作终止。 | goal-server | [概览](./overview.md) |
+| 对账 | 核实已提交效果，未证实的执行不重放。 | goal-server | [概览](./overview.md) |
