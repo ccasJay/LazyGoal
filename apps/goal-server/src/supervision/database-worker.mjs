@@ -18,6 +18,10 @@ if (role === "writer") {
     db.exec(`BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY, label TEXT NOT NULL, endpoint TEXT NOT NULL, secret TEXT NOT NULL, revision INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS environments(id TEXT PRIMARY KEY, supervisor TEXT UNIQUE NOT NULL, name TEXT NOT NULL, repository TEXT NOT NULL, bindings TEXT NOT NULL, workers INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS desks(env TEXT PRIMARY KEY REFERENCES environments(id), body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY, env TEXT NOT NULL REFERENCES environments(id), request TEXT UNIQUE NOT NULL,
+            confirmation TEXT NOT NULL, body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS facts(id INTEGER PRIMARY KEY, goal TEXT NOT NULL REFERENCES goals(id), detail TEXT NOT NULL, consumed TEXT);
         CREATE TABLE IF NOT EXISTS dispatches(env TEXT NOT NULL,owner TEXT NOT NULL,key TEXT NOT NULL,digest TEXT NOT NULL,work TEXT NOT NULL,
           messageId TEXT NOT NULL,contextId TEXT NOT NULL,taskId TEXT UNIQUE,wire TEXT,state INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(env,owner,key));
         CREATE TABLE IF NOT EXISTS login_models(model TEXT PRIMARY KEY);
@@ -26,6 +30,19 @@ if (role === "writer") {
           threadId TEXT,turnId TEXT,processGeneration TEXT,PRIMARY KEY(env,attempt,generation));
         CREATE UNIQUE INDEX IF NOT EXISTS one_open_worker ON codex_runs(env,delegation) WHERE role='worker' AND phase IN ('opening','running','unknown');
         PRAGMA application_id=${applicationId}; PRAGMA user_version=1; COMMIT`);
+}
+function desk(env) {
+    const row = db.prepare("SELECT body FROM desks WHERE env=?").get(env);
+    return row ? JSON.parse(row.body) : {revision:0, messages:[]};
+}
+function saveDesk(env, value) {
+    db.prepare("INSERT INTO desks VALUES(?,?) ON CONFLICT(env) DO UPDATE SET body=excluded.body").run(env, JSON.stringify(value));
+}
+function projectGoal(row) {
+    const {id, brief, revision, state, used, reserved, reason, decisions, delegations, candidate, evidence} = JSON.parse(row.body);
+    return {id, brief, revision, state, used, reserved, remaining:brief.maxTurns-used-reserved, reason, candidate, evidence,
+        decisions:decisions.map(({id,revision,detail,state})=>({id,revision,detail,state})),
+        delegations:delegations.map(({id,instruction,state,version})=>({id,instruction,state,version}))};
 }
 const read = {
     loginModels(){return db.prepare("SELECT model FROM login_models ORDER BY model").all().map(x=>x.model);},
@@ -39,13 +56,50 @@ const read = {
         return {
             connections: db.prepare("SELECT id, label, endpoint, revision FROM connections WHERE id!='codex-login' OR EXISTS(SELECT 1 FROM login_models) ORDER BY rowid").all(),
             environments: db.prepare("SELECT * FROM environments ORDER BY rowid").all().map(row => ({
-                ...row, repository: JSON.parse(row.repository), bindings: JSON.parse(row.bindings),
+                ...row, desk:{...desk(row.id), goals:db.prepare("SELECT body FROM goals WHERE env=? ORDER BY rowid DESC").all(row.id).map(projectGoal)}, repository: JSON.parse(row.repository), bindings: JSON.parse(row.bindings),
             })),
         };
     },
     connection({ id }) { return db.prepare("SELECT * FROM connections WHERE id=?").get(id) ?? null; },
 };
 const write = {
+    deskCommand(command) {
+        const {kind,environmentId:env,revision,brief,requestId} = command;
+        const current = desk(env);
+        if(kind==="confirm"){
+            const receipt=db.prepare("SELECT id, confirmation FROM goals WHERE request=?").get(requestId);
+            if(receipt){
+                if(receipt.confirmation!==JSON.stringify(command))throw Error("Confirmation conflict");
+                return receipt.id;
+            }
+        }
+        if(current.revision!==revision)throw Error("Draft changed");
+        current.revision++;
+        if(kind==="draft")current.draft=brief;
+        else if(kind==="ask"){
+            current.messages.push({speaker:"user",text:command.message});
+            saveDesk(env,current);
+            return {revision:current.revision, messages:current.messages.slice(-8), draft:current.draft};
+        } else if(kind==="confirm"){
+            if(!brief || JSON.stringify(current.draft)!==JSON.stringify(brief))throw Error("Draft changed");
+            const id=randomUUID();
+            const goal={id,brief,revision:1,state:"queued",used:0,reserved:0,reason:"",decisions:[],delegations:[],candidate:"",evidence:[]};
+            db.prepare("INSERT INTO goals VALUES(?,?,?,?,?)").run(id,env,requestId,JSON.stringify(command),JSON.stringify(goal));
+            db.prepare("INSERT INTO facts(goal,detail) VALUES(?,?)").run(id,"Goal confirmed");
+            delete current.draft;
+            saveDesk(env,current);
+            return id;
+        } else throw Error("Unexpected command");
+        saveDesk(env,current);
+    },
+    assistantReply({identity,threadId,turnId,text,revision}) {
+        const run=read.codexRun(identity);
+        const current=desk(identity.environmentId);
+        if(run?.phase!=="running" || run.role!=="assistant" || run.goal!==null || run.threadId!==threadId ||
+            run.turnId!==turnId || current.revision!==revision)throw Error("Stale reply");
+        current.messages.push({speaker:"assistant",text});
+        saveDesk(identity.environmentId,current);
+    },
     loginModels({models}) {
         const had=read.loginModels().length>0;
         db.exec("DELETE FROM login_models");
@@ -119,9 +173,9 @@ parentPort.on("message", request => {
         throw Error("Invalid database request");
     }
     try {
-        if (role === "writer") db.exec("BEGIN IMMEDIATE");
+        db.exec(role === "writer" ? "BEGIN IMMEDIATE" : "BEGIN");
         const result = (role === "reader" ? read : write)[request.method](request.input);
-        if (role === "writer") db.exec("COMMIT");
+        db.exec("COMMIT");
         parentPort.postMessage({ id: request.id, ok: true, result });
     } catch (error) {
         if (db.isTransaction) db.exec("ROLLBACK");

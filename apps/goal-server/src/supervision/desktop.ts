@@ -1,3 +1,4 @@
+import {assistant} from "./brief";
 import { join } from "node:path";
 import { repositoryIdentity } from "./repository";
 import { ChatGPTPlan,planErrorCode } from "../chatgpt-plan";
@@ -19,7 +20,7 @@ export function validEndpoint(text: string) {
     return url.href.replace(/\/$/,"");
 }
 
-async function apply(db: SupervisionDatabase, command: SupervisionCommand) {
+async function apply(db: SupervisionDatabase, command: Exclude<SupervisionCommand,{environmentId:string}>) {
     if (command.kind === "connection") {
         if (!bounded(command.label,150) || !bounded(command.secret,8192) || (command.id === undefined) !== (command.revision === undefined))
             throw Error("Invalid Responses connection");
@@ -43,6 +44,7 @@ export function createSupervisionManagement(home: string,binary?:string) {
         await db.request("writer","loginModels",{models:models?.map(m=>m.id)??[]});
     });
     const runtime=new SupervisionRuntime(db,join(home,"supervision"),binary,login);
+    const interact=assistant(runtime);
     const middleware: HttpServiceMiddleware = async (ctx,next) => {
         if(ctx.req.path==="/api/supervision/login" || ctx.req.path==="/api/supervision/login/models"){
             ctx.header("cache-control","no-store");
@@ -63,7 +65,7 @@ export function createSupervisionManagement(home: string,binary?:string) {
         if (ctx.req.method === "POST") {
             const parsed = supervisionCommandBinding.read(await ctx.req.json().catch(()=>null),"reject");
             if (!parsed.ok) return ctx.json({error:"invalid_supervision_command"},400);
-            try { await apply(db,parsed.data); }
+            try { if("environmentId" in parsed.data)await interact(parsed.data); else await apply(db,parsed.data); }
             catch { return ctx.json({error:"supervision_command_rejected"},409); }
         }
         try { return ctx.json(await db.request<SupervisionSnapshot>("reader","snapshot")); }

@@ -3,8 +3,8 @@
   "version": 1,
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
-    "path": "packages/web-contracts/src/wire.ts#SupervisionCommand,SupervisionRoles,SupervisionBinding",
-    "sha256": "5b45f67390cf36c1653795874f5524fc5ef67e3020a6de988d255deb8580d117"
+    "path": "packages/web-contracts/src/wire.ts#SupervisionCommand,SupervisionRoles,SupervisionBrief,SupervisionBinding",
+    "sha256": "25bd60a81c3b6df7267b251bcd558d89e97582de05e71925bd0f5917da1fe309"
   },
   "generator": {
     "name": "ts-json-schema-generator",

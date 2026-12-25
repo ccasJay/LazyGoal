@@ -35,9 +35,32 @@ test("Desktop persists distinct environments and never returns the connection se
     const bindings=Object.fromEntries(["assistant","supervisor","worker","verifier"].map(role=>[role,{
         runtimeId:"codex",profileId:role,modelId:"test-local",revision:c.revision,connectionId:c.id}]));
     for(const name of ["first","second"]) assert.equal((await one.request({kind:"environment",name,root,workers:4,bindings})).status,200);
+    const [first,second]=(await (await one.request()).json()).environments;
+    const brief={objective:"Write a greeting",files:["hello.txt"],maxTurns:5,
+        checks:[{criterion:"Contains greeting",executable:"/usr/bin/grep",args:["Hello","hello.txt"]}]};
+    const draft={kind:"draft",environmentId:first.id,revision:0,brief};
+    for(const maxTurns of [0,-1,1.5,Number.MAX_SAFE_INTEGER+1]){
+        assert.equal((await one.request({...draft,brief:{...brief,maxTurns}})).status,409);
+    }
+    assert.equal((await one.request({...draft,brief:{...brief,maxRequests:1}})).status,400);
+    assert.equal((await one.request({...draft,role:"worker"})).status,400);
+    assert.equal((await one.request(draft)).status,200);
+    assert.equal((await one.request({...draft,environmentId:second.id,brief:{...brief,objective:"Another goal"}})).status,200);
+    const confirm={...draft,kind:"confirm",requestId:"confirm-first",revision:1};
+    const pair=await Promise.all([one.request(confirm),one.request(confirm)]);
+    assert.deepEqual(pair.map(r=>r.status),[200,200]);
+    assert.equal((await one.request({...confirm,brief:{...brief,maxTurns:8}})).status,409);
+    assert.equal((await one.request({...confirm,environmentId:second.id})).status,409);
+    assert.equal((await one.request(draft)).status,409);
     await one.server.close();
     const two=await start();t.after(()=>two.server.close());
     const snapshot=JSON.parse(await(await two.request()).text());assert.equal(snapshot.environments.length,2);
+    assert.equal(snapshot.environments[0].desk.goals.length,1);
+    assert.deepEqual(snapshot.environments[0].desk.goals[0].brief,brief);
+    assert.equal(snapshot.environments[0].desk.draft,undefined);
+    assert.equal(snapshot.environments[1].desk.draft.objective,"Another goal");
+    assert.equal(snapshot.environments[1].desk.goals.length,0);
+    assert.equal((await two.request(confirm)).status,200);
     assert.notEqual(snapshot.environments[0].supervisor,snapshot.environments[1].supervisor);
     assert.equal(snapshot.environments[0].repository.root,root);
     assert.equal(await readFile(legacy,"utf8"),"old snapshot");

@@ -1,3 +1,4 @@
+import {GoalBrief} from "./GoalBrief";
 import React, {useCallback, useEffect, useRef, useState} from "react";
 import { ChatGPTPlanSettings } from "../components/ChatGPTPlanSettings";
 import { Button } from "../components/ui/button";
@@ -38,6 +39,11 @@ export function SupervisionDesk({openProjects}:{openProjects():void}) {
         } finally {if(active.current)setBusy(false);}
     }
     const reload=useCallback(()=>{void requestJson("/api/supervision",valid).then(next=>{if(active.current)setData(next);}).catch(()=>setError("Cannot read connections."));},[]);
+    useEffect(()=>{
+        if(busy || !data?.environments.length)return;
+        const timer=setTimeout(reload,1500);
+        return ()=>clearTimeout(timer);
+    },[busy,data,reload]);
     const current = data?.environments.find(e=>e.id===selected) ?? data?.environments[0];
     const editing = data?.connections.find(c=>c.id===connectionId);
     const showEnvironment = !!data?.connections.length && (creating || !current);
@@ -49,7 +55,7 @@ export function SupervisionDesk({openProjects}:{openProjects():void}) {
         <main className="assistant-main">
             {error && <p role="alert">{error}</p>}
             {data && (connections || data.connections.length===0) && <ul><ChatGPTPlanSettings supervision onChange={reload}/></ul>}
-            {data && (connections || data.connections.length===0) && <form key={connectionId} onSubmit={async e=>{
+            {data && (connections || data.connections.length===0) && <form className="assistant-composer" key={connectionId} onSubmit={async e=>{
                 e.preventDefault(); const form=e.currentTarget;const f=new FormData(form);
                 const result=await save({kind:"connection",protocol:"responses",label:String(f.get("name")),endpoint:String(f.get("endpoint")),secret:String(f.get("secret")),
                     ...(editing?{id:editing.id,revision:editing.revision}:{})});
@@ -64,10 +70,11 @@ export function SupervisionDesk({openProjects}:{openProjects():void}) {
                 <label>API key<Input name="secret" type="password" autoComplete="off" required/></label>
                 <Button disabled={busy} type="submit">Save connection</Button>
             </form>}
-            {current && <section><label>Environment<NativeSelect value={current.id} onChange={e=>setSelected(e.target.value)}>
+            {current && <section className="assistant-environment"><label>Environment<NativeSelect value={current.id} onChange={e=>setSelected(e.target.value)}>
                 {data?.environments.map(env=><NativeSelectOption key={env.id} value={env.id}>{env.name}</NativeSelectOption>)}
             </NativeSelect></label><p>{current.repository.root}</p><Button onClick={()=>setCreating(!creating)}>New environment</Button></section>}
-            {showEnvironment && <form onSubmit={async e=>{
+            {current && !showEnvironment && !connections && <GoalBrief key={current.id+":"+current.desk.revision} environment={current} busy={busy} save={save}/>}
+            {showEnvironment && <form className="assistant-composer" onSubmit={async e=>{
                 e.preventDefault();const f=new FormData(e.currentTarget);
                 const bindings = Object.fromEntries(roles.map(role=>{
                     const c=data!.connections.find(x=>x.id===f.get(role));

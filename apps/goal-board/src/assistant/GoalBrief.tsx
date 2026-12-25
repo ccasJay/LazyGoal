@@ -1,0 +1,85 @@
+import React, {useState} from "react";
+import {Button} from "../components/ui/button";
+import {Input} from "../components/ui/input";
+import {Textarea} from "../components/ui/textarea";
+import type {SupervisionCommand, SupervisionSnapshot} from "../../../../packages/web-contracts/src/wire";
+
+type Props = {
+    environment: SupervisionSnapshot["environments"][number];
+    busy: boolean;
+    save(command: SupervisionCommand): Promise<SupervisionSnapshot | undefined>;
+};
+
+export function GoalBrief({environment, busy, save}: Props) {
+    const {desk, id:environmentId} = environment;
+    const {draft, revision} = desk;
+    const [dirty,setDirty] = useState(false);
+    const [count,setCount] = useState(draft?.checks.length ?? 1);
+    const [error,setError] = useState("");
+    const [requestId] = useState(()=>crypto.randomUUID());
+    return <div className="assistant-desk">
+        <section className="assistant-composer">
+            <h2>Assistant</h2>
+            {desk.messages.map((m,i)=><p key={i}><strong>{m.speaker==="user"?"You":"Assistant"} </strong>{m.text}</p>)}
+            <form aria-label="Ask Assistant" className="assistant-composer" onSubmit={e=>{
+                e.preventDefault();
+                void save({kind:"ask",environmentId,revision,message:String(new FormData(e.currentTarget).get("message"))});
+            }}>
+                <label>What would you like to achieve?<Textarea name="message" required maxLength={4096}/></label>
+                <Button variant="outline" disabled={busy || dirty}>Suggest a goal</Button>
+            </form>
+            <form aria-label="Goal draft" className="assistant-composer" onChange={()=>setDirty(true)} onSubmit={e=>{
+                e.preventDefault();
+                const data=new FormData(e.currentTarget);
+                const field=(name:string)=>String(data.get(name)).trim();
+                try{
+                    const checks=Array.from({length:count},(_,i)=>{
+                        const args:unknown=JSON.parse(field("args"+i));
+                        if(!Array.isArray(args) || args.some(a=>typeof a!=="string"))throw Error();
+                        return {criterion:field("criterion"+i),executable:field("command"+i),args};
+                    });
+                    setError("");
+                    void save({kind:"draft",environmentId,revision,brief:{objective:field("objective"),
+                        files:field("files").split(/\r?\n/).map(p=>p.trim()),maxTurns:Number(field("turns")),checks}});
+                }catch{setError("Enter arguments as a JSON array of strings.");}
+            }}>
+                <label>Objective<Textarea name="objective" defaultValue={draft?.objective} required/></label>
+                <label>Writable files, one relative path per line<Textarea name="files" defaultValue={draft?.files.join("\n")} required/></label>
+                <label>Turn limit<Input name="turns" type="number" min={1} required defaultValue={draft?.maxTurns??8}/></label>
+                {Array.from({length:count},(_,i)=><fieldset className="assistant-composer" key={i}>
+                    <legend>Check {i+1}</legend>
+                    <label>Criterion<Input name={"criterion"+i} required defaultValue={draft?.checks[i]?.criterion}/></label>
+                    <label>Executable<Input name={"command"+i} required pattern="/.+" placeholder="/usr/bin/grep" defaultValue={draft?.checks[i]?.executable}/></label>
+                    <label>Arguments (JSON array)<Input name={"args"+i} required defaultValue={JSON.stringify(draft?.checks[i]?.args??[])}/></label>
+                </fieldset>)}
+                {error && <p role="alert">{error}</p>}
+                <div className="assistant-folder-actions">
+                    <Button type="button" variant="outline" disabled={count>=32} onClick={()=>{setCount(count+1);setDirty(true);}}>Add check</Button>
+                    {count>1 && <Button type="button" variant="ghost" onClick={()=>{setCount(count-1);setDirty(true);}}>Remove last</Button>}
+                    <Button disabled={busy}>Save draft</Button>
+                </div>
+            </form>
+            {draft && <>
+                <p>Confirming allows the listed checks and file changes. Task and repository content may be sent to these connections.</p>
+                {Object.entries(environment.bindings).map(([role,b])=><p className="assistant-muted" key={role}>{role} · {b.modelId} · {b.connectionId}</p>)}
+                <Button disabled={dirty || busy} onClick={()=>void save({kind:"confirm",environmentId,revision,requestId,brief:draft})}>Confirm and start</Button>
+            </>}
+        </section>
+        <section className="assistant-goals"><h2>Goals</h2>
+            {!desk.goals.length && <p className="assistant-muted">No confirmed goals in this environment.</p>}
+            {desk.goals.map(g=><article className="assistant-goal" key={g.id}>
+                <h3>{g.brief.objective}</h3><p>{g.id} · {g.state}</p>
+                <p>Turns · {g.used} used · {g.reserved} reserved · {g.remaining} remaining · Tokens unknown</p>
+                {g.reason && <p>{g.reason}</p>}
+                {g.delegations.map(d=><p key={d.id}>{d.instruction} · {d.state} {d.version}</p>)}
+                {g.candidate && <p>Candidate {g.candidate}</p>}
+                {g.evidence.map((text,i)=><p key={i}>{text}</p>)}
+                {g.decisions.filter(d=>d.state==="pending").map(d=><div key={d.id} role="alert">
+                    <p>{d.detail}</p>{[true,false].map(approve=><Button disabled={busy} key={String(approve)}
+                        onClick={()=>void save({kind:"answer",environmentId,goalId:g.id,decisionId:d.id,revision:d.revision,approve})}>
+                        {approve?"Approve":"Decline"}</Button>)}
+                </div>)}
+            </article>)}
+        </section>
+    </div>;
+}

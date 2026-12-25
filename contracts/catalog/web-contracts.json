@@ -5130,6 +5130,7 @@
         "declaredTypes": [
           "SupervisionCommand",
           "SupervisionRoles",
+          "SupervisionBrief",
           "SupervisionBinding"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",
@@ -5193,8 +5194,10 @@
         "rootType": "SupervisionSnapshot",
         "declaredTypes": [
           "SupervisionSnapshot",
+          "SupervisionDeskState",
           "SupervisionRepository",
           "SupervisionRoles",
+          "SupervisionBrief",
           "SupervisionBinding"
         ],
         "outputDirectory": "packages/web-contracts/src/generated",

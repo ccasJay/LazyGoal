@@ -109,3 +109,5 @@ Activity 页的 `stages` 按 Run 与阶段身份提供已提交声明的有界 `
 ### 监督环境
 
 SupervisionCommand 与 SupervisionSnapshot 是环境和连接的 Desktop 边界。命令允许显式更新凭据；快照不含凭据。
+
+SupervisionBrief 在草稿与确认之间共享目标、准确文件路径、逐项检查和 Turn 上限。SupervisionDeskState 按环境返回对话、决定与交付状态。
