@@ -50,7 +50,14 @@ function projectGoal(row) {
         decisions:decisions.map(({id,revision,detail,state})=>({id,revision,detail,state})),
         delegations:delegations.map(({id,instruction,state,version,revision})=>({id,instruction,state,version,revision}))};
 }
-const chat=conversation(db,role==="writer",desk,saveDesk,projectGoal);
+function createGoal(env,brief,requestId,confirmation){
+    const id=randomUUID();
+    const goal={id,brief,revision:1,state:"queued",used:0,reserved:0,reason:"",decisions:[],delegations:[],candidate:"",evidence:[]};
+    db.prepare("INSERT INTO goals VALUES(?,?,?,?,?)").run(id,env,requestId,confirmation,JSON.stringify(goal));
+    db.prepare("INSERT INTO facts(goal,detail) VALUES(?,?)").run(id,"Goal confirmed");
+    return id;
+}
+const chat=conversation(db,role==="writer",desk,saveDesk,projectGoal,createGoal);
 const read = {
     chatOutbound:chat.outbound,
     reviewTarget({environmentId,goalId}){
@@ -73,7 +80,7 @@ const read = {
         return {
             connections: db.prepare("SELECT id, label, endpoint, revision FROM connections WHERE id!='codex-login' OR EXISTS(SELECT 1 FROM login_models) ORDER BY rowid").all(),
             environments: db.prepare("SELECT * FROM environments ORDER BY rowid").all().map(row => ({
-                ...row, desk:{...desk(row.id), explorations:chat.grants(row.id),goals:db.prepare("SELECT body FROM goals WHERE env=? ORDER BY rowid DESC").all(row.id).map(projectGoal)}, repository: JSON.parse(row.repository), bindings: JSON.parse(row.bindings),
+                ...row, desk:{...desk(row.id), explorations:chat.grants(row.id),proposals:chat.proposals(row.id),goals:db.prepare("SELECT body FROM goals WHERE env=? ORDER BY rowid DESC").all(row.id).map(projectGoal)}, repository: JSON.parse(row.repository), bindings: JSON.parse(row.bindings),
             })),
         };
     },
@@ -83,6 +90,8 @@ const turns=ledger(db,role==="writer");
 const write = {
     ...turns.commands,
     chatMessage: chat.message,
+    propose:chat.propose,
+    decideProposal:chat.decideProposal,
     chatReply: chat.reply,
     requestGrant:chat.requestGrant,
     admitRead:chat.admitRead,
@@ -107,10 +116,7 @@ const write = {
             return {revision:current.revision, messages:current.messages.slice(-8), draft:current.draft};
         } else if(kind==="confirm"){
             if(!brief || JSON.stringify(current.draft)!==JSON.stringify(brief))throw Error("Draft changed");
-            const id=randomUUID();
-            const goal={id,brief,revision:1,state:"queued",used:0,reserved:0,reason:"",decisions:[],delegations:[],candidate:"",evidence:[]};
-            db.prepare("INSERT INTO goals VALUES(?,?,?,?,?)").run(id,env,requestId,JSON.stringify(command),JSON.stringify(goal));
-            db.prepare("INSERT INTO facts(goal,detail) VALUES(?,?)").run(id,"Goal confirmed");
+            const id=createGoal(env,brief,requestId,JSON.stringify(command));
             delete current.draft;
             saveDesk(env,current);
             return id;

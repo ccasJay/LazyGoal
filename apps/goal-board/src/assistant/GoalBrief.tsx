@@ -1,4 +1,5 @@
-import React, {useState} from "react";
+import {ProposalCard} from "./ProposalCard";
+import React, {useRef,useState} from "react";
 import {Button} from "../components/ui/button";
 import {Input} from "../components/ui/input";
 import {Textarea} from "../components/ui/textarea";
@@ -13,7 +14,8 @@ type Props = {
 export function GoalBrief({environment, busy, save}: Props) {
     const {desk, id:environmentId} = environment;
     const {draft, revision} = desk;
-    const [target,setTarget]=useState<{topicId?:string;goalId?:string}>({});
+    const [target,setTarget]=useState<{topicId?:string;goalId?:string;revise?:{id:string;revision:number}}>({});
+    const input=useRef<HTMLTextAreaElement>(null);
     const [message,setMessage]=useState("");
     const [dirty,setDirty] = useState(false);
     const [count,setCount] = useState(draft?.checks.length ?? 1);
@@ -29,12 +31,14 @@ export function GoalBrief({environment, busy, save}: Props) {
                 {grant.state==="pending"?<div className="assistant-folder-actions">{[true,false].map(approve=><Button disabled={busy} key={String(approve)}
                     onClick={()=>void save({kind:"exploration",environmentId,grantId:grant.id,revision:grant.revision,approve})}>{approve?"Allow read":"Decline read"}</Button>)}</div>:<p>{grant.state}</p>}
             </article>)}
+            {desk.proposals?.map(p=><ProposalCard key={p.id} proposal={p} environmentId={environmentId} busy={busy}
+                decide={cmd=>void save(cmd)} revise={()=>{setTarget({topicId:p.topicId,revise:{id:p.id,revision:p.revision}});input.current?.focus();}}/>)}
             <form aria-label="Ask Assistant" className="assistant-composer" onSubmit={e=>{
                 e.preventDefault();
                 const sent=message;
-                void save({kind:"ask",environmentId,revision,message:sent,messageId:crypto.randomUUID(),...target}).then(next=>{if(next)setMessage(current=>current===sent?"":current);});
+                void save({kind:"ask",environmentId,revision,message:sent,messageId:crypto.randomUUID(),...target}).then(next=>{if(next){setMessage(current=>current===sent?"":current);if(target.revise)setTarget({topicId:target.topicId!});}});
             }}>
-                <label>Message Assistant<Textarea name="message" autoFocus value={message} onChange={e=>setMessage(e.target.value)} required maxLength={4096}/></label>
+                <label>Message Assistant<Textarea ref={input} name="message" autoFocus value={message} onChange={e=>setMessage(e.target.value)} required maxLength={4096}/></label>
                 {(target.topicId||target.goalId) && <Button type="button" variant="ghost" onClick={()=>setTarget({})}>Clear reply target</Button>}
                 <Button variant="outline" disabled={busy || !message.trim()}>Send</Button>
             </form>

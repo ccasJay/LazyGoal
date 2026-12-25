@@ -1,11 +1,14 @@
 import {randomUUID} from "node:crypto";
 
 // 同一环境只有一个可见对话。内部 topic 标识一项委托，而不是第二条聊天线程。
-export function conversation(db, writer, desk, saveDesk, projectGoal) {
+export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal) {
     if (writer) db.exec(`
         CREATE TABLE IF NOT EXISTS assistant_topics (
             env TEXT NOT NULL REFERENCES environments(id), id TEXT NOT NULL, turn TEXT NOT NULL,
             goal TEXT REFERENCES goals(id), PRIMARY KEY(env,id));
+        CREATE TABLE IF NOT EXISTS assistant_proposals (
+            env TEXT NOT NULL, topic TEXT NOT NULL, id TEXT UNIQUE NOT NULL, body TEXT NOT NULL,
+            PRIMARY KEY(env,topic), FOREIGN KEY(env,topic) REFERENCES assistant_topics(env,id));
         CREATE TABLE IF NOT EXISTS assistant_reads (env TEXT NOT NULL, attempt TEXT NOT NULL, grant TEXT NOT NULL, PRIMARY KEY(env,attempt));
         CREATE TABLE IF NOT EXISTS assistant_grants (
             env TEXT NOT NULL, topic TEXT NOT NULL, id TEXT UNIQUE NOT NULL, body TEXT NOT NULL,
@@ -14,6 +17,12 @@ export function conversation(db, writer, desk, saveDesk, projectGoal) {
             env TEXT NOT NULL, id TEXT NOT NULL, topic TEXT NOT NULL, payload TEXT NOT NULL,
             PRIMARY KEY(env,id), FOREIGN KEY(env,topic) REFERENCES assistant_topics(env,id));
     `);
+    const proposals=env=>db.prepare("SELECT body FROM assistant_proposals WHERE env=? ORDER BY rowid").all(env).map(row=>JSON.parse(row.body));
+    const proposal=(env,topicId)=>{const row=db.prepare("SELECT body FROM assistant_proposals WHERE env=? AND topic=?").get(env,topicId);return row?JSON.parse(row.body):null;};
+    function saveProposal(env,p){
+        db.prepare("INSERT INTO assistant_proposals VALUES(?,?,?,?) ON CONFLICT(env,topic) DO UPDATE SET body=excluded.body")
+            .run(env,p.topicId,p.id,JSON.stringify(p));
+    }
     const grants=(env)=>db.prepare("SELECT body FROM assistant_grants WHERE env=? ORDER BY rowid").all(env).map(row=>JSON.parse(row.body));
     const grant=(env,id)=>{const row=db.prepare("SELECT body FROM assistant_grants WHERE env=? AND topic=?").get(env,id);return row?JSON.parse(row.body):null;};
     const topic = (env,id) => db.prepare("SELECT * FROM assistant_topics WHERE env=? AND id=?").get(env,id);
@@ -34,7 +43,7 @@ export function conversation(db, writer, desk, saveDesk, projectGoal) {
     function message(command) {
         const env=command.environmentId;
         const id=command.messageId??randomUUID();
-        const payload=JSON.stringify([command.message,command.topicId??null,command.goalId??null]);
+        const payload=JSON.stringify([command.message,command.topicId??null,command.goalId??null,command.revise??null]);
         const old=db.prepare("SELECT payload FROM assistant_inputs WHERE env=? AND id=?").get(env,id);
         if(old){if(old.payload!==payload)throw Error("Message conflict");return null;}
         let t=command.topicId?topic(env,command.topicId):null;
@@ -46,6 +55,13 @@ export function conversation(db, writer, desk, saveDesk, projectGoal) {
         }
         const topicId=t?.id??randomUUID();
         const goalId=t?.goal??command.goalId??null;
+        const previous=proposal(env,topicId);
+        if(command.revise){
+            if(!previous || previous.id!==command.revise.id || previous.revision!==command.revise.revision || previous.state!=="pending")
+                throw Error("Proposal changed");
+            previous.state="revising";
+            saveProposal(env,previous);
+        }
         if(!t)db.prepare("INSERT INTO assistant_topics VALUES(?,?,?,?)").run(env,topicId,id,goalId);
         else db.prepare("UPDATE assistant_topics SET turn=? WHERE env=? AND id=?").run(id,env,topicId);
         db.prepare("INSERT INTO assistant_inputs VALUES(?,?,?,?)").run(env,id,topicId,payload);
@@ -54,11 +70,61 @@ export function conversation(db, writer, desk, saveDesk, projectGoal) {
         const messages=desk(env).messages.filter(m=>m.topicId===topicId && m.speaker==="user").slice(-12).map(m=>m.text);
         const goals=db.prepare("SELECT id FROM goals WHERE env=? ORDER BY rowid DESC LIMIT 32").all(env).map(row=>row.id);
         const row=goalId?db.prepare("SELECT body FROM goals WHERE env=? AND id=?").get(env,goalId):null;
-        return {topicId,id,messages,goals,goal:row?projectGoal(row):null};
+        const authorization=grant(env,topicId);
+        const includePrevious=previous && ["pending","revising"].includes(previous.state) && (!authorization || authorization.state==="approved");
+        if(includePrevious && authorization)db.prepare("INSERT OR IGNORE INTO assistant_reads VALUES(?,?,?)").run(env,id,authorization.id);
+        const goal=row?projectGoal(row):null;
+        const facts=goal?{id:goal.id,state:goal.state,used:goal.used,reserved:goal.reserved,remaining:goal.remaining,
+            candidate:goal.candidate,reason:goal.reason,delegations:goal.delegations.map(d=>({id:d.id,state:d.state,version:d.version})),
+            checks:goal.evidence.length}:null;
+        return {topicId,id,messages,goals,goal:facts,
+            ...(includePrevious?{previousProposal:previous.brief}:{}),
+            ...(authorization?{explorationState:authorization.state,...(authorization.state==="approved"?{approvedFiles:authorization.paths}:{})}:{})};
     }
     function reply(call){
         const t=active(call);
         append(t.env,"assistant",call.text,t.id,t.goal);
+    }
+    function scope(env){
+        const row=db.prepare("SELECT repository,bindings FROM environments WHERE id=?").get(env);
+        const bindings=JSON.parse(row.bindings);
+        const destinations=Object.entries(bindings).map(([role,b])=>{
+            const c=db.prepare("SELECT revision,endpoint FROM connections WHERE id=?").get(b.connectionId);
+            if(c?.revision!==b.revision)throw Error("Connection changed");
+            return {role,modelId:b.modelId,connectionId:b.connectionId,revision:b.revision,endpoint:c.endpoint};
+        });
+        return {repository:JSON.parse(row.repository),bindings,destinations};
+    }
+    function propose(call){
+        const t=active(call);
+        if(t.goal)throw Error("Cannot rewrite a confirmed goal");
+        const old=proposal(t.env,t.id);
+        if(old?.state==="started")throw Error("Goal already confirmed");
+        const g=grant(t.env,t.id);
+        if(g?.state==="pending")throw Error("Exploration has no decision");
+        const p={id:old?.id??randomUUID(),topicId:t.id,revision:(old?.revision??0)+1,state:"pending",brief:call.brief,...scope(t.env)};
+        saveProposal(t.env,p);
+    }
+    function decideProposal(cmd){
+        const row=db.prepare("SELECT body,topic FROM assistant_proposals WHERE env=? AND id=?").get(cmd.environmentId,cmd.proposalId);
+        if(!row)throw Error("Unknown proposal");
+        const p=JSON.parse(row.body);
+        if(p.revision!==cmd.revision)throw Error("Proposal changed");
+        if(p.state==="started" && cmd.approve)return p.goalId;
+        if(p.state!=="pending")throw Error("Proposal is no longer pending");
+        if(!cmd.approve){
+            p.state="declined";saveProposal(cmd.environmentId,p);
+            db.prepare("UPDATE assistant_topics SET turn='' WHERE env=? AND id=?").run(cmd.environmentId,p.topicId);
+            return;
+        }
+        const current=scope(cmd.environmentId);
+        if(!cmd.baselineValid || JSON.stringify(current.bindings)!==JSON.stringify(p.bindings) ||
+            JSON.stringify(current.destinations)!==JSON.stringify(p.destinations))throw Error("Proposal authorization changed");
+        p.goalId=createGoal(cmd.environmentId,p.brief,p.id+":"+p.revision,JSON.stringify([p.id,p.revision,p.brief,current]));
+        p.state="started";saveProposal(cmd.environmentId,p);
+        db.prepare("UPDATE assistant_topics SET goal=?,turn='' WHERE env=? AND id=?").run(p.goalId,cmd.environmentId,p.topicId);
+        append(cmd.environmentId,"host","Goal started.",p.topicId,p.goalId);
+        return p.goalId;
     }
     function requestGrant(call){
         const t=active(call);
@@ -116,5 +182,5 @@ export function conversation(db, writer, desk, saveDesk, projectGoal) {
         db.prepare("UPDATE assistant_grants SET body=? WHERE env=? AND id=?").run(JSON.stringify(g),env,id);
         append(env,"host","Exploration expired. Continue without repository context.",g.topicId,null);
     }
-    return {message,reply,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
+    return {message,reply,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
 }
