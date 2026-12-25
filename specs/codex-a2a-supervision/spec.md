@@ -203,4 +203,4 @@ flowchart TB
 ## 执行记录
 
 - 第一轮（TODO 1–3）：独立新库与登录、双 Responses 连接、真实 Codex/A2A 以及替身执行器；见 [第一轮交接](round-1.md)。
-- 后续轮 TBD。不把 Role/Turn/Task 完成视作 Goal 验收。
+- [本地 Agent 接手清单](handoff.md)：第一轮代码已保全；第二至第四轮历史成果未能保全到可拉取分支，从 TODO 4 重新实施。历史验证不计本分支进度。不把 Role/Turn/Task 完成视作 Goal 验收。
