@@ -33,7 +33,7 @@ async function verifyPackage() {
         node,
         host,
         join(sidecar, "desktop-sidecar.mjs"),
-        ...["database-worker.mjs","ledger.mjs","collaboration.mjs","codex/bin/codex","licenses/codex-LICENSE",
+        ...["database-worker.mjs","ledger.mjs","collaboration.mjs","conversation.mjs","codex/bin/codex","licenses/codex-LICENSE",
             "licenses/codex-NOTICE","licenses/a2a-LICENSE"].map(name=>join(sidecar,name))
     ];
     for(const name of ["worker-process-entry.mjs","delegation-worker.mjs","program-worker.cjs","prompting","assets/spec-prompt.md"]){

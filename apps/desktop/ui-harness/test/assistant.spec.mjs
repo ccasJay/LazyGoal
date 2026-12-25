@@ -1,3 +1,4 @@
+import {tsImport} from "tsx/esm/api";
 import {execFileSync} from "node:child_process";
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
@@ -27,15 +28,12 @@ async function register(folder,name){
     await click(button("Choose folder…"));
     for(const role of ["assistant","supervisor","worker","verifier"])await fill(role+"Model","local-fixture");
     await click(button("Create environment"));
-    await waitForDisplayed(field("objective"));
+    await waitForDisplayed(field("message"));
     return (await browser.$(picker)).getValue();
 }
 async function draft(name){
-    await fill("objective",name+" draft");
-    await fill("files","target");
-    await fill("criterion0",name+" criterion");
-    await fill("command0","/usr/bin/true");
-    await click(button("Save draft"));
+    await fill("message","Prepare "+name+" report");
+    await click(button("Send"));
     await waitForDisplayed(button("Confirm and start"));
 }
 async function choose(selector,value){
@@ -54,7 +52,14 @@ describe("Desktop supervision",()=>{
     await waitForDisplayed(field("endpoint"));
     await saveViewportScreenshot(join(artifacts,"01-connections.png"));
     await fill("name","Fixture");
-    await fill("endpoint","http://127.0.0.1:9999/v1");
+    const {responsesFixture}=await tsImport("../../../goal-server/test/helpers/supervision-responses.ts",import.meta.url);
+    const fixture=await responsesFixture({after:fn=>after(fn)},({tools,prompt,outputs})=>{
+        if(outputs.length || !tools.includes("propose_goal"))return;
+        const name=prompt.includes("Prepare Beta report")?"Beta":"Alpha";
+        return {name:"propose_goal",args:{brief:{objective:name+" report",files:["report.md"],maxTurns:4,
+            checks:[{criterion:name+" criterion",executable:"/usr/bin/grep",args:["-Fq",name,"report.md"]}]}}};
+    });
+    await fill("endpoint",fixture.endpoints[0].endpoint);
     await fill("secret","synthetic");
     await click(button("Save connection"));
     await waitForDisplayed(field("workerModel"));
@@ -66,10 +71,9 @@ describe("Desktop supervision",()=>{
     assert.notEqual(alpha,beta);
     await draft("Beta");
     await choose(picker,alpha);
-    await browser.waitUntil(async()=>await (await browser.$(field("objective"))).getValue()==="Alpha draft");
-    assert.equal(await (await browser.$(field("criterion0"))).getValue(),"Alpha criterion");
+    await waitForText('[aria-label="Goal proposal"]',"Alpha criterion");
     await choose(picker,beta);
-    await browser.waitUntil(async()=>await (await browser.$(field("objective"))).getValue()==="Beta draft");
+    await waitForText('[aria-label="Goal proposal"]',"Beta criterion");
     await saveViewportScreenshot(join(artifacts,"02-assistant-beta.png"));
     assert.ok(processesContaining(appBinary).length > 0);
     assert.ok(processesContaining(sidecarDirectory).length > 0);

@@ -19,7 +19,7 @@ dpkg-deb --extract "$deb" "$root"
 assets="$root/usr/lib/LazyGoal Desktop/sidecar"
 bin="$root/usr/bin"
 [[ -n $(find "$root/usr/share/applications" -name '*.desktop' -print -quit) ]]
-for resource in desktop-sidecar.mjs database-worker.mjs ledger.mjs collaboration.mjs codex/bin/codex licenses/codex-LICENSE licenses/a2a-LICENSE; do
+for resource in desktop-sidecar.mjs database-worker.mjs ledger.mjs collaboration.mjs conversation.mjs codex/bin/codex licenses/codex-LICENSE licenses/a2a-LICENSE; do
     [[ -s "$assets/$resource" ]]
 done
 for exe in "$bin/lazygoal-desktop" "$bin/lazygoal-node"; do

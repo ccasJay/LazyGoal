@@ -5,7 +5,7 @@ import type {SupervisionRepository} from "../../../../packages/web-contracts/src
 
 const execute=promisify(execFile);
 const safeName=/^[a-zA-Z0-9_@+-][a-zA-Z0-9_.@+-]*$/;
-const privateName=/(?:^|[_.-])(?:credentials?|secrets?|token|passwd|password|private|keychain|id_(?:rsa|ed25519|ecdsa|dsa)|auth)(?:[_.-]|$)|\.(?:pem|key|p12|pfx|env|jks|keystore)$/i;
+const privateName=/(?:^|[_.-])(?:credentials?|secrets?|token|passwd|password|private|keys?|keychain|certificates?|id_(?:rsa|ed25519|ecdsa|dsa)|auth)(?:[_.-]|$)|\.(?:pem|key|p12|pfx|env|jks|keystore)$/i;
 const secretContent=/-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-[A-Za-z0-9_-]{12,}|oc_sk_\S+|gh[pousr]_\w+|AKIA[A-Z0-9]{16})|(?:password|secret|api[_-]?key|access[_-]?token)\s*["']?\s*[:=]\s*["'][^"']{6,}/i;
 export function readablePaths(value:unknown):value is string[] {
     return Array.isArray(value) && value.length>0 && value.length<=8 && new Set(value).size===value.length &&
