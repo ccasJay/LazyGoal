@@ -91,6 +91,7 @@ const write = {
     ...turns.commands,
     chatMessage: chat.message,
     chatStatus:chat.status,
+    chatGuide:chat.guide,
     propose:chat.propose,
     decideProposal:chat.decideProposal,
     chatReply: chat.reply,
@@ -149,6 +150,7 @@ const write = {
     },
     bindRun({identity:x,threadId,turnId,processGeneration}) {
         turns.bind(x,turnId);
+        chat.receiveGuidance(x,turnId);
         const r=read.codexRun(x);
         if(!r || r.phase!=="opening" || r.threadId && r.threadId!==threadId || r.processGeneration && r.processGeneration!==processGeneration) throw Error("Role binding changed");
         db.prepare("UPDATE codex_runs SET threadId=?,turnId=?,processGeneration=?,phase=? WHERE env=? AND attempt=? AND generation=?")

@@ -9,6 +9,10 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         CREATE TABLE IF NOT EXISTS assistant_reply_receipts (
             env TEXT NOT NULL,attempt TEXT NOT NULL,PRIMARY KEY(env,attempt));
         CREATE TABLE IF NOT EXISTS assistant_status_reads (env TEXT NOT NULL,attempt TEXT NOT NULL,goal TEXT NOT NULL REFERENCES goals(id),PRIMARY KEY(env,attempt));
+        CREATE TABLE IF NOT EXISTS assistant_guidance (
+            env TEXT NOT NULL, message TEXT NOT NULL, topic TEXT NOT NULL, goal TEXT NOT NULL REFERENCES goals(id),
+            fact INTEGER NOT NULL UNIQUE, state TEXT NOT NULL, receipt TEXT,
+            PRIMARY KEY(env,message));
         CREATE TABLE IF NOT EXISTS assistant_events (
             env TEXT NOT NULL,goal TEXT NOT NULL REFERENCES goals(id),event TEXT NOT NULL,
             PRIMARY KEY(env,goal,event));
@@ -228,20 +232,53 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         db.prepare("UPDATE assistant_grants SET body=? WHERE env=? AND id=?").run(JSON.stringify(g),env,id);
         append(env,"host","Exploration expired. Continue without repository context.",g.topicId,null);
     }
-    function status(call){
-        const t=active(call);
+    function resolveTarget(t,requested){
         const records=db.prepare("SELECT body FROM goals WHERE env=? ORDER BY rowid").all(t.env).map(projectGoal);
         const input=db.prepare("SELECT payload FROM assistant_inputs WHERE env=? AND id=?").get(t.env,t.turn);
         const words=input?String(JSON.parse(input.payload)[0]).toLowerCase():"";
         const matches=records.filter(g=>words.includes(g.id.toLowerCase()) || words.includes(g.brief.objective.toLowerCase()));
         const allowed=t.goal?records.filter(g=>g.id===t.goal):matches.length?matches:records.length===1?records:[];
-        if(allowed.length!==1 || call.goalId && allowed[0].id!==call.goalId)
+        if(allowed.length!==1 || requested && allowed[0].id!==requested)return null;
+        return allowed[0];
+    }
+    function status(call){
+        const t=active(call);
+        const g=resolveTarget(t,call.goalId);
+        if(!g)
             return {clarify:"Choose a goal by its exact name or ID, or select Ask about this goal. Do not guess."};
-        const g=allowed[0];
         db.prepare("INSERT OR REPLACE INTO assistant_status_reads VALUES(?,?,?)").run(t.env,t.turn,g.id);
         return {id:g.id,state:g.state,reason:g.reason,used:g.used,reserved:g.reserved,remaining:g.remaining,candidate:g.candidate,
             workers:g.delegations.map(d=>({id:d.id,state:d.state,version:d.version})),checkCount:g.evidence.length,
             accepted:g.state==="accepted",userBranchUpdated:false};
+    }
+    function guide(call){
+        const t=active(call);
+        const g=resolveTarget(t,call.goalId);
+        if(!g)return "Ask the user to identify the goal before passing guidance.";
+        const prior=db.prepare("SELECT goal,state FROM assistant_guidance WHERE env=? AND message=?").get(t.env,t.turn);
+        if(prior){
+            if(prior.goal!==g.id)throw Error("Guidance target changed");
+            return "Guidance is "+prior.state+".";
+        }
+        if(!["queued","running","reviewing","blocked"].includes(g.state))throw Error("Goal does not accept guidance");
+        const input=db.prepare("SELECT payload FROM assistant_inputs WHERE env=? AND id=?").get(t.env,t.turn);
+        if(!input)throw Error("Missing user message");
+        // 使用原用户文本而不是模型转述；指导不改变已确认的目标、权限或检查。
+        const detail=JSON.stringify({kind:"user_guidance",messageId:t.turn,text:JSON.parse(input.payload)[0]});
+        const fact=db.prepare("INSERT INTO facts(goal,detail) VALUES(?,?)").run(g.id,detail).lastInsertRowid;
+        db.prepare("INSERT INTO assistant_guidance VALUES(?,?,?,?,?,'pending',NULL)").run(t.env,t.turn,t.id,g.id,fact);
+        append(t.env,"host","Guidance pending delivery to the supervisor.",t.id,g.id);
+        return "Pending supervisor delivery; no worker change is confirmed.";
+    }
+    function receiveGuidance(identity,turnId){
+        if(identity.role!=="supervisor" || !turnId)return;
+        const entries=db.prepare(`SELECT a.* FROM assistant_guidance a JOIN facts f ON f.id=a.fact
+            WHERE a.env=? AND a.goal=? AND a.state='pending' AND f.consumed=?`).all(identity.environmentId,identity.goalId,identity.attemptId);
+        for(const e of entries){
+            db.prepare("UPDATE assistant_guidance SET state='received',receipt=? WHERE env=? AND message=?")
+                .run(turnId,e.env,e.message);
+            append(e.env,"host","Guidance received by the supervisor. This does not change a running worker.",e.topic,e.goal);
+        }
     }
     function observe(env,before,g){
         function emit(key,text,messageId){
@@ -268,9 +305,13 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         if(g.reason==="Changes requested" && before.review?.id && !g.review)
             emit("return:"+before.review.id,"Candidate "+before.candidate+" returned for rework. "+before.evidence.join("\n"));
         if(g.state===before.state || !["accepted","cancelled","failed"].includes(g.state))return;
+        for(const e of db.prepare("SELECT * FROM assistant_guidance WHERE env=? AND goal=? AND state='pending'").all(env,g.id)){
+            db.prepare("UPDATE assistant_guidance SET state='unused' WHERE env=? AND message=?").run(env,e.message);
+            append(env,"host","Guidance not adopted: the goal ended before supervisor delivery.",e.topic,g.id);
+        }
         const conclusion=g.state==="accepted"?"Independently verified and accepted. Candidate "+g.candidate+". "+g.evidence.join("\n"):
             (g.state==="cancelled"?"Cancelled.":"Failed.")+" Not accepted. "+g.reason;
         emit("terminal:"+g.state,conclusion+" Your branch was not updated.");
     }
-    return {message,reply,finalize,status,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
+    return {message,reply,finalize,status,guide,receiveGuidance,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
 }
