@@ -133,8 +133,8 @@ export function createSupervisionManagement(home: string,binary?:string) {
                 }else await apply(db,command);
             }
             catch (error) {
-                const stale=error instanceof Error && ["Proposal changed","Proposal is no longer pending","Stale exploration request"].includes(error.message);
-                return ctx.json({error:error instanceof OpenCodeGoCatalogError?error.code:stale?"stale_supervision_decision":"supervision_command_rejected"},409);
+                const stale=error instanceof Error && ["Proposal changed","Proposal is no longer pending","Stale exploration request","Stale decision","Decision closed"].includes(error.message);
+                return ctx.json({error:error instanceof OpenCodeGoCatalogError?error.code:stale?"stale_supervision_decision":error instanceof Error && error.message==="Decision unavailable"?"supervision_decision_unavailable":"supervision_command_rejected"},409);
             }
         }
         try { return ctx.json(await db.request<SupervisionSnapshot>("reader","snapshot")); }

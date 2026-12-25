@@ -29,7 +29,7 @@ export function GoalBrief({environment, busy, save}: Props) {
                         <strong>{goal.brief.objective}</strong>
                         {decision.state==="pending"?[true,false].map(approve=><Button key={String(approve)} disabled={busy}
                             onClick={()=>void save({kind:"answer",environmentId,goalId:goal.id,decisionId:decision.id,revision:decision.revision,approve})}>
-                            {approve?"Approve":"Decline"}</Button>):<span>{decision.state}</span>}
+                            {approve?"Approve":"Decline"}</Button>):<span>{decision.state==="unavailable"?"Unavailable until execution is reconciled.":decision.state}</span>}
                     </div>}
                 </div>;})}
             {desk.explorations?.map(grant=><article className="assistant-goal" key={grant.id}><h3>Read repository files</h3>

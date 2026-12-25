@@ -79,6 +79,7 @@ export function useSupervisionFeed(){
             if(mounted.current && current===generation.current){
                 setStale(true);
                 setError(error instanceof Error && error.message==="stale_supervision_decision"?"This decision is no longer current. Review the latest card.":
+                    error instanceof Error && error.message==="supervision_decision_unavailable"?"This decision is unavailable until execution is reconciled.":
                     goConnectionError(error)??"The action could not be confirmed. Check the refreshed conversation before trying again.");
             }
         }finally{

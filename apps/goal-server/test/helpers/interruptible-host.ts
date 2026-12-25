@@ -4,22 +4,23 @@ import {once} from "node:events";
 import {fileURLToPath} from "node:url";
 import {createDesktopHttpServer} from "../../src/desktop-http";
 
-type Start={home:string;token:string;binary:string};
-type Instruction=Start|{arm:string}|"close";
+type Start={home:string;token:string;binary:string;allowedOrigins?:string};
+type Instruction=Start|{arm:string;operation?:string}|"close";
 
 // Only test children install the post-COMMIT fault, never the packaged host.
 if(process.argv[2]==="--crash-fixture"){
     let server:ReturnType<typeof createDesktopHttpServer>|undefined;
     let armed="";
+    let armedOperation:string|undefined;
     process.on("message",async (msg:Instruction)=>{
         if(msg==="close"){await server?.close();process.exit(0);}
-        if("arm" in msg){armed=msg.arm;process.send?.("armed");return;}
-        server=createDesktopHttpServer({token:msg.token,env:{LAZYGOAL_HOME:msg.home},supervisionBinary:msg.binary});
+        if("arm" in msg){armed=msg.arm;armedOperation=msg.operation;process.send?.("armed");return;}
+        server=createDesktopHttpServer({token:msg.token,env:{LAZYGOAL_HOME:msg.home,...(msg.allowedOrigins?{LAZYGOAL_ALLOWED_ORIGINS:msg.allowedOrigins}:{})},supervisionBinary:msg.binary});
         const db=server.supervision.db;
         const request=db.request.bind(db);
         db.request=async<T>(role:"reader"|"writer",method:string,input?:unknown)=>{
             const result=await request<T>(role,method,input);
-            if(role==="writer" && method===armed)process.exit(83);
+            if(role==="writer" && method===armed && (!armedOperation || (input as {name?:string}|undefined)?.name===armedOperation))process.exit(83);
             return result;
         };
         process.send?.((await server.start()).origin);
@@ -36,8 +37,8 @@ export async function interruptibleHost(start:Start){
     const [origin]=await ready;
     assert.equal(typeof origin,"string");
     return {origin:String(origin),server:{
-        async arm(method:string){
-            const ack=once(child,"message");child.send({arm:method});
+        async arm(method:string,operation?:string){
+            const ack=once(child,"message");child.send({arm:method,operation});
             assert.equal((await ack)[0],"armed");
             return {async crashed(){assert.equal((await exit)[0],83);}};
         },

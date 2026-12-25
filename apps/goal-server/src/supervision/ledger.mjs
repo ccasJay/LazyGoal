@@ -1,6 +1,21 @@
 import {coordinate,versions,invalidate} from "./collaboration.mjs";
 import {randomUUID} from "node:crypto";
 
+// 快照和写事务使用同一判定。待决身份不会因暂时阻塞而消失；只有确定失效才写入 expired。
+export function decisionState(db,g,d) {
+    if(d.state!=="pending")return d.state;
+    if(g.revision!==d.revision || ["accepted","failed","cancelled","stopping"].includes(g.state))return "expired";
+    const t=db.prepare("SELECT * FROM turns WHERE id=? AND goal=?").get(d.attempt,g.id);
+    if(!t || t.stopping)return "expired";
+    if(d.path){
+        const worker=g.delegations.find(x=>x.id===t.delegation);
+        if(t.role!=="worker" || worker?.state!=="waiting" || !["running","completed","unknown"].includes(t.phase))return "expired";
+        return t.phase==="unknown" || g.state!=="running"?"unavailable":"pending";
+    }
+    if(t.phase!=="budget")return "expired";
+    return ["running","reviewing"].includes(g.state)?"pending":"unavailable";
+}
+
 // 所有变更由同一个 BEGIN IMMEDIATE 保护。外部执行只能在事务提交之后发生。
 export function ledger(db, writer, observe, includeDeferredGuidance) {
     if(writer) db.exec(`
@@ -23,9 +38,8 @@ export function ledger(db, writer, observe, includeDeferredGuidance) {
     }
     function save(g) {
         if(g.used+g.reserved>g.brief.maxTurns || g.reserved<0) throw Error("Turn limit exceeded");
-        if(["accepted","failed","cancelled","stopping"].includes(g.state)){
-            for(const d of g.decisions)if(d.state==="pending")d.state="expired";
-        }
+        for(const d of g.decisions)
+            if(d.state==="pending" && decisionState(db,g,d)==="expired")d.state="expired";
         const previous=observe?db.prepare("SELECT env,body FROM goals WHERE id=?").get(g.id):null;
         db.prepare("UPDATE goals SET body=? WHERE id=?").run(JSON.stringify(g),g.id);
         if(previous)observe(previous.env,JSON.parse(previous.body),g);
@@ -337,11 +351,12 @@ export function ledger(db, writer, observe, includeDeferredGuidance) {
         if(!d || d.revision!==revision)throw Error("Stale decision");
         const state=approve?"approved":"declined";
         if(d.state===state)return;
+        const availability=decisionState(db,g,d);
+        if(availability==="unavailable")throw Error("Decision unavailable");
+        if(availability!=="pending")throw Error("Decision closed");
         const t=row(d.attempt);
         if(d.path){
             const worker=g.delegations.find(x=>x.id===t.delegation);
-            if(d.state!=="pending" || g.revision!==revision || worker.state!=="waiting" ||
-                !["running","completed"].includes(t.phase) || g.state!=="running")throw Error("Decision closed");
             d.state=state;
             if(approve){
                 worker.files.push(d.path);
@@ -354,8 +369,6 @@ export function ledger(db, writer, observe, includeDeferredGuidance) {
             save(g);
             return;
         }
-        if(d.state!=="pending" || g.revision!==revision || t.phase!=="budget" ||
-            !["running","reviewing"].includes(g.state))throw Error("Decision closed");
         d.state=state;
         if(approve){
             if(!Number.isSafeInteger(++g.brief.maxTurns))throw Error("Invalid limit");
@@ -588,6 +601,10 @@ export function ledger(db, writer, observe, includeDeferredGuidance) {
                 if(g.state!=="stopping")g.state="blocked";
                 if(!wasBlocked || !g.reason)g.reason="Unconfirmed "+t.role+" attempt "+t.id+". Check the original execution before retrying.";
                 save(g);
+            }
+            for(const {body} of db.prepare("SELECT body FROM goals WHERE EXISTS (SELECT 1 FROM json_each(body,'$.decisions') WHERE json_extract(value,'$.state')='pending')").all()){
+                const g=JSON.parse(body);
+                if(g.decisions.some(d=>d.state==="pending" && decisionState(db,g,d)==="expired"))save(g);
             }
         },
         mayRecoverRef({id}){

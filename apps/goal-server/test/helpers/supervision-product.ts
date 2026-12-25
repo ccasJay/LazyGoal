@@ -74,9 +74,9 @@ export async function product(t:TestContext,script:FixtureScript,seed?:(root:str
         await request({kind:"draft",environmentId,revision,brief});
         await request({kind:"confirm",environmentId,revision:revision+1,requestId:"goal-"+revision,brief});
     }
-    return {home,root,git,environmentId,request,base,start,wait,received,stopProvider,desk,goal,async interruptAfter(method:string){
+    return {home,root,git,environmentId,request,base,start,wait,received,stopProvider,desk,goal,async interruptAfter(method:string,operation?:string){
         if(!arm)throw Error("Crash fixture not active");
-        return arm(method);
+        return arm(method,operation);
     },async reopen(offline?:()=>void){
         await instance.server.close();offline?.();instance=await launch();
     }};

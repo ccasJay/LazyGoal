@@ -126,3 +126,76 @@ test("a committed exploration approval is restored but never replayed into a mod
         assert.equal(restored.goals.length,0);
     }finally{db.close();}
 });
+
+test("post-COMMIT worker request leaves both its file card and the peer budget unavailable until reconciliation",{timeout:60_000},async t=>{
+    const entered=Promise.withResolvers<void>();
+    const release=Promise.withResolvers<void>();
+    const p=await product(t,async({tools,prompt,outputs})=>{
+        if(tools.includes("delegate") && prompt.includes("Goal confirmed") && outputs.length<2)
+            return {name:"delegate",args:{instruction:outputs.length?"Peer":"Primary",files:[outputs.length?"peer":"report"]}};
+        if(tools.includes("request_file") && prompt.includes("Primary") && !outputs.length){
+            entered.resolve();await release.promise;
+            return {name:"request_file",args:{path:"appendix"}};
+        }
+    },undefined,true);
+    try{
+        await p.start({...brief,files:["report","peer"],maxTurns:2});
+        await entered.promise;
+        const original=await p.wait(g=>g.decisions.some(d=>d.state==="pending" && d.detail.includes("one extra turn")));
+        const budget=original.decisions[0]!;
+        const cut=await p.interruptAfter("operation","request_file");
+        release.resolve();await cut.crashed();
+        const before=p.received.length;
+        await p.reopen();
+        const recovered=await p.goal();
+        assert.equal(recovered.state,"blocked");assert.match(recovered.reason,/Unconfirmed worker attempt/);
+        const file=recovered.decisions.find(d=>d.detail.includes("edit appendix"))!;
+        assert.ok(file);
+        assert.deepEqual(recovered.decisions.map(d=>d.state),["unavailable","unavailable"]);
+        assert.equal(recovered.decisions.find(d=>d.id===budget.id)?.revision,budget.revision);
+        const answer=(d:typeof file,approve:boolean)=>p.request({kind:"answer",environmentId:p.environmentId,goalId:original.id,decisionId:d.id,revision:d.revision,approve},409);
+        for(const d of recovered.decisions)for(const approve of [true,false]){
+            const response=await answer(d,approve) as unknown as {error:string};
+            assert.equal(response.error,"supervision_decision_unavailable");
+        }
+        await p.reopen();
+        assert.deepEqual(await p.goal(),recovered);
+        assert.equal(p.received.length,before);
+        const db=new DatabaseSync(join(p.home,"supervision/supervision.sqlite"),{readOnly:true});
+        try{
+            const body=JSON.parse(String(db.prepare("SELECT body FROM goals WHERE id=?").get(original.id)!.body));
+            assert.equal(body.brief.maxTurns,2);assert.deepEqual([body.used,body.reserved],[2,0]);
+            assert.equal(body.delegations.some((d:{files:string[]})=>d.files.includes("appendix")),false);
+            assert.deepEqual(body.decisions.map((d:{state:string})=>d.state),["pending","pending"]);
+            assert.equal(db.prepare("SELECT count(*) n FROM turns WHERE goal=? AND role='worker'").get(original.id)?.n,2);
+            assert.equal(db.prepare("SELECT count(*) n FROM turns WHERE goal=? AND role='worker' AND phase='unknown'").get(original.id)?.n,1);
+        }finally{db.close();}
+        const snap=await p.desk();
+        for(const d of recovered.decisions)assert.equal(snap.messages.filter(m=>m.id===d.id).length,1);
+        // Cancel is the user's explicit irreversible choice; now both decisions are permanently stale.
+        await p.request({kind:"control",environmentId:p.environmentId,goalId:original.id,delegationId:null,revision:recovered.revision,action:"cancel"});
+        assert.deepEqual((await p.goal()).decisions.map(d=>d.state),["expired","expired"]);
+        await p.reopen();assert.deepEqual((await p.goal()).decisions.map(d=>d.state),["expired","expired"]);
+    }finally{release.resolve();}
+});
+
+test("a completed worker's valid file request remains answerable after restart",{timeout:40_000},async t=>{
+    const p=await product(t,({tools,prompt,outputs})=>{
+        if(outputs.length)return;
+        if(tools.includes("delegate") && prompt.includes("Goal confirmed"))return {name:"delegate",args:{instruction:"Write report",files:["report"]}};
+        if(tools.includes("request_file"))return {name:"request_file",args:{path:"extra"}};
+    },undefined,true);
+    await p.start(brief);
+    const g=await p.wait(g=>!!g && g.decisions.some(d=>d.state==="pending"));
+    const db=new DatabaseSync(join(p.home,"supervision/supervision.sqlite"),{readOnly:true});
+    try{
+        await until(()=>db.prepare("SELECT 1 FROM turns WHERE goal=? AND role='worker' AND phase='completed'").get(g.id));
+        const before=await p.goal();
+        await p.reopen();assert.deepEqual(await p.goal(),before);
+        const d=before.decisions[0]!;
+        assert.equal(d.state,"pending");
+        await p.request({kind:"answer",environmentId:p.environmentId,goalId:g.id,revision:d.revision,decisionId:d.id,approve:false});
+        assert.equal((await p.goal()).decisions[0]!.state,"declined");
+        assert.equal((await p.goal()).brief.maxTurns,brief.maxTurns);
+    }finally{db.close();}
+});

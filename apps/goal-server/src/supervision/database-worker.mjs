@@ -1,5 +1,5 @@
 import {conversation} from "./conversation.mjs";
-import {ledger} from "./ledger.mjs";
+import {ledger,decisionState} from "./ledger.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import { randomUUID } from "node:crypto";
@@ -45,9 +45,10 @@ function saveDesk(env, value) {
     db.prepare("INSERT INTO desks VALUES(?,?) ON CONFLICT(env) DO UPDATE SET body=excluded.body").run(env, JSON.stringify(value));
 }
 function projectGoal(row) {
-    const {id, brief, revision, state, used, reserved, reason, decisions, delegations, candidate, evidence} = JSON.parse(row.body);
+    const g=JSON.parse(row.body);
+    const {id, brief, revision, state, used, reserved, reason, decisions, delegations, candidate, evidence} = g;
     return {id, brief, revision, state, used, reserved, remaining:brief.maxTurns-used-reserved, reason, candidate, evidence,
-        decisions:decisions.map(({id,revision,detail,state})=>({id,revision,detail,state})),
+        decisions:decisions.map(d=>({id:d.id,revision:d.revision,detail:d.detail,state:decisionState(db,g,d)})),
         delegations:delegations.map(({id,instruction,state,version,revision})=>({id,instruction,state,version,revision}))};
 }
 function createGoal(env,brief,requestId,confirmation,repository=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(env).repository)){
@@ -237,7 +238,7 @@ parentPort.on("message", request => {
         parentPort.postMessage({ id: request.id, ok: true, result });
     } catch (error) {
         if (db.isTransaction) db.exec("ROLLBACK");
-        parentPort.postMessage({ id: request.id, ok: false, error: ["Connection changed","Dispatch conflict","Proposal changed","Proposal is no longer pending","Stale exploration request"].includes(error.message) ? error.message : "Database command failed" });
+        parentPort.postMessage({ id: request.id, ok: false, error: ["Connection changed","Dispatch conflict","Proposal changed","Proposal is no longer pending","Stale exploration request","Stale decision","Decision closed","Decision unavailable"].includes(error.message) ? error.message : "Database command failed" });
     }
 });
 parentPort.postMessage({ready:true});
