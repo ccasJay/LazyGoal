@@ -141,9 +141,19 @@ export function ledger(db, writer) {
         }
         if(unresolved(t))result="unknown";
         phase(t,result);
+        if(["accepted","cancelled","failed"].includes(g.state))return;
+        if(t.role==="verifier" && g.review?.attempt===t.id){
+            if(result==="completed" && g.review.complete){
+                g.review.finished=true;
+                fact(g,"Review ready. Read the review and decide.");
+            }else{
+                g.state="blocked";
+                g.reason="Independent evidence unavailable";
+            }
+        }
         if(t.role==="worker"){
             const d=g.delegations.find(d=>d.id===t.delegation);
-            if(result==="completed" && d.state==="published")fact(g,"Published "+d.id+" "+d.version);
+            if(result==="completed" && d.state==="publishing"){d.state="published";fact(g,"Published "+d.id+" "+d.version);}
             else if(d.state==="running"){
                 d.state="blocked";
                 g.reason="Worker ended without a verified version";
@@ -163,7 +173,11 @@ export function ledger(db, writer) {
             const g=JSON.parse(body);
             if(!["queued","running","reviewing"].includes(g.state))continue;
             const facts=db.prepare("SELECT detail FROM facts WHERE goal=? AND consumed IS NULL").all(g.id);
-            const id=enqueue(env,g,"supervisor",null,JSON.stringify({facts,goal:g}));
+            if(g.delegations.some(d=>d.state==="publishing"))continue;
+            const instruction="You supervise one goal. For a new goal, call delegate with authorized files, then end the turn. "+
+                "When all workers are published, call integrate, then begin_review in the same turn. "+
+                "On Review ready call read_review then decide_review. Reject failed checks. Do not delegate duplicate work.";
+            const id=enqueue(env,g,"supervisor",null,JSON.stringify({instruction,facts,goal:g}));
             db.prepare("UPDATE facts SET consumed=? WHERE goal=? AND consumed IS NULL").run(id,g.id);
         }
         for(const t of db.prepare("SELECT * FROM turns WHERE phase IN ('queued','funded') ORDER BY rowid").all()){
@@ -243,7 +257,25 @@ export function ledger(db, writer) {
         if(g.candidate!==plan.previous || JSON.stringify(versions(g))!==JSON.stringify(plan.versions))throw Error("Obsolete integration");
         return {plan,g};
     }
-    function operation({identity,threadId,turnId,callId,name,args}){
+    function reviewSnapshot(g){
+        const included=versions(g);
+        if(!g.candidate || JSON.stringify(g.integrated)!==JSON.stringify(included) || !g.brief.checks.length)
+            throw Error("Candidate not ready");
+        return JSON.stringify([g.candidate,g.revision,g.brief.checks,included]);
+    }
+    function currentReview(g){
+        if(g.state!=="reviewing" || g.review?.snapshot!==reviewSnapshot(g))throw Error("Obsolete review");
+        return g.review;
+    }
+    function checkAttempt(identity,id){
+        const t=verify(identity);
+        const g=goal(t.env,t.goal);
+        const review=currentReview(g);
+        if(t.role!=="verifier" || t.phase!=="running" || t.stopping || review.attempt!==t.id || review.id!==id)
+            throw Error("Inactive verifier");
+        return {g,review};
+    }
+    function operation({identity,threadId,turnId,callId,name,args,candidate}){
         const t=verify(identity);
         const run=db.prepare("SELECT * FROM codex_runs WHERE attempt=? AND generation=? AND env=?").get(t.id,t.generation,t.env);
         if(t.stopping || t.phase!=="running" || run?.phase!=="running" || run.threadId!==threadId || run.turnId!==turnId)
@@ -258,7 +290,52 @@ export function ledger(db, writer) {
         }
         let result;
         if(g.integrating)throw Error("Integration pending");
-        if(name==="coordinate" && g.state==="running"){
+        if(name==="begin_review" && t.role==="supervisor" && g.state==="running" && candidate===g.candidate){
+            const snapshot=reviewSnapshot(g);
+            const id=randomUUID();
+            const attempt=enqueue(t.env,g,"verifier",null,JSON.stringify({candidate,checks:g.brief.checks,instruction:"Call run_checks once."}));
+            g.review={id,attempt,snapshot,proofs:[]};
+            g.evidence=[];
+            g.state="reviewing";
+            result={id,candidate};
+        }else if(name==="run_checks" && t.role==="verifier"){
+            const review=currentReview(g);
+            if(review.attempt!==t.id || review.thread || db.prepare("SELECT 1 FROM codex_runs WHERE role='worker' AND threadId=?").get(threadId))
+                throw Error("Verifier identity conflict");
+            review.thread=threadId;
+            const repository=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
+            result={id:review.id,repository,candidate:g.candidate,checks:g.brief.checks};
+            db.prepare("INSERT INTO effects VALUES(?,?,?,?,?,?,?,?,NULL)").run(review.id,t.id,t.generation,
+                run.processGeneration,threadId,turnId,name,JSON.stringify(result));
+        }else if(name==="read_review" && t.role==="supervisor"){
+            const review=currentReview(g);
+            if(!review.finished)throw Error("Incomplete review");
+            review.reader=t.id;
+            result={candidate:g.candidate,evidence:g.evidence};
+        }else if(name==="decide_review" && t.role==="supervisor" && candidate===g.candidate){
+            const r=currentReview(g);
+            if(!r.finished || r.reader!==t.id || r.proofs.length!==g.brief.checks.length)throw Error("Unread review");
+            if(args.accept===true){
+                if(!r.proofs.every(p=>p.code===0 && p.pid && !p.signal))throw Error("Failed review");
+                g.state="accepted";
+                g.reason="";
+            }else{
+                const failed=g.brief.checks.filter((_,i)=>r.proofs[i].code!==0);
+                const selected=g.delegations.filter(d=>failed.some(c=>c.args.some(a=>d.files.includes(a))));
+                const owners=selected.length?selected:g.delegations;
+                const feedback=g.evidence;
+                g.state="running";
+                g.reason="Changes requested";
+                for(const d of owners){
+                    invalidate(g,d.id);
+                    d.version="";
+                    d.state="queued";
+                    d.revision++;
+                    enqueue(t.env,g,"worker",d.id,JSON.stringify({rework:d.instruction,files:d.files,feedback}));
+                }
+            }
+            result={state:g.state};
+        }else if(name==="coordinate" && g.state==="running"){
             result=coordinate(g,t,args,(peer,request)=>{
                 (peer.inbox??=[]).push(request);
                 if(peer.state==="published"){
@@ -281,7 +358,7 @@ export function ledger(db, writer) {
             const repo=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
             const requires=Object.fromEntries((g.integrated??[]).map(v=>[v.id,v.version]));
             g.delegations.push({id,revision:1,requires,base:g.integrated?g.candidate:repo.baseline,instruction:args.instruction,files:args.files,state:"queued",version:""});
-            enqueue(t.env,g,"worker",id,JSON.stringify({objective:g.brief.objective,...args}));
+            enqueue(t.env,g,"worker",id,JSON.stringify({objective:g.brief.objective,...args,steps:"Use edit_files for changes. Call publish after editing, then stop."}));
             result={id};
         }else if(t.role==="worker"){
             const d=g.delegations.find(d=>d.id===t.delegation);
@@ -306,7 +383,44 @@ export function ledger(db, writer) {
         return result;
     }
     return {admission,bind,finish,commands:{nextTurn,answer,operation,control,
+        checkIntent({identity,id,index}){
+            const {g,review}=checkAttempt(identity,id);
+            if(review.index!=null || index!==review.proofs.length || !g.brief.checks[index])throw Error("Wrong check");
+            review.index=index;
+            save(g);
+        },
+        checkProof({identity,id,index,proof}){
+            const t=verify(identity);
+            const g=goal(t.env,t.goal);
+            const review=g.review;
+            if(review?.attempt!==t.id || review.id!==id || review.index!==index)throw Error("Stale check");
+            review.proofs.push(proof);
+            delete review.index;
+            if(t.stopping){
+                db.prepare("UPDATE effects SET proof=? WHERE id=?").run(JSON.stringify(review.proofs),id);
+                settle(g);
+            }
+            save(g);
+        },
+        checksComplete({identity,id}){
+            const {g,review}=checkAttempt(identity,id);
+            if(review.proofs.length!==g.brief.checks.length)throw Error("Incomplete evidence");
+            g.evidence=g.brief.checks.map((check,i)=>check.criterion+" · "+check.executable+" "+JSON.stringify(check.args)+
+                " · exit "+(review.proofs[i].code??"unknown")+" · "+g.candidate+" · verifier "+review.thread);
+            review.complete=true;
+            db.prepare("UPDATE effects SET proof=? WHERE id=?").run(JSON.stringify(review.proofs),id);
+            save(g);
+            return g.evidence;
+        },
         recover(){
+            for(const entry of db.prepare(`SELECT DISTINCT t.goal,t.env FROM effects e JOIN turns t ON t.id=e.attempt
+                WHERE e.kind IN ('edit_files','run_checks') AND e.proof IS NULL`).all()){
+                const g=goal(entry.env,entry.goal);
+                if(["accepted","cancelled","failed"].includes(g.state))continue;
+                if(g.state!=="stopping")g.state="blocked";
+                g.reason="Native termination is unconfirmed. Automatic execution is blocked.";
+                save(g);
+            }
             for(const t of db.prepare("SELECT * FROM turns WHERE phase IN ('admitted','opening','running')").all()){
                 const g=goal(t.env,t.goal);
                 const run=db.prepare("SELECT * FROM codex_runs WHERE attempt=? AND generation=? AND env=?").get(t.id,t.generation,t.env);
@@ -321,6 +435,7 @@ export function ledger(db, writer) {
                 }
                 phase(t,"unknown");
                 db.prepare("UPDATE codex_runs SET phase='unknown' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
+                if(["accepted","cancelled","failed"].includes(g.state))continue;
                 if(g.state!=="stopping")g.state="blocked";
                 g.reason="Unconfirmed "+t.role+" attempt "+t.id+". Check the original execution before retrying.";
                 save(g);
@@ -435,7 +550,7 @@ export function ledger(db, writer) {
                     }
                 }
                 d.version=proof.version;
-                d.state="published";
+                d.state="publishing";
                 save(g);
             }
             return true;

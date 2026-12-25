@@ -76,6 +76,7 @@ export class CodexRoles {
         });
         for(const model of catalog.models) {
             model.experimental_supported_tools=[];model.multi_agent_version=null;model.supports_search_tool=false;
+            delete model.tool_mode;delete model.default_service_tier;model.use_responses_lite=false;
         }
         const catalogPath=join(home,"role-models.json");
         await writeFile(catalogPath,JSON.stringify(catalog),{mode:0o600});

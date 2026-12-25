@@ -116,3 +116,108 @@ test("a targeted pause expires the old grant and resumes on the same native work
     assert.equal(p.git("show",done.delegations[0]!.version+":target"),"second");
     assert.equal(new Set(p.received.filter(r=>r.tools.includes("edit_files")).map(r=>r.thread)).size,1);
 });
+
+import {reviewScript} from "./helpers/review-script";
+import {setTimeout as delay} from "node:timers/promises";
+import {DatabaseSync} from "node:sqlite";
+
+test("a failed check survives restart and a fresh verifier accepts a different candidate",mac,async t=>{
+    const p=await product(t,reviewScript);
+    const second=(await p.request()).environments[0]!;
+    await p.request({kind:"ask",environmentId:p.environmentId,revision:0,message:"Plan a greeting."});
+    for(let i=0;i<100 && (await p.desk()).messages.length<2;i++)await delay(100);
+    assert.equal((await p.desk()).messages[1]?.speaker,"assistant");
+    const other=(await p.request({kind:"environment",name:"Secondary",bindings:second.bindings,workers:1,root:p.root})).environments[1]!;
+    for(const revision of [0,2]){
+        const brief={objective:"Hold "+revision,maxTurns:1,files:["hold"],checks:[{criterion:"Hold",executable:"/usr/bin/true",args:[]}]};
+        await p.request({kind:"draft",environmentId:other.id,revision,brief});
+        await p.request({kind:"confirm",environmentId:other.id,revision:revision+1,requestId:"other-"+revision,brief});
+    }
+    await p.start({objective:"Greet",files:["target","other"],maxTurns:6,
+        checks:[{criterion:"Greeting",executable:"/usr/bin/grep",args:["hello","target"]}]});
+    const db=new DatabaseSync(join(p.home,"supervision","supervision.sqlite"),{readOnly:true});
+    t.after(()=>db.close());
+    const g=await p.wait(g=>g.decisions.some(d=>d.state==="pending"));
+    for(let i=0;i<80 && db.prepare("SELECT 1 FROM turns WHERE phase='running'").get();i++)await delay(50);
+    assert.equal(p.git("show",g.candidate+":target"),"wrong");
+    assert.equal(p.git("show",g.candidate+":other"),"ok");
+    assert.match(String(db.prepare("SELECT proof FROM effects WHERE kind='run_checks'").get()?.proof),/"code":1/);
+    await p.reopen();
+    for(let i=0;i<6;i++){
+        const current=await p.wait(g=>g.state==="accepted" || g.decisions.some(d=>d.state==="pending"));
+        if(current.state==="accepted")break;
+        const d=current.decisions.find(d=>d.state==="pending")!;
+        await p.request({kind:"answer",environmentId:p.environmentId,goalId:g.id,decisionId:d.id,revision:d.revision,approve:true});
+    }
+    const accepted=await p.wait(g=>g.state==="accepted");
+    assert.notEqual(accepted.candidate,g.candidate);
+    assert.equal(p.git("show",accepted.candidate+":target"),"hello");
+    assert.equal(p.git("show",accepted.candidate+":other"),"ok");
+    assert.match(accepted.evidence[0]!,/exit 0/);
+    assert.equal(db.prepare("SELECT count(DISTINCT threadId) AS n FROM codex_runs WHERE role='verifier'").get()?.n,2);
+    assert.equal((await p.request()).environments[1]!.desk.goals.length,2);
+    assert.equal(db.prepare("SELECT count(DISTINCT threadId) AS n FROM codex_runs WHERE role='worker'").get()?.n,2);
+    assert.equal(accepted.used+accepted.reserved+accepted.remaining,accepted.brief.maxTurns);
+    await p.reopen();
+    assert.equal((await p.goal()).state,"accepted");
+    assert.equal(p.git("rev-parse","HEAD"),p.base);
+});
+
+test("missing native stop evidence cannot be replaced by a terminal turn or a user grant",mac,async t=>{
+    const p=await product(t,({tools,prompt,outputs})=>{
+        if(tools.includes("delegate") && prompt.includes("Goal confirmed") && !outputs.length)
+            return {name:"delegate",args:{instruction:"Edit",files:["target"]}};
+        if(tools.includes("edit_files")){
+            if(!outputs.length)return {name:"edit_files",args:{patch:"*** Begin Patch\n*** Add File: target\n+first\n*** End Patch"}};
+            if(outputs.length===1)return {name:"request_file",args:{path:"other"}};
+        }
+        return;
+    });
+    await p.start({objective:"Edit",files:["target"],maxTurns:2,
+        checks:[{criterion:"Exists",executable:"/usr/bin/test",args:["-f","target"]}]});
+    const g=await p.wait(g=>g.decisions.length===1);
+    const path=join(p.home,"supervision","supervision.sqlite");
+    await delay(400);
+    await p.reopen(()=>{
+        const db=new DatabaseSync(path);
+        try{
+            assert.equal(db.prepare("SELECT phase FROM turns WHERE role='worker'").get()?.phase,"completed");
+            assert.equal(db.prepare("UPDATE effects SET proof=NULL WHERE kind='edit_files' AND proof IS NOT NULL").run().changes,1);
+        }finally{db.close();}
+    });
+    const blocked=await p.goal();
+    assert.equal(blocked.state,"blocked");
+    assert.match(blocked.reason,/unconfirmed/);
+    const previous=p.received.length;
+    await p.request({kind:"answer",goalId:g.id,environmentId:p.environmentId,decisionId:g.decisions[0]!.id,revision:1,approve:true},409);
+    await p.request({kind:"control",goalId:g.id,environmentId:p.environmentId,delegationId:null,action:"cancel",revision:1});
+    assert.equal((await p.goal()).state,"stopping");
+    assert.equal(p.received.length,previous);
+});
+
+test("a fresh valid review succeeds and a decision before reading evidence has no authority",mac,async t=>{
+    const p=await product(t,request=>{
+        if(request.prompt.includes("Review ready. Read the review")){
+            if(!request.outputs.length)return {name:"decide_review",args:{accept:true}};
+            if(request.outputs.length===1)return {name:"read_review",args:{}};
+            if(request.outputs.length===2)return {name:"decide_review",args:{accept:true}};
+            return;
+        }
+        const action=reviewScript(request);
+        if(action?.name==="edit_files"){
+            const args=action.args as {patch:string};
+            args.patch=args.patch.replace("+wrong","+hello");
+        }
+        return action;
+    });
+    await p.start({objective:"Initial approval",files:["target","other"],maxTurns:9,
+        checks:[{criterion:"Greeting",executable:"/usr/bin/grep",args:["hello","target"]}]});
+    const g=await p.wait(g=>g.state==="accepted");
+    const db=new DatabaseSync(join(p.home,"supervision","supervision.sqlite"),{readOnly:true});
+    try{
+        assert.deepEqual(db.prepare("SELECT json_extract(input,'$.name') AS name FROM operations ORDER BY rowid DESC LIMIT 2").all()
+            .map(x=>x.name),["decide_review","read_review"]);
+    }finally{db.close();}
+    assert.equal(p.git("show",g.candidate+":target"),"hello");
+    assert.match(g.evidence[0]!,/exit 0/);
+});

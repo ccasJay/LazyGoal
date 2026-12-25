@@ -19,6 +19,7 @@ export async function* verifiedResponseStream(body:ReadableStream<Uint8Array>,al
         const event=JSON.parse(data) as Event;
         const type=event.type;
         if(typeof type!=="string")throw Error("Invalid Responses event");
+        if(type==="response.metadata")return "";
         if(type==="response.created" || type==="response.in_progress" || type==="response.completed"){
             if(!event.response || (event.response.model!=null && event.response.model!==model) || !Array.isArray(event.response.output))throw Error("Responses model or output mismatch");
             event.response.output.forEach(verifyItem);

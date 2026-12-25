@@ -1,3 +1,5 @@
+import {randomBytes} from "node:crypto";
+import {packagedSupervision} from "./packaged-supervision";
 import {execFileSync} from "node:child_process";
 import {mkdtemp,realpath,rm,mkdir} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -12,7 +14,13 @@ import type {SupervisionSnapshot,SupervisionBrief} from "../../../../packages/we
 
 export async function product(t:TestContext,script:Script){
     const home=await mkdtemp(join(await realpath(tmpdir()),"lg-product-"));
-    t.after(()=>rm(home,{recursive:true,force:true}));
+    const token=randomBytes(32).toString("base64url");
+    const app=process.env.LAZYGOAL_TEST_APP;
+    const servers:Array<{close():Promise<void>}>=[];
+    t.after(async()=>{
+        for(const server of servers)await server.close();
+        await rm(home,{recursive:true,force:true});
+    });
     const root=join(home,"repo");
     await mkdir(root);
     const git=(...args:string[])=>execFileSync("git",["-C",root,...args],{encoding:"utf8"}).trim();
@@ -21,16 +29,21 @@ export async function product(t:TestContext,script:Script){
     const base=git("rev-parse","HEAD");
     const {endpoints,received}=await responsesFixture(t,script);
     const bin=join(home,"bin");
-    await packageCodex(bin);
+    if(!app)await packageCodex(bin);
     const launch=async()=>{
-        const server=createDesktopHttpServer({token:"fixture",env:{LAZYGOAL_HOME:home},supervisionBinary:join(bin,"codex/bin/codex")});
-        t.after(()=>server.close());
+        if(app){
+            const packaged=await packagedSupervision(app,home,token);
+            servers.push(packaged.server);
+            return packaged;
+        }
+        const server=createDesktopHttpServer({token,env:{LAZYGOAL_HOME:home},supervisionBinary:join(bin,"codex/bin/codex")});
+        servers.push(server);
         return {server,...await server.start()};
     };
     let instance=await launch();
     async function request(command?:unknown,status=200){
         const rsp=await fetch(instance.origin+"/api/supervision",{method:command?"POST":"GET",
-            headers:{authorization:"Bearer fixture","content-type":"application/json"},body:JSON.stringify(command)});
+            headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify(command)});
         assert.equal(rsp.status,status);
         return await rsp.json() as SupervisionSnapshot;
     }
@@ -55,7 +68,7 @@ export async function product(t:TestContext,script:Script){
         await request({kind:"draft",environmentId,revision,brief});
         await request({kind:"confirm",environmentId,revision:revision+1,requestId:"goal-"+revision,brief});
     }
-    return {home,root,git,environmentId,request,base,start,wait,received,desk,goal,async reopen(){
-        await instance.server.close();instance=await launch();
+    return {home,root,git,environmentId,request,base,start,wait,received,desk,goal,async reopen(offline?:()=>void){
+        await instance.server.close();offline?.();instance=await launch();
     }};
 }

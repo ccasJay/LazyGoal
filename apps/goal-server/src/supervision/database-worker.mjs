@@ -50,6 +50,10 @@ function projectGoal(row) {
         delegations:delegations.map(({id,instruction,state,version,revision})=>({id,instruction,state,version,revision}))};
 }
 const read = {
+    reviewTarget({environmentId,goalId}){
+        const row=db.prepare("SELECT repository,body FROM environments e JOIN goals g ON g.env=e.id WHERE e.id=? AND g.id=?").get(environmentId,goalId);
+        return {root:JSON.parse(row.repository).root,candidate:JSON.parse(row.body).candidate};
+    },
     pendingRefs(){
         return db.prepare(`SELECT e.id,e.intent,e.kind,t.env,t.goal,t.id AS attempt FROM effects e
             JOIN turns t ON t.id=e.attempt WHERE proof IS NULL AND kind IN ('integrate','publish')`)

@@ -92,3 +92,4 @@
 | 集成候选 | 由确切交付版本形成、仍待独立验收的内部提交。 | goal-server | [概览](./overview.md) |
 | 停止中 | 已冻结工作，等待执行和原生操作终止。 | goal-server | [概览](./overview.md) |
 | 对账 | 核实已提交效果，未证实的执行不重放。 | goal-server | [概览](./overview.md) |
+| 独立验收 | 针对冻结候选逐条执行获准检查，只有当前证据可以用于裁决。 | goal-server | [概览](./overview.md) |

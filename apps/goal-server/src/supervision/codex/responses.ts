@@ -22,6 +22,7 @@ export async function openResponsesGate(endpoint:string,credential:string|(()=>P
             const raw=Buffer.concat(data);const payload=JSON.parse(raw.toString());
             const allowed=new Set(g.tools);
             if(payload.model!==g.model || payload.stream!==true || !Array.isArray(payload.tools) ||
+                Array.isArray(payload.input) && payload.input.some((item:{type:string})=>item.type==="additional_tools") ||
                 !payload.tools.every((x:{type?:unknown;name?:unknown})=>x && (x.type==="function" || x.type==="custom") && typeof x.name==="string" && allowed.has(x.name))){
                 res.writeHead(403).end();return;
             }
@@ -33,7 +34,7 @@ export async function openResponsesGate(endpoint:string,credential:string|(()=>P
             // Some Responses-compatible gateways require a session header. Only forward the verified thread's opaque ID.
             headers.set("thread-id",threads![0]!);headers.set("session_id",threads![0]!);headers.set("x-opencode-session",threads![0]!);
             const reply=await fetch(upstream,{method:"POST",headers,body:g.restricted?JSON.stringify(payload):raw,signal:abort.signal,redirect:"error"});
-            if(!reply.ok || !reply.body || !reply.headers.get("content-type")?.toLowerCase().startsWith("text/event-stream")){
+            if(!reply.ok || !reply.body || (reply.headers.has("content-type") && !reply.headers.get("content-type")?.toLowerCase().startsWith("text/event-stream"))){
                 await reply.body?.cancel();res.writeHead(reply.status===401||reply.status===403?reply.status:502).end();return;
             }
             res.writeHead(200,{"content-type":"text/event-stream","cache-control":"no-store"});

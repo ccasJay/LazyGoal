@@ -1,3 +1,4 @@
+import {reviewTools} from "./review";
 import {reconcile} from "./recovery";
 import type {SupervisionCommand} from "../../../../packages/web-contracts/src/wire";
 import {collaboration,integration} from "./integration";
@@ -13,6 +14,8 @@ export function scheduler(runtime:SupervisionRuntime){
     const {db}=runtime;
     const trees=new Workspaces(runtime.home);
     const controllers=new Map<string,AbortController>();
+    const review=reviewTools(runtime,trees,controllers);
+    runtime.registerOperations("verifier",review.verifier);
     runtime.registerOperations("worker",[...workerTools(runtime,trees,controllers),collaboration(runtime)]);
     let closed=false;
     let requested=false;
@@ -32,7 +35,7 @@ export function scheduler(runtime:SupervisionRuntime){
             return JSON.stringify(result);
         }
     };
-    runtime.registerOperations("supervisor",[delegate,collaboration(runtime),integration(runtime)]);
+    runtime.registerOperations("supervisor",[delegate,collaboration(runtime),integration(runtime),...review.supervisor]);
     async function dispatch(input:Dispatch){
         const {identity}=input;
         try{

@@ -14,6 +14,8 @@ test("missing identity, provider-model mismatch or an undeclared tool prevent an
     assert.equal((await send("foreign","selected",[])).status,403);
     assert.equal((await send("registered","different",[])).status,403);
     assert.equal((await send("registered","selected",[{type:"function",name:"undeclared"}])).status,403);
+    assert.equal((await fetch(gate.url+"/responses",{method:"POST",headers:{authorization:"Bearer "+gate.token,"thread-id":"registered"},
+        body:JSON.stringify({model:"selected",stream:true,tools:[],input:[{type:"additional_tools",tools:[{name:"exec"}]}]})})).status,403);
     assert.equal(requests,0);
 });
 
