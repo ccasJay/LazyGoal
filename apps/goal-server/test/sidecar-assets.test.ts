@@ -15,6 +15,7 @@ import { REPOSITORY_ROOT, SIDECAR_ASSETS } from "../scripts/sidecar-manifest";
  */
 const ASSET_SOURCES = [
     "apps/goal-server/src/supervision/database.ts",
+    "apps/goal-server/src/supervision/database-worker.mjs",
     "packages/browser/src/goal-file-editor.ts",
     "packages/prompt-bundle/src/default-bundles.ts",
     "packages/prompt-bundle/src/global-system-prompt/template.ts",
@@ -29,7 +30,7 @@ test("the sidecar manifest covers every bundle-relative asset reference", async 
     const referenced = new Set<string>();
     for (const source of ASSET_SOURCES) {
         const content = await readFile(join(REPOSITORY_ROOT, source), "utf8");
-        for (const match of content.matchAll(/new URL\("(\.[^"]+)",\s*import\.meta\.url\)/g)) {
+        for (const match of content.matchAll(/(?:new URL\(|from )"(\.[^"]+)"(?:,\s*import\.meta\.url\)|(?<=\.mjs"))/g)) {
             const specifier = match[1];
             if (specifier !== undefined) referenced.add(specifier);
         }

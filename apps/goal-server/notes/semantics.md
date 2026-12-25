@@ -87,3 +87,4 @@
 |---|---|---|---|
 | 监督环境 | 独立监督库由 Desktop 认证入口 /api/supervision 管理。SQLite 读写分别在线程中运行。登记时核对仓库根及 Git 身份；响应只返回连接标识和修订，不返回凭据。 | goal-server | [概览](./overview.md) |
 | 监督委托 | 认证入口按环境保存对话和草稿。确认事务核对修订和完整内容，同时登记 Goal、检查授权与首条监督事实。相同请求只返回原结果。 | goal-server | [概览](./overview.md) |
+| Turn 预扣 | 同一启动号只占一次额度，未知结果继续占用。 | goal-server | [概览](./overview.md) |

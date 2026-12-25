@@ -1,3 +1,4 @@
+import {scheduler} from "./scheduler";
 import {assistant} from "./brief";
 import { join } from "node:path";
 import { repositoryIdentity } from "./repository";
@@ -45,6 +46,7 @@ export function createSupervisionManagement(home: string,binary?:string) {
     });
     const runtime=new SupervisionRuntime(db,join(home,"supervision"),binary,login);
     const interact=assistant(runtime);
+    const schedule=scheduler(runtime);
     const middleware: HttpServiceMiddleware = async (ctx,next) => {
         if(ctx.req.path==="/api/supervision/login" || ctx.req.path==="/api/supervision/login/models"){
             ctx.header("cache-control","no-store");
@@ -65,11 +67,11 @@ export function createSupervisionManagement(home: string,binary?:string) {
         if (ctx.req.method === "POST") {
             const parsed = supervisionCommandBinding.read(await ctx.req.json().catch(()=>null),"reject");
             if (!parsed.ok) return ctx.json({error:"invalid_supervision_command"},400);
-            try { if("environmentId" in parsed.data)await interact(parsed.data); else await apply(db,parsed.data); }
+            try { if("environmentId" in parsed.data){await interact(parsed.data);schedule.wake();} else await apply(db,parsed.data); }
             catch { return ctx.json({error:"supervision_command_rejected"},409); }
         }
         try { return ctx.json(await db.request<SupervisionSnapshot>("reader","snapshot")); }
         catch { return ctx.json({error:"unsupported_or_unavailable_supervision_database"},409); }
     };
-    return {db,runtime,middleware,async close(){await runtime.close();await login.close();await db.close();}};
+    return {db,runtime,middleware,async close(){await schedule.close();await runtime.close();await login.close();await db.close();}};
 }

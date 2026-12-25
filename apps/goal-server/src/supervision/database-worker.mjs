@@ -1,3 +1,4 @@
+import {ledger} from "./ledger.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import { randomUUID } from "node:crypto";
@@ -62,7 +63,9 @@ const read = {
     },
     connection({ id }) { return db.prepare("SELECT * FROM connections WHERE id=?").get(id) ?? null; },
 };
+const turns=ledger(db,role==="writer");
 const write = {
+    ...turns.commands,
     deskCommand(command) {
         const {kind,environmentId:env,revision,brief,requestId} = command;
         const current = desk(env);
@@ -108,6 +111,7 @@ const write = {
         if(had!==!!models?.length && had)db.prepare("UPDATE connections SET revision=revision+1 WHERE id='codex-login'").run();
     },
     reserveRun({identity:x,connectionId,modelId,revision,cwd}) {
+        turns.admission(x);
         const prior=x.role==="worker" && db.prepare("SELECT * FROM codex_runs WHERE env=? AND role='worker' AND delegation=? ORDER BY rowid DESC LIMIT 1").get(x.environmentId,x.delegationId);
         if(prior && (prior.phase!=="completed" && prior.phase!=="interrupted" || prior.goal!==x.goalId || prior.connection!==connectionId || prior.model!==modelId || prior.revision!==revision || prior.cwd!==cwd || !prior.threadId))throw Error("Worker reconciliation required");
         db.prepare("INSERT INTO codex_runs(env,role,goal,delegation,attempt,generation,connection,model,revision,cwd,phase) VALUES(?,?,?,?,?,?,?,?,?,?,'opening')")
@@ -115,12 +119,14 @@ const write = {
         return prior?.threadId ?? null;
     },
     bindRun({identity:x,threadId,turnId,processGeneration}) {
+        turns.bind(x,turnId);
         const r=read.codexRun(x);
         if(!r || r.phase!=="opening" || r.threadId && r.threadId!==threadId || r.processGeneration && r.processGeneration!==processGeneration) throw Error("Role binding changed");
         db.prepare("UPDATE codex_runs SET threadId=?,turnId=?,processGeneration=?,phase=? WHERE env=? AND attempt=? AND generation=?")
           .run(threadId,turnId??null,processGeneration,turnId?"running":"opening",x.environmentId,x.attemptId,x.generation);
     },
     finishRun({identity:x,phase}) {
+        turns.finish(x,phase);
         if(!["completed","interrupted","unknown"].includes(phase))throw Error("Unknown role outcome");
         db.prepare("UPDATE codex_runs SET phase=? WHERE env=? AND attempt=? AND generation=? AND phase IN ('opening','running')")
           .run(phase,x.environmentId,x.attemptId,x.generation);

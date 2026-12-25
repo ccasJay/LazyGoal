@@ -38,7 +38,7 @@ export function assistant(runtime:SupervisionRuntime){
                 prompt:"Call suggest_goal once with a concise proposed objective and criteria. The user must confirm. "+JSON.stringify(context)});
             return;
         }
-        if(command.kind==="answer")throw Error("Unknown decision");
+        if(command.kind==="answer")return runtime.db.request("writer","answer",command);
         validate(command.brief);
         if(command.kind==="confirm" && !/^[a-zA-Z0-9_-]{1,128}$/.test(command.requestId))throw Error("Invalid confirmation");
         await runtime.db.request("writer","deskCommand",command);

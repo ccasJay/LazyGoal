@@ -35,7 +35,7 @@ test("Desktop persists distinct environments and never returns the connection se
     const bindings=Object.fromEntries(["assistant","supervisor","worker","verifier"].map(role=>[role,{
         runtimeId:"codex",profileId:role,modelId:"test-local",revision:c.revision,connectionId:c.id}]));
     for(const name of ["first","second"]) assert.equal((await one.request({kind:"environment",name,root,workers:4,bindings})).status,200);
-    const [first,second]=(await (await one.request()).json()).environments;
+    const [first,second]=JSON.parse(await (await one.request()).text()).environments;
     const brief={objective:"Write a greeting",files:["hello.txt"],maxTurns:5,
         checks:[{criterion:"Contains greeting",executable:"/usr/bin/grep",args:["Hello","hello.txt"]}]};
     const draft={kind:"draft",environmentId:first.id,revision:0,brief};

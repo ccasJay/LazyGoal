@@ -23,6 +23,7 @@ export class SupervisionRuntime {
     private channels=new Map<string,Promise<Channel>>();
     private engines=new Map<string,{key:string;engine:Promise<CodexRoles>}>();
     private closed=false;
+    onSettled=()=>{};
     private readonly operations=new Map<WorkIdentity["role"],readonly RoleOperation[]>();
     /** 在创建任何角色通道前绑定领域操作；不能动态扩大已启动的角色能力。 */
     registerOperations(role:WorkIdentity["role"],ops:readonly RoleOperation[]){
@@ -100,7 +101,15 @@ export class SupervisionRuntime {
         this.engines.set(env.id,{key,engine});
         try{return await engine;}catch(error){this.engines.delete(env.id);throw error;}
     }
-    private execute:RoleExecutor=async(work:RoleWork)=>{
+    private execute:RoleExecutor=async work=>{
+        try{return await this.start(work);}
+        catch(error){
+            await this.db.request("writer","dispatchFailedIfManaged",work.identity);
+            this.onSettled();
+            throw error;
+        }
+    };
+    private async start(work:RoleWork):Promise<Awaited<ReturnType<RoleExecutor>>>{
         if(this.closed)throw Error("Runtime closed");
         const env=await this.environment(work.identity.environmentId);await this.verify(env);
         const binding=env.bindings[work.identity.role];
@@ -109,7 +118,10 @@ export class SupervisionRuntime {
         if(work.connectionId==="codex-login" && !(await this.db.request<string[]>("reader","loginModels")).includes(work.modelId))throw Error("Login model unavailable");
         const engine=await this.engine(env);
         const resume=await this.db.request<string|null>("writer","reserveRun",work);
-        const finish=(phase:string)=>this.db.request("writer","finishRun",{identity:work.identity,phase});
+        const finish=async(phase:string)=>{
+            await this.db.request("writer","finishRun",{identity:work.identity,phase});
+            this.onSettled();
+        };
         try {
             const run=await engine.start({...work,...(resume?{resumeThreadId:resume}:{}),tools:[roleTool,...(this.operations.get(work.identity.role)??[]).map(op=>({type:"function" as const,name:op.name,description:op.description,inputSchema:op.inputSchema as typeof roleTool.inputSchema}))],
                 bind:async ref=>{await this.db.request("writer","bindRun",{identity:work.identity,...ref});}});

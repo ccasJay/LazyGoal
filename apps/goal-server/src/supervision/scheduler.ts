@@ -1,0 +1,63 @@
+import type {SupervisionRuntime} from "./runtime";
+import type {RoleOperation} from "./work-contract";
+import {writableFile} from "./brief";
+
+type Dispatch=Parameters<SupervisionRuntime["submit"]>[0];
+
+export function scheduler(runtime:SupervisionRuntime){
+    const {db}=runtime;
+    let closed=false;
+    let requested=false;
+    let loop:Promise<void>|undefined;
+    const pending=new Set<Promise<void>>();
+    const delegate:RoleOperation={
+        name:"delegate",description:"Assign one implementation responsibility and its exact authorized relative files. Use separate workers only for independent work.",
+        inputSchema:{type:"object",properties:{instruction:{type:"string"},files:{type:"array",items:{type:"string"}}},
+            required:["instruction","files"],additionalProperties:false},
+        async perform(call){
+            const x=call.args as Record<string,unknown>;
+            if(Object.keys(x).length!==2 || typeof x.instruction!=="string" || !x.instruction.trim() || x.instruction.length>4096 ||
+                !Array.isArray(x.files) || !x.files.length || x.files.length>64 ||
+                x.files.some(p=>typeof p!=="string" || !writableFile(p)))throw Error("Invalid delegation");
+            const result=await db.request("writer","operation",{...call,name:"delegate"});
+            wake();
+            return JSON.stringify(result);
+        }
+    };
+    runtime.registerOperations("supervisor",[delegate]);
+    async function dispatch(input:Dispatch){
+        const {identity}=input;
+        try{
+            const task=await runtime.submit(input);
+            await db.request("writer","dispatched",{identity,task:task.id});
+        }catch{
+            await db.request("writer","dispatchFailed",{identity});
+        }
+    }
+    async function drain(){
+        while(requested && !closed){
+            requested=false;
+            for(;;){
+                const input=await db.request<Dispatch|null>("writer","nextTurn");
+                if(!input || closed)break;
+                const work=dispatch(input).finally(()=>pending.delete(work));
+                pending.add(work);
+                void work.catch(()=>{closed=true;});
+            }
+        }
+    }
+    function wake(){
+        if(closed)return;
+        requested=true;
+        loop??=drain().catch(()=>{closed=true;}).finally(()=>{
+            loop=undefined;
+            if(requested)wake();
+        });
+    }
+    runtime.onSettled=wake;
+    return {wake,async close(){
+        closed=true;
+        await loop;
+        await Promise.allSettled(pending);
+    }};
+}
