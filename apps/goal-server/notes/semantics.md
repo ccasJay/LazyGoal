@@ -11,3 +11,4 @@
 | 独立验收 | 单独的线程在干净检出上逐项检查。 | [Goal Server](../README.md) | [概览](overview.md) |
 | OpenCode Go 连接 | 固定官方 Responses 入口、按连接修订核验目录，不改变 Turn 账本及角色授权。 | [Goal Server](../README.md) | [概览](overview.md) |
 | 指导回执 | 已接收仅指当前 Supervisor 的精确出站输入获得受控连接经验证的模型输出，不等于 Worker 已调整。 | [Goal Server](../README.md) | [概览](overview.md) |
+| 中断的对话回复 | 未确认完成的尝试保留原消息，不自动重放授权、模型调用或派发。 | [Goal Server](../README.md) | [桌面 API](desktop-api.md) |

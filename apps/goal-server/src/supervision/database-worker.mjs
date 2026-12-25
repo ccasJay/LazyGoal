@@ -59,6 +59,7 @@ function createGoal(env,brief,requestId,confirmation,repository=JSON.parse(db.pr
 }
 const chat=conversation(db,role==="writer",desk,saveDesk,projectGoal,createGoal);
 const read = {
+    recoveryScopes:chat.recoveryScopes,
     chatOutbound:chat.outbound,
     reviewTarget({environmentId,goalId}){
         const row=db.prepare("SELECT repository,body FROM environments e JOIN goals g ON g.env=e.id WHERE e.id=? AND g.id=?").get(environmentId,goalId);
@@ -89,6 +90,10 @@ const read = {
 const turns=ledger(db,role==="writer",chat.observe,chat.includeDeferredGuidance);
 const write = {
     ...turns.commands,
+    recover({invalidRepositories=[]}={}){
+        turns.commands.recover();
+        chat.recover(invalidRepositories);
+    },
     chatMessage: chat.message,
     chatStatus:chat.status,
     chatGuide:chat.guide,

@@ -97,7 +97,8 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             AND NOT EXISTS(SELECT 1 FROM assistant_replacements x WHERE x.env=t.env AND x.topic=t.id)
             AND NOT EXISTS(SELECT 1 FROM assistant_grants g WHERE g.env=t.env AND g.topic=t.id)
             AND NOT EXISTS(SELECT 1 FROM assistant_proposals p WHERE p.env=t.env AND p.topic=t.id)
-            AND NOT EXISTS(SELECT 1 FROM assistant_status_reads s WHERE s.env=t.env AND s.attempt=t.turn)`).all(env).map(t=>t.id));
+            AND NOT EXISTS(SELECT 1 FROM assistant_status_reads s WHERE s.env=t.env AND (s.attempt=t.turn OR EXISTS
+                (SELECT 1 FROM assistant_inputs i WHERE i.env=t.env AND i.id=s.attempt AND i.topic=t.id)))`).all(env).map(t=>t.id));
         const discussion=transcript.filter(m=>m.id!==id && !m.goalId && publicTopics.has(m.topicId) &&
             (t?m.topicId===topicId:true) && (m.speaker==="user" || m.speaker==="assistant")).slice(-8)
             .map(m=>({speaker:m.speaker,text:m.text.slice(0,2048)}));
@@ -386,5 +387,52 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             (g.state==="cancelled"?"Cancelled.":"Failed.")+" Not accepted. "+g.reason;
         emit("terminal:"+g.state,conclusion+" Your branch was not updated.");
     }
-    return {message,reply,finalize,status,startReplacement,chooseOriginal,guide,includeDeferredGuidance,receiveGuidance,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
+    function recoveryScopes(){
+        const rows=db.prepare(`SELECT body FROM assistant_proposals WHERE json_extract(body,'$.state') IN ('pending','revising')
+            UNION ALL SELECT body FROM assistant_grants WHERE json_extract(body,'$.state') IN ('pending','approved')`).all();
+        return [...new Map(rows.map(row=>{
+            const repo=JSON.parse(row.body).repository;
+            return [JSON.stringify(repo),repo];
+        })).values()];
+    }
+    function recover(invalidRepositories){
+        const invalid=new Set(invalidRepositories.map(repo=>JSON.stringify(repo)));
+        for(const {env,topic:topicId,body} of db.prepare("SELECT env,topic,body FROM assistant_grants").all()){
+            const g=JSON.parse(body);
+            if(!["pending","approved"].includes(g.state))continue;
+            const c=db.prepare("SELECT revision,endpoint FROM connections WHERE id=?").get(g.binding.connectionId);
+            if(!invalid.has(JSON.stringify(g.repository)) && c?.revision===g.binding.revision && c.endpoint===g.endpoint)continue;
+            g.state="expired";g.revision++;
+            db.prepare("UPDATE assistant_grants SET body=? WHERE env=? AND topic=?").run(JSON.stringify(g),env,topicId);
+            append(env,"host","Exploration expired. Its baseline or connection is no longer current.",topicId,null);
+        }
+        for(const {env,body} of db.prepare("SELECT env,body FROM assistant_proposals").all()){
+            const p=JSON.parse(body);
+            if(!["pending","revising"].includes(p.state))continue;
+            let matches=false;
+            try{matches=JSON.stringify(scope(env,p.repository).destinations)===JSON.stringify(p.destinations);}catch{}
+            const owner=topic(env,p.topicId);
+            const ended=p.state==="revising" && db.prepare("SELECT phase FROM codex_runs WHERE env=? AND generation=? AND attempt=?")
+                .get(env,p.topicId,owner.turn)?.phase==="completed";
+            if(matches && !ended && !invalid.has(JSON.stringify(p.repository)))continue;
+            p.state="expired";
+            saveProposal(env,p);
+            append(env,"host","Proposal expired. Review a new proposal before starting work.",p.topicId,null);
+        }
+        // 中断前已提交的提案、决定与消息仍有效；不重放模型输入或用户授权。
+        for(const t of db.prepare(`SELECT t.*,r.phase FROM assistant_topics t LEFT JOIN codex_runs r
+            ON r.env=t.env AND r.role='assistant' AND r.attempt=t.turn AND r.generation=t.id
+            WHERE t.turn!='' AND (r.phase IS NULL OR r.phase!='completed')`).all()){
+            const p=proposal(t.env,t.id);
+            if(p?.state==="revising"){
+                p.state="expired";
+                saveProposal(t.env,p);
+            }
+            db.prepare("UPDATE assistant_topics SET turn='' WHERE env=? AND id=?").run(t.env,t.id);
+            append(t.env,"host","Assistant response interrupted. Check the saved conversation before continuing; no request was replayed.",t.id,t.goal);
+        }
+        db.prepare(`UPDATE codex_runs SET phase='unknown' WHERE role='assistant' AND phase IN ('opening','running')
+            AND EXISTS(SELECT 1 FROM assistant_topics t WHERE t.env=codex_runs.env AND t.id=codex_runs.generation)`).run();
+    }
+    return {recoveryScopes,recover,message,reply,finalize,status,startReplacement,chooseOriginal,guide,includeDeferredGuidance,receiveGuidance,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
 }

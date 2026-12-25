@@ -16,6 +16,7 @@ export function GoalBrief({environment, busy, save}: Props) {
     const [target,setTarget]=useState<{topicId?:string;goalId?:string;revise?:{id:string;revision:number}}>({});
     const input=useRef<HTMLTextAreaElement>(null);
     const [message,setMessage]=useState("");
+    const pendingMessage=useRef<{content:string;id:string}|null>(null);
     const targetLabel=desk.goals.find(g=>g.id===target.goalId)?.brief.objective ?? desk.messages.find(m=>m.topicId===target.topicId && m.speaker==="user")?.text;
     return <div className="assistant-desk">
         <section className="assistant-composer">
@@ -42,7 +43,11 @@ export function GoalBrief({environment, busy, save}: Props) {
             <form aria-label="Ask Assistant" className="assistant-composer" onSubmit={e=>{
                 e.preventDefault();
                 const sent=message;
-                void save({kind:"ask",environmentId,revision,message:sent,messageId:crypto.randomUUID(),...target}).then(next=>{if(next){setMessage(current=>current===sent?"":current);setTarget({});}});
+                const content=JSON.stringify([sent,target]);
+                if(pendingMessage.current?.content!==content)pendingMessage.current={content,id:crypto.randomUUID()};
+                void save({kind:"ask",environmentId,revision,message:sent,messageId:pendingMessage.current.id,...target}).then(next=>{
+                    if(next){pendingMessage.current=null;setMessage(current=>current===sent?"":current);setTarget({});}
+                });
             }}>
                 <label>Message Assistant<Textarea ref={input} name="message" autoFocus value={message} onChange={e=>setMessage(e.target.value)} required maxLength={4096}/></label>
                 {(target.topicId||target.goalId) && <div className="assistant-folder-actions"><span>{target.revise?"Revising":"Replying to"}: {targetLabel??target.goalId??target.topicId}</span>
