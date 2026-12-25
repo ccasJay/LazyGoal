@@ -11,7 +11,8 @@
       "sourcePaths": [],
       "catalogKeys": [
         "web-contracts/src/wire#SupervisionCommand",
-        "web-contracts/src/wire#SupervisionSnapshot"
+        "web-contracts/src/wire#SupervisionSnapshot",
+        "web-contracts/src/wire#OpenCodeGoModelCatalog"
       ]
     }
   ],

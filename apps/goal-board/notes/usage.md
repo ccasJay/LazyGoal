@@ -1,5 +1,5 @@
 # 提交目标
 
-在 Connections 登记登录或 Responses 连接。在 New environment 中选择仓库和四个角色的模型。Assistant 会把建议保存在当前环境。把目标、文件和检查写入表单后选择 Save draft，再确认提交。每次只能确认已保存的修订，切换前请先保存编辑。
+在 Connections 登记登录或 Responses 连接。选择 OpenCode Go 时填写 API Key，保存前核对账户目录；在环境表单中从该连接的文本工具模型目录为各角色选模。在 New environment 中选择仓库和四个角色的模型。Assistant 会把建议保存在当前环境。把目标、文件和检查写入表单后选择 Save draft，再确认提交。每次只能确认已保存的修订，切换前请先保存编辑。
 
 Goals 中的每个委派可单独暂停或取消。停止中不代表已经停止。等待系统核实后才可恢复。目标获接受后可以查看候选提交和独立检查结果。详见[操作示例](../../../README.md#第一个-goal)。

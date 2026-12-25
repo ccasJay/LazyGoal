@@ -18,7 +18,7 @@ npm run desktop
 
 ## 第一个 Goal
 
-1. 在 Connections 登录 ChatGPT 或登记支持流式 Responses 与工具调用的连接。创建环境，选择已有提交的 Git 仓库，分别指定 Assistant、Supervisor、Worker 和 Verifier 的连接与模型。
+1. 在 Connections 登录 ChatGPT、选择 OpenCode Go 预设或登记支持流式 Responses 与工具调用的连接。创建环境，选择已有提交的 Git 仓库，分别指定 Assistant、Supervisor、Worker 和 Verifier 的连接与模型。
 2. 可让 Assistant 整理建议。填写目标、允许写入的相对文件路径、Turn 上限和每条检查的绝对程序路径与参数。先保存，再检查数据将发往哪些连接。
 3. 例如要求创建内容为 hello 的 hello.txt，允许写入 `hello.txt`，检查程序填 `/usr/bin/grep`，参数填 `["-qx","hello","hello.txt"]`。点击 **Confirm and start**。一个 Turn 可能包含多次模型请求，Turn 限额不能限制费用。
 4. 在 Goals 查看额度、委派、候选提交和检查证据。可以暂停、恢复或取消委派。只能由用户批准增加额度或写入新文件。验收完成后用 `git show <候选提交>:hello.txt` 核对产物。LazyGoal 不会更新用户分支或自动推送。
