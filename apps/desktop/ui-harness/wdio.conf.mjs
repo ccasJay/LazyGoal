@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { required } from "./support/env.mjs";
 import { saveViewportScreenshot } from "./support/ui.mjs";
@@ -11,17 +10,12 @@ const artifacts = required("UI_HARNESS_ARTIFACTS");
 const outputDir = required("UI_HARNESS_WDIO_LOGS");
 const failurePath = join(outputDir, "failure.json");
 const port = Number(required("UI_HARNESS_EMBEDDED_PORT"));
-const nativeOpenPreload = fileURLToPath(new URL("./support/record-native-open.cjs", import.meta.url));
-
-/** 将脚本化模型和文件操作记录限于测试应用启动的 Node 进程。 */
+/** 测试应用只读取隔离 Home、日志目录和受控目录选择替身。 */
 const appEnvironment = {
   PATH: required("UI_HARNESS_RUNTIME_PATH"),
   LAZYGOAL_HOME: required("UI_HARNESS_HOME"),
   LAZYGOAL_DESKTOP_LOG_DIR: join(artifacts, "logs"),
   LAZYGOAL_UI_HARNESS_PROJECT_FILE: required("UI_HARNESS_PROJECT_FILE"),
-  NODE_OPTIONS: `--require "${nativeOpenPreload}"`,
-  UI_HARNESS_SCENARIO: required("UI_HARNESS_SCENARIO"),
-  UI_HARNESS_NATIVE_OPEN_LOG: join(artifacts, "native-open.jsonl"),
 };
 
 export const config = {

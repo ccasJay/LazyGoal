@@ -16,9 +16,9 @@ description: 审查指定的 LazyGoal GitHub PR，核对实时差异、当前架
 
 ## 读取权威契约并追踪行为
 
-- 从根 `AGENTS.md` 和 `README.md` 进入受影响模块的 `README.md`、`notes/overview.md`、`notes/semantics.md`，再核对源码和真实消费入口。适用 Spec 只提供已批准的验收条件；其历史陈述不能代替当前实现。需要历史理由时只读取相关且有效的 Project Memory。
-- 领域术语、状态转换与跨上下文规则先核对所属模块的权威契约及适用 `AGENTS.md`；Markdown、TSDoc、注释、Prompt、诊断及用户可见文案使用 [lg-prose-standard](../lg-prose-standard/SKILL.md)，文档位置和架构同步使用 [lg-doc-standards](../lg-doc-standards/SKILL.md)。产品实测改动按 [产品 Benchmark](../../../benchmarks/README.md) 核对真实入口和离线模型边界；优化器改动核对 [中性任务与判分](../../../prompt-evaluation/tasksets/README.md)。按实际改动加载相关 Skill，不执行无关的全仓审计。
-- 优先追踪变更跨越的行为边界：Goal/Run 转换与 Snapshot 提交、Trajectory 恢复、模型决策与 Tool Action/Observation、权限与沙箱执行、取消/关闭竞态、进程或 wire 输入校验。核对新公开接口及消费方的契约、错误和副作用；同进程已类型化值按根规则处理，不机械添加防御校验。对新增抽象、状态或兼容路径，要求当前生产消费者或明确合同支撑。
+- 从根 `AGENTS.md` 和 `README.md` 进入受影响模块的 `README.md`、`notes/overview.md`、`notes/semantics.md`，再核对源码和真实消费入口。适用 Spec 只提供已批准的验收条件；其历史陈述不能代替当前实现。
+- 领域术语、状态转换与跨上下文规则先核对所属模块的权威契约及适用 `AGENTS.md`；Markdown、TSDoc、注释、Prompt、诊断及用户可见文案使用 [lg-prose-standard](../lg-prose-standard/SKILL.md)，文档位置和架构同步使用 [lg-doc-standards](../lg-doc-standards/SKILL.md)。按实际改动加载相关 Skill，不执行无关的全仓审计。
+- 优先追踪变更跨越的行为边界：监督环境与 Goal 状态、Turn 预扣、委派与发布版本、集成与独立验收、暂停/取消/恢复、进程与 wire 输入校验。核对新公开接口及消费方的契约、错误和副作用；同进程已类型化值按根规则处理，不机械添加防御校验。对新增抽象、状态或兼容路径，要求当前生产消费者或明确合同支撑。
 - 对 Prompt、工具 Schema、模型或终端可见输出，检查实际生成内容和消费路径。对持久化、授权或拒绝行为，沿真实调用链追到最终执行点；单独检查不能证明绕过路径安全。
 
 ## 验证证据

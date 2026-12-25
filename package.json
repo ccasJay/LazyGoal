@@ -10,9 +10,6 @@
     "check:install": "node scripts/check-install.mjs",
     "check:quick": "./node_modules/.bin/tsc --noEmit -p apps/goal-server/tsconfig.json && cd apps/goal-board && ./node_modules/.bin/tsc --noEmit",
     "change-scope": "node scripts/change-scope.mjs",
-    "memory:check": "node scripts/project-memory.mjs check",
-    "memory:index": "node scripts/project-memory.mjs write-index",
-    "test:memory": "node --test scripts/project-memory.test.mjs",
     "desktop": "npm run build:web && npm --prefix apps/goal-server run build:sidecar && npm --prefix apps/desktop run prepare-package && npm --prefix apps/desktop run tauri -- build --bundles app && open \"apps/desktop/src-tauri/target/release/bundle/macos/LazyGoal Desktop.app\"",
     "build:web": "npm run check:install && npm run --prefix apps/goal-board build",
     "test": "node scripts/run-regression.mjs"

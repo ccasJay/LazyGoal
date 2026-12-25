@@ -17,8 +17,7 @@ test("fixed runner files the first error and verified screenshot separately for 
       UI_HARNESS_APP_BINARY: "/fixture/test-app", UI_HARNESS_ARTIFACTS: artifacts,
       UI_HARNESS_WDIO_LOGS: wd, UI_HARNESS_EMBEDDED_PORT: "12345",
       UI_HARNESS_RUNTIME_PATH: "/fixture/bin", UI_HARNESS_HOME: "/fixture/home",
-      UI_HARNESS_PROJECT_FILE: "/fixture/directory.txt", UI_HARNESS_PRELOAD: "/fixture/preload.cjs",
-      UI_HARNESS_SCENARIO: "/fixture/scenario.json", UI_HARNESS_SPEC: `/fixture/${spec}.spec.mjs`,
+      UI_HARNESS_PROJECT_FILE: "/fixture/directory.txt", UI_HARNESS_SPEC: `/fixture/${spec}.spec.mjs`,
     };
     const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
     let config;

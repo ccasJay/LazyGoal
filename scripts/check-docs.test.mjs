@@ -74,27 +74,14 @@ test("empty semantic tables and module-root notes fail their documented boundari
     assert.match(errors, /packages\/sample\/HOWTO\.md: 模块说明必须位于 notes\//);
 });
 
-test("only the benchmarks root AGENTS placement is exempt and its links are still checked", async t => {
+test("module-root Markdown other than README is rejected", async t => {
     const root = await project();
     t.after(() => rm(root, { recursive: true, force: true }));
-    await put(root, "benchmarks/README.md", "# 产品实测\n\n[说明](notes/overview.md) · [语义](notes/semantics.md)\n");
-    await put(root, "benchmarks/notes/overview.md", "# 概述\n");
-    await put(root, "benchmarks/notes/semantics.md", "| 概念 | 简明含义 | 归属模块 | 权威说明 |\n| --- | --- | --- | --- |\n| 实测 | 产品路径的按需测量 | [产品实测](../README.md) | [概述](./overview.md#概述) |\n");
-    const guidance = "# 场景规则\n\n[说明](notes/overview.md#概述)\n";
-    await put(root, "benchmarks/AGENTS.md", guidance);
-    assert.deepEqual((await checkDocs(root)).errors, []);
-
-    await put(root, "benchmarks/AGENTS.md", "[丢失](notes/missing.md)\n");
-    assert.deepEqual((await checkDocs(root)).errors, [
-        "benchmarks/AGENTS.md: 链接目标不存在：notes/missing.md",
-    ]);
-
-    await put(root, "benchmarks/AGENTS.md", guidance);
-    await put(root, "benchmarks/HOWTO.md", "# 普通说明\n");
     await put(root, "packages/sample/AGENTS.md", "# 未豁免的模块指令\n");
+    await put(root, "packages/sample/HOWTO.md", "# 普通说明\n");
     assert.deepEqual((await checkDocs(root)).errors, [
-        "benchmarks/HOWTO.md: 模块说明必须位于 notes/，README.md 除外",
         "packages/sample/AGENTS.md: 模块说明必须位于 notes/，README.md 除外",
+        "packages/sample/HOWTO.md: 模块说明必须位于 notes/，README.md 除外",
     ]);
 });
 
@@ -107,11 +94,10 @@ test("duplicate heading anchors and reference links follow Markdown while exampl
     assert.match((await checkDocs(root)).errors.join("\n"), /锚点不存在/);
 });
 
-test("historical Specs, Memory and unrelated fixtures are not scanned", async t => {
+test("historical Specs and unrelated fixtures are not scanned", async t => {
     const root = await project();
     t.after(() => rm(root, { recursive: true, force: true }));
     await put(root, "specs/historical/tasks.md", "[旧架构](../../docs/architecture/runtime.md)\n");
-    await put(root, "project-memory/features/historical.md", "[丢失](../../absent.md)\n");
     await put(root, "scripts/fixtures/example.md", "[不存在](missing.md)\n");
     assert.deepEqual((await checkDocs(root)).errors, []);
     await put(root, "AGENTS.md", "当前权威目录 docs/architecture/\n");

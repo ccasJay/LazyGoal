@@ -11,7 +11,7 @@
  *
  * 测试文件按目录约定递归发现,新增确定性测试文件零配置纳入:
  *   - packages/<pkg>/test/ 下的全部 *.test.ts / *.test.tsx
- *   - scripts/ 与 apps/desktop/ui-harness/session/ 下的全部 *.test.mjs
+ *   - scripts/ 与 apps/desktop/ui-harness/test/ 下的全部 *.test.mjs
  */
 
 import { spawnSync } from "node:child_process";
@@ -69,7 +69,7 @@ function discoverTestFiles() {
     const mjsFiles = [
         ...collectFiles(join(repoRoot,"apps","goal-server","test"),isMjsTestFile),
         ...collectFiles(join(repoRoot, "scripts"), isMjsTestFile),
-        ...collectFiles(join(repoRoot, "apps", "desktop", "ui-harness", "session"), isMjsTestFile),
+        ...collectFiles(join(repoRoot, "apps", "desktop", "ui-harness", "test"), isMjsTestFile),
     ];
     return { tsFiles, mjsFiles };
 }

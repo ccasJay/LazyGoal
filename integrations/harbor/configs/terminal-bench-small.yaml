@@ -1,9 +1,0 @@
-dataset: terminal-bench@2.0
-tasks: [fix-git, regex-log, cancel-async-tasks]
-provider: opencode-go-default
-model: deepseek-v4.1-flash
-reasoning_effort: high
-max_steps: 24
-timeout: 300
-max_requests: 24
-max_output_tokens: 4096

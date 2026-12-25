@@ -5,12 +5,10 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { killProcessesContaining, processesContaining, waitFor } from "./support/processes.mjs";
 import {
-  appBinary, buildHarness, createWorkspace, environmentWithoutLlmOverrides, freePort, gitValue,
+  appBinary, buildHarness, createWorkspace, freePort, gitValue,
   harnessRoot, readBuildStamp, reuseExistingBundle, sidecarDirectory, wdioBin, writeBuildStamp,
 } from "./support/workspace.mjs";
-import { reserveNative } from "./session/lease.mjs";
-
-const preloadPath = join(harnessRoot, "support", "scripted-stream.cjs");
+import { reserveNative } from "./support/lease.mjs";
 
 export async function runHarness({ reuseBundle = false, expectedBundle, artifactsDirectory } = {}) {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -40,7 +38,7 @@ export async function runHarness({ reuseBundle = false, expectedBundle, artifact
         previousBuild?.headSha !== expectedBundle.headSha
       )) {
         report.failureCode = "bundle-changed";
-        throw new Error("The benchmark bundle changed between samples.");
+        throw new Error("The harness bundle changed between samples.");
       }
       workspace = await createWorkspace(artifacts);
       if (reuseBundle) {
@@ -114,7 +112,7 @@ async function runSpec(record, workspace, artifacts) {
   const result = spawnSync(process.execPath, [wdioBin, "run", join(harnessRoot, "wdio.conf.mjs")], {
     cwd: harnessRoot,
     env: {
-      ...environmentWithoutLlmOverrides(),
+      ...process.env,
       UI_HARNESS_APP_BINARY: appBinary,
       UI_HARNESS_SIDECAR_DIRECTORY: sidecarDirectory,
       UI_HARNESS_ARTIFACTS: artifacts,
@@ -123,10 +121,7 @@ async function runSpec(record, workspace, artifacts) {
       UI_HARNESS_PROJECT_FILE: workspace.projectFile,
       UI_HARNESS_PROJECT_A: workspace.projectA,
       UI_HARNESS_PROJECT_B: workspace.projectB,
-      UI_HARNESS_PROJECT_B_DATA: workspace.projectBData,
-      UI_HARNESS_SCENARIO: workspace.scenarioPath,
       UI_HARNESS_RUNTIME_PATH: workspace.runtimePath,
-      UI_HARNESS_PRELOAD: preloadPath,
       UI_HARNESS_EMBEDDED_PORT: String(port),
       UI_HARNESS_SPEC: spec,
     },

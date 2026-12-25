@@ -32,4 +32,4 @@ macOS 每次启动 sidecar 时读取系统静态 HTTP(S) 代理。随包 Node使
 
 ## UI harness
 
-[交互会话](../README.md#wdio-session)和[固定回归](../README.md#固定回归)使用独立测试应用。仅测试构建注册受控选目录与退出命令。Linux 使用外部驱动验收[启动预览](../README.md#linux-amd64-启动预览)。
+[固定回归](../README.md#固定回归)使用独立测试应用。仅测试构建注册受控选目录与退出命令。Linux 使用外部驱动验收[启动预览](../README.md#linux-amd64-启动预览)。

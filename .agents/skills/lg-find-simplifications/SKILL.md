@@ -13,19 +13,16 @@ description: "在 LazyGoal 仓库中进行证据驱动的简化审计：识别�
 
 1. 读取 `AGENTS.md`，遵守其用户授权、提交、TSDoc、架构文档和 `//TODO` 约束。
 2. 按“从项目文档加载架构边界”一节定位当前设计意图，再以源码和实际调用关系核验已实现事实。
-3. 只按该节的路由读取相关 project-memory，了解为什么当前边界存在以及哪些历史替代方案已经被否决；本 Skill 不读取其他设计材料。
 4. 先检查 `git status`、当前分支和用户已有 diff。保留未提交修改，不把 `.lazygoal/` 中的运行时快照当作源码，也不要在审计过程中修改或删除它们。
 
 ## 从项目文档加载架构边界
 
 不要在本 Skill 中维护模块职责、状态流转或生命周期不变量的副本。先从项目文档定位候选所属边界，再用源码和实际调用关系验证当前实现：
 
-- 先读根 `README.md`，定位模块文档入口；跨模块流程按需阅读 Runtime 和 Goal Server 的说明。
-- 涉及 Goal/Run、状态转换、Preparation、调度、Tool 授权、持久化、恢复、中止或关闭时，读 `packages/runtime/notes/overview.md` 和语义表。
-- 涉及 Working Context、Prompt、响应协议或 Executor 职责时，读 `packages/agent/notes/overview.md` 和语义表。
-- 涉及供应商无关接口、Adapter、消息映射或供应商错误时，读 `packages/llm/notes/overview.md` 和语义表。
-- 涉及 CLI 时，从根 `README.md` 和 `bin/lazygoal.cjs` 确认命令入口。涉及服务装配时，读 `apps/goal-server/notes/overview.md`。涉及桌面交互、窗口或 sidecar 生命周期时，读 `apps/desktop/notes/overview.md`，按需查 Goal Board 前端说明。
-- 需要理解架构决定的历史理由时，先读 `project-memory/index.md`，再只读取与候选直接相关且状态有效的 `project-memory/features/*.md`。
+- 先读根 `README.md`，定位模块文档入口。
+- 涉及监督调度、额度、委派、恢复、发布与独立验收时，读 `apps/goal-server/notes/overview.md` 和语义表。
+- 涉及桌面交互、环境切换、窗口或 sidecar 生命周期时，读 `apps/desktop/notes/overview.md` 与 `apps/goal-board/notes/overview.md`。
+- 涉及持久化、领域状态与契约时，读 `packages/web-contracts/notes/overview.md`、`packages/contracts/notes/overview.md` 与 `packages/http/notes/overview.md`。
 
 架构文档表达当前设计意图，源码和生产调用关系表达已实现事实。两者冲突时，记录为文档漂移并降低候选置信度；不要自行选择其中一方来证明简化安全。不得把功能 Spec 当作当前架构事实来源，也不要把文档中的“当前限制”误判为已经实现的能力。
 
@@ -38,7 +35,7 @@ description: "在 LazyGoal 仓库中进行证据驱动的简化审计：识别�
 - 多份状态表达同一个事实，例如重复的 transient 标记、重复的错误包装或跨层复制的生命周期信号；合并后仍能保留持久化恢复所需的信息。
 - 多个 readiness Promise、布尔标记、disposer 或回调共同表达同一异步生命周期事实；可以由一个明确的 owner 或事务取代。
 - 独立包、适配层或支持脚本只服务于测试/demo，增加依赖、发布或类型维护成本，却没有产品消费者。
-- 为未来需求预留的泛化能力（多 Session、并发恢复、历史快照、队列/租约、流式 LLM、统一重试、复杂 UI 扩展点等）没有当前产品 owner、project-memory 记录或生产调用。
+- 为未来需求预留的泛化能力没有当前产品 owner 或生产调用。
 - 手写协议解析、路径处理、匹配、重试或其他基础设施与 Node 内置能力或健康的依赖完全重叠，并且替换后能删除实现、专用测试和文档，而不是只把复杂度搬到 wrapper。
 
 “代码比较长”“有两个类似文件”“测试数量很多”“将来可能用到”本身不是证据。供应商 Adapter、Tool 授权、持久化迁移和关闭闸门等已记录的 seam 默认视为有意设计，除非新的调用和产品证据足以推翻其理由。
@@ -51,19 +48,19 @@ description: "在 LazyGoal 仓库中进行证据驱动的简化审计：识别�
 - Agent/LLM/Tools：Prompt/响应协议、Adapter、Tool Definition/Registry/Policy、输入校验和执行错误。
 - Desktop：Goal Board 的 WebView 状态、Tauri 窗口生命周期、sidecar 的启动、重启与关闭。
 - CLI：命令参数、子进程调用、中断处理和退出码。
-- 测试、脚本、project-memory 和架构文档：判断它们是生产入口、历史依据，还是已经过时的叙述；不要为了补充背景而打开其他设计材料。
+- 测试、脚本和架构文档：判断它们是生产入口、历史依据，还是已经过时的叙述；不要为了补充背景而打开其他设计材料。
 
 使用 `rg` 做精确检索，并阅读上下文而不是只看命中数量。至少检查：
 
 1. 符号、方法、事件名、配置键、包名和持久化字段的定义与所有导入。
 2. 同名方法的 `.name(` 和 `name(` 两种调用形式，以及动态字符串、反射或注册表访问。
 3. CLI/bin、跨进程测试和 loader/config 路径等静态检索容易漏掉的入口。
-4. `git log`、`git blame` 和 project-memory，了解是否存在明确的兼容或安全理由。
+4. `git log` 与 `git blame`，了解是否存在明确的兼容或安全理由。
 
 将引用分为三类：
 
 - **生产消费者**：`packages/*/src`、Desktop 界面与宿主、Goal Server sidecar、`bin/`、运行时脚本、CLI/loader/config 路径以及真实 workspace 入口。
-- **非生产消费者**：单元测试、文档、project-memory、快照期望值和注释。
+- **非生产消费者**：单元测试、文档、快照期望值和注释。
 - **歧义消费者**：示例、smoke test、辅助脚本；必须读完调用路径后再归类。
 
 如果用户要求全面扫描，可以按边界分工并最后统一证据标准；不能因并行调查而重复建议或跳过跨层调用检查。
@@ -92,14 +89,14 @@ description: "在 LazyGoal 仓库中进行证据驱动的简化审计：识别�
 在写建议前，为每个符号或行为完成以下分类：
 
 - 找到所有生产调用方，确认删除后没有动态或跨进程入口。
-- 检查是否由当前架构文档、project-memory、持久化 schema、CLI 行为或安全策略明确要求。
+- 检查是否由当前架构文档、持久化 schema 或安全策略明确要求。
 - 判断候选是否真的减少公共 API、状态、包、生命周期分支、测试或文档，而不是只移动文件。
 - 说明将放弃的能力、未来重新引入的条件、迁移/兼容成本和可验证的终态。
 
 拒绝或降级候选的情况包括：
 
 - 存在生产调用方，且删除会改变产品行为，而不是局部清理。
-- 候选由 project-memory、持久化迁移或安全边界明确支撑，新增证据不足以推翻它。
+- 候选由持久化迁移或安全边界明确支撑，新增证据不足以推翻它。
 - 只能减少一处 typo、一次 `knip` 命中、一个局部变量或纯格式样式；这类问题可在确有价值时记录为小范围 TODO。
 - 删除会引起无关的大范围 churn，却没有减少可理解的公共面或维护责任。
 - 想法本身合理，但需要产品选择（例如取消多模型、多 Tool、历史快照或恢复能力）；先报告 trade-off，不要擅自实现。
@@ -113,7 +110,7 @@ description: "在 LazyGoal 仓库中进行证据驱动的简化审计：识别�
 
 - 现状：<当前实现和边界>
 - 生产消费者：<调用方或明确无调用方>
-- 证据：<相对路径、符号、必要的调用关系和 project-memory/历史依据>
+- 证据：<相对路径、符号、必要的调用关系和历史依据>
 - 建议：<删除、合并、降级、迁移或改用内置/依赖>
 - 净收益：<具体减少的代码、状态、接口、包、测试或文档>
 - 放弃与风险：<能力损失、兼容性、未来需求和安全影响>

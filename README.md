@@ -27,7 +27,7 @@ npm run desktop
 
 ## 数据和代码
 
-独立状态位于 `$LAZYGOAL_HOME/supervision`，默认在 `~/.lazygoal/supervision`。不读取或迁移旧项目、Goal 和 Trigger。旧执行框架及专属命令可在[切换前提交](https://github.com/ccasJay/LazyGoal/tree/6b0901322a1d7261bed6e99c3247b8b0eb95ff8d)查阅。历史评测数据和夹具不参与桌面安装与运行。
+独立状态位于 `$LAZYGOAL_HOME/supervision`，默认在 `~/.lazygoal/supervision`。不读取或迁移旧项目、Goal 和 Trigger。退役的自研 Harness、原 Desktop、旧规格与评测资产已移至仓库外维护，不参与本仓库构建、安装或测试。
 
 | 模块 | 负责内容 |
 | --- | --- |
