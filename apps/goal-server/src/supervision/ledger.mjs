@@ -1,3 +1,4 @@
+import {coordinate,versions,invalidate} from "./collaboration.mjs";
 import {randomUUID} from "node:crypto";
 
 // 所有变更由同一个 BEGIN IMMEDIATE 保护。外部执行只能在事务提交之后发生。
@@ -176,6 +177,15 @@ export function ledger(db, writer) {
         g.reason=g.decisions.some(x=>x.state==="pending")?"Decision required":approve?"":"Additional turn declined";
         save(g);
     }
+    function integrationPlan(identity,id){
+        const t=verify(identity);
+        const g=goal(t.env,t.goal);
+        const e=db.prepare("SELECT intent FROM effects WHERE attempt=? AND id=? AND kind='integrate' AND proof IS NULL").get(t.id,id);
+        if(!e || t.role!=="supervisor" || t.phase!=="running" || g.state!=="running")throw Error("Integration frozen");
+        const plan=JSON.parse(e.intent);
+        if(g.candidate!==plan.previous || JSON.stringify(versions(g))!==JSON.stringify(plan.versions))throw Error("Obsolete integration");
+        return {plan,g};
+    }
     function operation({identity,threadId,turnId,callId,name,args}){
         const t=verify(identity);
         const run=db.prepare("SELECT * FROM codex_runs WHERE attempt=? AND generation=? AND env=?").get(t.id,t.generation,t.env);
@@ -190,11 +200,30 @@ export function ledger(db, writer) {
             return JSON.parse(old.result);
         }
         let result;
-        if(name==="delegate" && t.role==="supervisor"){
+        if(g.integrating)throw Error("Integration pending");
+        if(name==="coordinate" && g.state==="running"){
+            result=coordinate(g,t,args,(peer,request)=>{
+                (peer.inbox??=[]).push(request);
+                if(peer.state==="published"){
+                    invalidate(g,peer.id);
+                    peer.state="queued";
+                    peer.version="";
+                    enqueue(t.env,g,"worker",peer.id,JSON.stringify(request));
+                }
+            });
+        }else if(name==="integrate" && t.role==="supervisor" && g.state==="running"){
+            const id=randomUUID();
+            const repository=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
+            result={id,repository,ref:"refs/lazygoal/integration/"+g.id,previous:g.candidate,versions:versions(g)};
+            g.integrating=id;
+            db.prepare("INSERT INTO effects VALUES(?,?,?,?,?,?,?,?,NULL)").run(id,t.id,t.generation,
+                run.processGeneration,threadId,turnId,name,JSON.stringify(result));
+        }else if(name==="delegate" && t.role==="supervisor"){
             if(g.state!=="running" || !args.files.every(path=>g.brief.files.includes(path)))throw Error("Unauthorized files");
             const id=randomUUID();
             const repo=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
-            g.delegations.push({id,base:g.candidate||repo.baseline,instruction:args.instruction,files:args.files,state:"queued",version:""});
+            const requires=Object.fromEntries((g.integrated??[]).map(v=>[v.id,v.version]));
+            g.delegations.push({id,requires,base:g.integrated?g.candidate:repo.baseline,instruction:args.instruction,files:args.files,state:"queued",version:""});
             enqueue(t.env,g,"worker",id,JSON.stringify({objective:g.brief.objective,...args}));
             result={id};
         }else if(t.role==="worker"){
@@ -220,6 +249,27 @@ export function ledger(db, writer) {
         return result;
     }
     return {admission,bind,finish,commands:{nextTurn,answer,operation,
+        integrationFailed({identity,id}){
+            const {g}=integrationPlan(identity,id);
+            delete g.integrating;
+            g.reason="Integration conflict or invalid delivery";
+            db.prepare("UPDATE effects SET proof='conflict' WHERE id=?").run(id);
+            save(g);
+        },
+        integrationIntent({identity,id,version}){
+            const {plan}=integrationPlan(identity,id);
+            db.prepare("UPDATE effects SET intent=? WHERE id=?").run(JSON.stringify({...plan,version}),id);
+        },
+        integrated({identity,id,version}){
+            const {plan,g}=integrationPlan(identity,id);
+            if(plan.version!==version)throw Error("Candidate changed");
+            g.candidate=version;
+            g.integrated=plan.versions;
+            g.reason="";
+            delete g.integrating;
+            db.prepare("UPDATE effects SET proof=? WHERE id=?").run(version,id);
+            save(g);
+        },
         prepared({identity,receipt}){
             const t=verify(identity);
             if(t.phase!=="admitted")throw Error("Work frozen");
@@ -245,6 +295,16 @@ export function ledger(db, writer) {
             const d=g.delegations.find(d=>d.id===t.delegation);
             if(e.kind==="publish" && proof.version){
                 if(d.state!=="running" || g.state!=="running")return false;
+                invalidate(g,d.id);
+                for(const peer of g.delegations){
+                    if(peer.waiting!==d.id)continue;
+                    peer.requires[d.id]=proof.version;
+                    delete peer.waiting;
+                    if(peer.state!=="paused"){
+                        peer.state="queued";
+                        enqueue(t.env,g,"worker",peer.id,"Dependency published: "+proof.version);
+                    }
+                }
                 d.version=proof.version;
                 d.state="published";
                 save(g);

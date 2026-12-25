@@ -1,3 +1,4 @@
+import {collaboration,integration} from "./integration";
 import {Workspaces,type Workspace} from "./workspace";
 import {workerTools} from "./worker";
 import type {SupervisionRuntime} from "./runtime";
@@ -10,7 +11,7 @@ export function scheduler(runtime:SupervisionRuntime){
     const {db}=runtime;
     const trees=new Workspaces(runtime.home);
     const controllers=new Map<string,AbortController>();
-    runtime.registerOperations("worker",workerTools(runtime,trees,controllers));
+    runtime.registerOperations("worker",[...workerTools(runtime,trees,controllers),collaboration(runtime)]);
     let closed=false;
     let requested=false;
     let loop:Promise<void>|undefined;
@@ -29,7 +30,7 @@ export function scheduler(runtime:SupervisionRuntime){
             return JSON.stringify(result);
         }
     };
-    runtime.registerOperations("supervisor",[delegate]);
+    runtime.registerOperations("supervisor",[delegate,collaboration(runtime),integration(runtime)]);
     async function dispatch(input:Dispatch){
         const {identity}=input;
         try{

@@ -64,3 +64,26 @@ test("the same worker resumes after a user grant and competing attempts cannot o
     assert.equal(p.git("show",result.delegations[0]!.version+":extra"),"granted");
     assert.equal(new Set(p.received.filter(r=>r.tools.includes("edit_files")).map(r=>r.thread)).size,1);
 });
+
+test("two private workers integrate without changing the user branch",mac,async t=>{
+    const p=await product(t,({tools,prompt,outputs})=>{
+        if(tools.includes("delegate")){
+            if(prompt.includes("Goal confirmed") && outputs.length<2)
+                return {name:"delegate",args:{instruction:"Write "+outputs.length,files:[outputs.length?"b":"a"]}};
+            if(!outputs.length && (prompt.match(/"state":"published"/g)??[]).length===2)return {name:"integrate",args:{}};
+        }
+        if(tools.includes("edit_files")){
+            const file=prompt.includes("Write 0")?"a":"b";
+            if(!outputs.length)return {name:"edit_files",args:{patch:"*** Begin Patch\n*** Add File: "+file+"\n+"+file+"\n*** End Patch"}};
+            if(outputs.length===1)return {name:"publish",args:{}};
+        }
+        return undefined;
+    });
+    await p.start({objective:"Two files",files:["a","b"],maxTurns:8,
+        checks:[{criterion:"Exists",executable:"/usr/bin/test",args:["-f","a"]}]});
+    const g=await p.wait(g=>!!g.candidate);
+    assert.equal(p.git("show",g.candidate+":a"),"a");
+    assert.equal(p.git("show",g.candidate+":b"),"b");
+    assert.equal(p.git("rev-parse","refs/lazygoal/integration/"+g.id),g.candidate);
+    assert.equal(p.git("rev-parse","HEAD"),p.base);
+});

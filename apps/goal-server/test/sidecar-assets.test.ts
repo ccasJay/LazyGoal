@@ -16,6 +16,7 @@ import { REPOSITORY_ROOT, SIDECAR_ASSETS } from "../scripts/sidecar-manifest";
 const ASSET_SOURCES = [
     "apps/goal-server/src/supervision/database.ts",
     "apps/goal-server/src/supervision/database-worker.mjs",
+    "apps/goal-server/src/supervision/ledger.mjs",
     "packages/browser/src/goal-file-editor.ts",
     "packages/prompt-bundle/src/default-bundles.ts",
     "packages/prompt-bundle/src/global-system-prompt/template.ts",
