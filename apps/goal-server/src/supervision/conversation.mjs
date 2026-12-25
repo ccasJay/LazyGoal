@@ -326,6 +326,12 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         append(t.env,"host","Guidance pending delivery to the supervisor.",t.id,g.id);
         return "Pending supervisor delivery; no worker change is confirmed.";
     }
+    function includeDeferredGuidance(goalId){
+        // 被拒绝预算的 Turn 从未启动。只有其他事实已触发新的调度时才重新携带，不能借此再索要额度。
+        db.prepare(`UPDATE facts SET consumed=NULL WHERE goal=? AND consumed IN
+            (SELECT id FROM turns WHERE goal=? AND role='supervisor' AND phase='declined')
+            AND id IN (SELECT fact FROM assistant_guidance WHERE goal=? AND state='pending')`).run(goalId,goalId,goalId);
+    }
     function receiveGuidance(identity,turnId){
         if(identity.role!=="supervisor" || !turnId)return;
         const entries=db.prepare(`SELECT a.* FROM assistant_guidance a JOIN facts f ON f.id=a.fact
@@ -369,5 +375,5 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             (g.state==="cancelled"?"Cancelled.":"Failed.")+" Not accepted. "+g.reason;
         emit("terminal:"+g.state,conclusion+" Your branch was not updated.");
     }
-    return {message,reply,finalize,status,startReplacement,chooseOriginal,guide,receiveGuidance,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
+    return {message,reply,finalize,status,startReplacement,chooseOriginal,guide,includeDeferredGuidance,receiveGuidance,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
 }

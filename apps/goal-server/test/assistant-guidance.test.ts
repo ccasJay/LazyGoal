@@ -59,3 +59,34 @@ test("guidance waits for the next supervisor, is received once, or remains unuse
         assert.equal((await p.desk()).messages.filter(m=>m.goalId===second.id && m.text.includes("received by the supervisor")).length,0);
     }finally{release.resolve();rejected.resolve();}
 });
+
+test("declining a supervisor turn grants nothing and undelivered guidance follows the next funded turn",{timeout:60_000},async t=>{
+    const seen:string[]=[];
+    const p=await product(t,({tools,prompt,outputs})=>{
+        if(outputs.length)return;
+        if(tools.includes("guide_goal")){
+            const ctx=JSON.parse(prompt.split("Context: ").at(-1)!);
+            return {name:"guide_goal",args:{goalId:ctx.goal.id}};
+        }
+        if(tools.includes("delegate")){
+            for(const {detail} of JSON.parse(prompt).facts){
+                if(detail.startsWith("{"))seen.push(JSON.parse(detail).messageId);
+            }
+        }
+    });
+    await p.start({objective:"Report",files:["report"],maxTurns:1,checks:[{criterion:"Report",executable:"/usr/bin/test",args:["-f","report"]}]});
+    const original=await p.wait(g=>!!g && g.used===1);
+    const env=p.environmentId;
+    for(const [i,id] of ["first","second"].entries()){
+        await p.request({kind:"ask",environmentId:env,goalId:original.id,message:"Prioritize the existing result",messageId:id,revision:0});
+        const g=await p.wait(g=>g.decisions.length===i+1);
+        const d=g.decisions[i]!;
+        assert.deepEqual(seen,[]);
+        await p.request({kind:"answer",environmentId:env,goalId:g.id,decisionId:d.id,revision:d.revision,approve:i===1});
+    }
+    for(let i=0;i<120 && seen.length<2;i++)await delay(50);
+    assert.deepEqual(seen,["first","second"]);
+    const desk=await p.desk();
+    assert.equal(desk.goals[0]!.brief.maxTurns,2);
+    assert.equal(desk.messages.filter(m=>m.text.includes("received by the supervisor")).length,2);
+});

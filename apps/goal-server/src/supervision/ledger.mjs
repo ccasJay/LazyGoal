@@ -2,7 +2,7 @@ import {coordinate,versions,invalidate} from "./collaboration.mjs";
 import {randomUUID} from "node:crypto";
 
 // 所有变更由同一个 BEGIN IMMEDIATE 保护。外部执行只能在事务提交之后发生。
-export function ledger(db, writer, observe) {
+export function ledger(db, writer, observe, includeDeferredGuidance) {
     if(writer) db.exec(`
         CREATE TABLE IF NOT EXISTS turns(
             id TEXT PRIMARY KEY, env TEXT NOT NULL, goal TEXT NOT NULL REFERENCES goals(id),
@@ -278,7 +278,8 @@ export function ledger(db, writer, observe) {
             AND phase NOT IN ('completed','interrupted','declined','released'))`).all()){
             const g=JSON.parse(body);
             if(!["queued","running","reviewing"].includes(g.state))continue;
-            const facts=db.prepare("SELECT detail FROM facts WHERE goal=? AND consumed IS NULL").all(g.id);
+            includeDeferredGuidance?.(g.id);
+            const facts=db.prepare("SELECT detail FROM facts WHERE goal=? AND consumed IS NULL ORDER BY id").all(g.id);
             if(g.delegations.some(d=>d.state==="publishing"))continue;
             const instruction="You supervise one goal. For a new goal, call delegate with authorized files, then end the turn. "+
                 "When all workers are published, call integrate, then begin_review in the same turn. "+

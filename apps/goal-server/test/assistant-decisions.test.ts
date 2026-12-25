@@ -36,9 +36,14 @@ test("execution decisions arrive in the conversation and only the bound user con
             assert.equal((await p.goal()).brief.maxTurns,2+Number(budget));
         }else assert.equal((await p.goal()).delegations[0]!.state,"blocked");
     }
-    await p.start({objective:"Expire",files:["report"],checks:[{criterion:"Report",executable:"/usr/bin/test",args:["-f","report"]}],maxTurns:1});
-    const held=await p.wait(g=>!!g && g.decisions.length===1);
-    await p.request({kind:"control",action:"cancel",delegationId:null,environmentId:p.environmentId,goalId:held.id,revision:held.revision});
-    await p.request({kind:"answer",environmentId:p.environmentId,goalId:held.id,revision:held.decisions[0]!.revision,decisionId:held.decisions[0]!.id,approve:true},409);
-    assert.equal((await p.goal()).brief.maxTurns,1);
+    for(const maxTurns of [1,2]){
+        await p.start({objective:"Expire",files:["report"],checks:[{criterion:"Report",executable:"/usr/bin/test",args:["-f","report"]}],maxTurns});
+        const held=await p.wait(g=>!!g && g.decisions.length===1);
+        const d=held.decisions[0]!;
+        assert.match(d.detail,maxTurns===1?/one extra turn/:/edit appendix/);
+        await p.request({kind:"control",action:"cancel",delegationId:null,environmentId:p.environmentId,goalId:held.id,revision:held.revision});
+        await p.request({kind:"answer",environmentId:p.environmentId,goalId:held.id,revision:d.revision,decisionId:d.id,approve:true},409);
+        assert.equal((await p.goal()).brief.maxTurns,maxTurns);
+        assert.equal((await p.goal()).decisions[0]!.state,"expired");
+    }
 });

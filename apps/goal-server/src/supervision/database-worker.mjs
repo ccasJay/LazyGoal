@@ -86,7 +86,7 @@ const read = {
     },
     connection({ id }) { return db.prepare("SELECT * FROM connections WHERE id=?").get(id) ?? null; },
 };
-const turns=ledger(db,role==="writer",chat.observe);
+const turns=ledger(db,role==="writer",chat.observe,chat.includeDeferredGuidance);
 const write = {
     ...turns.commands,
     chatMessage: chat.message,
