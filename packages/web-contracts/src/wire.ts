@@ -12,7 +12,7 @@ export type SupervisionBrief = {
 export type SupervisionDeskState = {
     revision: number;
     draft?: SupervisionBrief;
-    messages: Array<{ speaker: "user" | "assistant"; text: string }>;
+    messages: Array<{ id?: string; topicId?: string; goalId?: string; speaker: "user" | "assistant" | "host"; text: string }>;
     goals: Array<{ id: string; brief: SupervisionBrief; revision: number; state: string;
         used: number; reserved: number; remaining: number; reason: string;
         decisions: Array<{ id: string; revision: number; detail: string; state: string }>;
@@ -24,7 +24,7 @@ export type SupervisionDeskState = {
 export type SupervisionCommand =
     | { kind: "control"; environmentId: string; goalId: string; delegationId: string | null; revision: number; action: "pause" | "resume" | "cancel" }
     | { kind: "draft"; environmentId: string; revision: number; brief: SupervisionBrief }
-    | { kind: "ask"; environmentId: string; revision: number; message: string }
+    | { kind: "ask"; environmentId: string; revision: number; message: string; messageId?: string; topicId?: string; goalId?: string }
     | { kind: "confirm"; environmentId: string; revision: number; requestId: string; brief: SupervisionBrief }
     | { kind: "answer"; environmentId: string; goalId: string; decisionId: string; revision: number; approve: boolean }
     | { kind: "connection"; protocol: "responses"; label: string; endpoint: string; secret: string; id?: string; revision?: number }

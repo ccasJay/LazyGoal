@@ -12,7 +12,7 @@ export const SIDECAR_OUTPUT_DIR = join(appRoot, "build", "sidecar");
 export const SIDECAR_ENTRIES = [
     {entryPoint:join(appRoot,"src/desktop-sidecar-entry.ts"),outfile:"desktop-sidecar.mjs"},
 ];
-export const SIDECAR_ASSETS = ["database-worker.mjs","ledger.mjs","collaboration.mjs"].map(name=>({
+export const SIDECAR_ASSETS = ["database-worker.mjs","ledger.mjs","collaboration.mjs","conversation.mjs"].map(name=>({
     source:"apps/goal-server/src/supervision/"+name,
     specifier:"./"+name
 }));

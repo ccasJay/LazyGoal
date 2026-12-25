@@ -1,3 +1,4 @@
+import {conversation} from "./conversation.mjs";
 import {ledger} from "./ledger.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
@@ -49,6 +50,7 @@ function projectGoal(row) {
         decisions:decisions.map(({id,revision,detail,state})=>({id,revision,detail,state})),
         delegations:delegations.map(({id,instruction,state,version,revision})=>({id,instruction,state,version,revision}))};
 }
+const chat=conversation(db,role==="writer",desk,saveDesk,projectGoal);
 const read = {
     reviewTarget({environmentId,goalId}){
         const row=db.prepare("SELECT repository,body FROM environments e JOIN goals g ON g.env=e.id WHERE e.id=? AND g.id=?").get(environmentId,goalId);
@@ -79,6 +81,8 @@ const read = {
 const turns=ledger(db,role==="writer");
 const write = {
     ...turns.commands,
+    chatMessage: chat.message,
+    chatReply: chat.reply,
     deskCommand(command) {
         const {kind,environmentId:env,revision,brief,requestId} = command;
         const current = desk(env);

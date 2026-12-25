@@ -80,7 +80,7 @@ export function SupervisionDesk() {
             {current && <section className="assistant-environment"><label>Environment<NativeSelect aria-label="Environment" value={current.id} onChange={e=>setSelected(e.target.value)}>
                 {data?.environments.map(env=><NativeSelectOption key={env.id} value={env.id}>{env.name}</NativeSelectOption>)}
             </NativeSelect></label><p>{current.repository.root}</p><Button onClick={()=>setCreating(!creating)}>New environment</Button></section>}
-            {current && !showEnvironment && !connections && <GoalBrief key={current.id+":"+current.desk.revision} environment={current} busy={busy} save={save}/>}
+            {current && !showEnvironment && !connections && <GoalBrief key={current.id} environment={current} busy={busy} save={save}/>}
             {showEnvironment && <form className="assistant-composer" onSubmit={async e=>{
                 e.preventDefault();const f=new FormData(e.currentTarget);
                 const bindings = Object.fromEntries(roles.map(role=>{

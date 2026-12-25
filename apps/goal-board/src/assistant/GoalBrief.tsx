@@ -13,6 +13,8 @@ type Props = {
 export function GoalBrief({environment, busy, save}: Props) {
     const {desk, id:environmentId} = environment;
     const {draft, revision} = desk;
+    const [target,setTarget]=useState<{topicId?:string;goalId?:string}>({});
+    const [message,setMessage]=useState("");
     const [dirty,setDirty] = useState(false);
     const [count,setCount] = useState(draft?.checks.length ?? 1);
     const [error,setError] = useState("");
@@ -20,15 +22,17 @@ export function GoalBrief({environment, busy, save}: Props) {
     return <div className="assistant-desk">
         <section className="assistant-composer">
             <h2>Assistant</h2>
-            {desk.messages.map((m,i)=><p key={i}><strong>{m.speaker==="user"?"You":"Assistant"} </strong>{m.text}</p>)}
+            {desk.messages.map((m,i)=><div key={m.id??i}><p><strong>{m.speaker==="user"?"You":m.speaker==="host"?"LazyGoal":"Assistant"} </strong>{m.text}</p>{m.topicId && <Button variant="ghost" onClick={()=>setTarget({topicId:m.topicId!,...(m.goalId?{goalId:m.goalId}:{})})}>Reply</Button>}</div>)}
             <form aria-label="Ask Assistant" className="assistant-composer" onSubmit={e=>{
                 e.preventDefault();
-                void save({kind:"ask",environmentId,revision,message:String(new FormData(e.currentTarget).get("message"))});
+                const sent=message;
+                void save({kind:"ask",environmentId,revision,message:sent,messageId:crypto.randomUUID(),...target}).then(next=>{if(next)setMessage(current=>current===sent?"":current);});
             }}>
-                <label>What would you like to achieve?<Textarea name="message" required maxLength={4096}/></label>
-                <Button variant="outline" disabled={busy || dirty}>Suggest a goal</Button>
+                <label>Message Assistant<Textarea name="message" autoFocus value={message} onChange={e=>setMessage(e.target.value)} required maxLength={4096}/></label>
+                {(target.topicId||target.goalId) && <Button type="button" variant="ghost" onClick={()=>setTarget({})}>Clear reply target</Button>}
+                <Button variant="outline" disabled={busy || !message.trim()}>Send</Button>
             </form>
-            <form aria-label="Goal draft" className="assistant-composer" onChange={()=>setDirty(true)} onSubmit={e=>{
+            <details><summary>Manual draft</summary><form aria-label="Goal draft" className="assistant-composer" onChange={()=>setDirty(true)} onSubmit={e=>{
                 e.preventDefault();
                 const data=new FormData(e.currentTarget);
                 const field=(name:string)=>String(data.get(name)).trim();
@@ -59,7 +63,7 @@ export function GoalBrief({environment, busy, save}: Props) {
                     <Button disabled={busy}>Save draft</Button>
                 </div>
             </form>
-            {draft && <>
+            </details>{draft && <>
                 <p>Confirming allows the listed checks and file changes. Task and repository content may be sent to these connections.</p>
                 {Object.entries(environment.bindings).map(([role,b])=><p className="assistant-muted" key={role}>{role} · {b.modelId} · {b.connectionId}</p>)}
                 <Button disabled={dirty || busy} onClick={()=>void save({kind:"confirm",environmentId,revision,requestId,brief:draft})}>Confirm and start</Button>
@@ -68,7 +72,7 @@ export function GoalBrief({environment, busy, save}: Props) {
         <section className="assistant-goals"><h2>Goals</h2>
             {!desk.goals.length && <p className="assistant-muted">No confirmed goals in this environment.</p>}
             {desk.goals.map(g=><article className="assistant-goal" key={g.id}>
-                <h3>{g.brief.objective}</h3><p>{g.id} · {g.state}</p>
+                <h3>{g.brief.objective}</h3><Button variant="ghost" onClick={()=>setTarget({goalId:g.id})}>Ask about this goal</Button><p>{g.id} · {g.state}</p>
                 <p>Turns · {g.used} used · {g.reserved} reserved · {g.remaining} remaining · Tokens unknown</p>
                 {g.reason && <p>{g.reason}</p>}
                 {!["accepted","failed","cancelled","stopping"].includes(g.state) && <Button variant="outline" disabled={busy}

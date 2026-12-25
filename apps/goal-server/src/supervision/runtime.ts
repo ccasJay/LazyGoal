@@ -82,7 +82,7 @@ export class SupervisionRuntime {
         const engine=CodexRoles.launch({binary:this.binary,home:join(this.home,"codex",env.id),environmentId:env.id,connections,models:Object.values(env.bindings).map(b=>b.modelId),
             call:async(call:RoleCall)=>{
                 if(!call.args || typeof call.args!=="object" || Array.isArray(call.args))throw Error("Invalid role arguments");
-                const current=await this.environment(call.identity.environmentId);await this.verify(current);
+                const current=await this.environment(call.identity.environmentId);if(call.identity.role!=="assistant")await this.verify(current);
                 const r=await this.db.request<{phase:string;threadId:string;turnId:string;role:string;goal:string|null;delegation:string|null}|null>("reader","codexRun",call.identity);
                 if(!r || r.phase!=="running" || r.role!==call.identity.role || r.goal!==call.identity.goalId || r.delegation!==call.identity.delegationId ||
                     r.threadId!==call.threadId || r.turnId!==call.turnId)throw Error("Stale callback");
@@ -116,7 +116,7 @@ export class SupervisionRuntime {
     };
     private async start(work:RoleWork):Promise<Awaited<ReturnType<RoleExecutor>>>{
         if(this.closed)throw Error("Runtime closed");
-        const env=await this.environment(work.identity.environmentId);await this.verify(env);
+        const env=await this.environment(work.identity.environmentId);if(work.identity.role!=="assistant")await this.verify(env);
         const binding=env.bindings[work.identity.role];
         if(binding.connectionId!==work.connectionId || binding.revision!==work.revision || binding.modelId!==work.modelId ||
             await this.roleDirectory(env,work.identity)!==work.cwd)throw Error("Dispatch binding changed");
@@ -145,7 +145,7 @@ export class SupervisionRuntime {
     }
     async submit(input:RunInput){
         const {identity,prompt,key}=input;
-        const env=await this.environment(identity.environmentId);await this.verify(env);
+        const env=await this.environment(identity.environmentId);if(identity.role!=="assistant")await this.verify(env);
         if(!safeId(identity.attemptId) || !safeId(identity.generation) || !Object.hasOwn(env.bindings,identity.role))throw Error("Invalid role identity");
         const binding=env.bindings[identity.role];
         const work:RoleWork={identity,prompt,connectionId:binding.connectionId,revision:binding.revision,modelId:binding.modelId,cwd:await this.roleDirectory(env,identity)};
