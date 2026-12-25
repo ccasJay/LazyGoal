@@ -1,0 +1,23 @@
+{
+  "contractId": "web.supervision.snapshot",
+  "version": 1,
+  "schemaDialect": "http://json-schema.org/draft-07/schema#",
+  "source": {
+    "path": "packages/web-contracts/src/wire.ts#SupervisionSnapshot,SupervisionDeskState,SupervisionRepository,SupervisionRoles,SupervisionBrief,SupervisionBinding",
+    "sha256": "9706c3768ed9e2e6df2a1c39f550cef2a9d3dac38000825e5c2fa6bbd9d10644"
+  },
+  "generator": {
+    "name": "ts-json-schema-generator",
+    "version": "2.9.0",
+    "typescriptVersion": "5.9.3"
+  },
+  "validator": {
+    "name": "Ajv standalone",
+    "version": "8.20.0"
+  },
+  "bundler": {
+    "name": "esbuild",
+    "version": "0.28.1",
+    "format": "esm"
+  }
+}

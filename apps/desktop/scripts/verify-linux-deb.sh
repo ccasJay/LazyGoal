@@ -19,14 +19,14 @@ dpkg-deb --extract "$deb" "$root"
 assets="$root/usr/lib/LazyGoal Desktop/sidecar"
 bin="$root/usr/bin"
 [[ -n $(find "$root/usr/share/applications" -name '*.desktop' -print -quit) ]]
-for resource in desktop-sidecar.mjs worker-process-entry.mjs delegation-worker.mjs program-worker.cjs prompting/profile@1.njk assets/spec-prompt.md; do
+for resource in desktop-sidecar.mjs database-worker.mjs ledger.mjs collaboration.mjs codex/bin/codex licenses/codex-LICENSE licenses/a2a-LICENSE; do
     [[ -s "$assets/$resource" ]]
 done
-for exe in "$bin/lazygoal-desktop" "$bin/lazygoal-node" "$assets/bin/rg"; do
+for exe in "$bin/lazygoal-desktop" "$bin/lazygoal-node"; do
     [[ -x "$exe" ]]
     header=$(readelf --file-header "$exe")
     grep -q 'Advanced Micro Devices X86-64' <<<"$header"
-    # Ubuntu 22.04 的 glibc 上限同样适用于随包 Node 和 rg。
+    # Ubuntu 22.04 的 glibc 上限同样适用于随包 Node 。
     versions=$(readelf --version-info "$exe")
     max_glibc=$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^GLIBC_[0-9]+(\.[0-9]+)+$/) print substr($i, 7) }' <<<"$versions" | sort -V | tail -n 1)
     if [[ -n $max_glibc ]] && dpkg --compare-versions "$max_glibc" gt 2.35; then
@@ -35,7 +35,7 @@ for exe in "$bin/lazygoal-desktop" "$bin/lazygoal-node" "$assets/bin/rg"; do
     fi
 done
 "$bin/lazygoal-node" --version
-"$assets/bin/rg" --version
+[[ ! -e "$assets/worker-process-entry.mjs" && ! -e "$assets/delegation-worker.mjs" ]]
 (cd "$repo" && node --import tsx apps/goal-server/scripts/smoke-sidecar.ts --extracted-deb "$root")
 
 # 不安装软件包、不借用仓库资源，用隔离的桌面会话验证原生宿主启动和关窗。

@@ -1,7 +1,0 @@
-{% if section.projection.checkpointRequired %}A context checkpoint is required for this request. Call only `system_context_checkpoint`; do not emit an Action, completion, wait, question or GoalPlan update in this response.
-{% else %}{% if section.projection.runPurpose === "spec" %}This is a Spec Writing Run. Investigate with read-only business tools only. Do not request completion, plan updates, run stages, waits, or other writes. Submit the complete spec.md draft with `system_submit_spec` when it is ready.
-{% else %}Act directly on the current user request. When finished, answer in ordinary text. A response without a tool call ends this Run.
-{% endif %}Outside checkpoint, allowed system tools: {{ section.projection.allowedSystemTools | join(", ") }}.{% endif %}
-{{ "\n\n" }}Current Goal intent: {{ section.projection.intent }}
-
-Current stage state: {{ section.projection.stageStatus }}. Stages are optional. Accepted means the model marked the stage complete.

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { BrowserApiError, browserApi, type ChatGPTPlanState } from "../api";
 import { Button } from "./ui/button";
 
@@ -31,7 +31,7 @@ export function ChatGPTPlanSettings({ onChange }: { readonly onChange: (connecte
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async (wasPending: boolean) => {
       try {
-        const next = await browserApi.chatGPTPlan(controller.signal);
+        const next = await browserApi.chatGPTPlan(controller.signal,"GET");
         if (controller.signal.aborted) return;
         setState(next);
         if (next.status === "pending") timer = setTimeout(() => { void read(true); }, 750);

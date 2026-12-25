@@ -37,7 +37,7 @@ description: "在 LazyGoal 中新增或修改组件、模块、事件、命令�
 | 模型输出 | `packages/model-contracts/src/model-output/` | Catalog 登记；模型 JSON 解码 | 生成的 Schema 与 binding |
 | Prompt 与配置 | `packages/prompt-bundle/src`、`packages/config/src` | 不登记 | 模板与 section 注册；TOML 解析时手写校验 |
 | UI 投影 | `apps/goal-board/src` | 不登记；同进程 | 类型、纯 selector 与映射测试 |
-| 文档与记忆 | 模块 `notes/` 与 `project-memory/` | 不适用 | semantics 表与 Capsule |
+| 文档与规格 | 模块 `notes/` 与 `specs/` | 不适用 | semantics 表与 Spec |
 
 生成制品位于各模块的 `src/generated/`，只由生成器写入。
 
@@ -47,7 +47,7 @@ description: "在 LazyGoal 中新增或修改组件、模块、事件、命令�
 - **领域契约**：类型加行为函数或 reducer；不配套运行时 Schema；TSDoc 写清生命周期、失败语义与所有权边界。
 - **控制契约**：复用既有 intent、receipt 与 event；展示派生只读控制状态，不把 UI 意图写进领域事件，不新增第二份 busy／unknown 状态。
 - **UI 投影**：只有当展示词汇不同于协议词汇、需要跨来源组合、或需要表达协议中不存在的不变量时才建立；形态是类型加纯 selector 加映射测试，不 fetch、不 dispatch、不缓存派生结果。
-- **文档与记忆**：契约变更在同一变更内更新所属模块的 `notes/overview.md` 与 `notes/semantics.md`；只有长期决策才沉淀 Capsule。
+- **文档与规格**：契约变更在同一变更内更新所属模块的 `notes/overview.md` 与 `notes/semantics.md`。
 
 ## 新增组件或模块的检查清单
 

@@ -2,11 +2,6 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
-| Assistant 入口 | 已连接的桌面窗口直接使用环境工作区。 | [Goal Board](../README.md) | [入口](../src/main.tsx)、[工作区](../src/assistant/AssistantWorkspace.tsx) |
-| 环境草稿 | 本窗口按环境保存未提交委托；只有匹配原请求的回执才能清除。 | [Goal Board](../README.md) | [草稿](../src/assistant/assistant-drafts.ts) |
-| 模型选择 | 在 Goal 委托前明确选择连接和模型，不能从其他环境继承。 | [Goal Board](../README.md) | [选模](../src/assistant/AssistantModelChoice.tsx) |
-| 环境目录 | 登记项目目录与主目录，目录移除不删除历史。 | [Goal Board](../README.md) | [目录控件](../src/assistant/EnvironmentFolders.tsx)、[登记请求](../src/desktop-projects.ts) |
-| 候选检查授权与回执 | 提交时逐项授权精确命令；结果显示当前证据与最近 Worker 汇报，不恢复旧轨迹或指标界面。 | [Goal Board](../README.md) | [环境面板](../src/assistant/EnvironmentDesk.tsx) |
-| 决定与运行控制 | 显示待决、已拒绝状态，暂停、恢复、取消绑定当前委派与运行代次。 | [Goal Board](../README.md) | [环境面板](../src/assistant/EnvironmentDesk.tsx) |
-| Settings | 宿主配置的脱敏读取与带版本写入。 | [Goal Board](../README.md) | [设置](../src/components/SettingsPage.tsx) |
-| UI 归档 | 旧呈现与回归在 Git 基线，执行和数据尚未退役。 | [Goal Board](../README.md) | [切换说明](../../../specs/environment-goal-coordination/cutover.md) |
+| 环境草稿 | 仅保存已提交给当前环境的编辑。 | [Goal Board](../README.md) | [概览](overview.md) |
+| 待决事项 | 用户可以直接批准或拒绝。 | [Goal Board](../README.md) | [概览](overview.md) |
+| 候选证据 | 展示候选提交和逐项检查结果。 | [Goal Board](../README.md) | [概览](overview.md) |

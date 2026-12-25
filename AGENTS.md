@@ -2,16 +2,14 @@
 
 ## Project Purpose
 
-LazyGoal is a goal-driven, resumable agent runtime. It turns user intent into a recoverable Goal with a unified executing lifecycle, task proposal/approval and a controlled Action/Observation loop. Each Goal is persisted as a recoverable session so long-running work can pause, resume, and recover safely.
+LazyGoal Desktop delegates confirmed repository goals to supervised Codex roles. The host owns execution, budgets, recovery and evidence. Start with the [README](README.md) for the module map and current verification commands.
 
 ## Repository Layout
 
-Module inventory is owned by the root `README.md`, and `npm run check:docs` discovers modules from the filesystem. Record here only what the tree cannot show:
-
-- `~/.lazygoal/` holds runtime data outside the repository: `settings.json` is the sole authority for provider, model, and selection configuration and holds API-key credentials, while `config.toml` and `profiles/*.toml` are legacy files that are no longer read; a ChatGPT-plan provider keeps its credentials in `chatgpt-plan/credential.json` instead. `projects.json` is the project registry. Goal Snapshots, trajectories, traces, benchmark runs, and GEPA runs are scoped to the project under `projects/<projectId>/`; `workspaces/<workspace-hash>/` holds CLI workspace data such as `metrics refresh` output.
-- `build/`, `dist/`, `lib/` are build outputs; they never participate in module resolution or dependency checks.
-- `.worktrees/` holds disposable Git worktrees; never treat one as a source of truth.
-- `contracts/` owns the build-time contract Catalog only; execution contracts, runtime state, and persisted data stay with the owning module's source and docs.
+- `~/.lazygoal/supervision/` owns Desktop state. Keep existing legacy data untouched. Use a dedicated private test home.
+- `build/`, `dist/` and `lib/` contain build output. Never use them for source dependency resolution.
+- `contracts/` owns the build-time catalog. Desktop wire types live in `packages/web-contracts`.
+- The retired self-developed Harness and original Desktop are maintained outside this repository. Do not reintroduce their modules, routes, specs, evaluation assets or compatibility paths here.
 
 ## Core Rules
 
@@ -24,7 +22,7 @@ Module inventory is owned by the root `README.md`, and `npm run check:docs` disc
 * Do not introduce abstractions, compatibility layers, fallback paths, or configuration options without a demonstrated current requirement.
 * Do not leave agent workflow artifacts in code. Code comments, test titles, and diagnostics must describe the current contract, observable behavior, or durable rationale; do not reference a Spec, plan, task or requirement number (for example `TODO 3.1`, `需求 5.2`, `Item 1`), migration phase, review round, worktree, or other process state. Track unfinished work in the owning Spec or issue tracker instead of in code.
 * Product language: text the running product produces is written in English — Desktop UI copy, CLI output, diagnostics, logs, and model prompt text. This governs the product under development, not how the assistant talks to the user.
-* Repository Markdown documentation — root and module `README.md`, `notes/`, `specs/`, and `project-memory/` — is written in Chinese. Benchmark task fixtures and design-reference material under a module's `prototypes/` directory keep their existing language.
+* Repository Markdown documentation — root and module `README.md`, `notes/`, and `specs/` — is written in Chinese. Design-reference material under a module's `prototypes/` directory keeps its existing language.
 * Write GitHub pull request titles and descriptions in Chinese by default unless the user explicitly requests another language. Keep code identifiers, commands, and paths unchanged.
 * Commit messages must be concise and written in Chinese. Use the format:
   `feat(scope): 精确的功能描述`  , DO NOT use this `功能 ：精确的功能描述`
@@ -62,7 +60,7 @@ Example:
 
 * Added Goal protocol validation before Runtime execution.
 
-  * [packages/runtime/src/domain.ts:12-30](packages/runtime/src/domain.ts#L12-L30)
+  * [apps/goal-server/src/supervision/runtime.ts](apps/goal-server/src/supervision/runtime.ts)
 
 Do not provide an unlinked list of changes when concrete source locations are available.
 
@@ -84,10 +82,6 @@ When performing a task, load and follow the matching skill under `.agents/skills
 * 本地功能分支合入就绪检查或按请求合入 → `lg-feature-integration`
 * 同仓库 GitHub 堆叠 PR 的合并就绪审查与按请求落地 → `lg-merging-stacked-prs`
 * 推送前变更范围审查、靶向验证、安全推送与 PR CI 跟踪 → `lg-pre-push-checks`
-* 运行、续跑或分析 Harbor Benchmark（Terminal-Bench、SWE-bench Verified），通过 Viewer 管理实验 → [lg-harbor-benchmark](.agents/skills/lg-harbor-benchmark/SKILL.md)
-* 启动单个 GEPA 优化运行、管理与汇报 → `lg-gepa-optimization`
-* 在独立 worktree 执行多轮 GEPA 变异循环与自纠错 → `lg-gepa-loop`
-* 在独立 worktree 执行 Harness2 双轨变异优化与框架自愈落地 → `lg-harness2-optimization`
 
 When multiple skills apply, follow all relevant skills unless their instructions conflict with a higher-priority repository rule.
 
@@ -125,7 +119,7 @@ export interface GoalStore {
 
 ## Architecture Documentation
 
-* The root `README.md` is the project navigation. Every package, app, benchmark unit, and prompt-evaluation module (GEPA and Harness2) keeps its own short `README.md`, `notes/overview.md`, and `notes/semantics.md`. Longer module-specific tutorials live in that module's `notes/` and are linked from its overview.
+* The root `README.md` is the project navigation. Every package and app keeps its own short `README.md`, `notes/overview.md`, and `notes/semantics.md`. Longer module-specific tutorials live in that module's `notes/` and are linked from its overview.
 * The owning module's overview describes current responsibilities, state and persistence ownership, data flow, lifecycle, recovery, supported protocols, and limitations. Its semantic table uses the columns `概念 | 简明含义 | 归属模块 | 权威说明`, linking the owning module README and its authoritative overview or source contract. Cross-module readers link the owner rather than copy its detailed contract.
 * Update the relevant owning module's overview and semantic table in the same change whenever these responsibilities or meanings change; update affected readers' links and descriptions. Run `npm run check:docs` to check coverage and links, and verify claims against current source and tests.
-* Keep public API contracts in source TSDoc. `specs/` records proposed designs and historical changes; `project-memory/` records durable summaries. Do not present their older claims as current behavior when they disagree with the implementation.
+* Keep public API contracts in source TSDoc. `specs/` records proposed designs and historical changes. Do not present their older claims as current behavior when they disagree with the implementation.

@@ -1,5 +1,6 @@
+import {execFileSync} from "node:child_process";
 import assert from "node:assert/strict";
-import { realpath, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { portClosed, processesContaining, waitFor, waitForProcessesGone } from "../support/processes.mjs";
 import { required } from "../support/env.mjs";
@@ -12,48 +13,64 @@ const port = Number(required("UI_HARNESS_EMBEDDED_PORT"));
 const projectA = required("UI_HARNESS_PROJECT_A");
 const projectB = required("UI_HARNESS_PROJECT_B");
 const picker = '[aria-label="Environment"]';
-const goal = 'textarea[aria-label="Goal"]';
-const criteria = 'textarea[aria-label="Acceptance criteria"]';
+const field=name=>'[name="'+name+'"]';
+const button=text=>'//button[normalize-space(.)="'+text+'"]';
+async function fill(name,value){
+    const element=await waitForDisplayed(field(name));
+    await element.setValue(value);
+}
+async function register(folder,name){
+    execFileSync("/usr/bin/git",["-C",folder,"init","-q"]);
+    execFileSync("/usr/bin/git",["-C",folder,"-c","user.name=Test","-c","user.email=fixture@example.invalid","commit","-qm","initial","--allow-empty"]);
+    await writeFile(required("UI_HARNESS_PROJECT_FILE"),folder);
+    await fill("name",name);
+    await click(button("Choose folder…"));
+    for(const role of ["assistant","supervisor","worker","verifier"])await fill(role+"Model","local-fixture");
+    await click(button("Create environment"));
+    await waitForDisplayed(field("objective"));
+    return (await browser.$(picker)).getValue();
+}
+async function draft(name){
+    await fill("objective",name+" draft");
+    await fill("files","target");
+    await fill("criterion0",name+" criterion");
+    await fill("command0","/usr/bin/true");
+    await click(button("Save draft"));
+    await waitForDisplayed(button("Confirm and start"));
+}
+async function choose(selector,value){
+    await browser.execute((selector,value)=>{
+        const select=document.querySelector(selector);
+        if(!(select instanceof HTMLSelectElement))throw Error("Missing select");
+        const setter=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set;
+        setter.call(select,value);
+        select.dispatchEvent(new Event("change",{bubbles:true}));
+    },selector,value);
+}
 
-describe("Assistant desktop entry", () => {
-  it("registers two environments, keeps their drafts separate, opens settings and cleans up on quit", async () => {
-    await waitForText("h1", "Assistant");
-    await saveViewportScreenshot(join(artifacts, "01-assistant-empty.png"));
-    await click('//button[normalize-space(.)="New project…"]');
-    await (await waitForDisplayed(".new-project-input")).setValue("Alpha");
-    await click('//button[normalize-space(.)="Create project"]');
-    await waitForDisplayed(goal);
-    await click('//button[normalize-space(.)="Folders"]');
-    await writeFile(required("UI_HARNESS_PROJECT_FILE"), projectA);
-    await click('//button[normalize-space(.)="Add folder…"]');
-    await waitForText(".assistant-folder code", await realpath(projectA));
-    await waitForText(".assistant-folder-actions", "Main");
-    await browser.keys("Escape");
-    const alpha = await (await browser.$(picker)).getValue();
-    assert.ok(alpha);
-    await (await waitForDisplayed(goal)).setValue("Alpha draft");
-    await (await waitForDisplayed(criteria)).setValue("Alpha criterion");
-    await click('//button[normalize-space(.)="Settings"]');
-    await waitForText(".settings-page-title", "AI");
-    await browser.keys("Escape");
-    assert.equal(await (await browser.$(goal)).getValue(), "Alpha draft");
-
-    await writeFile(required("UI_HARNESS_PROJECT_FILE"), projectB);
-    await click('//button[normalize-space(.)="Open folder…"]');
-    await browser.waitUntil(async () => {
-      const value = await (await browser.$(picker)).getValue();
-      return !!value && value !== alpha;
-    });
-    const beta = await (await browser.$(picker)).getValue();
-    await (await waitForDisplayed(goal)).setValue("Beta draft");
-    await (await browser.$(picker)).selectByAttribute("value", alpha);
-    await browser.waitUntil(async () => (await (await browser.$(goal)).getValue()) === "Alpha draft");
-    assert.equal(await (await browser.$(criteria)).getValue(), "Alpha criterion");
-    await (await browser.$(picker)).selectByAttribute("value", beta);
-    await browser.waitUntil(async () => (await (await browser.$(goal)).getValue()) === "Beta draft");
-    assert.equal(await (await browser.$("#dock-chat")).isExisting(), false);
-    await saveViewportScreenshot(join(artifacts, "02-assistant-beta.png"));
-
+describe("Desktop supervision",()=>{
+  it("registers two environments, restores drafts and releases processes on quit",async()=>{
+    await waitForText("h1","LazyGoal");
+    await waitForDisplayed(field("endpoint"));
+    await saveViewportScreenshot(join(artifacts,"01-connections.png"));
+    await fill("name","Fixture");
+    await fill("endpoint","http://127.0.0.1:9999/v1");
+    await fill("secret","synthetic");
+    await click(button("Save connection"));
+    await waitForDisplayed(field("workerModel"));
+    const alpha=await register(projectA,"Alpha");
+    await draft("Alpha");
+    await click(button("New environment"));
+    await waitForDisplayed(field("workerModel"));
+    const beta=await register(projectB,"Beta");
+    assert.notEqual(alpha,beta);
+    await draft("Beta");
+    await choose(picker,alpha);
+    await browser.waitUntil(async()=>await (await browser.$(field("objective"))).getValue()==="Alpha draft");
+    assert.equal(await (await browser.$(field("criterion0"))).getValue(),"Alpha criterion");
+    await choose(picker,beta);
+    await browser.waitUntil(async()=>await (await browser.$(field("objective"))).getValue()==="Beta draft");
+    await saveViewportScreenshot(join(artifacts,"02-assistant-beta.png"));
     assert.ok(processesContaining(appBinary).length > 0);
     assert.ok(processesContaining(sidecarDirectory).length > 0);
     await quitApp();

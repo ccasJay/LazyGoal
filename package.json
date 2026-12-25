@@ -3,29 +3,13 @@
   "version": "1.0.0",
   "description": "",
   "type": "module",
-  "main": "index.js",
-  "bin": {
-    "lazygoal": "bin/lazygoal.cjs"
-  },
   "scripts": {
-    "llm:decision-eval": "tsx packages/agent/test/decision-guidance-eval.ts",
-    "llm:agent-smoke": "tsx packages/llm/test/agent-smoke-test.ts",
-    "llm:native-dialogue-smoke": "tsx packages/llm/test/native-dialogue-smoke.ts",
     "check:dependencies": "node scripts/check-dependencies.mjs",
     "contracts:generate": "node scripts/generate-contracts.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:install": "node scripts/check-install.mjs",
     "check:quick": "./node_modules/.bin/tsc --noEmit -p apps/goal-server/tsconfig.json && cd apps/goal-board && ./node_modules/.bin/tsc --noEmit",
     "change-scope": "node scripts/change-scope.mjs",
-    "benchmark:file-search": "node --import tsx benchmarks/file-search/file-search.run.ts",
-    "benchmark:context-retrieval": "tsx scripts/benchmark-context-retrieval.ts",
-    "memory:check": "node scripts/project-memory.mjs check",
-    "maintenance:prune-model-inputs": "tsx scripts/prune-model-inputs.ts",
-    "maintenance:reset-legacy-layout": "tsx scripts/reset-legacy-goal-layout.ts",
-    "memory:index": "node scripts/project-memory.mjs write-index",
-    "test:memory": "node --test scripts/project-memory.test.mjs",
-    "test:harness2": "PYTHONPATH=prompt-evaluation/harness2/src python3 -B -m unittest discover -s prompt-evaluation/harness2/tests -v",
-    "test:gepa-adapter": "uv run --project prompt-evaluation/gepa --frozen python -W error::ResourceWarning -m unittest discover -s prompt-evaluation/gepa/tests -v",
     "desktop": "npm run build:web && npm --prefix apps/goal-server run build:sidecar && npm --prefix apps/desktop run prepare-package && npm --prefix apps/desktop run tauri -- build --bundles app && open \"apps/desktop/src-tauri/target/release/bundle/macos/LazyGoal Desktop.app\"",
     "build:web": "npm run check:install && npm run --prefix apps/goal-board build",
     "test": "node scripts/run-regression.mjs"
@@ -35,20 +19,18 @@
   "license": "ISC",
   "devDependencies": {
     "@babel/parser": "8.0.8",
-    "@types/diff": "^7.0.2",
     "@types/node": "^26.1.2",
-    "@types/picomatch": "^4.0.3",
     "ajv": "8.20.0",
     "c8": "10.1.3",
     "esbuild": "0.28.1",
-    "js-tiktoken": "^1.0.21",
     "ts-json-schema-generator": "2.9.0",
     "tsx": "^4.23.7",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "marked": "^18.0.13"
   },
   "dependencies": {
-    "diff": "9.0.0",
-    "marked": "^18.0.13",
-    "picomatch": "4.0.7"
-  }
+    "@a2a-js/sdk": "1.3.0",
+    "@openai/codex": "0.180.0"
+  },
+  "private": true
 }

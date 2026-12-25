@@ -1,4 +1,0 @@
-dataset: swe-bench-verified@2
-tasks: [psf__requests-1142]
-model: deepseek-v4.1-flash
-reasoning_effort: high

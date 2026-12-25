@@ -3,8 +3,9 @@ import { createServer } from "node:http";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isRecord } from "../../../packages/contracts/src/index";
-import { isSettingsReasoningEffort, resolveLazyGoalHomePaths, type SettingsModel } from "../../../packages/config/src/index";
-import { DEFAULT_OPENAI_BASE_URL, readStaticCatalogModels } from "../../../packages/llm-adapters/src/index";
+import {homedir} from "node:os";
+
+const DEFAULT_OPENAI_BASE_URL="https://api.openai.com/v1";
 
 const ISSUER = "https://auth.openai.com";
 const SCOPE = "chatgpt.tokens.use.direct";
@@ -13,11 +14,6 @@ const TOKEN_URL = `${ISSUER}/api/accounts/oauth/token`;
 const CALLBACK_PATH = "/auth/callback";
 const ATTEMPT_MS = 300_000;
 const HTTP_MS = 12_000;
-
-/** 按 sidecar 启动生成，仅供可信的服务与工作进程访问凭据。 */
-export const CHATGPT_PLAN_BROKER_ENV = "LAZYGOAL_CHATGPT_PLAN_BROKER";
-export const CHATGPT_PLAN_BROKER_SECRET_ENV = "LAZYGOAL_CHATGPT_PLAN_BROKER_SECRET";
-export const CHATGPT_PLAN_BROKER_PATH = "/internal/chatgpt-plan/token";
 
 type Registration = {
     clientId: string;
@@ -32,7 +28,8 @@ type Credentials = {
     expiresAt: number;
 };
 
-type PlanModel = Pick<SettingsModel, "id" | "displayName" | "reasoning" | "reasoningEfforts"> & {
+type PlanModel = {
+    id:string;displayName:string;reasoning?:boolean;reasoningEfforts?:string[];
     contextWindow: number;
     maxOutputTokens: number;
 };
@@ -152,19 +149,17 @@ async function modelsFrom(accessToken: string): Promise<PlanModel[]> {
         headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (!Array.isArray(models)) throw new PlanError("chatgpt_invalid_response");
-    const catalog = new Map(readStaticCatalogModels("openai").map(model => [model.id, model]));
     const visible = new Map<string, PlanModel>();
     for (const model of models) {
         if (!isRecord(model) || model.visibility !== "list" || typeof model.slug !== "string" || !model.slug.trim()) continue;
-        const metadata = catalog.get(model.slug);
-        const contextWindow = tokenCapacity(model.context_window, 2) ?? metadata?.contextWindowTokens ?? 128_000;
-        const maxOutput = tokenCapacity(model.max_output_tokens, 1) ?? metadata?.maxOutputTokens ?? 4_096;
+        const contextWindow = tokenCapacity(model.context_window, 2) ?? 128_000;
+        const maxOutput = tokenCapacity(model.max_output_tokens, 1) ?? 4_096;
         const efforts = Array.isArray(model.supported_reasoning_levels)
             ? [...new Set(model.supported_reasoning_levels
                 .map(level => isRecord(level) ? level.effort : undefined)
-                .filter(isSettingsReasoningEffort))]
+                .filter((v):v is string=>typeof v==="string" && ["none","low","medium","high","xhigh","max"].includes(v)))]
             : undefined;
-        const reasoning = efforts !== undefined && efforts.length > 0 ? true : metadata?.reasoning;
+        const reasoning = efforts !== undefined && efforts.length > 0 ? true : undefined;
         visible.set(model.slug, {
             id: model.slug,
             displayName: typeof model.display_name === "string" && model.display_name.trim() ? model.display_name : model.slug,
@@ -231,7 +226,7 @@ export class ChatGPTPlan {
 
     /** 发布或撤下已授权连接使用的模型目录。 */
     constructor(env: NodeJS.ProcessEnv, private readonly publishModels: (models?: readonly PlanModel[]) => Promise<void>) {
-        this.directory = join(resolveLazyGoalHomePaths(env).homeDirectory, "chatgpt-plan");
+        this.directory = join(env.LAZYGOAL_HOME || join(env.HOME || homedir(),".lazygoal"), "chatgpt-plan");
         this.profileFile = join(this.directory, "credential.json");
     }
 
@@ -433,17 +428,4 @@ export class ChatGPTPlan {
 /** 传给桌面界面的无凭据错误码。 */
 export function planErrorCode(error: unknown): string {
     return error instanceof PlanError ? error.code : "chatgpt_connection_failed";
-}
-
-/** 工作进程经独立凭据向宿主索取一次访问令牌。 */
-export async function requestChatGPTPlanToken(env: NodeJS.ProcessEnv): Promise<string> {
-    const origin = new URL(env[CHATGPT_PLAN_BROKER_ENV] ?? "http://127.0.0.1");
-    const secret = env[CHATGPT_PLAN_BROKER_SECRET_ENV];
-    if (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1" || !origin.port || !secret) {
-        throw new PlanError("chatgpt_reconnect_required");
-    }
-    const result = await requestJson(new URL(CHATGPT_PLAN_BROKER_PATH, origin).href, {
-        method: "POST", headers: { Authorization: `Bearer ${secret}` },
-    });
-    return requiredString(result.accessToken);
 }

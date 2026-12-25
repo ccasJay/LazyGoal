@@ -1,3 +1,4 @@
+import {realpathSync} from "node:fs";
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { glob, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -13,7 +14,7 @@ const issuerMetadata = `${auth}/.well-known/openid-configuration`;
 const resource = "https://api.openai.com/v1";
 
 test("ChatGPT plan verifies callback identity, publishes visible models and serializes token rotation", async t => {
-    const home = await mkdtemp(join(tmpdir(), "lg-chatgpt-plan-"));
+    const home = await mkdtemp(join(realpathSync(tmpdir()), "lg-chatgpt-plan-"));
     const updates: unknown[] = [];
     const plan = new ChatGPTPlan({ LAZYGOAL_HOME: home }, async models => { updates.push(models); });
     t.after(async () => { await plan.close(); await rm(home, { recursive: true, force: true }); });
@@ -104,137 +105,38 @@ test("ChatGPT plan verifies callback identity, publishes visible models and seri
     assert.equal(JSON.parse(await readFile(file, "utf8")).credentials, undefined);
 
     subject = "account-fixture";
-    const modelTransport = join(home, "mock-responses.cjs");
-    const env = { LAZYGOAL_HOME: home, NODE_OPTIONS: `--require "${modelTransport}"` };
-    const headers = { Authorization: "Bearer desktop-fixture", "Content-Type": "application/json" };
-    const desktop = createDesktopHttpServer({ token: "desktop-fixture", env });
-    const restarted = createDesktopHttpServer({ token: "desktop-fixture", env });
-    const project = join(home, "project");
-    await mkdir(project);
-    await writeFile(modelTransport, `
-const fetchNext = globalThis.fetch;
-globalThis.fetch = async (input, init) => {
-    if (String(input) !== "https://api.openai.com/v1/responses") return fetchNext(input, init);
-    const body = JSON.parse(init.body);
-    require("node:fs").appendFileSync(${JSON.stringify(join(home, "model-fixture.log"))}, JSON.stringify({
-        credential: new Headers(init.headers).get("Authorization") === "Bearer access-2",
-        model: body.model, tools: body.tools?.map(tool => [tool.type, tool.tools?.map(local => local.name)]),
-        maxOutputTokens: body.max_output_tokens, reasoning: body.reasoning,
-    }) + "\\n");
-    if (new Headers(init.headers).get("Authorization") !== "Bearer access-2"
-        || body.model !== "fixture-model" || body.tools[0]?.type !== "namespace"
-        || Object.hasOwn(body, "max_output_tokens") || body.reasoning?.effort !== "high") {
-        throw new Error("Unexpected ChatGPT plan inference request");
-    }
-    const event = { type: "response.completed", response: { status: "completed", output: [{
-        type: "message", id: "fixture-message", role: "assistant", status: "completed",
-        content: [{ type: "output_text", text: "ChatGPT plan inference succeeded" }],
-    }] } };
-    return new Response("data: " + JSON.stringify(event) + "\\n\\n", {
-        headers: { "Content-Type": "text/event-stream" },
-    });
-};`);
-    await mkdir(join(home, "agent-profiles"));
-    await writeFile(join(home, "agent-profiles", "default.json"), JSON.stringify({
-        schemaVersion: 1, id: "default", name: "Test", description: "Test",
-        systemPrompt: "Follow the requested interaction.", instructions: [], toolIds: [],
-    }));
-    try {
-        const { origin } = await desktop.start(0);
-        const signIn = await liveFetch(`${origin}/api/providers/chatgpt-plan`, { method: "POST", headers });
-        assert.equal(signIn.status, 200);
-        const signInData = await signIn.json() as { authorizationURL: string };
-        assert.equal((await authorize(new URL(signInData.authorizationURL), false)).status, 200);
-        const settings = JSON.parse(await readFile(join(home, "settings.json"), "utf8"));
-        assert.equal(settings.providers.openai["chatgpt-plan"].apiKey, undefined);
-        assert.equal(settings.providers.openai["chatgpt-plan"].models[0].id, "fixture-model");
-        await desktop.close();
-        const next = await restarted.start(0);
-        const status = await liveFetch(`${next.origin}/api/providers/chatgpt-plan`, { headers });
-        assert.deepEqual(await status.json(), { status: "connected", email: "fixture@example.test" });
-        const registered = await liveFetch(`${next.origin}/api/project-registry`, { method: "POST", headers,
-            body: JSON.stringify({ name: basename(project) }) });
-        const registeredBody = await registered.json() as { project: { projectId: string } };
-        assert.equal(registered.status, 200, JSON.stringify(registeredBody));
-        const projectId = registeredBody.project.projectId;
-        const folderAdded = await liveFetch(`${next.origin}/api/project-registry/${projectId}/folders`, {
-            method: "POST", headers, body: JSON.stringify({ directory: project }),
-        });
-        const folderBody = await folderAdded.json() as { project: { folders: readonly { folderId: string }[] } };
-        assert.equal(folderAdded.status, 200, JSON.stringify(folderBody));
-        const folderId = folderBody.project.folders[0]?.folderId;
-        assert.ok(folderId !== undefined);
-        const mainFolder = await liveFetch(`${next.origin}/api/project-registry/${projectId}/main-folder`, {
-            method: "PUT", headers, body: JSON.stringify({ folderId }),
-        });
-        assert.equal(mainFolder.status, 200);
-        const opened = await liveFetch(`${next.origin}/api/project-registry/${projectId}/open`, { method: "POST", headers });
-        const openedBody = await opened.json() as { projectId: string };
-        assert.equal(opened.status, 200, JSON.stringify(openedBody));
-        const refreshModels = () => liveFetch(`${next.origin}/api/providers/chatgpt-plan/models`, { method: "POST", headers });
-        modelWindow = 272_000;
-        modelListUnavailable = true;
-        assert.equal((await refreshModels()).status, 409);
-        assert.equal(JSON.parse(await readFile(join(home, "settings.json"), "utf8"))
-            .providers.openai["chatgpt-plan"].models[0].contextWindow, 128_000);
-        modelListUnavailable = false;
-        assert.equal((await refreshModels()).status, 200);
-        const catalog = await liveFetch(`${next.origin}/api/projects/${projectId}/models?name=chatgpt-plan`, { headers });
-        const catalogBody = await catalog.json() as { models: { id: string; selectable: boolean; contextWindowTokens: number; reasoningEfforts: string[] }[] };
-        assert.equal(catalog.status, 200, JSON.stringify(catalogBody));
-        assert.ok(catalogBody.models.some(entry => entry.id === "fixture-model" && entry.selectable), JSON.stringify(catalogBody));
-        assert.deepEqual(catalogBody.models.find(entry => entry.id === "fixture-model")?.reasoningEfforts, ["low", "high"]);
-        assert.equal(catalogBody.models.find(entry => entry.id === "fixture-model")?.contextWindowTokens, 272_000);
-        const goals = `${next.origin}/api/projects/${projectId}/goals`;
-        const createGoal = (reasoningEffort: string) => liveFetch(goals, { method: "POST", headers, body: JSON.stringify({
-            goalId: "chatgpt-fixture-goal", inputId: "start-fixture", intent: "Verify ChatGPT plan inference.",
-            name: "chatgpt-plan", modelId: "fixture-model", reasoningEffort,
-        }) });
-        const rejected = await createGoal("none");
-        assert.deepEqual(await rejected.json(), { error: "reasoning_effort_unsupported" });
-        const goal = await createGoal("high");
-        assert.equal(goal.status, 202, await goal.text());
-        for (let n = 0; n < 100; n++) {
-            const result = await liveFetch(`${goals}/chatgpt-fixture-goal?view=state`, { headers });
-            const state = await result.json() as { session?: { runStatus?: string } };
-            if (state.session?.runStatus === "completed") return;
-            if (state.session?.runStatus === "failed") {
-                const captures = await readFile(join(home, "model-fixture.log"), "utf8").catch(() => "");
-                const lines = [];
-                for await (const name of glob("**/*.jsonl", { cwd: home })) {
-                    const text = await readFile(join(home, name), "utf8");
-                    lines.push(...text.split("\n").filter(line => line.includes("model_repair_feedback_recorded")).slice(-3));
-                }
-                assert.fail(`${JSON.stringify(state)}\n${captures}\n${lines.join("\n")}`);
-            }
-            await delay(50);
-        }
-        assert.fail("ChatGPT plan Goal did not complete");
-    } finally {
-        await restarted.close();
-        await desktop.close();
-    }
+    const desktop=createDesktopHttpServer({token:"desktop-fixture",env:{LAZYGOAL_HOME:home}});
+    t.after(()=>desktop.close());
+    const {origin}=await desktop.start();
+    const headers={Authorization:"Bearer desktop-fixture"};
+    const session=await liveFetch(origin+"/api/supervision/login",{method:"POST",headers});
+    const body=await session.json() as {authorizationURL:string};
+    assert.equal((await authorize(new URL(body.authorizationURL),true)).status,200);
+    const snapshot=await liveFetch(origin+"/api/supervision",{headers});
+    const raw=await snapshot.text();
+    assert.ok(raw.includes("codex-login"));
+    assert.ok(!raw.includes("access-"));
 });
 
 test("Desktop exposes only authorization state and rejects its public bearer at the token broker", async t => {
-    const home = await mkdtemp(join(tmpdir(), "lg-chatgpt-settings-"));
+    const home = await mkdtemp(join(realpathSync(tmpdir()), "lg-chatgpt-settings-"));
     const server = createDesktopHttpServer({ token: "desktop-ui-test", env: { LAZYGOAL_HOME: home } });
     t.after(async () => { await server.close(); await rm(home, { recursive: true, force: true }); });
     const { origin } = await server.start(0);
     const headers = { Authorization: "Bearer desktop-ui-test" };
-    const path = `${origin}/api/providers/chatgpt-plan`;
+    const path = `${origin}/api/supervision/login`;
     assert.equal((await fetch(path)).status, 401);
     assert.deepEqual(await (await fetch(path, { headers })).json(), { status: "idle" });
     const start = await fetch(path, { method: "POST", headers });
     assert.equal(start.status, 200);
     const data = await start.json() as { authorizationURL: string };
     assert.equal(new URL(data.authorizationURL).origin, auth);
-    assert.equal((await fetch(`${origin}/internal/chatgpt-plan/token`, { method: "POST", headers })).status, 401);
+    assert.equal((await fetch(`${origin}/internal/chatgpt-plan/token`, { method: "POST", headers })).status, 404);
     assert.deepEqual(await (await fetch(path, { method: "PATCH", headers })).json(), { status: "idle" });
 });
 
 test("A region rejection during code exchange remains visible in the sign-in status", async t => {
-    const home = await mkdtemp(join(tmpdir(), "lg-chatgpt-region-"));
+    const home = await mkdtemp(join(realpathSync(tmpdir()), "lg-chatgpt-region-"));
     const plan = new ChatGPTPlan({ LAZYGOAL_HOME: home }, async () => assert.fail("Rejected authorization cannot publish models"));
     t.after(async () => { await plan.close(); await rm(home, { recursive: true, force: true }); });
     const localFetch = globalThis.fetch;

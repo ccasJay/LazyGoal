@@ -55,15 +55,7 @@ const FORBIDDEN_HELPER_NAMES = new Set([
 
 const HELPER_ALLOWLIST = new Set([
     "packages/contracts/src/json.ts",
-    "packages/context-budget/src/stable-json.ts",
-    "packages/context-retrieval/src/score-rounding.ts",
-    "packages/storage/src/path-segment.ts",
-    "packages/execution-stream/src/publisher.ts",
-    "packages/browser/src/browser-projection.ts",
-    "packages/config/src/settings-config.ts",
 ]);
-
-const STORAGE_ENCODING_ALLOWLIST = new Set(["packages/storage/src/path-segment.ts"]);
 
 const DEFINITION_PATTERNS = [
     /\bfunction\s+([A-Za-z_$][\w$]*)\s*(?:<[^>{}]*>)?\s*\(/g,
@@ -125,35 +117,6 @@ export function findDuplicateHelperDefinitions(
 }
 
 /**
- * 查找 allowlist 之外的 base64url 路径编码。
- *
- * @param sources - 待扫描的源码文本。
- * @param allowlist - 允许执行编码的仓库相对路径。
- * @returns 每个违规位置的文件与行号。
- */
-export function findBase64UrlEncodings(
-    sources: readonly SourceText[],
-    allowlist: readonly string[] = [...STORAGE_ENCODING_ALLOWLIST],
-): BoundaryFinding[] {
-    const allowed = new Set(allowlist);
-    const findings: BoundaryFinding[] = [];
-    const pattern = /\.toString\(\s*["']base64url["']\s*\)/g;
-
-    for (const source of sources) {
-        if (allowed.has(source.path)) continue;
-        for (const match of source.text.matchAll(pattern)) {
-            findings.push({
-                path: source.path,
-                line: lineAt(source.text, match.index ?? 0),
-                message: "base64url 路径编码必须经 path-segment.ts",
-            });
-        }
-    }
-
-    return findings.sort(compareFindings);
-}
-
-/**
  * 查找 `@lazygoal/contracts` 中禁止的 Node 依赖用法。
  *
  * @param sources - 待扫描的源码文本。
@@ -200,7 +163,7 @@ async function collectSources(root: string, directory: string): Promise<SourceTe
         const full = join(directory, entry.name);
         if (entry.isDirectory()) {
             sources.push(...await collectSources(root, full));
-        } else if (/\.[cm]?tsx?$/.test(entry.name) && !entry.name.endsWith(".d.ts")) {
+        } else if (/\.[cm]?tsx?$/.test(entry.name) && !/\.d\.[cm]?ts$/.test(entry.name)) {
             sources.push({ path: projectPath(root, full), text: await readFile(full, "utf8") });
         }
     }
@@ -209,7 +172,7 @@ async function collectSources(root: string, directory: string): Promise<SourceTe
 
 async function collectWorkspaceSources(): Promise<SourceText[]> {
     const sources: SourceText[] = [];
-    for (const area of ["packages", "apps", "benchmarks"]) {
+    for (const area of ["packages", "apps"]) {
         const areaPath = join(repoRoot, area);
         const entries = await readdir(areaPath, { withFileTypes: true });
         for (const entry of entries) {
@@ -255,25 +218,6 @@ test("helper 定义匹配器报告违规文件与行号，并忽略用法与 all
     ]);
 });
 
-test("base64url 匹配器只允许 path-segment 实现", () => {
-    const findings = findBase64UrlEncodings([
-        {
-            path: "packages/storage/src/demo-store.ts",
-            text: "const name = Buffer.from(goalId, \"utf8\").toString(\"base64url\");",
-        },
-        {
-            path: "packages/storage/src/path-segment.ts",
-            text: "const name = Buffer.from(value, \"utf8\").toString(\"base64url\");",
-        },
-    ]);
-
-    assert.deepEqual(findings, [{
-        path: "packages/storage/src/demo-store.ts",
-        line: 1,
-        message: "base64url 路径编码必须经 path-segment.ts",
-    }]);
-});
-
 test("contracts 纯净性匹配器拒绝 node 模块与 Node 全局对象", () => {
     const findings = findContractsPurityViolations([
         {
@@ -292,14 +236,6 @@ test("contracts 纯净性匹配器拒绝 node 模块与 Node 全局对象", () =
 
 test("真实仓库不存在 allowlist 之外的重复 helper 定义", async () => {
     const findings = findDuplicateHelperDefinitions(await collectWorkspaceSources());
-
-    assert.deepEqual(findings, []);
-});
-
-test("真实仓库的 base64url 路径编码只存在于 path-segment.ts", async () => {
-    const findings = findBase64UrlEncodings(
-        await collectSources(repoRoot, join(repoRoot, "packages", "storage", "src")),
-    );
 
     assert.deepEqual(findings, []);
 });

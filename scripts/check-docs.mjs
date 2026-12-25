@@ -62,9 +62,6 @@ async function documentUnits(root) {
             }
         }
     }
-    for (const name of ["benchmarks", "prompt-evaluation/gepa", "prompt-evaluation/harness2"]) {
-        if (existsSync(join(root, name))) units.push(join(root, name));
-    }
     return units.sort();
 }
 
@@ -168,7 +165,6 @@ export async function checkDocs(projectRoot = defaultRoot) {
     const units = await documentUnits(root);
     const owners = new Set(units.map(unit => join(unit, "README.md")));
     const sources = new Set([join(root, "README.md"), join(root, "AGENTS.md")]);
-    const benchmarkGuidance = join(root, "benchmarks", "AGENTS.md");
     const cached = new Map();
     if (!existsSync(join(root, "README.md")) || !(await readFile(join(root, "README.md"), "utf8")).trim()) {
         errors.push("README.md: 项目说明入口不存在或为空");
@@ -185,11 +181,7 @@ export async function checkDocs(projectRoot = defaultRoot) {
         for (const entry of await readdir(unit, { withFileTypes: true })) {
             if (!entry.isFile() || !entry.name.endsWith(".md") || entry.name === "README.md") continue;
             const file = join(unit, entry.name);
-            if (file === benchmarkGuidance) {
-                sources.add(file);
-            } else {
-                errors.push(`${visibleName(root, file)}: 模块说明必须位于 notes/，README.md 除外`);
-            }
+            errors.push(`${visibleName(root, file)}: 模块说明必须位于 notes/，README.md 除外`);
         }
         for (const file of [readme, ...await filesUnder(join(unit, "notes"))]) sources.add(file);
         if (existsSync(readme) && existsSync(overview) && existsSync(semantics)) {

@@ -128,7 +128,7 @@ test("sidecar reports READY and CLOSED around a real loopback service", { timeou
     assert.equal((await fetch(`${origin}/api/projects`)).status, 401);
     assert.equal((await fetch(`${origin}/api/projects`, {
         headers: { authorization: `Bearer ${TOKEN}` },
-    })).status, 200);
+    })).status, 404);
 
     stdin.write(`${JSON.stringify({ kind: "shutdown" })}\n`);
     assert.equal(await running, 0);
