@@ -98,7 +98,7 @@ test("an upstream rewrite requeues a stale dependent, binds the new version and 
     }finally{db.close();}
 });
 
-test("cold recovery restores a confirmed publish from its Git receipt and continues to acceptance",mac,async t=>{
+test("cold recovery restores a delivered version but keeps an unverified turn blocked",mac,async t=>{
     const p=await product(t,({tools,prompt,outputs})=>{
         if(tools.includes("delegate")){
             if(prompt.includes("Goal confirmed") && !outputs.length)
@@ -124,6 +124,7 @@ test("cold recovery restores a confirmed publish from its Git receipt and contin
     const accepted=await p.wait(g=>g.state==="accepted");
     const published=accepted.delegations[0]!;
     const path=join(p.home,"supervision","supervision.sqlite");
+    let workerId="";
     await p.reopen(()=>{
         const db=new DatabaseSync(path);
         try{
@@ -139,6 +140,7 @@ test("cold recovery restores a confirmed publish from its Git receipt and contin
             body.delegations[0].state="running";
             body.delegations[0].version="";
             const worker=db.prepare("SELECT id FROM turns WHERE goal=? AND role='worker' ORDER BY rowid DESC LIMIT 1").get(accepted.id) as {id:string};
+            workerId=worker.id;
             db.prepare("UPDATE goals SET body=? WHERE id=?").run(JSON.stringify(body),accepted.id);
             db.prepare("DELETE FROM facts WHERE goal=?").run(accepted.id);
             db.prepare("UPDATE turns SET phase='running', charge='used', stopping=0 WHERE id=?").run(worker.id);
@@ -155,19 +157,25 @@ test("cold recovery restores a confirmed publish from its Git receipt and contin
         }finally{db.close();}
         p.git("update-ref","-d","refs/lazygoal/integration/"+accepted.id);
     });
-    const recovered=await p.wait(g=>g.state==="accepted");
-    const d=recovered.delegations[0]!;
+    const blocked=await p.wait(g=>g.state==="blocked");
+    const d=blocked.delegations[0]!;
     assert.equal(d.state,"published");
     assert.equal(d.version,published.version);
-    assert.equal(p.git("show",recovered.candidate+":target"),"hello");
+    assert.equal(blocked.candidate,"");
+    assert.match(blocked.reason,/Unconfirmed worker attempt/);
     const db=new DatabaseSync(path,{readOnly:true});
     try{
         const proof=JSON.parse(String(db.prepare("SELECT proof FROM effects WHERE kind='publish'").get()?.proof));
         assert.equal(proof.recovered,true);
-        assert.equal(db.prepare("SELECT phase FROM turns WHERE role='worker'").get()?.phase,"completed");
-        const wire=JSON.parse(String(db.prepare("SELECT wire FROM dispatches WHERE taskId IS NOT NULL").get()?.wire));
-        assert.equal(wire.status.state,"TASK_STATE_COMPLETED");
+        assert.equal(db.prepare("SELECT phase FROM turns WHERE id=?").get(workerId)?.phase,"unknown");
+        assert.equal(db.prepare("SELECT phase FROM codex_runs WHERE goal=? AND role='worker'").get(accepted.id)?.phase,"unknown");
+        const wire=JSON.parse(String(db.prepare("SELECT wire FROM dispatches WHERE env=? AND key=? AND taskId IS NOT NULL").get(p.environmentId,workerId)?.wire));
+        assert.equal(wire.status.state,"TASK_STATE_WORKING");
     }finally{db.close();}
+    await p.request({kind:"control",goalId:blocked.id,environmentId:p.environmentId,delegationId:null,action:"cancel",revision:blocked.revision});
+    const stopping=await p.goal();
+    assert.equal(stopping.state,"stopping");
+    assert.notEqual(stopping.state,"cancelled");
 });
 
 test("a failed database writer is rebuilt with the healthy reader lease and the service resumes",{timeout:15000},async t=>{
@@ -193,4 +201,43 @@ test("a failed database writer is rebuilt with the healthy reader lease and the 
     assert.deepEqual(snapshot.environments,[]);
     assert.equal((await fetch(origin+"/api/supervision",{method:"POST",headers:{authorization:"Bearer local-session","content-type":"application/json"},
         body:JSON.stringify({kind:"connection",label:"recovered",endpoint:"http://127.0.0.1:9988/v1",protocol:"responses",secret:"private"})})).status,200);
+});
+
+test("a failed database recovery returns an explicit error to waiting requests and can be retried",{timeout:15000},async t=>{
+    const home=await mkdtemp(join(await realpath(tmpdir()),"lg-db-failure-"));
+    t.after(()=>rm(home,{recursive:true,force:true}));
+    const server=createDesktopHttpServer({token:"local-session",env:{LAZYGOAL_HOME:home}});
+    t.after(()=>server.close());
+    const {origin}=await server.start();
+    const get=()=>fetch(origin+"/api/supervision",{headers:{authorization:"Bearer local-session"}});
+    assert.equal((await get()).status,200);
+    const database=server.supervision.db as unknown as {
+        writer:{worker:import("node:worker_threads").Worker};
+        onFreeze:()=>void;
+        onRecovered?: (request:unknown)=>Promise<void>;
+        onRecoveryFailed:(error:Error)=>void;
+    };
+    const originalRecovered=database.onRecovered;
+    const originalFailed=database.onRecoveryFailed;
+    const originalFreeze=database.onFreeze;
+    assert.ok(originalRecovered);
+    const failed=Promise.withResolvers<Error>();
+    const frozen=Promise.withResolvers<void>();
+    const release=Promise.withResolvers<void>();
+    database.onFreeze=()=>{originalFreeze();frozen.resolve();};
+    database.onRecoveryFailed=error=>{originalFailed(error);failed.resolve(error);};
+    database.onRecovered=async()=>{await release.promise;throw new Error("reconcile failed");};
+    await database.writer.worker.terminate();
+    await frozen.promise;
+    const waiting=get();
+    release.resolve();
+    const unavailable=await waiting;
+    assert.equal(unavailable.status,409);
+    assert.deepEqual(await unavailable.json(),{error:"unsupported_or_unavailable_supervision_database"});
+    assert.match((await failed.promise).message,/reconcile failed/);
+    const retried=await get();
+    assert.equal(retried.status,409);
+    database.onRecovered=originalRecovered;
+    database.onRecoveryFailed=originalFailed;
+    assert.equal((await get()).status,200);
 });

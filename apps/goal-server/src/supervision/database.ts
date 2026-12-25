@@ -73,10 +73,12 @@ export class SupervisionDatabase {
     private opened = false;
     private closing = false;
     private recovering?: Promise<void> | undefined;
+    private recoveryFailed = false;
     private readonly failedRoles = new Set<RequestRole>();
     onFreeze = () => {};
     /** 故障线程重建后、解除冻结前执行对账；仅通过传入的 request 访问重建后的线程。 */
     onRecovered?: (request: DatabaseRequest) => Promise<void>;
+    onRecoveryFailed: (error: Error) => void = () => {};
     onResume = () => {};
     constructor(private readonly directory: string) {}
     private lane(role: RequestRole) { return role === "reader" ? this.reader : this.writer; }
@@ -96,7 +98,13 @@ export class SupervisionDatabase {
         this.reader?.fail(failure);
         this.writer?.fail(failure);
         if (!this.opened) return;
-        if (!this.recovering) this.recovering = this.rebuild();
+        if (!this.recovering) this.startRecovery();
+    }
+    private startRecovery() {
+        if (this.closing || !this.opened || this.recovering) return this.recovering;
+        this.recoveryFailed = false;
+        this.recovering = this.rebuild();
+        return this.recovering;
     }
     private async rebuild() {
         try {
@@ -117,6 +125,7 @@ export class SupervisionDatabase {
                     } catch (error) {
                         await replacement.dispose(error instanceof Error ? error : new Error(String(error)));
                         if (this[role] === replacement) this[role] = undefined;
+                        this.failedRoles.add(role);
                         throw error;
                     }
                 }
@@ -127,12 +136,14 @@ export class SupervisionDatabase {
             }
             if (this.closing) return;
             this.failure = undefined;
+            this.recoveryFailed = false;
             this.recovering = undefined;
             try { this.onResume(); } catch {}
         } catch (error) {
-            this.failedRoles.clear();
-            if (!this.failure) this.failure = error instanceof Error ? error : new Error(String(error));
+            this.failure = error instanceof Error ? error : new Error(String(error));
+            this.recoveryFailed = true;
             this.recovering = undefined;
+            try { this.onRecoveryFailed(this.failure); } catch {}
         }
     }
     private async open() {
@@ -161,7 +172,12 @@ export class SupervisionDatabase {
     }
     async request<T>(role: RequestRole, method: string, input: unknown = {}): Promise<T> {
         if (this.closing) throw this.failure ?? new Error("Supervision database closed");
-        if (this.failure) throw this.failure;
+        if (this.failure) {
+            if (this.recoveryFailed && this.opened && !this.recovering) {
+                await this.startRecovery()?.catch(() => undefined);
+            }
+            if (this.failure) throw this.failure;
+        }
         await (this.opening ??= this.open());
         if (this.failure) throw this.failure;
         if (this.closing) throw this.failure ?? new Error("Supervision database closed");

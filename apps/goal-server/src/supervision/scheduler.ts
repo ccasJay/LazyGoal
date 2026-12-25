@@ -72,11 +72,17 @@ export function scheduler(runtime:SupervisionRuntime){
     }
     runtime.onSettled=wake;
     let ready:Promise<void>|undefined;
+    let opening:Promise<void>|undefined;
     let online=false;
     let shuttingDown=false;
     let gate:ReturnType<typeof Promise.withResolvers<void>>|undefined;
     function open(){
-        return ready??=reconcile(db,trees).then(()=>{online=true;wake();});
+        if(ready)return ready;
+        let attempt:Promise<void>;
+        attempt=reconcile(db,trees).then(()=>{online=true;wake();}).finally(()=>{if(opening===attempt)opening=undefined;});
+        opening=attempt;
+        ready=attempt;
+        return attempt;
     }
     function abortWork(){
         closed=true;
@@ -86,10 +92,18 @@ export function scheduler(runtime:SupervisionRuntime){
         abortWork();
         if(online && !gate){
             gate=Promise.withResolvers<void>();
+            gate.promise.catch(()=>undefined);
             ready=gate.promise;
         }
     }
     db.onFreeze=freeze;
+    db.onRecoveryFailed=error=>{
+        if(shuttingDown)return;
+        const current=gate;
+        gate=undefined;
+        ready=undefined;
+        if(current)current.reject(error);
+    };
     db.onRecovered=async request=>{
         if(shuttingDown)return;
         await runtime.drainCallbacks();
@@ -103,9 +117,14 @@ export function scheduler(runtime:SupervisionRuntime){
         online=true;
         const current=gate;
         gate=undefined;
-        ready=current?.promise??Promise.resolve();
-        current?.resolve();
-        wake();
+        if(current){
+            ready=current.promise;
+            current.resolve();
+            wake();
+        }else if(!opening){
+            ready=Promise.resolve();
+            wake();
+        }
     };
     async function control(command:Extract<SupervisionCommand,{kind:"control"}>){
         const tasks=await db.request<Array<{attempt:string;role:Dispatch["identity"]["role"];task:string|null}>>("writer","control",command);
@@ -121,6 +140,7 @@ export function scheduler(runtime:SupervisionRuntime){
         gate?.resolve();
         gate=undefined;
         await ready?.catch(()=>{});
+        await opening?.catch(()=>{});
         await loop?.catch(()=>{});
         await Promise.allSettled([...pending]);
     }};

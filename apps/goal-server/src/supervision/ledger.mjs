@@ -182,7 +182,7 @@ export function ledger(db, writer) {
             if(["queued","funded","budget"].includes(t.phase)){
                 if(t.charge==="reserved")charge(t,g,"released");
                 phase(t,"interrupted");
-            }else if(["running","opening","admitted"].includes(t.phase)){
+            }else if(["running","opening","admitted","unknown"].includes(t.phase)){
                 db.prepare("UPDATE turns SET stopping=1 WHERE id=?").run(t.id);
                 tasks.push({role:t.role,task:t.task,attempt:t.id});
             }
@@ -505,32 +505,9 @@ export function ledger(db, writer) {
                         try{proof=JSON.parse(publish.proof);}catch{}
                         const d=proof?.version?g.delegations.find(x=>x.id===t.delegation):undefined;
                         if(d){
+                            // Git/effect 收据只恢复交付版本；执行是否停止仍需独立的 Turn 终态。
                             recordPublish(g,d,proof.version,true,t.env);
                             save(g);
-                            phase(t,"completed");
-                            if(run)db.prepare("UPDATE codex_runs SET phase='completed' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
-                            settleTask(t,"TASK_STATE_COMPLETED");
-                            continue;
-                        }
-                    }
-                    const integrated=db.prepare("SELECT proof FROM effects WHERE attempt=? AND kind='integrate' AND proof IS NOT NULL").get(t.id);
-                    if(integrated && t.role==="supervisor" && g.integrated && !g.integrating){
-                        finish(identityOf(t),"interrupted");
-                        if(run)db.prepare("UPDATE codex_runs SET phase='interrupted' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
-                        if(g.state==="running"){
-                            const current=goal(t.env,t.goal);
-                            fact(current,"Integration recovered");
-                            save(current);
-                        }
-                        continue;
-                    }
-                    if(t.role==="verifier" && g.review?.attempt===t.id && g.review.complete && !t.stopping){
-                        const checked=db.prepare("SELECT proof FROM effects WHERE attempt=? AND kind='run_checks' AND proof IS NOT NULL").get(t.id);
-                        if(checked){
-                            finish(identityOf(t),"completed");
-                            if(run)db.prepare("UPDATE codex_runs SET phase='completed' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
-                            settleTask(t,"TASK_STATE_COMPLETED");
-                            continue;
                         }
                     }
                 }
@@ -585,11 +562,6 @@ export function ledger(db, writer) {
                     if(d && !t.stopping && !["stopping","cancelled"].includes(g.state)){
                         recordPublish(g,d,intent.version,true,t.env);
                         save(g);
-                        if(["admitted","opening","running"].includes(t.phase)){
-                            finish(identityOf(t),"completed");
-                            db.prepare("UPDATE codex_runs SET phase='completed' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
-                            settleTask(t,"TASK_STATE_COMPLETED");
-                        }
                     }else if(d){
                         d.version=intent.version;
                         save(g);
@@ -600,12 +572,6 @@ export function ledger(db, writer) {
                     g.reason="";
                     delete g.integrating;
                     save(g);
-                    if(["admitted","opening","running"].includes(t.phase) && !t.stopping){
-                        finish(identityOf(t),"interrupted");
-                        db.prepare("UPDATE codex_runs SET phase='interrupted' WHERE env=? AND attempt=? AND generation=?").run(t.env,t.id,t.generation);
-                        const current=goal(t.env,t.goal);
-                        if(current.state==="running"){fact(current,"Integration recovered");save(current);}
-                    }
                 }
             }else{
                 if(g.state!=="stopping"){
