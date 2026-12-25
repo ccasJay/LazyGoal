@@ -17,7 +17,7 @@ export async function responsesFixture(t:TestContext,script?:Script){
             overlap++;maxOverlap=Math.max(maxOverlap,overlap);await new Promise(r=>setTimeout(r,60));overlap--;
             const latest=body.input.findLastIndex((i:{role?:string})=>i.role==="user");
             const hasOutput=body.input.slice(latest+1).some((i:{type:string})=>i.type==="function_call_output");
-            const action=script?.({tools:received.at(-1)!.tools,prompt:body.input[latest]?.content?.[0]?.text??"",
+            const action=script?.({tools:body.tools.map((tool:{name:string})=>tool.name),prompt:body.input[latest]?.content?.[0]?.text??"",
                 thread:String(req.headers["thread-id"]),outputs:body.input.slice(latest+1)
                 .filter((i:{type:string})=>i.type==="function_call_output").map((i:{output:unknown})=>JSON.stringify(i.output))});
             const responseId="resp_"+randomUUID();const item=(script?!action:hasOutput)
