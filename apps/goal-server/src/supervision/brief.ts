@@ -1,4 +1,5 @@
 import {readBaseline,readablePaths,verifyBaseline} from "./exploration";
+import {repositoryIdentity} from "./repository";
 import type {SupervisionSnapshot} from "../../../../packages/web-contracts/src/wire";
 import {access,realpath,stat} from "node:fs/promises";
 import {constants} from "node:fs";
@@ -35,6 +36,15 @@ async function checkProposal(brief:SupervisionBrief){
 }
 
 export function assistant(runtime:SupervisionRuntime){
+    // Metadata lookup is lazy: ordinary conversation does not inspect the repo.
+    async function currentRepository(environmentId:string){
+        const env=(await runtime.db.request<SupervisionSnapshot>("reader","snapshot")).environments.find(e=>e.id===environmentId);
+        if(!env)throw Error("Unknown environment");
+        const repo=await repositoryIdentity(env.repository.root);
+        for(const k of ["root","device","inode","gitDir","gitDevice","gitInode"] as const)
+            if(repo[k]!==env.repository[k])throw Error("Registered repository identity changed");
+        return repo;
+    }
     runtime.registerOperations("assistant",[{
         name:"suggest_goal",description:"Reply to the user in their language. Answer questions or clarify ambiguous requests; never claim authorization or execution.",
         inputSchema:{type:"object",properties:{text:{type:"string"}},required:["text"],additionalProperties:false},
@@ -65,7 +75,7 @@ export function assistant(runtime:SupervisionRuntime){
                 await runtime.db.request("writer","chatReply",{...call,text:"No executable proposal: provide a bounded write scope and a supported read-only check for its output."});
                 return "No proposal saved. Ask the user for the missing criterion.";
             }
-            await runtime.db.request("writer","propose",{...call,brief});
+            await runtime.db.request("writer","propose",{...call,brief,repository:await currentRepository(call.identity.environmentId)});
             return "Proposal saved. Only a user decision can start execution.";
         }
     },{
@@ -74,7 +84,7 @@ export function assistant(runtime:SupervisionRuntime){
         async perform(call){
             const a=call.args as {paths?:unknown;reason?:unknown};
             if(!readablePaths(a.paths) || typeof a.reason!=="string" || !text(a.reason))throw Error("Invalid exploration scope");
-            await runtime.db.request("writer","requestGrant",{...call,paths:a.paths,reason:a.reason});
+            await runtime.db.request("writer","requestGrant",{...call,paths:a.paths,reason:a.reason,repository:await currentRepository(call.identity.environmentId)});
             return "Waiting for user consent. End the turn.";
         }
     },{

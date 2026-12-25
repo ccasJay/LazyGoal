@@ -50,9 +50,9 @@ function projectGoal(row) {
         decisions:decisions.map(({id,revision,detail,state})=>({id,revision,detail,state})),
         delegations:delegations.map(({id,instruction,state,version,revision})=>({id,instruction,state,version,revision}))};
 }
-function createGoal(env,brief,requestId,confirmation){
+function createGoal(env,brief,requestId,confirmation,repository=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(env).repository)){
     const id=randomUUID();
-    const goal={id,brief,revision:1,state:"queued",used:0,reserved:0,reason:"",decisions:[],delegations:[],candidate:"",evidence:[]};
+    const goal={id,brief,repository,revision:1,state:"queued",used:0,reserved:0,reason:"",decisions:[],delegations:[],candidate:"",evidence:[]};
     db.prepare("INSERT INTO goals VALUES(?,?,?,?,?)").run(id,env,requestId,confirmation,JSON.stringify(goal));
     db.prepare("INSERT INTO facts(goal,detail) VALUES(?,?)").run(id,"Goal confirmed");
     return id;

@@ -56,7 +56,7 @@ export function ledger(db, writer, observe) {
     function workspace(t,g) {
         const d=g.delegations.find(d=>d.id===t.delegation);
         if(!d)throw Error("Missing delegation");
-        const repo=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
+        const repo=g.repository??JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
         return {repository:repo,env:t.env,id:d.id,base:d.base,files:d.files,inode:d.inode,device:d.device};
     }
     function unresolved(t){
@@ -406,7 +406,7 @@ export function ledger(db, writer, observe) {
             if(review.attempt!==t.id || review.thread || db.prepare("SELECT 1 FROM codex_runs WHERE role='worker' AND threadId=?").get(threadId))
                 throw Error("Verifier identity conflict");
             review.thread=threadId;
-            const repository=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
+            const repository=g.repository??JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
             result={id:review.id,repository,candidate:g.candidate,checks:g.brief.checks};
             db.prepare("INSERT INTO effects VALUES(?,?,?,?,?,?,?,?,NULL)").run(review.id,t.id,t.generation,
                 run.processGeneration,threadId,turnId,name,JSON.stringify(result));
@@ -450,7 +450,7 @@ export function ledger(db, writer, observe) {
             });
         }else if(name==="integrate" && t.role==="supervisor" && g.state==="running"){
             const id=randomUUID();
-            const repository=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
+            const repository=g.repository??JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
             result={id,repository,ref:"refs/lazygoal/integration/"+g.id,previous:g.candidate,versions:versions(g)};
             g.integrating=id;
             db.prepare("INSERT INTO effects VALUES(?,?,?,?,?,?,?,?,NULL)").run(id,t.id,t.generation,
@@ -458,7 +458,7 @@ export function ledger(db, writer, observe) {
         }else if(name==="delegate" && t.role==="supervisor"){
             if(g.state!=="running" || !args.files.every(path=>g.brief.files.includes(path)))throw Error("Unauthorized files");
             const id=randomUUID();
-            const repo=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
+            const repo=g.repository??JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
             const requires=Object.fromEntries((g.integrated??[]).map(v=>[v.id,v.version]));
             g.delegations.push({id,revision:1,requires,base:g.integrated?g.candidate:repo.baseline,instruction:args.instruction,files:args.files,state:"queued",version:""});
             enqueue(t.env,g,"worker",id,JSON.stringify({objective:g.brief.objective,...args,steps:"Use edit_files for changes. Call publish after editing, then stop."}));

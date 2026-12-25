@@ -111,7 +111,10 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         if(call.phase==="completed" && typeof call.finalText==="string" && call.finalText.trim())
             reply({...call,text:call.finalText});
     }
-    function scope(env){
+    function scope(env,repository){
+        const registered=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(env).repository);
+        if(repository && Object.keys(registered).some(k=>k!=="baseline" && registered[k]!==repository[k]))
+            throw Error("Registered repository identity changed");
         const row=db.prepare("SELECT repository,bindings FROM environments WHERE id=?").get(env);
         const bindings=JSON.parse(row.bindings);
         const destinations=Object.entries(bindings).map(([role,b])=>{
@@ -119,7 +122,7 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             if(c?.revision!==b.revision)throw Error("Connection changed");
             return {role,modelId:b.modelId,connectionId:b.connectionId,revision:b.revision,endpoint:c.endpoint};
         });
-        return {repository:JSON.parse(row.repository),bindings,destinations};
+        return {repository:repository??registered,bindings,destinations};
     }
     function propose(call){
         const t=active(call);
@@ -128,7 +131,10 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         if(old?.state==="started")throw Error("Goal already confirmed");
         const g=grant(t.env,t.id);
         if(g?.state==="pending")throw Error("Exploration has no decision");
-        const p={id:old?.id??randomUUID(),topicId:t.id,revision:(old?.revision??0)+1,state:"pending",brief:call.brief,...scope(t.env)};
+        const previousRepository=old?.repository??g?.repository;
+        if(previousRepository && JSON.stringify(previousRepository)!==JSON.stringify(call.repository))
+            throw Error("Delegation baseline changed. Start a new delegation from the current baseline.");
+        const p={id:old?.id??randomUUID(),topicId:t.id,revision:(old?.revision??0)+1,state:"pending",brief:call.brief,...scope(t.env,call.repository)};
         saveProposal(t.env,p);
     }
     function decideProposal(cmd){
@@ -144,15 +150,15 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             return;
         }
         let current;
-        try{current=scope(cmd.environmentId);}catch{ /* A previously visible destination is no longer current. */ }
+        try{current=scope(cmd.environmentId,p.repository);}catch{ /* A previously visible destination is no longer current. */ }
         if(!cmd.baselineValid || !current || JSON.stringify(current.bindings)!==JSON.stringify(p.bindings) ||
             JSON.stringify(current.destinations)!==JSON.stringify(p.destinations)){
             p.state="expired";saveProposal(cmd.environmentId,p);
-            append(cmd.environmentId,"host",!cmd.baselineValid?"Proposal expired: the repository baseline changed. Select the current repository before requesting a new proposal.":
+            append(cmd.environmentId,"host",!cmd.baselineValid?"Proposal expired: the repository baseline changed. Request a new delegation from the current baseline.":
                 "Proposal expired: a role connection changed. Check the environment bindings before requesting a new proposal.",p.topicId,null);
             return "expired";
         }
-        p.goalId=createGoal(cmd.environmentId,p.brief,p.id+":"+p.revision,JSON.stringify([p.id,p.revision,p.brief,current]));
+        p.goalId=createGoal(cmd.environmentId,p.brief,p.id+":"+p.revision,JSON.stringify([p.id,p.revision,p.brief,current]),p.repository);
         p.state="started";saveProposal(cmd.environmentId,p);
         db.prepare("UPDATE assistant_topics SET goal=?,turn='' WHERE env=? AND id=?").run(p.goalId,cmd.environmentId,p.topicId);
         append(cmd.environmentId,"host","Goal started.",p.topicId,p.goalId);
@@ -165,8 +171,11 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         const binding=JSON.parse(row.bindings).assistant;
         const connection=db.prepare("SELECT endpoint,revision FROM connections WHERE id=?").get(binding.connectionId);
         if(connection?.revision!==binding.revision)throw Error("Connection changed");
+        const previous=proposal(t.env,t.id);
+        if(previous && JSON.stringify(previous.repository)!==JSON.stringify(call.repository))
+            throw Error("Delegation baseline changed. Start a new delegation.");
         const g={id:randomUUID(),topicId:t.id,revision:1,state:"pending",paths:call.paths,reason:call.reason,
-            repository:JSON.parse(row.repository),binding,endpoint:connection.endpoint};
+            repository:scope(t.env,call.repository).repository,binding,endpoint:connection.endpoint};
         db.prepare("INSERT INTO assistant_grants VALUES(?,?,?,?)").run(t.env,t.id,g.id,JSON.stringify(g));
     }
     function decideGrant(cmd){
