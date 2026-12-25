@@ -1,0 +1,78 @@
+import React, {useEffect, useState} from "react";
+import {Button} from "../components/ui/button";
+import {Input} from "../components/ui/input";
+import {NativeSelect, NativeSelectOption} from "../components/ui/native-select";
+import {requestJson, BrowserApiError} from "../api";
+import {OPENCODE_GO_RESPONSES_BASE_URL, openCodeGoModelCatalogBinding} from "../../../../packages/web-contracts/src/index";
+import type {OpenCodeGoModelCatalog, SupervisionSnapshot} from "../../../../packages/web-contracts/src/wire";
+
+export const roles = ["assistant", "supervisor", "worker", "verifier"] as const;
+type Role = typeof roles[number];
+type Connections = SupervisionSnapshot["connections"];
+type CatalogState = {catalog: OpenCodeGoModelCatalog} | {error: string};
+const valid = (value: unknown): value is OpenCodeGoModelCatalog => openCodeGoModelCatalogBinding.read(value, "reject").ok;
+
+export function goConnectionError(error: unknown) {
+    if (!(error instanceof BrowserApiError)) return undefined;
+    switch (error.code) {
+        case "opencode_go_key_rejected": return "OpenCode Go rejected the API key. Check its subscription and model-list permission.";
+        case "opencode_go_catalog_unavailable": return "Cannot load OpenCode Go models. Try again.";
+        case "opencode_go_model_unavailable": return "A selected OpenCode Go model is no longer available. Refresh models.";
+        default: return undefined;
+    }
+}
+
+export function EnvironmentRoleFields({connections}: {connections: Connections}) {
+    const [choices, setChoices] = useState<Partial<Record<Role, string>>>({});
+    const [catalogs, setCatalogs] = useState<Record<string, CatalogState>>({});
+    const [refresh, setRefresh] = useState(0);
+    const current = roles.map(role => ({
+        role,
+        connection: connections.find(c => c.id === choices[role]) ?? connections[0]!,
+    }));
+    const targets = Array.from(new Map(current.filter(({connection}) =>
+        connection?.endpoint === OPENCODE_GO_RESPONSES_BASE_URL)
+        .map(({connection}) => [connection.id, [connection.id, connection.revision] as const])).values());
+    const key = JSON.stringify(targets);
+    useEffect(() => {
+        const abort = new AbortController();
+        const selected = JSON.parse(key) as Array<[string, number]>;
+        setCatalogs({});
+        for (const [connectionId, revision] of selected) {
+            const params = new URLSearchParams({connectionId, revision: String(revision)});
+            void requestJson("/api/supervision/opencode-go/models?" + params.toString(), valid, abort.signal)
+                .then(catalog => {
+                    if (catalog.connectionId !== connectionId || catalog.revision !== revision) throw Error("Stale model catalog");
+                    if (!abort.signal.aborted) setCatalogs(previous => ({...previous, [connectionId]:{catalog}}));
+                })
+                .catch(error => {
+                    if (!abort.signal.aborted) setCatalogs(previous => ({...previous, [connectionId]:{
+                        error: goConnectionError(error) ?? "Cannot load OpenCode Go models.",
+                    }}));
+                });
+        }
+        return () => abort.abort();
+    }, [key, refresh]);
+    return <>
+        {current.map(({role, connection}) => {
+            const go = connection?.endpoint === OPENCODE_GO_RESPONSES_BASE_URL;
+            const state = connection && catalogs[connection.id];
+            const catalog = state && "catalog" in state && state.catalog.revision === connection.revision ? state.catalog : undefined;
+            return <fieldset key={role}><legend>{role}</legend>
+                <label>Connection<NativeSelect name={role} value={connection?.id ?? ""} onChange={event =>
+                    setChoices(previous => ({...previous, [role]:event.target.value}))}>
+                    {connections.map(c => <NativeSelectOption value={c.id} key={c.id}>{c.label}</NativeSelectOption>)}
+                </NativeSelect></label>
+                <label key={connection?.id + ":" + connection?.revision}>Model{go
+                    ? <NativeSelect name={role + "Model"} required defaultValue="">
+                        <NativeSelectOption value="" disabled>{catalog ? "Choose model" : state && "error" in state ? "Models unavailable" : "Loading models…"}</NativeSelectOption>
+                        {catalog?.models.map(model => <NativeSelectOption key={model.id} value={model.id}>{model.name}</NativeSelectOption>)}
+                    </NativeSelect>
+                    : <Input required name={role + "Model"}/>}
+                </label>
+                {go && state && "error" in state && <p role="alert">{state.error}</p>}
+            </fieldset>;
+        })}
+        {targets.length > 0 && <Button type="button" variant="outline" onClick={() => setRefresh(value => value + 1)}>Refresh models</Button>}
+    </>;
+}

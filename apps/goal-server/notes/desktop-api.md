@@ -8,5 +8,6 @@
 | POST /api/supervision | 按[共享契约](../../../packages/web-contracts/src/wire.ts)提交连接、环境、草稿、助手消息、确认、决定或控制。 |
 | GET、POST、PATCH、DELETE /api/supervision/login | 查询、发起、取消登录或断开连接。 |
 | POST /api/supervision/login/models | 刷新可用的登录模型。 |
+| GET /api/supervision/opencode-go/models?connectionId=…&revision=… | 认证后按已登记 Go 连接修订读取文本工具模型目录，不返回凭据。 |
 
 服务拒绝额外身份字段与旧预算字段。格式错误返回 400，过期决定、冲突修订或不可用库返回 409。控制请求收到 202 时尚未确认写入，应继续读取目标状态。HTTP 成功不代表目标达成。角色端点只供本机宿主使用，页面不持有它们的令牌。

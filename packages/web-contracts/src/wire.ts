@@ -35,3 +35,13 @@ export type SupervisionSnapshot = {
     connections: Array<{ id: string; label: string; endpoint: string; revision: number }>;
     environments: Array<{ id: string; supervisor: string; name: string; repository: SupervisionRepository; bindings: SupervisionRoles; workers: number; desk: SupervisionDeskState }>;
 };
+
+/** OpenCode Go 官方 Responses base URL；不使用原生 Chat Completions 或其他协议。 */
+export const OPENCODE_GO_RESPONSES_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
+
+/** 按连接及修订取得的可选文本工具模型目录。仅描述目录能力，不表示推理已经验证。 */
+export type OpenCodeGoModelCatalog = {
+    connectionId: string;
+    revision: number;
+    models: Array<{ id: string; name: string }>;
+};

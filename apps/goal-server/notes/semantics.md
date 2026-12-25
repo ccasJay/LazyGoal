@@ -9,3 +9,4 @@
 | 停止中 | 等待原执行及受管操作终止。 | [Goal Server](../README.md) | [概览](overview.md) |
 | 集成候选 | 内部引用指向的交付组合。 | [Goal Server](../README.md) | [概览](overview.md) |
 | 独立验收 | 单独的线程在干净检出上逐项检查。 | [Goal Server](../README.md) | [概览](overview.md) |
+| OpenCode Go 连接 | 固定官方 Responses 入口、按连接修订核验目录，不改变 Turn 账本及角色授权。 | [Goal Server](../README.md) | [概览](overview.md) |
