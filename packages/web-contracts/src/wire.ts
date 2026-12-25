@@ -4392,12 +4392,13 @@ export type SupervisionDeskState = {
     goals: Array<{ id: string; brief: SupervisionBrief; revision: number; state: string;
         used: number; reserved: number; remaining: number; reason: string;
         decisions: Array<{ id: string; revision: number; detail: string; state: string }>;
-        delegations: Array<{ id: string; instruction: string; state: string; version: string }>;
+        delegations: Array<{ id: string; instruction: string; state: string; version: string; revision: number }>;
         candidate: string; evidence: string[];
     }>;
 };
 /** Desktop 管理命令；只有写入连接时接收秘密，读取投影永不回传。 */
 export type SupervisionCommand =
+    | { kind: "control"; environmentId: string; goalId: string; delegationId: string | null; revision: number; action: "pause" | "resume" | "cancel" }
     | { kind: "draft"; environmentId: string; revision: number; brief: SupervisionBrief }
     | { kind: "ask"; environmentId: string; revision: number; message: string }
     | { kind: "confirm"; environmentId: string; revision: number; requestId: string; brief: SupervisionBrief }

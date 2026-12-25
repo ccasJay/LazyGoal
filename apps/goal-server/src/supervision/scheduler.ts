@@ -1,3 +1,4 @@
+import type {SupervisionCommand} from "../../../../packages/web-contracts/src/wire";
 import {collaboration,integration} from "./integration";
 import {Workspaces,type Workspace} from "./workspace";
 import {workerTools} from "./worker";
@@ -36,10 +37,11 @@ export function scheduler(runtime:SupervisionRuntime){
         try{
             if(input.work){
                 const receipt=await trees.prepare(input.work);
-                await db.request("writer","prepared",{identity,receipt});
+                if(!await db.request("writer","prepared",{identity,receipt}))throw Error("Preparation stopped");
             }
             const task=await runtime.submit(input);
-            await db.request("writer","dispatched",{identity,task:task.id});
+            if(await db.request("writer","dispatched",{identity,task:task.id}))
+                await runtime.cancel(identity.environmentId,identity.role,task.id);
         }catch{
             await db.request("writer","dispatchFailed",{identity});
         }
@@ -65,7 +67,15 @@ export function scheduler(runtime:SupervisionRuntime){
         });
     }
     runtime.onSettled=wake;
-    return {wake,async close(){
+    async function control(command:Extract<SupervisionCommand,{kind:"control"}>){
+        const tasks=await db.request<Array<{attempt:string;role:Dispatch["identity"]["role"];task:string|null}>>("writer","control",command);
+        for(const target of tasks){
+            controllers.get(target.attempt)?.abort();
+            if(target.task)void runtime.cancel(command.environmentId,target.role,target.task).catch(()=>{});
+        }
+        wake();
+    }
+    return {wake,control,async close(){
         closed=true;
         await loop;
         await Promise.allSettled(pending);

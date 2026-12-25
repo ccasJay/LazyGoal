@@ -615,7 +615,7 @@ var require_SupervisionSnapshot_validator = __commonJS({
       validate12.errors = vErrors;
       return errors === 0;
     }
-    var schema19 = { "type": "object", "properties": { "revision": { "type": "number" }, "draft": { "$ref": "#/definitions/SupervisionBrief" }, "messages": { "type": "array", "items": { "type": "object", "properties": { "speaker": { "type": "string", "enum": ["user", "assistant"] }, "text": { "type": "string" } }, "required": ["speaker", "text"], "additionalProperties": false } }, "goals": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "brief": { "$ref": "#/definitions/SupervisionBrief" }, "revision": { "type": "number" }, "state": { "type": "string" }, "used": { "type": "number" }, "reserved": { "type": "number" }, "remaining": { "type": "number" }, "reason": { "type": "string" }, "decisions": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "revision": { "type": "number" }, "detail": { "type": "string" }, "state": { "type": "string" } }, "required": ["id", "revision", "detail", "state"], "additionalProperties": false } }, "delegations": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "instruction": { "type": "string" }, "state": { "type": "string" }, "version": { "type": "string" } }, "required": ["id", "instruction", "state", "version"], "additionalProperties": false } }, "candidate": { "type": "string" }, "evidence": { "type": "array", "items": { "type": "string" } } }, "required": ["id", "brief", "revision", "state", "used", "reserved", "remaining", "reason", "decisions", "delegations", "candidate", "evidence"], "additionalProperties": false } } }, "required": ["revision", "messages", "goals"], "additionalProperties": false, "description": "\u8349\u7A3F\u4FEE\u8BA2\u53EA\u5728\u6240\u5C5E\u73AF\u5883\u5185\u9012\u589E\u3002\u63D0\u4EA4\u540E\u4FDD\u7559\u4FEE\u8BA2\uFF0C\u65E7\u786E\u8BA4\u4E0D\u80FD\u6D88\u8D39\u53E6\u4E00\u4EFD\u8349\u7A3F\u3002" };
+    var schema19 = { "type": "object", "properties": { "revision": { "type": "number" }, "draft": { "$ref": "#/definitions/SupervisionBrief" }, "messages": { "type": "array", "items": { "type": "object", "properties": { "speaker": { "type": "string", "enum": ["user", "assistant"] }, "text": { "type": "string" } }, "required": ["speaker", "text"], "additionalProperties": false } }, "goals": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "brief": { "$ref": "#/definitions/SupervisionBrief" }, "revision": { "type": "number" }, "state": { "type": "string" }, "used": { "type": "number" }, "reserved": { "type": "number" }, "remaining": { "type": "number" }, "reason": { "type": "string" }, "decisions": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "revision": { "type": "number" }, "detail": { "type": "string" }, "state": { "type": "string" } }, "required": ["id", "revision", "detail", "state"], "additionalProperties": false } }, "delegations": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "instruction": { "type": "string" }, "state": { "type": "string" }, "version": { "type": "string" }, "revision": { "type": "number" } }, "required": ["id", "instruction", "state", "version", "revision"], "additionalProperties": false } }, "candidate": { "type": "string" }, "evidence": { "type": "array", "items": { "type": "string" } } }, "required": ["id", "brief", "revision", "state", "used", "reserved", "remaining", "reason", "decisions", "delegations", "candidate", "evidence"], "additionalProperties": false } } }, "required": ["revision", "messages", "goals"], "additionalProperties": false, "description": "\u8349\u7A3F\u4FEE\u8BA2\u53EA\u5728\u6240\u5C5E\u73AF\u5883\u5185\u9012\u589E\u3002\u63D0\u4EA4\u540E\u4FDD\u7559\u4FEE\u8BA2\uFF0C\u65E7\u786E\u8BA4\u4E0D\u80FD\u6D88\u8D39\u53E6\u4E00\u4EFD\u8349\u7A3F\u3002" };
     var func2 = Object.prototype.hasOwnProperty;
     function validate14(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
@@ -1568,20 +1568,18 @@ var require_SupervisionSnapshot_validator = __commonJS({
                           }
                           errors++;
                         }
-                        for (const key8 in data43) {
-                          if (!(key8 === "id" || key8 === "instruction" || key8 === "state" || key8 === "version")) {
-                            const err88 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9, schemaPath: "#/properties/goals/items/properties/delegations/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key8 }, message: "must NOT have additional properties" };
-                            if (vErrors === null) {
-                              vErrors = [err88];
-                            } else {
-                              vErrors.push(err88);
-                            }
-                            errors++;
+                        if (data43.revision === void 0) {
+                          const err88 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9, schemaPath: "#/properties/goals/items/properties/delegations/items/required", keyword: "required", params: { missingProperty: "revision" }, message: "must have required property 'revision'" };
+                          if (vErrors === null) {
+                            vErrors = [err88];
+                          } else {
+                            vErrors.push(err88);
                           }
+                          errors++;
                         }
-                        if (data43.id !== void 0) {
-                          if (typeof data43.id !== "string") {
-                            const err89 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9 + "/id", schemaPath: "#/properties/goals/items/properties/delegations/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        for (const key8 in data43) {
+                          if (!(key8 === "id" || key8 === "instruction" || key8 === "state" || key8 === "version" || key8 === "revision")) {
+                            const err89 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9, schemaPath: "#/properties/goals/items/properties/delegations/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key8 }, message: "must NOT have additional properties" };
                             if (vErrors === null) {
                               vErrors = [err89];
                             } else {
@@ -1590,9 +1588,9 @@ var require_SupervisionSnapshot_validator = __commonJS({
                             errors++;
                           }
                         }
-                        if (data43.instruction !== void 0) {
-                          if (typeof data43.instruction !== "string") {
-                            const err90 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9 + "/instruction", schemaPath: "#/properties/goals/items/properties/delegations/items/properties/instruction/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (data43.id !== void 0) {
+                          if (typeof data43.id !== "string") {
+                            const err90 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9 + "/id", schemaPath: "#/properties/goals/items/properties/delegations/items/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                             if (vErrors === null) {
                               vErrors = [err90];
                             } else {
@@ -1601,9 +1599,9 @@ var require_SupervisionSnapshot_validator = __commonJS({
                             errors++;
                           }
                         }
-                        if (data43.state !== void 0) {
-                          if (typeof data43.state !== "string") {
-                            const err91 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9 + "/state", schemaPath: "#/properties/goals/items/properties/delegations/items/properties/state/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (data43.instruction !== void 0) {
+                          if (typeof data43.instruction !== "string") {
+                            const err91 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9 + "/instruction", schemaPath: "#/properties/goals/items/properties/delegations/items/properties/instruction/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                             if (vErrors === null) {
                               vErrors = [err91];
                             } else {
@@ -1612,9 +1610,9 @@ var require_SupervisionSnapshot_validator = __commonJS({
                             errors++;
                           }
                         }
-                        if (data43.version !== void 0) {
-                          if (typeof data43.version !== "string") {
-                            const err92 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9 + "/version", schemaPath: "#/properties/goals/items/properties/delegations/items/properties/version/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (data43.state !== void 0) {
+                          if (typeof data43.state !== "string") {
+                            const err92 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9 + "/state", schemaPath: "#/properties/goals/items/properties/delegations/items/properties/state/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                             if (vErrors === null) {
                               vErrors = [err92];
                             } else {
@@ -1623,54 +1621,52 @@ var require_SupervisionSnapshot_validator = __commonJS({
                             errors++;
                           }
                         }
+                        if (data43.version !== void 0) {
+                          if (typeof data43.version !== "string") {
+                            const err93 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9 + "/version", schemaPath: "#/properties/goals/items/properties/delegations/items/properties/version/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                            if (vErrors === null) {
+                              vErrors = [err93];
+                            } else {
+                              vErrors.push(err93);
+                            }
+                            errors++;
+                          }
+                        }
+                        if (data43.revision !== void 0) {
+                          let data48 = data43.revision;
+                          if (!(typeof data48 == "number" && isFinite(data48))) {
+                            const err94 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9 + "/revision", schemaPath: "#/properties/goals/items/properties/delegations/items/properties/revision/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+                            if (vErrors === null) {
+                              vErrors = [err94];
+                            } else {
+                              vErrors.push(err94);
+                            }
+                            errors++;
+                          }
+                        }
                       } else {
-                        const err93 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9, schemaPath: "#/properties/goals/items/properties/delegations/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                        const err95 = { instancePath: instancePath + "/goals/" + i4 + "/delegations/" + i9, schemaPath: "#/properties/goals/items/properties/delegations/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                         if (vErrors === null) {
-                          vErrors = [err93];
+                          vErrors = [err95];
                         } else {
-                          vErrors.push(err93);
+                          vErrors.push(err95);
                         }
                         errors++;
                       }
                     }
                   } else {
-                    const err94 = { instancePath: instancePath + "/goals/" + i4 + "/delegations", schemaPath: "#/properties/goals/items/properties/delegations/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                    const err96 = { instancePath: instancePath + "/goals/" + i4 + "/delegations", schemaPath: "#/properties/goals/items/properties/delegations/type", keyword: "type", params: { type: "array" }, message: "must be array" };
                     if (vErrors === null) {
-                      vErrors = [err94];
+                      vErrors = [err96];
                     } else {
-                      vErrors.push(err94);
+                      vErrors.push(err96);
                     }
                     errors++;
                   }
                 }
                 if (data17.candidate !== void 0) {
                   if (typeof data17.candidate !== "string") {
-                    const err95 = { instancePath: instancePath + "/goals/" + i4 + "/candidate", schemaPath: "#/properties/goals/items/properties/candidate/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                    if (vErrors === null) {
-                      vErrors = [err95];
-                    } else {
-                      vErrors.push(err95);
-                    }
-                    errors++;
-                  }
-                }
-                if (data17.evidence !== void 0) {
-                  let data49 = data17.evidence;
-                  if (Array.isArray(data49)) {
-                    const len10 = data49.length;
-                    for (let i10 = 0; i10 < len10; i10++) {
-                      if (typeof data49[i10] !== "string") {
-                        const err96 = { instancePath: instancePath + "/goals/" + i4 + "/evidence/" + i10, schemaPath: "#/properties/goals/items/properties/evidence/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        if (vErrors === null) {
-                          vErrors = [err96];
-                        } else {
-                          vErrors.push(err96);
-                        }
-                        errors++;
-                      }
-                    }
-                  } else {
-                    const err97 = { instancePath: instancePath + "/goals/" + i4 + "/evidence", schemaPath: "#/properties/goals/items/properties/evidence/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                    const err97 = { instancePath: instancePath + "/goals/" + i4 + "/candidate", schemaPath: "#/properties/goals/items/properties/candidate/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                     if (vErrors === null) {
                       vErrors = [err97];
                     } else {
@@ -1679,32 +1675,57 @@ var require_SupervisionSnapshot_validator = __commonJS({
                     errors++;
                   }
                 }
+                if (data17.evidence !== void 0) {
+                  let data50 = data17.evidence;
+                  if (Array.isArray(data50)) {
+                    const len10 = data50.length;
+                    for (let i10 = 0; i10 < len10; i10++) {
+                      if (typeof data50[i10] !== "string") {
+                        const err98 = { instancePath: instancePath + "/goals/" + i4 + "/evidence/" + i10, schemaPath: "#/properties/goals/items/properties/evidence/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (vErrors === null) {
+                          vErrors = [err98];
+                        } else {
+                          vErrors.push(err98);
+                        }
+                        errors++;
+                      }
+                    }
+                  } else {
+                    const err99 = { instancePath: instancePath + "/goals/" + i4 + "/evidence", schemaPath: "#/properties/goals/items/properties/evidence/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+                    if (vErrors === null) {
+                      vErrors = [err99];
+                    } else {
+                      vErrors.push(err99);
+                    }
+                    errors++;
+                  }
+                }
               } else {
-                const err98 = { instancePath: instancePath + "/goals/" + i4, schemaPath: "#/properties/goals/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                const err100 = { instancePath: instancePath + "/goals/" + i4, schemaPath: "#/properties/goals/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
                 if (vErrors === null) {
-                  vErrors = [err98];
+                  vErrors = [err100];
                 } else {
-                  vErrors.push(err98);
+                  vErrors.push(err100);
                 }
                 errors++;
               }
             }
           } else {
-            const err99 = { instancePath: instancePath + "/goals", schemaPath: "#/properties/goals/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            const err101 = { instancePath: instancePath + "/goals", schemaPath: "#/properties/goals/type", keyword: "type", params: { type: "array" }, message: "must be array" };
             if (vErrors === null) {
-              vErrors = [err99];
+              vErrors = [err101];
             } else {
-              vErrors.push(err99);
+              vErrors.push(err101);
             }
             errors++;
           }
         }
       } else {
-        const err100 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err102 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err100];
+          vErrors = [err102];
         } else {
-          vErrors.push(err100);
+          vErrors.push(err102);
         }
         errors++;
       }

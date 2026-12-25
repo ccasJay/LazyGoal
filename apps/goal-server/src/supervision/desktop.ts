@@ -67,7 +67,22 @@ export function createSupervisionManagement(home: string,binary?:string) {
         if (ctx.req.method === "POST") {
             const parsed = supervisionCommandBinding.read(await ctx.req.json().catch(()=>null),"reject");
             if (!parsed.ok) return ctx.json({error:"invalid_supervision_command"},400);
-            try { if("environmentId" in parsed.data){await interact(parsed.data);schedule.wake();} else await apply(db,parsed.data); }
+            try {
+                const command=parsed.data;
+                if(command.kind==="control"){
+                    const pending=schedule.control(command);
+                    const committed=await Promise.race([pending.then(()=>true),new Promise<false>(resolve=>setTimeout(()=>resolve(false),100))]);
+                    if(!committed){
+                        const snapshot=await db.request<SupervisionSnapshot>("reader","snapshot");
+                        const goal=snapshot.environments.find(e=>e.id===command.environmentId)?.desk.goals.find(g=>g.id===command.goalId);
+                        if(goal)goal.reason="Control requested. Waiting for confirmation.";
+                        return ctx.json(snapshot,202);
+                    }
+                }else if("environmentId" in command){
+                    await interact(command);
+                    schedule.wake();
+                }else await apply(db,command);
+            }
             catch { return ctx.json({error:"supervision_command_rejected"},409); }
         }
         try { return ctx.json(await db.request<SupervisionSnapshot>("reader","snapshot")); }

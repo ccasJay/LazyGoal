@@ -21,6 +21,7 @@ export async function openRoleChannel(db:SupervisionDatabase,environmentId:strin
     const owner="lazygoal-host:"+role;
     const scope={env:environmentId,owner};
     const token=randomBytes(32).toString("base64url");
+    const stopping=new Set<string>();
     const inflight=new Map<string,WorkHandle>();
     const read=(id:string)=>db.request<TaskRow|null>("reader","taskById",{...scope,id});
     const store:TaskStore={
@@ -37,12 +38,13 @@ export async function openRoleChannel(db:SupervisionDatabase,environmentId:strin
             bus.publish(AgentEvent.task({...task,status:{state:TaskState.TASK_STATE_WORKING,message:undefined,timestamp:undefined}}));
             try{
                 const handle=await run(work);inflight.set(ctx.taskId,handle);
+                if(stopping.has(ctx.taskId))void handle.interrupt().catch(()=>{});
                 const result=await handle.done;
                 bus.publish(AgentEvent.statusUpdate({taskId:ctx.taskId,contextId:ctx.contextId,status:{state:result==="completed"?TaskState.TASK_STATE_COMPLETED:TaskState.TASK_STATE_CANCELED,message:undefined,timestamp:undefined},metadata:undefined}));
             }catch{
                 // 失败描述只含公开状态；进程与写入的最终结果必须另行核实。
                 bus.publish(AgentEvent.statusUpdate({taskId:ctx.taskId,contextId:ctx.contextId,status:{state:TaskState.TASK_STATE_FAILED,message:undefined,timestamp:undefined},metadata:{executionOutcome:"unconfirmed"}}));
-            }finally{inflight.delete(ctx.taskId);bus.finished();}
+            }finally{stopping.delete(ctx.taskId);inflight.delete(ctx.taskId);bus.finished();}
         },
         async cancelTask(id){
             const handle=inflight.get(id);if(!handle)throw new UnsupportedOperationError("Execution stop is not verified");
@@ -72,7 +74,10 @@ export async function openRoleChannel(db:SupervisionDatabase,environmentId:strin
             const task=await this.getTask(GetTaskRequest.fromJSON({id:params.id}),context);
             if(task.status?.state===TaskState.TASK_STATE_COMPLETED || task.status?.state===TaskState.TASK_STATE_CANCELED || task.status?.state===TaskState.TASK_STATE_FAILED)return task;
             const handle=inflight.get(params.id);
-            if(!handle)throw new UnsupportedOperationError("Execution stop is not verified");
+            if(!handle){
+                stopping.add(params.id);
+                throw new UnsupportedOperationError("Execution stop is not verified");
+            }
             await handle.interrupt(); // 不使用 SDK 在无事件总线时推断的 Canceled。
             return await this.getTask(GetTaskRequest.fromJSON({id:params.id}),context);
         }

@@ -27,7 +27,7 @@ export function assistant(runtime:SupervisionRuntime){
             return "Suggestion saved";
         }
     }]);
-    return async (command:Extract<SupervisionCommand,{environmentId:string}>)=>{
+    return async (command:Exclude<Extract<SupervisionCommand,{environmentId:string}>,{kind:"control"}>)=>{
         if(!Number.isSafeInteger(command.revision) || command.revision<0)throw Error("Invalid revision");
         if(command.kind==="ask"){
             if(!text(command.message))throw Error("Invalid message");

@@ -71,7 +71,15 @@ export function GoalBrief({environment, busy, save}: Props) {
                 <h3>{g.brief.objective}</h3><p>{g.id} · {g.state}</p>
                 <p>Turns · {g.used} used · {g.reserved} reserved · {g.remaining} remaining · Tokens unknown</p>
                 {g.reason && <p>{g.reason}</p>}
-                {g.delegations.map(d=><p key={d.id}>{d.instruction} · {d.state} {d.version}</p>)}
+                {!["accepted","failed","cancelled","stopping"].includes(g.state) && <Button variant="outline" disabled={busy}
+                    onClick={()=>void save({kind:"control",environmentId,goalId:g.id,delegationId:null,revision:g.revision,action:"cancel"})}>Cancel goal</Button>}
+                {g.delegations.map(d=><div key={d.id} className="assistant-folder-actions">
+                    <span>{d.instruction} · {d.state} {d.version}</span>
+                    {["running","blocked"].includes(g.state) && !["published","cancelled","stopping"].includes(d.state) &&
+                        ([d.state==="paused"?"resume":"pause","cancel"] as const).map(action=><Button key={action} variant="outline" disabled={busy}
+                            onClick={()=>void save({kind:"control",environmentId,goalId:g.id,delegationId:d.id,revision:d.revision,action})}>
+                            {action==="resume"?"Resume":action==="pause"?"Pause":"Cancel"}</Button>)}
+                </div>)}
                 {g.candidate && <p>Candidate {g.candidate}</p>}
                 {g.evidence.map((text,i)=><p key={i}>{text}</p>)}
                 {g.decisions.filter(d=>d.state==="pending").map(d=><div key={d.id} role="alert">

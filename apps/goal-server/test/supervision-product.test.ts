@@ -87,3 +87,32 @@ test("two private workers integrate without changing the user branch",mac,async 
     assert.equal(p.git("rev-parse","refs/lazygoal/integration/"+g.id),g.candidate);
     assert.equal(p.git("rev-parse","HEAD"),p.base);
 });
+
+test("a targeted pause expires the old grant and resumes on the same native worktree",mac,async t=>{
+    const p=await product(t,({tools,prompt,outputs})=>{
+        if(tools.includes("delegate") && prompt.includes("Goal confirmed") && !outputs.length)
+            return {name:"delegate",args:{instruction:"Continue editing",files:["target"]}};
+        if(!tools.includes("edit_files"))return;
+        if(prompt.includes("resume")){
+            if(!outputs.length)return {name:"edit_files",args:{patch:"*** Begin Patch\n*** Update File: target\n@@\n-first\n+second\n*** End Patch"}};
+            if(outputs.length===1)return {name:"publish",args:{}};
+        }else{
+            if(!outputs.length)return {name:"edit_files",args:{patch:"*** Begin Patch\n*** Add File: target\n+first\n*** End Patch"}};
+            if(outputs.length===1)return {name:"request_file",args:{path:"other"}};
+        }
+        return;
+    });
+    await p.start({objective:"Continue editing",files:["target"],maxTurns:5,
+        checks:[{criterion:"Content",executable:"/usr/bin/grep",args:["second","target"]}]});
+    const g=await p.wait(g=>g.decisions.length===1);
+    const d=g.delegations[0]!;
+    const cmd={kind:"control",goalId:g.id,environmentId:p.environmentId,delegationId:d.id,action:"pause",revision:d.revision};
+    await p.request(cmd);
+    const paused=await p.wait(g=>g.delegations[0]?.state==="paused");
+    await p.request({kind:"answer",goalId:g.id,environmentId:p.environmentId,decisionId:g.decisions[0]!.id,revision:1,approve:true},409);
+    await p.request({...cmd,action:"resume"},409);
+    await p.request({...cmd,action:"resume",revision:paused.delegations[0]!.revision});
+    const done=await p.wait(g=>!!g.delegations[0]?.version);
+    assert.equal(p.git("show",done.delegations[0]!.version+":target"),"second");
+    assert.equal(new Set(p.received.filter(r=>r.tools.includes("edit_files")).map(r=>r.thread)).size,1);
+});

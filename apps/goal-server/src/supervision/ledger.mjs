@@ -7,7 +7,7 @@ export function ledger(db, writer) {
         CREATE TABLE IF NOT EXISTS turns(
             id TEXT PRIMARY KEY, env TEXT NOT NULL, goal TEXT NOT NULL REFERENCES goals(id),
             role TEXT NOT NULL, delegation TEXT, generation TEXT NOT NULL,
-            phase TEXT NOT NULL, charge TEXT NOT NULL, prompt TEXT NOT NULL, task TEXT);
+            phase TEXT NOT NULL, charge TEXT NOT NULL, prompt TEXT NOT NULL, task TEXT, stopping INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS effects(
             id TEXT PRIMARY KEY, attempt TEXT NOT NULL REFERENCES turns(id), generation TEXT NOT NULL,
             process TEXT, thread TEXT, turn TEXT, kind TEXT NOT NULL, intent TEXT NOT NULL, proof TEXT);
@@ -30,7 +30,7 @@ export function ledger(db, writer) {
     }
     function enqueue(env,g,role,delegation,prompt) {
         const id=randomUUID();
-        db.prepare("INSERT INTO turns VALUES(?,?,?,?,?,?,'queued','none',?,NULL)")
+        db.prepare("INSERT INTO turns VALUES(?,?,?,?,?,?,'queued','none',?,NULL,0)")
             .run(id,env,g.id,role,delegation,randomUUID(),prompt);
         return id;
     }
@@ -63,18 +63,69 @@ export function ledger(db, writer) {
     function admission(identity) {
         if(!identity.goalId || !db.prepare("SELECT 1 FROM goals WHERE id=?").get(identity.goalId))return;
         const t=verify(identity);
-        if(t.phase!=="admitted" || t.charge!=="reserved" || unresolved(t))throw Error("No reservation");
+        if(t.stopping || t.phase!=="admitted" || t.charge!=="reserved" || unresolved(t))throw Error("No reservation");
         phase(t,"opening");
     }
     function bind(identity,turnId) {
         if(!row(identity.attemptId))return;
         const t=verify(identity);
-        if(t.phase!=="opening")throw Error("Turn frozen");
+        if(t.phase!=="opening" || t.stopping && !turnId)throw Error("Turn frozen");
         if(!turnId)return;
         const g=goal(t.env,t.goal);
         charge(t,g,"used");
         phase(t,"running");
         save(g);
+    }
+    function settle(g){
+        for(const d of g.delegations){
+            if(d.state!=="stopping")continue;
+            const active=db.prepare("SELECT 1 FROM turns WHERE delegation=? AND phase IN ('running','opening','admitted','unknown')").get(d.id);
+            if(!active && !unresolved({goal:g.id,delegation:d.id}))d.state=d.stop==="pause"?"paused":"cancelled";
+        }
+        if(g.state==="stopping" &&
+            !db.prepare("SELECT 1 FROM turns WHERE goal=? AND phase IN ('running','opening','admitted','unknown')").get(g.id) &&
+            !db.prepare("SELECT 1 FROM effects e JOIN turns t ON e.attempt=t.id WHERE t.goal=? AND proof IS NULL").get(g.id))
+            g.state="cancelled";
+    }
+    function control({environmentId:env,goalId,delegationId,action,revision}){
+        const g=goal(env,goalId);
+        const d=delegationId===null?null:g.delegations.find(x=>x.id===delegationId);
+        if(d===undefined || !d && action!=="cancel" || ["accepted","failed","cancelled"].includes(g.state))throw Error("Invalid control");
+        const target=d??g;
+        if(target.revision!==revision || target.state==="cancelled" || d && g.state!=="running" && g.state!=="blocked")
+            throw Error("Stale control");
+        target.revision++;
+        if(action==="resume"){
+            if(d?.state!=="paused" || unresolved({goal:g.id,delegation:d.id}))throw Error("Stop unverified");
+            delete d.stop;
+            d.state="queued";
+            g.state="running";
+            enqueue(env,g,"worker",d.id,JSON.stringify({resume:d.instruction,files:d.files,inbox:d.inbox}));
+            save(g);
+            return [];
+        }
+        if(d && ["published","stopping"].includes(d.state))throw Error("Not active");
+        if(!d)g.state="stopping";
+        for(const item of d?[d]:g.delegations){
+            if(item.state==="cancelled")continue;
+            item.state="stopping";
+            item.stop=action;
+        }
+        const tasks=[];
+        for(const t of db.prepare("SELECT * FROM turns WHERE goal=?").all(g.id)){
+            if(d && t.delegation!==d.id)continue;
+            for(const decision of g.decisions)if(decision.attempt===t.id && decision.state==="pending")decision.state="expired";
+            if(["queued","funded","budget"].includes(t.phase)){
+                if(t.charge==="reserved")charge(t,g,"released");
+                phase(t,"interrupted");
+            }else if(["running","opening","admitted"].includes(t.phase)){
+                db.prepare("UPDATE turns SET stopping=1 WHERE id=?").run(t.id);
+                tasks.push({role:t.role,task:t.task,attempt:t.id});
+            }
+        }
+        settle(g);
+        save(g);
+        return tasks;
     }
     function finish(identity,result) {
         if(!row(identity.attemptId))return;
@@ -82,6 +133,12 @@ export function ledger(db, writer) {
         const g=goal(t.env,t.goal);
         if(!["opening","running","admitted"].includes(t.phase))return;
         if(result==="released")charge(t,g,"released");
+        if(t.stopping){
+            phase(t,result);
+            settle(g);
+            save(g);
+            return;
+        }
         if(unresolved(t))result="unknown";
         phase(t,result);
         if(t.role==="worker"){
@@ -189,7 +246,7 @@ export function ledger(db, writer) {
     function operation({identity,threadId,turnId,callId,name,args}){
         const t=verify(identity);
         const run=db.prepare("SELECT * FROM codex_runs WHERE attempt=? AND generation=? AND env=?").get(t.id,t.generation,t.env);
-        if(t.phase!=="running" || run?.phase!=="running" || run.threadId!==threadId || run.turnId!==turnId)
+        if(t.stopping || t.phase!=="running" || run?.phase!=="running" || run.threadId!==threadId || run.turnId!==turnId)
             throw Error("Inactive attempt");
         const g=goal(t.env,t.goal);
         if(!["running","reviewing"].includes(g.state))throw Error("Goal frozen");
@@ -223,7 +280,7 @@ export function ledger(db, writer) {
             const id=randomUUID();
             const repo=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(t.env).repository);
             const requires=Object.fromEntries((g.integrated??[]).map(v=>[v.id,v.version]));
-            g.delegations.push({id,requires,base:g.integrated?g.candidate:repo.baseline,instruction:args.instruction,files:args.files,state:"queued",version:""});
+            g.delegations.push({id,revision:1,requires,base:g.integrated?g.candidate:repo.baseline,instruction:args.instruction,files:args.files,state:"queued",version:""});
             enqueue(t.env,g,"worker",id,JSON.stringify({objective:g.brief.objective,...args}));
             result={id};
         }else if(t.role==="worker"){
@@ -248,7 +305,7 @@ export function ledger(db, writer) {
         save(g);
         return result;
     }
-    return {admission,bind,finish,commands:{nextTurn,answer,operation,
+    return {admission,bind,finish,commands:{nextTurn,answer,operation,control,
         integrationFailed({identity,id}){
             const {g}=integrationPlan(identity,id);
             delete g.integrating;
@@ -272,6 +329,13 @@ export function ledger(db, writer) {
         },
         prepared({identity,receipt}){
             const t=verify(identity);
+            if(t.stopping){
+                db.prepare("UPDATE effects SET proof=? WHERE id=?").run(JSON.stringify(receipt),t.id);
+                const g=goal(t.env,t.goal);
+                Object.assign(g.delegations.find(d=>d.id===t.delegation),receipt);
+                save(g);
+                return false;
+            }
             if(t.phase!=="admitted")throw Error("Work frozen");
             const g=goal(t.env,t.goal);
             const d=g.delegations.find(d=>d.id===t.delegation);
@@ -279,10 +343,11 @@ export function ledger(db, writer) {
             db.prepare("UPDATE effects SET proof=? WHERE id=? AND proof IS NULL").run(JSON.stringify(receipt),t.id);
             Object.assign(d,receipt,{state:"running"});
             save(g);
+            return true;
         },
         pinIntent({identity,id,version,ref}){
             const t=verify(identity);
-            if(t.phase!=="running" || db.prepare("UPDATE effects SET intent=json_set(intent,'$.version',?,'$.ref',?) WHERE id=? AND attempt=? AND kind='publish' AND proof IS NULL")
+            if(t.stopping || t.phase!=="running" || db.prepare("UPDATE effects SET intent=json_set(intent,'$.version',?,'$.ref',?) WHERE id=? AND attempt=? AND kind='publish' AND proof IS NULL")
                 .run(version,ref,id,t.id).changes!==1)throw Error("Publication frozen");
         },
         effectDone({identity,id,proof}){
@@ -290,6 +355,12 @@ export function ledger(db, writer) {
             const e=db.prepare("SELECT * FROM effects WHERE id=? AND attempt=? AND generation=? AND proof IS NULL").get(id,t.id,t.generation);
             if(!e)throw Error("Stale effect");
             db.prepare("UPDATE effects SET proof=? WHERE id=?").run(JSON.stringify(proof),id);
+            if(t.stopping){
+                const g=goal(t.env,t.goal);
+                settle(g);
+                save(g);
+                return false;
+            }
             if(t.phase!=="running")return false;
             const g=goal(t.env,t.goal);
             const d=g.delegations.find(d=>d.id===t.delegation);
@@ -321,6 +392,7 @@ export function ledger(db, writer) {
         dispatched({identity,task}){
             const t=verify(identity);
             db.prepare("UPDATE turns SET task=? WHERE id=?").run(task,t.id);
+            return !!t.stopping;
         }
     }};
 }

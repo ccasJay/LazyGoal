@@ -43,7 +43,7 @@ function projectGoal(row) {
     const {id, brief, revision, state, used, reserved, reason, decisions, delegations, candidate, evidence} = JSON.parse(row.body);
     return {id, brief, revision, state, used, reserved, remaining:brief.maxTurns-used-reserved, reason, candidate, evidence,
         decisions:decisions.map(({id,revision,detail,state})=>({id,revision,detail,state})),
-        delegations:delegations.map(({id,instruction,state,version})=>({id,instruction,state,version}))};
+        delegations:delegations.map(({id,instruction,state,version,revision})=>({id,instruction,state,version,revision}))};
 }
 const read = {
     loginModels(){return db.prepare("SELECT model FROM login_models ORDER BY model").all().map(x=>x.model);},
