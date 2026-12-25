@@ -5,8 +5,9 @@ import assert from "node:assert/strict";
 
 /** Offline Responses endpoints; capture only synthetic requests. */
 type Reply={name:string;args:unknown}|undefined;
-export type Script=(request:{tools:string[];prompt:string;outputs:string[];thread:string})=>Reply|Promise<Reply>;
-export async function responsesFixture(t:TestContext,script?:Script){
+export type Script=(request:{tools:string[];prompt:string;outputs:string[];thread:string})=>Reply;
+export type FixtureScript=(request:Parameters<Script>[0])=>Reply|Promise<Reply>;
+export async function responsesFixture(t:TestContext,script?:FixtureScript){
     const received:Array<{provider:string;model:string;auth:string|undefined;tools:string[];thread:string|undefined}>=[];
     let overlap=0,maxOverlap=0;
     const endpoints=await Promise.all(["one","two"].map(async provider=>{

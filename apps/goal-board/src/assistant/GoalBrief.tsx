@@ -37,7 +37,7 @@ export function GoalBrief({environment, busy, save}: Props) {
                 {grant.state==="pending"?<div className="assistant-folder-actions">{[true,false].map(approve=><Button disabled={busy} key={String(approve)}
                     onClick={()=>void save({kind:"exploration",environmentId,grantId:grant.id,revision:grant.revision,approve})}>{approve?"Allow read":"Decline read"}</Button>)}</div>:<p>{grant.state}</p>}
             </article>)}
-            {desk.proposals?.map(p=><ProposalCard key={p.id} proposal={p} environmentId={environmentId} busy={busy}
+            {desk.proposals?.map(p=><ProposalCard key={p.id} proposal={p} original={desk.goals.find(g=>g.id===p.original?.goalId)} environmentId={environmentId} busy={busy}
                 decide={cmd=>void save(cmd)} revise={()=>{setTarget({topicId:p.topicId,revise:{id:p.id,revision:p.revision}});input.current?.focus();}}/>)}
             <form aria-label="Ask Assistant" className="assistant-composer" onSubmit={e=>{
                 e.preventDefault();

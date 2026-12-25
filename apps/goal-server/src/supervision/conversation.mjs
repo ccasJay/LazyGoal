@@ -9,6 +9,10 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         CREATE TABLE IF NOT EXISTS assistant_reply_receipts (
             env TEXT NOT NULL,attempt TEXT NOT NULL,PRIMARY KEY(env,attempt));
         CREATE TABLE IF NOT EXISTS assistant_status_reads (env TEXT NOT NULL,attempt TEXT NOT NULL,goal TEXT NOT NULL REFERENCES goals(id),PRIMARY KEY(env,attempt));
+        CREATE TABLE IF NOT EXISTS assistant_replacements (
+            env TEXT NOT NULL, source TEXT NOT NULL, topic TEXT NOT NULL UNIQUE, original TEXT NOT NULL REFERENCES goals(id),
+            choice TEXT, proposalRevision INTEGER, goalRevision INTEGER,
+            PRIMARY KEY(env,source));
         CREATE TABLE IF NOT EXISTS assistant_guidance (
             env TEXT NOT NULL, message TEXT NOT NULL, topic TEXT NOT NULL, goal TEXT NOT NULL REFERENCES goals(id),
             fact INTEGER NOT NULL UNIQUE, state TEXT NOT NULL, receipt TEXT,
@@ -50,6 +54,10 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             run.threadId!==threadId || run.turnId!==turnId || run.goal!==null) throw Error("Stale reply");
         return t;
     }
+    function userMessages(env,topicId){
+        const from=db.prepare("SELECT source FROM assistant_replacements WHERE env=? AND topic=?").get(env,topicId);
+        return desk(env).messages.filter(m=>m.speaker==="user" && (m.topicId===topicId || m.id===from?.source)).slice(-12).map(m=>m.text);
+    }
     function message(command) {
         const env=command.environmentId;
         const id=command.messageId??randomUUID();
@@ -78,9 +86,10 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         append(env,"user",command.message,topicId,goalId,id);
         // 不向新委托发送其他委托中的模型输出或探索材料。保留来源明确的本项用户指令。
         const transcript=desk(env).messages;
-        const messages=transcript.filter(m=>m.topicId===topicId && m.speaker==="user").slice(-12).map(m=>m.text);
+        const messages=userMessages(env,topicId);
         // 普通讨论可以延续，但受目标、提案或探索约束的材料不能借助历史回复进入其他委托。
         const publicTopics=new Set(db.prepare(`SELECT t.id FROM assistant_topics t WHERE t.env=? AND t.goal IS NULL
+            AND NOT EXISTS(SELECT 1 FROM assistant_replacements x WHERE x.env=t.env AND x.topic=t.id)
             AND NOT EXISTS(SELECT 1 FROM assistant_grants g WHERE g.env=t.env AND g.topic=t.id)
             AND NOT EXISTS(SELECT 1 FROM assistant_proposals p WHERE p.env=t.env AND p.topic=t.id)
             AND NOT EXISTS(SELECT 1 FROM assistant_status_reads s WHERE s.env=t.env AND s.attempt=t.turn)`).all(env).map(t=>t.id));
@@ -139,6 +148,8 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         if(previousRepository && JSON.stringify(previousRepository)!==JSON.stringify(call.repository))
             throw Error("Delegation baseline changed. Start a new delegation from the current baseline.");
         const p={id:old?.id??randomUUID(),topicId:t.id,revision:(old?.revision??0)+1,state:"pending",brief:call.brief,...scope(t.env,call.repository)};
+        const origin=db.prepare("SELECT original,choice FROM assistant_replacements WHERE env=? AND topic=?").get(t.env,t.id);
+        if(origin)p.original={goalId:origin.original,...(origin.choice?{choice:origin.choice}:{})};
         saveProposal(t.env,p);
     }
     function decideProposal(cmd){
@@ -153,6 +164,7 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             db.prepare("UPDATE assistant_topics SET turn='' WHERE env=? AND id=?").run(cmd.environmentId,p.topicId);
             return;
         }
+        if(p.original && !p.original.choice)throw Error("Choose how to handle the original goal first");
         let current;
         try{current=scope(cmd.environmentId,p.repository);}catch{ /* A previously visible destination is no longer current. */ }
         if(!cmd.baselineValid || !current || JSON.stringify(current.bindings)!==JSON.stringify(p.bindings) ||
@@ -195,7 +207,7 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         if(g.state!=="approved")return null;
         const id=randomUUID();
         db.prepare("UPDATE assistant_topics SET turn=? WHERE env=? AND id=?").run(id,row.env,row.topic);
-        return {id,topicId:g.topicId,messages:desk(row.env).messages.filter(m=>m.speaker==="user" && m.topicId===g.topicId).slice(-12).map(m=>m.text),approvedFiles:g.paths};
+        return {id,topicId:g.topicId,messages:userMessages(row.env,g.topicId),approvedFiles:g.paths};
     }
     function outbound(identity){
         const env=identity.environmentId;
@@ -251,10 +263,53 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             workers:g.delegations.map(d=>({id:d.id,state:d.state,version:d.version})),checkCount:g.evidence.length,
             accepted:g.state==="accepted",userBranchUpdated:false};
     }
+    function startReplacement(call){
+        const t=active(call);
+        const original=resolveTarget(t,call.goalId);
+        if(!original || !["queued","running","reviewing","blocked"].includes(original.state))throw Error("Identify an active goal first");
+        if(db.prepare("SELECT 1 FROM assistant_guidance WHERE env=? AND message=?").get(t.env,t.turn))throw Error("Message already sent as guidance");
+        const prior=db.prepare("SELECT original FROM assistant_replacements WHERE env=? AND source=?").get(t.env,t.turn);
+        if(prior){
+            if(prior.original!==original.id)throw Error("Original goal changed");
+            return null;
+        }
+        if(db.prepare("SELECT 1 FROM assistant_replacements WHERE env=? AND topic=?").get(t.env,t.id) && !t.goal)
+            throw Error("This is already a separate proposal");
+        const source=db.prepare("SELECT payload FROM assistant_inputs WHERE env=? AND id=?").get(t.env,t.turn);
+        if(!source)throw Error("Missing user message");
+        if(!t.goal)db.prepare("UPDATE assistant_topics SET goal=? WHERE env=? AND id=?").run(original.id,t.env,t.id);
+        const id=randomUUID(),topicId=randomUUID();
+        db.prepare("INSERT INTO assistant_topics VALUES(?,?,?,NULL)").run(t.env,topicId,id);
+        db.prepare("INSERT INTO assistant_replacements(env,source,topic,original) VALUES(?,?,?,?)").run(t.env,t.turn,topicId,original.id);
+        append(t.env,"host","Preparing a separate proposal. Original goal "+original.id+" is unchanged.",topicId,null);
+        // 独立 Turn 只接收本条用户要求，不复制原任务的探索、候选、数据和批准。
+        return {id,topicId,messages:[JSON.parse(source.payload)[0]],replacementFor:original.id};
+    }
+    function chooseOriginal(cmd,control){
+        const env=cmd.environmentId;
+        const row=db.prepare("SELECT topic,body FROM assistant_proposals WHERE env=? AND id=?").get(env,cmd.proposalId);
+        if(!row)throw Error("Unknown proposal");
+        const p=JSON.parse(row.body);
+        const origin=db.prepare("SELECT * FROM assistant_replacements WHERE env=? AND topic=?").get(env,row.topic);
+        if(!origin || origin.original!==cmd.goalId || p.original?.goalId!==cmd.goalId)throw Error("Wrong original goal");
+        if(origin.choice===cmd.choice && origin.proposalRevision===cmd.revision && origin.goalRevision===cmd.goalRevision)return [];
+        if(origin.choice || p.state!=="pending" || p.revision!==cmd.revision)throw Error("Proposal changed");
+        const g=projectGoal(db.prepare("SELECT body FROM goals WHERE env=? AND id=?").get(env,cmd.goalId));
+        if(g.revision!==cmd.goalRevision)throw Error("Original goal changed");
+        const tasks=cmd.choice==="cancel"?control({environmentId:env,goalId:g.id,delegationId:null,revision:g.revision,action:"cancel"}):[];
+        db.prepare("UPDATE assistant_replacements SET choice=?,proposalRevision=?,goalRevision=? WHERE env=? AND topic=?")
+            .run(cmd.choice,cmd.revision,cmd.goalRevision,env,row.topic);
+        p.original.choice=cmd.choice;
+        p.revision++;
+        saveProposal(env,p);
+        append(env,"host",cmd.choice==="cancel"?"Cancellation requested for original goal "+g.id+".":"Original goal "+g.id+" left unchanged.",row.topic,null);
+        return tasks;
+    }
     function guide(call){
         const t=active(call);
         const g=resolveTarget(t,call.goalId);
         if(!g)return "Ask the user to identify the goal before passing guidance.";
+        if(db.prepare("SELECT 1 FROM assistant_replacements WHERE env=? AND source=?").get(t.env,t.turn))throw Error("Message already opened a separate delegation");
         const prior=db.prepare("SELECT goal,state FROM assistant_guidance WHERE env=? AND message=?").get(t.env,t.turn);
         if(prior){
             if(prior.goal!==g.id)throw Error("Guidance target changed");
@@ -264,6 +319,7 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         const input=db.prepare("SELECT payload FROM assistant_inputs WHERE env=? AND id=?").get(t.env,t.turn);
         if(!input)throw Error("Missing user message");
         // 使用原用户文本而不是模型转述；指导不改变已确认的目标、权限或检查。
+        if(!t.goal)db.prepare("UPDATE assistant_topics SET goal=? WHERE env=? AND id=?").run(g.id,t.env,t.id);
         const detail=JSON.stringify({kind:"user_guidance",messageId:t.turn,text:JSON.parse(input.payload)[0]});
         const fact=db.prepare("INSERT INTO facts(goal,detail) VALUES(?,?)").run(g.id,detail).lastInsertRowid;
         db.prepare("INSERT INTO assistant_guidance VALUES(?,?,?,?,?,'pending',NULL)").run(t.env,t.turn,t.id,g.id,fact);
@@ -313,5 +369,5 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             (g.state==="cancelled"?"Cancelled.":"Failed.")+" Not accepted. "+g.reason;
         emit("terminal:"+g.state,conclusion+" Your branch was not updated.");
     }
-    return {message,reply,finalize,status,guide,receiveGuidance,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
+    return {message,reply,finalize,status,startReplacement,chooseOriginal,guide,receiveGuidance,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
 }

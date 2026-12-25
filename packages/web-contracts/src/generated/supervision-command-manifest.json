@@ -4,7 +4,7 @@
   "schemaDialect": "http://json-schema.org/draft-07/schema#",
   "source": {
     "path": "packages/web-contracts/src/wire.ts#SupervisionCommand,SupervisionRoles,SupervisionBrief,SupervisionBinding",
-    "sha256": "1fb3d13409c6f4fbf693b77afc5da8f686c1d74d372267dec782113bce570d11"
+    "sha256": "bbae81929c8be8020cee51042a988876dea3d6c97dc10b92e2e2938526e77ef4"
   },
   "generator": {
     "name": "ts-json-schema-generator",

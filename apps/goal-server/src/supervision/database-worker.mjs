@@ -92,6 +92,8 @@ const write = {
     chatMessage: chat.message,
     chatStatus:chat.status,
     chatGuide:chat.guide,
+    startReplacement:chat.startReplacement,
+    chooseOriginal:cmd=>chat.chooseOriginal(cmd,turns.commands.control),
     propose:chat.propose,
     decideProposal:chat.decideProposal,
     chatReply: chat.reply,

@@ -9,10 +9,10 @@ import {setTimeout as delay} from "node:timers/promises";
 import assert from "node:assert/strict";
 import {createDesktopHttpServer} from "../../src/desktop-http";
 import {packageCodex} from "../../scripts/package-codex";
-import {responsesFixture,type Script} from "./supervision-responses";
+import {responsesFixture,type FixtureScript} from "./supervision-responses";
 import type {SupervisionSnapshot,SupervisionBrief} from "../../../../packages/web-contracts/src/wire";
 
-export async function product(t:TestContext,script:Script,seed?:(root:string)=>Promise<void>){
+export async function product(t:TestContext,script:FixtureScript,seed?:(root:string)=>Promise<void>){
     const home=await mkdtemp(join(await realpath(tmpdir()),"lg-product-"));
     const token=randomBytes(32).toString("base64url");
     const app=process.env.LAZYGOAL_TEST_APP;
