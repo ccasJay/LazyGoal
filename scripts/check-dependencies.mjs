@@ -7,8 +7,8 @@ import {
     isAppDependencyAllowed,
     isPackageDependencyAllowed,
     readArchitectureRules,
-} from "../packages/browser/src/archviewer/architecture-rules.mjs";
-import { extractModuleSpecifiers } from "../packages/browser/src/archviewer/module-specifiers.mjs";
+} from "./architecture-rules.mjs";
+import { extractModuleSpecifiers } from "./module-specifiers.mjs";
 
 export { extractModuleSpecifiers };
 

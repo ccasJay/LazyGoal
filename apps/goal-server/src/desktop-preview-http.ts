@@ -1,4 +1,4 @@
-import { hasValidBearerToken } from "../../../packages/browser/src/index";
+import { hasValidBearerToken } from "./desktop-http";
 import { createHttpService } from "../../../packages/http/src/index";
 import { createDesktopCorsMiddleware, readAllowedOrigins } from "./desktop-cors";
 

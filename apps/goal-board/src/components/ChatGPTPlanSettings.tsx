@@ -18,7 +18,7 @@ function errorText(code: string | undefined): string | undefined {
   }
 }
 
-export function ChatGPTPlanSettings({ onChange,supervision=false }: { readonly supervision?:boolean; readonly onChange: (connected: boolean) => void }) {
+export function ChatGPTPlanSettings({ onChange }: { readonly onChange: (connected: boolean) => void }) {
   const [state, setState] = useState<ChatGPTPlanState>();
   const [busy, setBusy] = useState(false);
   const [modelsRefreshed, setModelsRefreshed] = useState(false);
@@ -31,7 +31,7 @@ export function ChatGPTPlanSettings({ onChange,supervision=false }: { readonly s
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async (wasPending: boolean) => {
       try {
-        const next = await browserApi.chatGPTPlan(controller.signal,"GET",supervision);
+        const next = await browserApi.chatGPTPlan(controller.signal,"GET");
         if (controller.signal.aborted) return;
         setState(next);
         if (next.status === "pending") timer = setTimeout(() => { void read(true); }, 750);
@@ -48,18 +48,18 @@ export function ChatGPTPlanSettings({ onChange,supervision=false }: { readonly s
       controller.abort();
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [polling, onChange,supervision]);
+  }, [polling, onChange]);
 
   const signIn = async () => {
     setBusy(true);
     setActionError(undefined);
     setModelsRefreshed(false);
     try {
-      const { authorizationURL } = await browserApi.startChatGPTPlan(supervision);
+      const { authorizationURL } = await browserApi.startChatGPTPlan();
       try {
         await invoke("open_chatgpt_authorization", { url: authorizationURL });
       } catch {
-        await browserApi.chatGPTPlan(undefined, "PATCH",supervision);
+        await browserApi.chatGPTPlan(undefined, "PATCH");
         throw new Error("Browser unavailable");
       }
       setState({ status: "pending" });
@@ -73,7 +73,7 @@ export function ChatGPTPlanSettings({ onChange,supervision=false }: { readonly s
     setActionError(undefined);
     setModelsRefreshed(false);
     try {
-      const next = await browserApi.refreshChatGPTPlanModels(supervision);
+      const next = await browserApi.refreshChatGPTPlanModels();
       setState(next);
       setModelsRefreshed(true);
       onChange(true);
@@ -90,7 +90,7 @@ export function ChatGPTPlanSettings({ onChange,supervision=false }: { readonly s
     setActionError(undefined);
     setModelsRefreshed(false);
     try {
-      const next = await browserApi.chatGPTPlan(undefined, method,supervision);
+      const next = await browserApi.chatGPTPlan(undefined, method);
       setState(next);
       if (method === "DELETE") {
         reportedConnection.current = false;

@@ -74,6 +74,7 @@ export class SupervisionRuntime {
     }
     private async engine(env:Env){
         const connections=await this.connections(env);
+        if(this.closed)throw Error("Runtime closed");
         const key=JSON.stringify(connections.map(x=>[x.id,x.revision,x.endpoint]));
         const prev=this.engines.get(env.id);
         if(prev && prev.key!==key)throw Error("Connection changed; original executions must be reconciled");

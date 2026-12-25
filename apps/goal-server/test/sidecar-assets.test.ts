@@ -17,14 +17,6 @@ const ASSET_SOURCES = [
     "apps/goal-server/src/supervision/database.ts",
     "apps/goal-server/src/supervision/database-worker.mjs",
     "apps/goal-server/src/supervision/ledger.mjs",
-    "packages/browser/src/goal-file-editor.ts",
-    "packages/prompt-bundle/src/default-bundles.ts",
-    "packages/prompt-bundle/src/global-system-prompt/template.ts",
-    "packages/prompt-bundle/src/step-prompt/template.ts",
-    "packages/prompt-bundle/src/step-prompt/think-template.ts",
-    "packages/prompt-bundle/src/context-compaction/render.ts",
-    "packages/spec-writing/src/index.ts",
-    "packages/sandbox/src/program-sandbox.ts",
 ];
 
 test("the sidecar manifest covers every bundle-relative asset reference", async () => {

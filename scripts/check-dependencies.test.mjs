@@ -16,7 +16,7 @@ import {
 
 const EXISTING_PACKAGES = ["runtime", "llm-core", "storage", "agent", "tools"];
 const DEFAULT_ARCHITECTURE_RULES = await readFile(
-    fileURLToPath(new URL("../architecture-rules.json", import.meta.url)),
+    fileURLToPath(new URL("./fixtures/dependency-rules.json", import.meta.url)),
     "utf8",
 );
 

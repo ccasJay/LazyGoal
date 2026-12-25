@@ -1,23 +1,19 @@
-import { execFileSync } from "node:child_process";
-import { chmod, copyFile, mkdir, rm, stat } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { copyFile, mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
 import { packageCodex } from "./package-codex";
 
-import { PACKAGED_RIPGREP } from "../src/packaging-paths";
 import {
     REPOSITORY_ROOT,
     SIDECAR_ASSETS,
     SIDECAR_ENTRIES,
     SIDECAR_OUTPUT_DIR,
-    type SidecarEntry,
 } from "./sidecar-manifest";
 
 /**
- * 构建 sidecar 与 Worker 入口并把运行时资产复制到同一目录。
+ * 构建 sidecar 入口并把运行时资产复制到同一目录。
  *
  * @remarks
  * 每个入口打成单文件 ESM，只把 Node 内建模块保留为外部依赖。资产复制到清单中
@@ -38,13 +34,6 @@ export async function buildSidecar(options: {
     const outputDir = resolve(options.outputDir ?? SIDECAR_OUTPUT_DIR);
     await buildRuntimeBundles(outputDir, SIDECAR_ENTRIES);
     await packageCodex(outputDir);
-    if (process.platform === "darwin") {
-        execFileSync("/usr/bin/cc", [
-            "-std=c11", "-D_DARWIN_C_SOURCE", "-O2", "-Wall", "-Wextra", "-Werror",
-            join(REPOSITORY_ROOT, "packages/browser/src/goal-file-metadata.c"),
-            "-o", join(outputDir, "bin/goal-file-metadata"),
-        ], { stdio: "inherit" });
-    }
     await verifySidecarBuild(outputDir);
     return outputDir;
 }
@@ -59,12 +48,13 @@ export async function buildSidecar(options: {
  * await buildRuntimeBundles("/tmp/example", [{ entryPoint: "/repo/cli.ts", outfile: "cli.mjs" }]);
  * ```
  */
-export async function buildRuntimeBundles(outputDir: string, entries: readonly SidecarEntry[]): Promise<void> {
+export async function buildRuntimeBundles(outputDir: string, entries: typeof SIDECAR_ENTRIES): Promise<void> {
     await rm(outputDir, { recursive: true, force: true });
     await mkdir(outputDir, { recursive: true });
 
     for (const entry of entries) {
-        await build({
+        const result=await build({
+            metafile:true,
             entryPoints: [entry.entryPoint],
             outfile: join(outputDir, entry.outfile),
             bundle: true,
@@ -82,6 +72,11 @@ export async function buildRuntimeBundles(outputDir: string, entries: readonly S
             },
             logLevel: "warning",
         });
+        for(const name of Object.keys(result.metafile.inputs)){
+            const match=/(?:^|\/)packages\/([^/]+)\/src\//.exec(name);
+            if(match && !["contracts","contract-binding","http","web-contracts"].includes(match[1]!))
+                throw Error("Unexpected runtime dependency: "+name);
+        }
     }
 
     for (const asset of SIDECAR_ASSETS) {
@@ -93,40 +88,6 @@ export async function buildRuntimeBundles(outputDir: string, entries: readonly S
         await copyFile(join(REPOSITORY_ROOT, asset.source), destination);
     }
 
-    const ripgrepDestination = join(outputDir, PACKAGED_RIPGREP);
-    await mkdir(dirname(ripgrepDestination), { recursive: true });
-    await copyFile(resolveRipgrepBinary(), ripgrepDestination);
-    await chmod(ripgrepDestination, 0o755);
-}
-
-/**
- * 解析随包提供的 ripgrep 二进制。
- *
- * @remarks
- * 从 `packages/tools` 的依赖解析当前平台的可选包；缺失时构建失败，不产出没有
- * 搜索二进制的产物。当前只覆盖 POSIX 平台，Windows 的平台包命名与产物名留待
- * 真正的 Windows 打包需求出现时再处理。
- *
- * @returns `rg` 可执行文件的绝对路径。
- * @throws 平台不受支持或对应平台包未安装时抛出。
- * @example
- * ```ts
- * const binary = resolveRipgrepBinary();
- * ```
- */
-function resolveRipgrepBinary(): string {
-    if (process.platform === "win32") {
-        throw new Error("Bundled ripgrep is not packaged for win32");
-    }
-    const toolsRequire = createRequire(join(REPOSITORY_ROOT, "packages", "tools", "package.json"));
-    const platformPackage = `@vscode/ripgrep-${process.platform}-${process.arch}`;
-    try {
-        return toolsRequire.resolve(`${platformPackage}/bin/rg`);
-    } catch {
-        throw new Error(
-            `Missing ${platformPackage}; install the optional dependency for this platform before building the sidecar`,
-        );
-    }
 }
 
 /**
@@ -143,9 +104,7 @@ export async function verifySidecarBuild(outputDir: string = SIDECAR_OUTPUT_DIR)
     const expected = [
         ...SIDECAR_ENTRIES.map((entry) => entry.outfile),
         ...SIDECAR_ASSETS.map((asset) => asset.specifier),
-        PACKAGED_RIPGREP,
         "codex/bin/codex", "codex/codex-package.json", "licenses/codex-LICENSE", "licenses/codex-NOTICE", "licenses/a2a-LICENSE",
-        ...(process.platform === "darwin" ? ["bin/goal-file-metadata"] : []),
     ];
     if (new Set(expected).size !== expected.length) {
         throw new Error("Sidecar output paths must be unique");
@@ -164,6 +123,6 @@ if (process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).hre
     const outputDir = await buildSidecar();
     process.stdout.write(
         `Sidecar build complete: ${outputDir} `
-        + `(${SIDECAR_ENTRIES.length} bundles, ${SIDECAR_ASSETS.length} assets, bundled rg)\n`,
+        + `(${SIDECAR_ENTRIES.length} bundles, ${SIDECAR_ASSETS.length} assets)\n`,
     );
 }

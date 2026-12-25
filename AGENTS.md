@@ -2,16 +2,13 @@
 
 ## Project Purpose
 
-LazyGoal is a goal-driven, resumable agent runtime. It turns user intent into a recoverable Goal with a unified executing lifecycle, task proposal/approval and a controlled Action/Observation loop. Each Goal is persisted as a recoverable session so long-running work can pause, resume, and recover safely.
+LazyGoal Desktop delegates confirmed repository goals to supervised Codex roles. The host owns execution, budgets, recovery and evidence. Start with the [README](README.md) for the module map and current verification commands.
 
 ## Repository Layout
 
-Module inventory is owned by the root `README.md`, and `npm run check:docs` discovers modules from the filesystem. Record here only what the tree cannot show:
-
-- `~/.lazygoal/` holds runtime data outside the repository: `settings.json` is the sole authority for provider, model, and selection configuration and holds API-key credentials, while `config.toml` and `profiles/*.toml` are legacy files that are no longer read; a ChatGPT-plan provider keeps its credentials in `chatgpt-plan/credential.json` instead. `projects.json` is the project registry. Goal Snapshots, trajectories, traces, benchmark runs, and GEPA runs are scoped to the project under `projects/<projectId>/`; `workspaces/<workspace-hash>/` holds CLI workspace data such as `metrics refresh` output.
-- `build/`, `dist/`, `lib/` are build outputs; they never participate in module resolution or dependency checks.
-- `.worktrees/` holds disposable Git worktrees; never treat one as a source of truth.
-- `contracts/` owns the build-time contract Catalog only; execution contracts, runtime state, and persisted data stay with the owning module's source and docs.
+- `~/.lazygoal/supervision/` owns Desktop state. Keep existing legacy data untouched. Use a dedicated private test home.
+- `build/`, `dist/` and `lib/` contain build output. Never use them for source dependency resolution.
+- `contracts/` owns the build-time catalog. Desktop wire types live in `packages/web-contracts`.
 
 ## Core Rules
 
@@ -62,7 +59,7 @@ Example:
 
 * Added Goal protocol validation before Runtime execution.
 
-  * [packages/runtime/src/domain.ts:12-30](packages/runtime/src/domain.ts#L12-L30)
+  * [apps/goal-server/src/supervision/runtime.ts](apps/goal-server/src/supervision/runtime.ts)
 
 Do not provide an unlinked list of changes when concrete source locations are available.
 

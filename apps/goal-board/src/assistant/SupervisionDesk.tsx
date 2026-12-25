@@ -11,7 +11,7 @@ import type { SupervisionCommand, SupervisionRoles, SupervisionSnapshot } from "
 
 const roles = ["assistant","supervisor","worker","verifier"] as const;
 const valid = (value:unknown): value is SupervisionSnapshot => supervisionSnapshotBinding.read(value,"reject").ok;
-export function SupervisionDesk({openProjects}:{openProjects():void}) {
+export function SupervisionDesk() {
     const [data,setData] = useState<SupervisionSnapshot>();
     const [error,setError] = useState("");
     const [busy,setBusy] = useState(false);
@@ -50,11 +50,10 @@ export function SupervisionDesk({openProjects}:{openProjects():void}) {
     return <div className="app-frame assistant-workspace">
         <header className="windowbar"><h1>LazyGoal</h1><div className="assistant-header-actions">
             <Button variant="ghost" onClick={()=>setConnections(!connections)}>Connections</Button>
-            <Button variant="ghost" onClick={openProjects}>Projects</Button>
         </div></header>
         <main className="assistant-main">
             {error && <p role="alert">{error}</p>}
-            {data && (connections || data.connections.length===0) && <ul><ChatGPTPlanSettings supervision onChange={reload}/></ul>}
+            {data && (connections || data.connections.length===0) && <ul><ChatGPTPlanSettings onChange={reload}/></ul>}
             {data && (connections || data.connections.length===0) && <form className="assistant-composer" key={connectionId} onSubmit={async e=>{
                 e.preventDefault(); const form=e.currentTarget;const f=new FormData(form);
                 const result=await save({kind:"connection",protocol:"responses",label:String(f.get("name")),endpoint:String(f.get("endpoint")),secret:String(f.get("secret")),
@@ -70,7 +69,7 @@ export function SupervisionDesk({openProjects}:{openProjects():void}) {
                 <label>API key<Input name="secret" type="password" autoComplete="off" required/></label>
                 <Button disabled={busy} type="submit">Save connection</Button>
             </form>}
-            {current && <section className="assistant-environment"><label>Environment<NativeSelect value={current.id} onChange={e=>setSelected(e.target.value)}>
+            {current && <section className="assistant-environment"><label>Environment<NativeSelect aria-label="Environment" value={current.id} onChange={e=>setSelected(e.target.value)}>
                 {data?.environments.map(env=><NativeSelectOption key={env.id} value={env.id}>{env.name}</NativeSelectOption>)}
             </NativeSelect></label><p>{current.repository.root}</p><Button onClick={()=>setCreating(!creating)}>New environment</Button></section>}
             {current && !showEnvironment && !connections && <GoalBrief key={current.id+":"+current.desk.revision} environment={current} busy={busy} save={save}/>}

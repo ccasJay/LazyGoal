@@ -7,12 +7,10 @@
  *   2. 类型检查(npx tsc --noEmit)
  *   3. 包内文档检查
  *   4. 依赖边界检查
- *   5. GEPA / Harness2 的离线测试
  *   6. 测试段(一次 tsx --test 跑全部发现的 .ts/.tsx 测试 + node --test 跑 scripts 的 .mjs 测试)
  *
  * 测试文件按目录约定递归发现,新增确定性测试文件零配置纳入:
  *   - packages/<pkg>/test/ 下的全部 *.test.ts / *.test.tsx
- *   - prompt-evaluation/engine/test/ 下的 TypeScript 测试
  *   - scripts/ 与 apps/desktop/ui-harness/session/ 下的全部 *.test.mjs
  */
 
@@ -68,8 +66,8 @@ function discoverTestFiles() {
             tsFiles.push(...collectFiles(testDir, isTsTestFile));
         }
     }
-    tsFiles.push(...collectFiles(join(repoRoot, "prompt-evaluation", "engine", "test"), isTsTestFile));
     const mjsFiles = [
+        ...collectFiles(join(repoRoot,"apps","goal-server","test"),isMjsTestFile),
         ...collectFiles(join(repoRoot, "scripts"), isMjsTestFile),
         ...collectFiles(join(repoRoot, "apps", "desktop", "ui-harness", "session"), isMjsTestFile),
     ];
@@ -95,10 +93,7 @@ const stages = [
     { label: "类型检查", command: "npx", args: ["tsc", "--noEmit"] },
     { label: "包内文档检查", command: "npm", args: ["run", "check:docs"] },
     { label: "依赖边界检查", command: "npm", args: ["run", "check:dependencies"] },
-    { label: "GEPA adapter 测试", command: "npm", args: ["run", "test:gepa-adapter"] },
-    { label: "Harness2 测试", command: "npm", args: ["run", "test:harness2"] },
-    { label: "Prompt Evaluation 类型检查", command: "npx", args: ["tsc", "-p", "prompt-evaluation/engine/tsconfig.json"] },
-    { label: "测试", command: "npx", args: ["tsx", "--test", ...tsFiles] },
+    { label: "测试", command: "node", args: ["--import","tsx", "--test","--test-concurrency=3", ...tsFiles] },
 ];
 if (mjsFiles.length > 0) {
     stages.push({ label: "scripts 测试", command: "node", args: ["--test", ...mjsFiles] });

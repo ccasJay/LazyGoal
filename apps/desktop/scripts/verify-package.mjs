@@ -22,20 +22,7 @@ const defaultApp = join(
 
 const app = resolve(process.argv[2] ?? defaultApp);
 
-/**
- * 校验打包后的 `.app` 是否可以直接运行。
- *
- * @remarks
- * 依次检查 bundle 布局、深度签名、Node 的 JIT entitlement 与实际执行能力、随包
- * `rg`，最后把 READY、鉴权、打开项目、脚本化 Goal、关闭与无残留进程这些行为检查
- * 交给 sidecar 冒烟的 `--packaged-app` 模式。检查只读，不修改 bundle。任一步失败
- * 即以非零状态退出。
- *
- * @example
- * ```sh
- * npm --prefix apps/desktop run verify-package
- * ```
- */
+/** 核对正式包的架构、签名、隔离资产和实际启动入口。 */
 async function verifyPackage() {
     if (!existsSync(app)) throw new Error(`app bundle not found: ${app}`);
 
@@ -46,14 +33,12 @@ async function verifyPackage() {
         node,
         host,
         join(sidecar, "desktop-sidecar.mjs"),
-        join(sidecar, "worker-process-entry.mjs"),
-        join(sidecar, "delegation-worker.mjs"),
-        join(sidecar, "program-worker.cjs"),
-        join(sidecar, "bin", "rg"),
-        join(sidecar, "bin", "goal-file-metadata"),
-        join(sidecar, "prompting", "profile@1.njk"),
-        join(sidecar, "assets", "spec-prompt.md"),
+        ...["database-worker.mjs","ledger.mjs","collaboration.mjs","codex/bin/codex","licenses/codex-LICENSE",
+            "licenses/codex-NOTICE","licenses/a2a-LICENSE"].map(name=>join(sidecar,name))
     ];
+    for(const name of ["worker-process-entry.mjs","delegation-worker.mjs","program-worker.cjs","prompting","assets/spec-prompt.md"]){
+        if(existsSync(join(sidecar,name)))throw Error("Retired asset in bundle: "+name);
+    }
     const missing = required.filter((file) => !existsSync(file));
     if (missing.length > 0) throw new Error(`app bundle is missing:\n${missing.join("\n")}`);
     process.stdout.write("ok - bundle layout contains the host, Node, sidecar entries and assets\n");
@@ -74,13 +59,12 @@ async function verifyPackage() {
     if (jit !== "1024") throw new Error("the bundled Node runtime could not execute JavaScript");
     process.stdout.write("ok - the bundled Node runtime executes JavaScript under the hardened runtime\n");
 
-    for (const name of ["rg", "goal-file-metadata"]) {
-        await execFileAsync("codesign", ["--verify", "--strict", join(sidecar, "bin", name)]);
+    const codex=join(sidecar,"codex/bin/codex");
+    for(const file of [host,node,codex]){
+        await execFileAsync("lipo",["-verify_arch","arm64",file]);
+        await execFileAsync("codesign",["--verify","--strict",file]);
     }
-    const { stdout: ripgrep } = await execFileAsync(join(sidecar, "bin", "rg"), ["--version"], { encoding: "utf8" });
-    if (!ripgrep.startsWith("ripgrep ")) throw new Error("the bundled rg did not report its version");
-    process.stdout.write("ok - the bundled rg is signed and runnable\n");
-
+    if(!(await execFileAsync(codex,["--version"])).stdout.includes("0.180.0"))throw Error("Unexpected Codex version");
     const tsx = join(repositoryRoot, "node_modules", ".bin", "tsx");
     if (!existsSync(tsx)) throw new Error("tsx is missing; run `npm install` at the repository root");
     await new Promise((resolveSmoke, rejectSmoke) => {
@@ -101,3 +85,9 @@ async function verifyPackage() {
 }
 
 await verifyPackage();
+await new Promise((resolve,reject)=>{
+    const run=spawn(process.execPath,["--import","tsx","--test","apps/goal-server/test/supervision-product.test.ts"],{
+        cwd:repositoryRoot,stdio:"inherit",env:{...process.env,LAZYGOAL_TEST_APP:app}});
+    run.once("error",reject);
+    run.once("exit",code=>code===0?resolve():reject(Error("Packaged supervision failed")));
+});

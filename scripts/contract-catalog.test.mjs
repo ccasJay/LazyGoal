@@ -21,24 +21,9 @@ test("catalog registers only generated boundary roots and carries no migration l
     assert.equal(collectEnabledContractEntries(catalog).length, catalog.entries.length);
     assert.deepEqual(
         catalog.boundaries.map(({ boundary, entry, root }) => `${boundary}: ${entry ?? root}`).sort(),
-        [
-            "web: Browser HTTP routes",
-            "web: Browser API",
-            "web: Metrics/Activity/Trajectory read",
-            "durable: Goal Snapshot",
-            "durable: Trajectory JSONL",
-            "durable: 模型输入记录",
-            "durable: Process Session",
-            "durable: Retrieval Index Sidecar",
-            "durable: Agent Profile 文件",
-            "durable: Tool / Sandbox Grant 账本",
-            "durable: Model Preference / Project Permission Profile",
-            "durable: Model Call Metrics JSONL",
-            "durable: Diagnostic Trace JSONL",
-            "durable: ACP 客户端/Agent",
-        ].sort(),
+        ["web: Desktop supervision"],
     );
-    assert.equal(catalog.dynamicCompositions.length, 3);
+    assert.equal(catalog.dynamicCompositions.length, 0);
     for (const entry of catalog.entries) {
         assert.ok(!("status" in entry) && !("disposition" in entry) && !("inventory" in entry), entry.key);
         assert.ok(!("currentPath" in entry.source), entry.key);
@@ -75,42 +60,13 @@ test("catalog index lists modules whose fragments own exactly those registration
     assert.equal(new Set(catalog.entries.map(entry => entry.key)).size, catalog.entries.length);
 });
 
-test("catalog query locates web, model, tools, snapshot and dynamic composition entries", async () => {
-    const catalog = await loadContractCatalog();
-
-    const web = queryContractCatalog(catalog, "BrowserActivityPage");
-    assert.ok(web.some(entry => entry.key === "web-contracts/src/wire#BrowserActivityPage"));
-    assert.ok(!queryContractCatalog(catalog, "BrowserActivityPosition").length);
-
-    const provider = queryContractCatalog(catalog, "web.providers.models.success");
-    assert.ok(provider.some(entry => entry.key === "web-contracts/src/wire#BrowserProviderModels"));
-    assert.equal(provider.find(entry => entry.key === "web-contracts/src/wire#BrowserProviderModels").generation.state, "enabled");
-
-    const tools = queryContractCatalog(catalog, "ReadFileInput");
-    assert.ok(tools.some(entry => entry.key === "tools/src/read-file.ts#ReadFileInput" && entry.generation.state === "enabled"));
-    assert.ok(!queryContractCatalog(catalog, "READ_FILE_INPUT_CONTRACT").length);
-
-    const snapshot = queryContractCatalog(catalog, "GoalSnapshotV1");
-    assert.ok(snapshot.some(entry => entry.key === "storage/src/goal-snapshot#GoalSnapshotV1"));
-    assert.ok(snapshot.some(entry => entry.role === "boundary-root"));
-    assert.ok(!snapshot.some(entry => entry.key === "storage/src/goal-snapshot#GoalSnapshotV1Schema"));
-
-    const dynamic = catalog.dynamicCompositions.find(entry =>
-        entry.key === "model-contracts/model-output/bound-factory#createBoundModelOutputContractBundle");
-    assert.deepEqual(dynamic.components, [
-        "BoundModelOutputRequest",
-        "AuthorizedToolBinding",
-        "ModelOutputBindingSet",
-        "ModelOutputBundle",
-    ]);
-    assert.equal(dynamic.conditions.length, 4);
-
-    const dynamicMatches = queryContractCatalogIndex(catalog, "createBoundModelOutputContractBundle");
-    assert.ok(dynamicMatches.dynamicCompositions.some(entry => entry.key === dynamic.key));
-
-    const boundaryMatches = queryContractCatalogIndex(catalog, "Goal Snapshot");
-    const snapshotBoundary = boundaryMatches.boundaries.find(entry => entry.root === "Goal Snapshot");
-    assert.deepEqual(snapshotBoundary.catalogKeys, ["storage/src/goal-snapshot#GoalSnapshotV1"]);
+test("catalog contains only the current Desktop command and snapshot",async()=>{
+    const catalog=await loadContractCatalog();
+    assert.deepEqual(catalog.entries.map(x=>x.declaration),["SupervisionCommand","SupervisionSnapshot"]);
+    for(const name of ["SupervisionCommand","SupervisionSnapshot"]){
+        assert.ok(queryContractCatalog(catalog,name).some(e=>e.key==="web-contracts/src/wire#"+name));
+    }
+    for(const name of ["GoalSnapshotV1","BrowserProviderModels","TriggerWire"])assert.deepEqual(queryContractCatalog(catalog,name),[]);
 });
 
 test("catalog rejects duplicate keys, identities and artifact paths", async t => {
@@ -238,13 +194,7 @@ test("catalog artifact paths are unique and repository-relative", async () => {
     const paths = enabled.flatMap(contractArtifactPaths);
     assert.equal(new Set(paths).size, paths.length);
     assert.ok(paths.every(item => !path.isAbsolute(item) && !item.split("/").includes("..")));
-    assert.ok(paths.includes("packages/web-contracts/src/generated/provider-models-binding.ts"));
-    assert.ok(paths.includes("packages/web-contracts/src/generated/goal-list-binding.ts"));
-    assert.ok(paths.includes("packages/storage/src/generated/goal-snapshot-binding.ts"));
-    assert.ok(paths.includes("packages/storage/src/generated/agent-profile-file-binding.ts"));
-    assert.ok(paths.includes("packages/storage/src/generated/context-retrieval-index-sidecar-binding.ts"));
-    assert.ok(paths.includes("packages/tools/src/generated/write-file/binding.ts"));
-    assert.ok(paths.includes("packages/model-contracts/src/generated/system-ask-user-input/binding.ts"));
+    for(const name of ["command","snapshot"])assert.ok(paths.includes("packages/web-contracts/src/generated/supervision-"+name+"-binding.ts"));
 });
 
 test("catalog index rejects inline entries, invalid module names and duplicate modules", async t => {

@@ -55,12 +55,6 @@ const FORBIDDEN_HELPER_NAMES = new Set([
 
 const HELPER_ALLOWLIST = new Set([
     "packages/contracts/src/json.ts",
-    "packages/context-budget/src/stable-json.ts",
-    "packages/context-retrieval/src/score-rounding.ts",
-    "packages/storage/src/path-segment.ts",
-    "packages/execution-stream/src/publisher.ts",
-    "packages/browser/src/browser-projection.ts",
-    "packages/config/src/settings-config.ts",
 ]);
 
 const STORAGE_ENCODING_ALLOWLIST = new Set(["packages/storage/src/path-segment.ts"]);

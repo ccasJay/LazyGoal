@@ -22,7 +22,7 @@ const buildStampPath = join(appRoot, "src-tauri", "target", "ui-harness", ".harn
 
 /** 创建隔离的 Home、两个项目与脚本化场景。 */
 export async function createWorkspace(artifacts, { linkDependencies = true, includeBoardReconnect = false } = {}) {
-  const root = await mkdtemp(join(tmpdir(), "lazygoal-ui-harness-"));
+  const root = await mkdtemp(join(await realpath(tmpdir()), "lazygoal-ui-harness-"));
   const home = join(root, "home");
   const projectA = join(root, "project-a");
   const projectB = join(root, "project-b");
@@ -156,7 +156,7 @@ export async function createWorkspace(artifacts, { linkDependencies = true, incl
         modelInputs: join(root, "model-inputs-keyboard.jsonl"),
       },
     },
-    specDraft: await readFile(join(repositoryRoot, "apps", "goal-server", "test", "support", "spec-plan-draft.md"), "utf8"),
+    specDraft: await readFile(join(harnessRoot, "support", "fixtures", "spec-plan-draft.md"), "utf8"),
     goals: [
       {
         intent: "Harness project A streaming goal",

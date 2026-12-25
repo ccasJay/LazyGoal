@@ -19,7 +19,7 @@ const appEnvironment = {
   LAZYGOAL_HOME: required("UI_HARNESS_HOME"),
   LAZYGOAL_DESKTOP_LOG_DIR: join(artifacts, "logs"),
   LAZYGOAL_UI_HARNESS_PROJECT_FILE: required("UI_HARNESS_PROJECT_FILE"),
-  NODE_OPTIONS: `--require "${required("UI_HARNESS_PRELOAD")}" --require "${nativeOpenPreload}"`,
+  NODE_OPTIONS: `--require "${nativeOpenPreload}"`,
   UI_HARNESS_SCENARIO: required("UI_HARNESS_SCENARIO"),
   UI_HARNESS_NATIVE_OPEN_LOG: join(artifacts, "native-open.jsonl"),
 };

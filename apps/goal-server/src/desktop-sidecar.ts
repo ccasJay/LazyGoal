@@ -315,7 +315,7 @@ export interface DesktopSidecarRunOptions {
     readonly stdout: NodeJS.WritableStream;
     /** 接收诊断信息的输出流。 */
     readonly stderr: NodeJS.WritableStream;
-    /** 传给 HTTP 宿主的工作环境；Worker 入口覆盖变量由调用方设置。 */
+    /** 传给 HTTP 宿主的工作环境。 */
     readonly env: NodeJS.ProcessEnv;
     /** 仅启动 Linux 预览服务，不接收项目、模型或 Goal 请求。 */
     readonly linuxPreview?: true;

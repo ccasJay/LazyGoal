@@ -195,7 +195,7 @@ flowchart TB
 - [x] //TODO 8. 在 Desktop 定向暂停、恢复与取消，处理迟到回调 → R3.2、R4.1；检查：延迟中断回执，核对停止中状态和同伴进度
 - [x] //TODO 9. 在服务重建后核对未结操作、线程和工作树并处理未知结果 → R1.2、R2.2、R4.2；检查：写线程提交后丢失应答，重开核对账本和收据
 - [x] //TODO 10. 用独立验收职责完成逐项核验、退回、复验和最终裁决 → R5.1、R5.2；检查：过期候选拒绝与有效证据接受
-- [ ] //TODO 11. 将自研 Harness 及其专属消费者移出生产链，删除旧协议、路由和打包入口 → R6.1、R6.2；检查：依赖图、命令解析和安装包入口断言
+- [x] //TODO 11. 将自研 Harness 及其专属消费者移出生产链，删除旧协议、路由和打包入口 → R6.1、R6.2；检查：依赖图、命令解析和安装包入口断言
 - [ ] //TODO 12. 让正式 Desktop 包完成多环境监督与恢复并同步所有者文档 → R1.1、R2.1、R4.1、R4.2、R5.1、R6.1；检查：随包数据库线程启动、sidecar 冒烟、前后端类型和文档校验
 
 实施验收沿用并改写 `coordination-roles`、`coordination-dispatch`、`coordination-messages`、`delegation-worker`、`delivery-integration`、`coordination-delivery-chain`、`desktop-assistant*` 和 `assistant-drafts` 回归。执行 `npm run check:quick`、`npm run check:dependencies`、`npm run check:docs`、`npm test`，在干净检出运行 `npm run contracts:generate -- --check` 核对制品，以 `npm run --prefix apps/goal-server build:sidecar` 和 `npm run --prefix apps/goal-server smoke:sidecar` 验证打包入口。报告新增失败、既有失败和未验证平台，浏览器预览不代替原生安装包验证。

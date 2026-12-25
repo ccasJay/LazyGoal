@@ -1,65 +1,12 @@
 # Desktop 宿主
 
-Tauri 2 桌面宿主，负责窗口、原生能力、项目目录选择、sidecar 生命周期管理与连接信息；业务通信由 Goal Board 直接访问 Node sidecar 的 HTTP/SSE 接口。
-
-阅读 [模块说明](./notes/overview.md)、[语义表](./notes/semantics.md)。
-
-## 当前能力
-
-Rust 启动 sidecar、完成 stdin/stdout 握手、记录日志、按退避重启，并通过 `backend_connection` 命令交付连接信息；`backend://status` 事件把启动、重启与失败状态推给页面。macOS 关闭窗口只隐藏，Cmd+Q 退出；Linux 关闭最后一个窗口即退出。两种退出路径均关闭 sidecar。
-
-页面加载 Goal Board 生产产物；macOS sidecar 就绪后直接显示 Assistant。通过环境切换、目录登记、Settings、Goal 委托与运行控制使用协作链路；Rust 不解析业务请求。
-
-## 首次配置
-
-1. 打开 `Settings → AI` 配置 Provider 或支持的 ChatGPT 登录，凭据仍保存在本机 LazyGoal Home（默认 `~/.lazygoal`）。
-2. 点 **Open folder…** 登记工作目录，或 **New project…** 后在 **Folders** 设置主目录。
-3. 选择当前环境，填写 Goal、Acceptance criteria 和 Model request budget，选定模型后点 **Delegate**。
-
-旧工作台设计及恢复方式见 [切换说明](../../specs/environment-goal-coordination/cutover.md)。旧 Goal、轨迹和指标数据不会因界面替换而删除。
-
-## 从单目录项目升级
-
-旧版 `projects.json` 使用版本 1 时，退出 LazyGoal 和访问同一 Home 的后台实例。在仓库根目录预览并迁移：
-
-```bash
-node --import tsx scripts/migrate-desktop-projects.ts
-node --import tsx scripts/migrate-desktop-projects.ts --apply
-```
-
-迁移沿用当前 `LAZYGOAL_HOME`，保留旧登记表备份与原工作区文件。每个旧项目的目录会成为新项目的主目录，能用当前协议读取且已结束的 Goal 历史会复制到新项目。旧快照、待执行记录和授权仍留在原工作区。
+Tauri 管理单实例窗口、原生目录选择、sidecar 生命周期和本机认证。见[模块概览](notes/overview.md)、[语义表](notes/semantics.md)和[首次使用](../../README.md#第一个-goal)。
 
 ## 开发
 
-首次运行前在仓库根目录安装依赖。
-
-```bash
-(
-  set -e
-  npm ci
-  for lockfile in apps/*/package-lock.json packages/*/package-lock.json; do
-    npm ci --prefix "${lockfile%/package-lock.json}"
-  done
-)
-```
-
-在仓库根目录构建并打开桌面端。该命令依次重新构建界面与 sidecar、准备随包 Node 与 `rg`、生成 release `.app`，最后打开该应用。
-
-```bash
-npm run desktop
-```
-
-产物位于 `src-tauri/target/release/bundle/macos/LazyGoal Desktop.app`。修改界面或 sidecar 后，先退出正在运行的应用，再重新运行该命令即可加载新构建。需要安装到其他位置或做分发验收时，按[打包](#打包)执行。
-
-Rust 单元测试覆盖协议解析、重启退避、令牌格式与序列化字段：
-
-```bash
-cargo test --manifest-path src-tauri/Cargo.toml
-```
+在仓库根目录按[安装说明](../../README.md#在-apple-silicon-mac-上启动)准备依赖。执行 `npm run desktop` 构建并启动应用。
 
 ## UI 验收（WebdriverIO）
-
-要让 Agent 按当前画面选择下一步，用[交互会话](#wdio-session)；要把同一组断言重复跑一遍，用[固定回归](#固定回归)。以下命令从仓库根目录运行。
 
 ### WDIO Session
 
@@ -106,138 +53,32 @@ npm --prefix apps/desktop run ui:session -- capture --frames 5 --interval-ms 250
 
 #### 启动与关闭
 
-`open` 默认从没有 Provider、登记项目或 Goal 的临时 Home 启动，便于验收首次配置。只看已有界面时，可任选一个场景跳过手工准备：
-
-```bash
-npm --prefix apps/desktop run ui:session -- open --scenario project-ready
-npm --prefix apps/desktop run ui:session -- open --scenario mistral-deepseek
-```
-
-- `project-ready` 用隔离离线连接和目录准备 Assistant 草稿，选择模型但不委托 Goal。
-- `mistral-deepseek` 仅在明确指定时读取一个已配置的 Mistral 连接到隔离 Home，准备选模，不自动委托。使用真实模型会产生费用。
-- 原 `goal-ready` 自动发送旧 Goal 的会话准备方式已随旧工作台归档。
-
-完成或失败都要关闭会话，再跑固定回归。关闭后临时 Home 与项目被清除，截图、`snapshot.txt`、清单和 `timeline.jsonl` 保留在 `apps/desktop/ui-harness/.artifacts/sessions/<id>/`。
-
-```bash
-npm --prefix apps/desktop run ui:session -- close
-```
+会话使用独立的测试包和临时 Home。用 `npm --prefix apps/desktop run ui:session -- close` 结束当前会话。
 
 ### 固定回归
 
-旧 Board SSE 视觉重连基准随工作台退出，底层 SSE 契约与回归测试保留。历史基准可从 [切换前 Git 基线](https://github.com/ccasJay/LazyGoal/tree/f3fa0b215e4e79b707449b27edc02202604f248d/benchmarks/board-sse-reconnect) 恢复。
-
-`npm --prefix apps/desktop run test:ui-harness` 在真实 macOS 测试 `.app` 中验收窗口。固定用例从新的 Assistant 入口创建项目、挂载主目录、打开设置、检查两环境草稿隔离，退出后确认应用、sidecar 和 WebDriver 端口均回收。模型/委派和审批链路另由 Goal Server 的 Desktop Assistant 集成回归验证；不能用原生窗口启动代替执行验收。
-
-两个入口共用同一批用例，构建与否由调用者选择：
-
-- `npm --prefix apps/desktop run test:ui-harness` 先完成四步构建再运行，用于源码改动后的验收。构建成功时写入 `src-tauri/target/ui-harness/.harness-build.json`，记录产物对应的提交与工作区脏标记。
-- `npm --prefix apps/desktop run test:ui-harness:reuse` 跳过构建，直接启动已有测试应用。入口依据该版本戳报告产物与当前源码的差异；不一致或工作区脏时只告警，是否接受陈旧产物由调用者判断。产物缺失时明确失败并指向构建入口。
-
-测试应用启用 `ui-harness` Cargo feature，标识为 `dev.lazygoal.desktop.uiharness`，产物在 `src-tauri/target/ui-harness/`，与正式包隔离。目录选择器由仅测试构建注册的命令替代；模型响应来自 `ui-harness/support/scripted-stream.cjs`，经 `NODE_OPTIONS` 注入 sidecar 与 Worker。每轮在临时目录生成独立 `LAZYGOAL_HOME` 与两个项目，截图、sidecar 日志与 WDIO 日志写入 `ui-harness/.artifacts/<timestamp>/`；失败时保留临时工作区并返回非零状态。
-
-固定回归以用户能找到的入口定位控件，例如使用 **Environment** 选择环境，不沿用旧界面层级。调整入口或其可访问名称时，在同一次变更检查并更新相关验收场景。
-
-终端显示首个失败步骤和证据路径，`report.json` 记录实际运行、耗时与跳过原因。每条用例的完整 WDIO 日志保存在 `wdio/picker/` 或 `wdio/flow/`；若采集到失败截图，它也在对应目录中。前一条失败而未执行的流程不会算成通过。
-
-文件产物用例从桌面窗口点击 **Open file** 和 **Reveal in Finder**，断言接口响应以及文件操作的绝对路径和参数。测试 sidecar 将 `/usr/bin/open` 调用记录到该轮的 `native-open.jsonl`，避免启动编辑器和 Finder 窗口。
-
-需要 macOS arm64、Rust、Xcode Command Line Tools 与仓库根目录的依赖安装。WebdriverIO 依赖声明 Node 22.23.4 以上，而当前打包版本是 22.22.2；入口以现有版本运行并产生引擎警告，命令仍可完成。正式构建不启用 `ui-harness` feature、测试插件、内联能力或测试命令；发布前仍以 `verify-package` 为准。
-
-### 手动试用离线模型回复
-
-在仓库根目录运行 `node scripts/offline-model.mjs`。终端打印本次的 `http://127.0.0.1:<port>/v1`；保持运行，按 Ctrl+C 关闭。这个开发端点不随应用启动，也不需要模型账号。
-
-在已配置好开发环境的 macOS 上，从另一个终端在仓库根目录启动**独立测试实例**，不要打开日常使用的项目：
-
-```bash
-demo="$(mktemp -d)"
-mkdir "$demo/home" "$demo/project"
-printf 'Test project: %s\n' "$demo/project"
-LAZYGOAL_HOME="$demo/home" npm run desktop
-```
-
-1. 在 **Settings → AI → Add Provider → Custom provider → OpenAI compatible** 中新建连接，填入上一步打印的端点，API key 只填 `offline-only`。添加 `offline-reply` 和 `offline-error` 两个模型，测试容量填上下文 `128000`、最大输出 `4096`。
-2. 打开空的测试项目，以 `offline-reply` 发送一条合成 Goal，观察三段正文逐步出现并最终只提交一条回复。换成 `offline-error` 可查看模型调用失败；它总是返回 HTTP 400，而不生成答复。
-
-回复与输入无关；端点只接受本机请求，不转发或记录提示、不调用工具、不支持结构化输出。Linux 发行预览仍不能执行 Goal。无需窗口时，可用 `node --import tsx --test apps/goal-server/test/offline-model.integration.test.ts` 在临时目录验证实际模型适配器和无界面 Runtime。
+执行 `npm --prefix apps/desktop run test:ui-harness` 验证登记连接、创建两个环境、保存与切换草稿和退出。测试产物在 `ui-harness/.artifacts/`。如已核实构建对应本次改动，可用 `test:ui-harness:reuse` 复用。独立测试包使用原生目录选择替身，不接触日常 Home。
 
 ### Linux 启动预览（WebdriverIO）
 
-Linux 验收直接启动从 amd64 `.deb` 解包出的生产应用，用外部 `tauri-driver` 和 `WebKitWebDriver` 读取原生 WebView。它不启用 `ui-harness` feature、不加载测试 IPC，也不用 Chrome 替代原生窗口；现有 macOS harness 不变。
-
-在配有 Xvfb、xauth、DBus、Openbox、wmctrl 和 `webkit2gtk-driver` 的 Linux 上，使用 Node.js 24.22.1 以上的 24.x 版本：
-
-```bash
-cargo install tauri-driver --version 2.2.0 --locked
-npm --prefix apps/desktop run test:ui-harness:linux -- /absolute/path/lazygoal.deb
-```
-
-测试在独立的 X11 会话和临时 Home 中运行，核对启动预览、最大化与还原时的 WebView 变化，以及关窗后原生宿主、sidecar 和回环端口退出。项目、Provider 与 Goal 均保持禁用；不连接模型服务。截图和诊断留在 `ui-harness/.artifacts/linux-preview.*`，公开仓库的 CI 不上传这些文件。无可用虚拟显示的环境不能完成此测试。
+通过 `npm --prefix apps/desktop run test:ui-harness:linux -- <deb-绝对路径>` 运行解包后的应用。需要 Linux、X11、tauri-driver 和 WebKitWebDriver。
 
 ## 打包
 
-桌面图标维护在 [SVG 源文件](./src-tauri/icons/lazygoal.svg)。修改后，在仓库根目录重新生成并更新打包引用的两个资源：
-
-```bash
-icon_output="$(mktemp -d)"
-npm --prefix apps/desktop run tauri -- icon "$PWD/apps/desktop/src-tauri/icons/lazygoal.svg" --output "$icon_output"
-cp "$icon_output/32x32.png" "$icon_output/icon.icns" apps/desktop/src-tauri/icons/
-```
-
 ### macOS arm64
 
-打包顺序固定：先构建前端与 sidecar，再准备 Node 与随包 `rg`，最后由 Tauri 签名并生成 `.app`。命令在仓库根目录执行：
+在仓库根目录依次运行以下命令。
 
 ```bash
 npm run build:web
 npm --prefix apps/goal-server run build:sidecar
 npm --prefix apps/desktop run prepare-package
-npm --prefix apps/desktop run tauri -- build --bundles app
+npm --prefix apps/desktop run tauri -- build --bundles app -- --locked
 npm --prefix apps/desktop run verify-package
 ```
 
-- `prepare-package` 从 nodejs.org 下载 Node 22.22.2（darwin arm64），按官方 SHA-256 校验归档，复制为 `src-tauri/binaries/lazygoal-node-aarch64-apple-darwin` 供 `bundle.externalBin` 使用，并对 sidecar 的 `bin/rg` 和 `bin/goal-file-metadata` 做 ad-hoc 签名。Node 与应用的签名在 Tauri 打包时完成。
-- `bundle.resources` 把 `apps/goal-server/build/sidecar` 复制到 `Contents/Resources/sidecar`；`externalBin` 落到 `Contents/MacOS/lazygoal-node`。Tauri 用 `src-tauri/entitlements/desktop.plist` 中的 `com.apple.security.cs.allow-jit` 签名应用与 Node；资源目录里的二进制不会被 Tauri 重签，因此提前签名。
-- `verify-package` 检查 bundle 布局、`codesign --verify --deep --strict`、Node 的 entitlement 与 JIT 执行、`rg` 签名，再以 `--packaged-app` 模式运行 sidecar 冒烟：READY、鉴权、打开项目、脚本化 Goal、关闭与无残留 Worker。
-
-产物位于 `src-tauri/target/release/bundle/macos/LazyGoal Desktop.app`。
+默认产物在 `apps/desktop/src-tauri/target/release/bundle/macos/LazyGoal Desktop.app`。本机签名不等于 Apple 公证。验收检查架构、签名、Node JIT、Codex、SQLite 线程、随包许可与旧入口缺席。然后在隔离 Home 中使用本机脚本端点执行原生编辑、暂停、退出、恢复、返工和复验。
 
 ### Linux amd64 启动预览
 
-Linux 产物用于验收 Tauri 窗口、随包 Node/rg 和 sidecar 生命周期，不是功能完整的桌面版。窗口在后端 READY 后显示预览说明。该平台的 sidecar 只提供带 Bearer 鉴权的就绪检查，不加载项目、Provider、Goal 或 Worker；不读取现有 LazyGoal 数据，不提供绕过开关。
-
-使用 Ubuntu 22.04 amd64 和 [Tauri Linux 构建依赖](https://v2.tauri.app/start/prerequisites/)，包括 Rust 1.96.0、Node 22.22.2、WebKitGTK 4.1 开发库。原生冒烟另需 `binutils`、`xvfb`、`xauth`、`dbus-x11`、`openbox` 和 `wmctrl`。在仓库根目录执行：
-
-```bash
-npm run build:web
-npm --prefix apps/goal-server run build:sidecar
-npm --prefix apps/desktop run prepare-package
-npm --prefix apps/desktop run tauri -- build --bundles deb -- --locked
-bash apps/desktop/scripts/verify-linux-deb.sh apps/desktop/src-tauri/target/release/bundle/deb/*.deb
-```
-
-验证脚本解包，不安装；检查 Debian 元数据、amd64 ELF、glibc 基线与运行时资源，验证 sidecar 拒绝项目和执行请求，并在 Xvfb 中启动解包后的原生窗口，确认关窗后 sidecar 退出。CI 构建并验收 `.deb`，同时生成 `SHA256SUMS`。仅在私有仓库上传 Actions 产物；公开仓库只运行验收，不提供下载，不创建 GitHub Release。Linux 日志为 `${XDG_DATA_HOME:-~/.local/share}/dev.lazygoal.desktop/logs/sidecar.log`。
-
-## 目录
-
-- `src-tauri/src/main.rs`：应用装配、dialog 插件、单实例、窗口与退出语义、`backend_connection` 命令。
-- `src-tauri/src/sidecar.rs`：sidecar 监管、协议解析、重启退避、日志与路径解析。
-- `src-tauri/capabilities/default.json`：主窗口的命令与目录选择权限。
-- `src-tauri/entitlements/desktop.plist`：Node 运行时与应用共用的 JIT entitlement。
-- `src-tauri/tauri.conf.json`：加载 Goal Board 构建产物，声明页面源、CSP、`externalBin` 与资源布局。
-- `src-tauri/tauri.ui-harness.conf.json`：UI harness 构建的应用标识与前端产物覆盖。
-- `ui-harness/`：WebdriverIO 配置、用例、脚本化模型与运行入口；产物写入 `.artifacts/`。
-- `scripts/fetch-node.mjs`：下载、校验并交付打包用的 Node 运行时。
-- `scripts/prepare-package.mjs`：准备打包输入并签名随包 `rg`。
-- `scripts/verify-package.mjs`、`scripts/verify-linux-deb.sh`：分别验收 macOS 应用或 Linux 预览包。
-- `src-tauri/binaries/`：下载的 Node 运行时；被 git 忽略。
-
-## 限制
-
-- 完整桌面仅支持 macOS arm64；Linux 只构建 amd64 启动预览。未声明 Linux 发行版安装矩阵、其他架构或分发格式。
-- 当前只做 ad-hoc 签名，没有 Developer ID 与公证；分发前需要替换签名身份并重新验证 JIT entitlement。
-- 架构指标采集使用当前项目的测试与开发依赖。依赖要求见 [Desktop 模块说明](./notes/overview.md#边界与限制)。
-- 项目列表保存在 sidecar 进程内，sidecar 重启或应用退出后需要重新选择项目。
-- 关窗不终止应用的行为尚未自动化验证。
-- UI harness 只覆盖 macOS arm64；当前自动断言用户可见的流式状态与最终已提交正文，不单独断言瞬时正文预览。
+使用相同的前三步构建，再运行 `npm --prefix apps/desktop run tauri -- build --bundles deb -- --locked`。通过 `scripts/verify-linux-deb.sh` 核对资产、认证与执行拒绝。Linux 不提供 macOS 的执行隔离能力。

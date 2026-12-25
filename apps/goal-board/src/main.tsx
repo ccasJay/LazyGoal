@@ -1,6 +1,4 @@
 import { SupervisionDesk } from "./assistant/SupervisionDesk";
-import { AssistantWorkspace } from "./assistant/AssistantWorkspace";
-import { createAssistantDrafts } from "./assistant/assistant-drafts";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -41,12 +39,10 @@ function BootstrapScreen({ children }: { children: ReactNode }) {
  *
  * @remarks
  * 未取得连接时不挂载 Goal Board；sidecar 重启或失败时丢弃旧连接并展示当前状态，
- * 重新就绪后重新读取连接。连接就绪后直接显示 Assistant；环境草稿由窗口持有，
+ * 重新就绪后重新读取连接。连接就绪后直接显示 Assistant；环境草稿由宿主持有，
  * 重新连接时读取服务端当前目标及决定。
  */
 function DesktopShell() {
-  const [openProjects,setOpenProjects] = useState(false);
-  const [assistantDrafts] = useState(createAssistantDrafts);
   const { connection } = useSyncExternalStore(
     subscribeConnectionState,
     readConnectionState,
@@ -130,8 +126,7 @@ function DesktopShell() {
       </BootstrapScreen>
     );
   }
-  if (!openProjects) return <SupervisionDesk key={connection.hostEpoch} openProjects={()=>setOpenProjects(true)}/>;
-  return <AssistantWorkspace key={connection.hostEpoch} drafts={assistantDrafts} />;
+  return <SupervisionDesk key={connection.hostEpoch}/>;
 }
 
 /**
