@@ -1,4 +1,5 @@
-import {ledger} from "./ledger.mjs";
+import {conversation} from "./conversation.mjs";
+import {ledger,decisionState} from "./ledger.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { parentPort, workerData } from "node:worker_threads";
 import { randomUUID } from "node:crypto";
@@ -44,12 +45,23 @@ function saveDesk(env, value) {
     db.prepare("INSERT INTO desks VALUES(?,?) ON CONFLICT(env) DO UPDATE SET body=excluded.body").run(env, JSON.stringify(value));
 }
 function projectGoal(row) {
-    const {id, brief, revision, state, used, reserved, reason, decisions, delegations, candidate, evidence} = JSON.parse(row.body);
+    const g=JSON.parse(row.body);
+    const {id, brief, revision, state, used, reserved, reason, decisions, delegations, candidate, evidence} = g;
     return {id, brief, revision, state, used, reserved, remaining:brief.maxTurns-used-reserved, reason, candidate, evidence,
-        decisions:decisions.map(({id,revision,detail,state})=>({id,revision,detail,state})),
+        decisions:decisions.map(d=>({id:d.id,revision:d.revision,detail:d.detail,state:decisionState(db,g,d)})),
         delegations:delegations.map(({id,instruction,state,version,revision})=>({id,instruction,state,version,revision}))};
 }
+function createGoal(env,brief,requestId,confirmation,repository=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(env).repository)){
+    const id=randomUUID();
+    const goal={id,brief,repository,revision:1,state:"queued",used:0,reserved:0,reason:"",decisions:[],delegations:[],candidate:"",evidence:[]};
+    db.prepare("INSERT INTO goals VALUES(?,?,?,?,?)").run(id,env,requestId,confirmation,JSON.stringify(goal));
+    db.prepare("INSERT INTO facts(goal,detail) VALUES(?,?)").run(id,"Goal confirmed");
+    return id;
+}
+const chat=conversation(db,role==="writer",desk,saveDesk,projectGoal,createGoal);
 const read = {
+    recoveryScopes:chat.recoveryScopes,
+    chatOutbound:chat.outbound,
     reviewTarget({environmentId,goalId}){
         const row=db.prepare("SELECT repository,body FROM environments e JOIN goals g ON g.env=e.id WHERE e.id=? AND g.id=?").get(environmentId,goalId);
         return {root:JSON.parse(row.repository).root,candidate:JSON.parse(row.body).candidate};
@@ -70,15 +82,31 @@ const read = {
         return {
             connections: db.prepare("SELECT id, label, endpoint, revision FROM connections WHERE id!='codex-login' OR EXISTS(SELECT 1 FROM login_models) ORDER BY rowid").all(),
             environments: db.prepare("SELECT * FROM environments ORDER BY rowid").all().map(row => ({
-                ...row, desk:{...desk(row.id), goals:db.prepare("SELECT body FROM goals WHERE env=? ORDER BY rowid DESC").all(row.id).map(projectGoal)}, repository: JSON.parse(row.repository), bindings: JSON.parse(row.bindings),
+                ...row, desk:{...desk(row.id), explorations:chat.grants(row.id),proposals:chat.proposals(row.id),goals:db.prepare("SELECT body FROM goals WHERE env=? ORDER BY rowid DESC").all(row.id).map(projectGoal)}, repository: JSON.parse(row.repository), bindings: JSON.parse(row.bindings),
             })),
         };
     },
     connection({ id }) { return db.prepare("SELECT * FROM connections WHERE id=?").get(id) ?? null; },
 };
-const turns=ledger(db,role==="writer");
+const turns=ledger(db,role==="writer",chat.observe,chat.includeDeferredGuidance);
 const write = {
     ...turns.commands,
+    recover({invalidRepositories=[]}={}){
+        turns.commands.recover();
+        chat.recover(invalidRepositories);
+    },
+    chatMessage: chat.message,
+    chatStatus:chat.status,
+    chatGuide:chat.guide,
+    startReplacement:chat.startReplacement,
+    chooseOriginal:cmd=>chat.chooseOriginal(cmd,turns.commands.control),
+    propose:chat.propose,
+    decideProposal:chat.decideProposal,
+    chatReply: chat.reply,
+    requestGrant:chat.requestGrant,
+    admitRead:chat.admitRead,
+    expireGrant:chat.expireGrant,
+    decideGrant:chat.decideGrant,
     deskCommand(command) {
         const {kind,environmentId:env,revision,brief,requestId} = command;
         const current = desk(env);
@@ -98,10 +126,7 @@ const write = {
             return {revision:current.revision, messages:current.messages.slice(-8), draft:current.draft};
         } else if(kind==="confirm"){
             if(!brief || JSON.stringify(current.draft)!==JSON.stringify(brief))throw Error("Draft changed");
-            const id=randomUUID();
-            const goal={id,brief,revision:1,state:"queued",used:0,reserved:0,reason:"",decisions:[],delegations:[],candidate:"",evidence:[]};
-            db.prepare("INSERT INTO goals VALUES(?,?,?,?,?)").run(id,env,requestId,JSON.stringify(command),JSON.stringify(goal));
-            db.prepare("INSERT INTO facts(goal,detail) VALUES(?,?)").run(id,"Goal confirmed");
+            const id=createGoal(env,brief,requestId,JSON.stringify(command));
             delete current.draft;
             saveDesk(env,current);
             return id;
@@ -138,13 +163,24 @@ const write = {
         db.prepare("UPDATE codex_runs SET threadId=?,turnId=?,processGeneration=?,phase=? WHERE env=? AND attempt=? AND generation=?")
           .run(threadId,turnId??null,processGeneration,turnId?"running":"opening",x.environmentId,x.attemptId,x.generation);
     },
-    finishRun({identity:x,phase,threadId,turnId,processGeneration}) {
+    receiveGuidance({identity:x,threadId,turnId,processGeneration}) {
+        const r=read.codexRun(x);
+        if(!r || x.role!=="supervisor" || r.role!==x.role || r.goal!==x.goalId || r.delegation!==x.delegationId ||
+            r.threadId!==threadId || r.turnId!==turnId || r.processGeneration!==processGeneration ||
+            r.phase!=="running" || !turnId)return;
+        const t=db.prepare("SELECT * FROM turns WHERE id=?").get(x.attemptId);
+        if(!t || t.env!==x.environmentId || t.generation!==x.generation || t.role!==x.role ||
+            t.goal!==x.goalId || t.delegation!==x.delegationId || t.phase!=="running")return;
+        chat.receiveGuidance(x,turnId);
+    },
+    finishRun({identity:x,phase,threadId,turnId,processGeneration,finalText}) {
         const receipt={};
         if(threadId!==undefined)receipt.threadId=threadId;
         if(turnId!==undefined)receipt.turnId=turnId;
         if(processGeneration!==undefined)receipt.processGeneration=processGeneration;
         const settled=turns.finish(x,phase,receipt);
         if(!["completed","interrupted","unknown"].includes(phase))throw Error("Unknown role outcome");
+        if(settled && x.role==="assistant")chat.finalize({identity:x,phase,threadId,turnId,finalText});
         if(settled)db.prepare("UPDATE codex_runs SET phase=? WHERE env=? AND attempt=? AND generation=? AND phase IN ('opening','running','unknown')")
           .run(phase,x.environmentId,x.attemptId,x.generation);
     },
@@ -202,7 +238,7 @@ parentPort.on("message", request => {
         parentPort.postMessage({ id: request.id, ok: true, result });
     } catch (error) {
         if (db.isTransaction) db.exec("ROLLBACK");
-        parentPort.postMessage({ id: request.id, ok: false, error: ["Connection changed","Dispatch conflict"].includes(error.message) ? error.message : "Database command failed" });
+        parentPort.postMessage({ id: request.id, ok: false, error: ["Connection changed","Dispatch conflict","Proposal changed","Proposal is no longer pending","Stale exploration request","Stale decision","Decision closed","Decision unavailable"].includes(error.message) ? error.message : "Database command failed" });
     }
 });
 parentPort.postMessage({ready:true});

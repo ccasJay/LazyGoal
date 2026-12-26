@@ -62,7 +62,7 @@ test("Desktop authenticates Go model discovery, freezes selected IDs and sends a
             const body = JSON.parse(String(init?.body));
             assert.equal(body.model,modelId);
             assert.equal(body.stream,true);
-            assert.deepEqual(body.tools.map((tool:{name:string})=>tool.name).sort(),["show_status","suggest_goal"]);
+            assert.deepEqual(body.tools.map((tool:{name:string})=>tool.name).sort(),["goal_status","guide_goal","propose_goal","read_baseline","request_exploration","show_status","start_replacement","suggest_goal"]);
             return nativeFetch(fixture.endpoints[0]!.endpoint + "/responses",init);
         }
         if (!String(input).startsWith("http://127.0.0.1:")) throw Error("Unexpected upstream URL");

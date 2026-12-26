@@ -5,7 +5,7 @@
 .assistant-environment label { min-width: min(220px, 100%); display: grid; gap: var(--space-1); }
 .assistant-environment [data-slot="native-select-wrapper"], .assistant-environment [data-slot="native-select"] { width: 100%; }
 .assistant-environment-actions, .assistant-folder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.assistant-desk { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); align-items: start; gap: var(--space-6); }
+.assistant-desk { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); align-items: start; gap: var(--space-6); }
 .assistant-composer, .assistant-goals, .assistant-goal { display: grid; gap: var(--space-3); min-width: 0; }
 .assistant-composer h2, .assistant-goals h2 { font-size: var(--font-size-title); font-weight: 550; }
 .assistant-composer label { display: grid; gap: var(--space-1); }
@@ -13,6 +13,8 @@
 .assistant-goal h3 { font-size: var(--font-size-base); font-weight: 600; }
 .assistant-goal ul { list-style: disc; padding-left: var(--space-4); }
 .assistant-folder { display: grid; gap: var(--space-2); }
+.assistant-composer pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-composer p { overflow-wrap: anywhere; }
 .assistant-muted, .assistant-folder-actions span { color: var(--muted); font-size: var(--font-size-xs); }
 .assistant-empty { min-height: 200px; }
 @media (max-width: 760px) {

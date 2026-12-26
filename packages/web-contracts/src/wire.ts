@@ -10,9 +10,17 @@ export type SupervisionBrief = {
 };
 /** 草稿修订只在所属环境内递增。提交后保留修订，旧确认不能消费另一份草稿。 */
 export type SupervisionDeskState = {
+    proposals?: Array<{
+        id:string; topicId:string; revision:number; state:"pending"|"revising"|"declined"|"started"|"expired";
+        /** 如由变更请求产生，仅关联原目标与用户选择，不继承授权。 */
+        original?:{goalId:string;choice?:"continue"|"cancel"};
+        brief:SupervisionBrief; repository:SupervisionRepository; bindings:SupervisionRoles;
+        destinations:Array<{role:string; modelId:string; connectionId:string; revision:number; endpoint:string}>;goalId?:string
+    }>;
+    explorations?: Array<{id:string;topicId:string;revision:number;state:"pending"|"approved"|"declined"|"expired";paths:string[];repository:SupervisionRepository;binding:SupervisionBinding;endpoint:string;reason:string}>;
     revision: number;
     draft?: SupervisionBrief;
-    messages: Array<{ speaker: "user" | "assistant"; text: string }>;
+    messages: Array<{ id?: string; topicId?: string; goalId?: string; speaker: "user" | "assistant" | "host"; text: string }>;
     goals: Array<{ id: string; brief: SupervisionBrief; revision: number; state: string;
         used: number; reserved: number; remaining: number; reason: string;
         decisions: Array<{ id: string; revision: number; detail: string; state: string }>;
@@ -23,8 +31,11 @@ export type SupervisionDeskState = {
 /** Desktop 管理命令；只有写入连接时接收秘密，读取投影永不回传。 */
 export type SupervisionCommand =
     | { kind: "control"; environmentId: string; goalId: string; delegationId: string | null; revision: number; action: "pause" | "resume" | "cancel" }
+    | { kind:"original";environmentId:string;proposalId:string;revision:number;goalId:string;goalRevision:number;choice:"continue"|"cancel" }
+    | { kind:"proposal"; environmentId:string; proposalId:string; revision:number; approve:boolean }
+    | { kind:"exploration"; environmentId:string; grantId:string; revision:number; approve:boolean }
     | { kind: "draft"; environmentId: string; revision: number; brief: SupervisionBrief }
-    | { kind: "ask"; environmentId: string; revision: number; message: string }
+    | { kind: "ask"; environmentId: string; revision: number; message: string; messageId?: string; topicId?: string; goalId?: string; revise?: {id:string;revision:number} }
     | { kind: "confirm"; environmentId: string; revision: number; requestId: string; brief: SupervisionBrief }
     | { kind: "answer"; environmentId: string; goalId: string; decisionId: string; revision: number; approve: boolean }
     | { kind: "connection"; protocol: "responses"; label: string; endpoint: string; secret: string; id?: string; revision?: number }

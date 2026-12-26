@@ -1,3 +1,4 @@
+import {verifyBaseline} from "./exploration";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {realpath} from "node:fs/promises";
@@ -23,7 +24,7 @@ export class SupervisionRuntime {
     private channels=new Map<string,Promise<Channel>>();
     private engines=new Map<string,{key:string;engine:Promise<CodexRoles>}>();
     private closed=false;
-    private callbacks=new Set<Promise<string>>();
+    private callbacks=new Set<Promise<unknown>>();
     onSettled=()=>{};
     private readonly operations=new Map<WorkIdentity["role"],readonly RoleOperation[]>();
     /** 在创建任何角色通道前绑定领域操作；不能动态扩大已启动的角色能力。 */
@@ -82,7 +83,7 @@ export class SupervisionRuntime {
         const engine=CodexRoles.launch({binary:this.binary,home:join(this.home,"codex",env.id),environmentId:env.id,connections,models:Object.values(env.bindings).map(b=>b.modelId),
             call:async(call:RoleCall)=>{
                 if(!call.args || typeof call.args!=="object" || Array.isArray(call.args))throw Error("Invalid role arguments");
-                const current=await this.environment(call.identity.environmentId);await this.verify(current);
+                const current=await this.environment(call.identity.environmentId);if(call.identity.role!=="assistant")await this.verify(current);
                 const r=await this.db.request<{phase:string;threadId:string;turnId:string;role:string;goal:string|null;delegation:string|null}|null>("reader","codexRun",call.identity);
                 if(!r || r.phase!=="running" || r.role!==call.identity.role || r.goal!==call.identity.goalId || r.delegation!==call.identity.delegationId ||
                     r.threadId!==call.threadId || r.turnId!==call.turnId)throw Error("Stale callback");
@@ -116,22 +117,34 @@ export class SupervisionRuntime {
     };
     private async start(work:RoleWork):Promise<Awaited<ReturnType<RoleExecutor>>>{
         if(this.closed)throw Error("Runtime closed");
-        const env=await this.environment(work.identity.environmentId);await this.verify(env);
+        const env=await this.environment(work.identity.environmentId);if(work.identity.role!=="assistant")await this.verify(env);
         const binding=env.bindings[work.identity.role];
         if(binding.connectionId!==work.connectionId || binding.revision!==work.revision || binding.modelId!==work.modelId ||
             await this.roleDirectory(env,work.identity)!==work.cwd)throw Error("Dispatch binding changed");
         if(work.connectionId==="codex-login" && !(await this.db.request<string[]>("reader","loginModels")).includes(work.modelId))throw Error("Login model unavailable");
         const engine=await this.engine(env);
         const resume=await this.db.request<string|null>("writer","reserveRun",work);
-        const finish=async(phase:string,binding?:{threadId:string;turnId:string;processGeneration:string})=>{
-            await this.db.request("writer","finishRun",{identity:work.identity,phase,...(binding??{})});
+        const finish=async(phase:string,binding?:{threadId:string;turnId:string;processGeneration:string},finalText?:string)=>{
+            await this.db.request("writer","finishRun",{identity:work.identity,phase,...(binding??{}),finalText});
             this.onSettled();
         };
         try {
-            const run=await engine.start({...work,...(resume?{resumeThreadId:resume}:{}),tools:[roleTool,...(this.operations.get(work.identity.role)??[]).map(op=>({type:"function" as const,name:op.name,description:op.description,inputSchema:op.inputSchema as typeof roleTool.inputSchema}))],
+            const run=await engine.start({...work,...(work.identity.role==="assistant"?{authorizeSend:async()=>{
+                const grant=await this.db.request<{id:string;repository:Env["repository"]}|null>("reader","chatOutbound",work.identity);
+                if(grant)try{await verifyBaseline(grant.repository);}catch{
+                    await this.db.request("writer","expireGrant",{env:work.identity.environmentId,id:grant.id});
+                    await this.db.request("reader","chatOutbound",work.identity);
+                }
+                if(grant)await this.db.request("reader","chatOutbound",work.identity);
+            }}:{}),...(work.identity.role==="supervisor"?{onModelOutput:async ref=>{
+                if(this.closed)return;
+                const receipt=this.db.request("writer","receiveGuidance",{identity:work.identity,...ref});
+                this.callbacks.add(receipt);
+                try{await receipt;}finally{this.callbacks.delete(receipt);}
+            }}:{}),...(resume?{resumeThreadId:resume}:{}),tools:[roleTool,...(this.operations.get(work.identity.role)??[]).map(op=>({type:"function" as const,name:op.name,description:op.description,inputSchema:op.inputSchema as typeof roleTool.inputSchema}))],
                 bind:async ref=>{await this.db.request("writer","bindRun",{identity:work.identity,...ref});}});
             const binding={threadId:run.threadId,turnId:run.turnId,processGeneration:run.processGeneration};
-            return {done:run.done.then(async state=>{if(state!=="completed" && state!=="interrupted")throw Error("Unknown state");await finish(state,binding);return state;},
+            return {done:run.done.then(async state=>{if(state!=="completed" && state!=="interrupted")throw Error("Unknown state");await finish(state,binding,work.identity.role==="assistant"?run.finalText():undefined);return state;},
                 async error=>{await finish("unknown",binding);throw error;}),interrupt:()=>engine.interrupt(run.threadId,run.turnId,run.processGeneration)};
         } catch(error){await finish("unknown");throw error;}
     };
@@ -145,7 +158,7 @@ export class SupervisionRuntime {
     }
     async submit(input:RunInput){
         const {identity,prompt,key}=input;
-        const env=await this.environment(identity.environmentId);await this.verify(env);
+        const env=await this.environment(identity.environmentId);if(identity.role!=="assistant")await this.verify(env);
         if(!safeId(identity.attemptId) || !safeId(identity.generation) || !Object.hasOwn(env.bindings,identity.role))throw Error("Invalid role identity");
         const binding=env.bindings[identity.role];
         const work:RoleWork={identity,prompt,connectionId:binding.connectionId,revision:binding.revision,modelId:binding.modelId,cwd:await this.roleDirectory(env,identity)};

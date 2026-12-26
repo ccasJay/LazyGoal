@@ -42,13 +42,17 @@ test("Desktop registers role bindings; actual A2A and packaged Codex share durab
     const worker=submit("worker","first"),assistant=submit("assistant","second");
     const [a,b,c]=await Promise.all([host.submit(worker),host.submit(worker),host.submit(assistant)]);
     assert.equal(a.id,b.id);assert.notEqual(a.id,c.id);
-    async function waitDone(runtime:typeof host,role:typeof roles[number],id:string){
-        for(let i=0;i<120;i++){
-            const task=await runtime.get(env.id,role,id);
-            if(task.status?.state===TaskState.TASK_STATE_COMPLETED)return;
-            assert.notEqual(task.status?.state,TaskState.TASK_STATE_FAILED,"role must complete its tool round trip");
-            await delay(50);
-        }assert.fail("task did not reach a confirmed terminal state");
+    async function waitDone(runtime: typeof host, role: typeof roles[number], id: string) {
+        // 首次派发包含随包 Codex 的冷启动，轮询与重启检查共用本用例的超时。
+        for (;;) {
+            const {status} = await runtime.get(env.id, role, id);
+            const state = status?.state;
+            if (state !== TaskState.TASK_STATE_SUBMITTED && state !== TaskState.TASK_STATE_WORKING) {
+                assert.equal(state, TaskState.TASK_STATE_COMPLETED, `${role} must complete its tool round trip`);
+                return;
+            }
+            await delay(50, undefined, {signal: t.signal});
+        }
     }
     await Promise.all([waitDone(host,"worker",a.id),waitDone(host,"assistant",c.id)]);
     assert.equal(received.length,4);

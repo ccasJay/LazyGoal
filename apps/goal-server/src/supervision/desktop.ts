@@ -113,7 +113,7 @@ export function createSupervisionManagement(home: string,binary?:string) {
             if (!parsed.ok) return ctx.json({error:"invalid_supervision_command"},400);
             try {
                 const command=parsed.data;
-                if(command.kind==="control"){
+                if(command.kind==="control" || command.kind==="original"){
                     const pending=schedule.control(command);
                     const committed=await Promise.race([pending.then(()=>true),new Promise<false>(resolve=>setTimeout(()=>resolve(false),100))]);
                     if(!committed){
@@ -122,12 +122,20 @@ export function createSupervisionManagement(home: string,binary?:string) {
                         if(goal)goal.reason="Control requested. Waiting for confirmation.";
                         return ctx.json(snapshot,202);
                     }
+                    if(command.kind==="original" && command.choice==="cancel"){
+                        const snapshot=await db.request<SupervisionSnapshot>("reader","snapshot");
+                        const original=snapshot.environments.find(e=>e.id===command.environmentId)?.desk.goals.find(g=>g.id===command.goalId);
+                        return ctx.json(snapshot,original?.state==="stopping"?202:200);
+                    }
                 }else if("environmentId" in command){
                     await interact(command);
                     schedule.wake();
                 }else await apply(db,command);
             }
-            catch (error) { return ctx.json({error:error instanceof OpenCodeGoCatalogError ? error.code : "supervision_command_rejected"},409); }
+            catch (error) {
+                const stale=error instanceof Error && ["Proposal changed","Proposal is no longer pending","Stale exploration request","Stale decision","Decision closed"].includes(error.message);
+                return ctx.json({error:error instanceof OpenCodeGoCatalogError?error.code:stale?"stale_supervision_decision":error instanceof Error && error.message==="Decision unavailable"?"supervision_decision_unavailable":"supervision_command_rejected"},409);
+            }
         }
         try { return ctx.json(await db.request<SupervisionSnapshot>("reader","snapshot")); }
         catch { return ctx.json({error:"unsupported_or_unavailable_supervision_database"},409); }

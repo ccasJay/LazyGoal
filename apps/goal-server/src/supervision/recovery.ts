@@ -1,4 +1,5 @@
 import type {SupervisionDatabase} from "./database";
+import {verifyBaseline} from "./exploration";
 import type {Workspace} from "./workspace";
 import {git,verifyRepo,Workspaces} from "./workspace";
 
@@ -22,5 +23,10 @@ export async function reconcile(db:SupervisionDatabase,trees:Workspaces,request:
         }catch{ /* 不可读取的引用继续阻塞。 */ }
         await request("writer","recoverRef",{id,matched});
     }
-    await request("writer","recover");
+    const scopes=await request<Workspace["repository"][]>("reader","recoveryScopes");
+    const invalidRepositories=[];
+    for(const repository of scopes){
+        try{await verifyBaseline(repository);}catch{invalidRepositories.push(repository);}
+    }
+    await request("writer","recover",{invalidRepositories});
 }

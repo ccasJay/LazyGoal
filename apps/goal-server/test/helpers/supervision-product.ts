@@ -1,4 +1,5 @@
 import {randomBytes} from "node:crypto";
+import {interruptibleHost} from "./interruptible-host";
 import {packagedSupervision} from "./packaged-supervision";
 import {execFileSync} from "node:child_process";
 import {mkdtemp,realpath,rm,mkdir} from "node:fs/promises";
@@ -9,10 +10,10 @@ import {setTimeout as delay} from "node:timers/promises";
 import assert from "node:assert/strict";
 import {createDesktopHttpServer} from "../../src/desktop-http";
 import {packageCodex} from "../../scripts/package-codex";
-import {responsesFixture,type Script} from "./supervision-responses";
+import {responsesFixture,type FixtureScript} from "./supervision-responses";
 import type {SupervisionSnapshot,SupervisionBrief} from "../../../../packages/web-contracts/src/wire";
 
-export async function product(t:TestContext,script:Script){
+export async function product(t:TestContext,script:FixtureScript,seed?:(root:string)=>Promise<void>,faults=false){
     const home=await mkdtemp(join(await realpath(tmpdir()),"lg-product-"));
     const token=randomBytes(32).toString("base64url");
     const app=process.env.LAZYGOAL_TEST_APP;
@@ -25,12 +26,17 @@ export async function product(t:TestContext,script:Script){
     await mkdir(root);
     const git=(...args:string[])=>execFileSync("git",["-C",root,...args],{encoding:"utf8"}).trim();
     git("init","-q");
+    if(seed){await seed(root);git("add","--all");}
     git("-c","user.name=Test","-c","user.email=test@example.invalid","commit","--allow-empty","-qm","base");
     const base=git("rev-parse","HEAD");
-    const {endpoints,received}=await responsesFixture(t,script);
+    const {endpoints,received,stopProvider}=await responsesFixture(t,script);
     const bin=join(home,"bin");
-    if(!app)await packageCodex(bin);
+    if(!app || faults)await packageCodex(bin);
+    let arm:Awaited<ReturnType<typeof interruptibleHost>>["server"]["arm"]|undefined;
     const launch=async()=>{
+        if(faults){
+            const isolated=await interruptibleHost({home,token,binary:join(bin,"codex/bin/codex")});servers.push(isolated.server);arm=isolated.server.arm;return isolated;
+        }
         if(app){
             const packaged=await packagedSupervision(app,home,token);
             servers.push(packaged.server);
@@ -68,7 +74,10 @@ export async function product(t:TestContext,script:Script){
         await request({kind:"draft",environmentId,revision,brief});
         await request({kind:"confirm",environmentId,revision:revision+1,requestId:"goal-"+revision,brief});
     }
-    return {home,root,git,environmentId,request,base,start,wait,received,desk,goal,async reopen(offline?:()=>void){
+    return {home,root,git,environmentId,request,base,start,wait,received,stopProvider,desk,goal,async interruptAfter(method:string,operation?:string){
+        if(!arm)throw Error("Crash fixture not active");
+        return arm(method,operation);
+    },async reopen(offline?:()=>void){
         await instance.server.close();offline?.();instance=await launch();
     }};
 }

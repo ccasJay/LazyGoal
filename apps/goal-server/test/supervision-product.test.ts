@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {readFile,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {product} from "./helpers/supervision-product";
+import {fileExistsCheck} from "./helpers/supervision-responses";
 
 const mac={skip:process.platform!=="darwin",timeout:45000};
 test("a real Codex worker cannot edit an outside file and publishes only its approved content",mac,async t=>{
@@ -49,7 +50,7 @@ test("the same worker resumes after a user grant and competing attempts cannot o
         return undefined;
     });
     await p.start({objective:"Two files",files:["a","b"],maxTurns:2,
-        checks:[{criterion:"Exists",executable:"/usr/bin/test",args:["-f","extra"]}]});
+        checks:[fileExistsCheck("Exists","extra")]});
     const g=await p.wait(g=>g.decisions.length===2);
     assert.deepEqual([g.used,g.reserved,g.remaining],[2,0,0]);
     const answer=(id:string,approve:boolean)=>({kind:"answer",goalId:g.id,environmentId:p.environmentId,revision:1,decisionId:id,approve});
@@ -80,7 +81,7 @@ test("two private workers integrate without changing the user branch",mac,async 
         return undefined;
     });
     await p.start({objective:"Two files",files:["a","b"],maxTurns:8,
-        checks:[{criterion:"Exists",executable:"/usr/bin/test",args:["-f","a"]}]});
+        checks:[fileExistsCheck("Exists","a")]});
     const g=await p.wait(g=>!!g.candidate);
     assert.equal(p.git("show",g.candidate+":a"),"a");
     assert.equal(p.git("show",g.candidate+":b"),"b");
@@ -174,7 +175,7 @@ test("missing native stop evidence cannot be replaced by a terminal turn or a us
         return;
     });
     await p.start({objective:"Edit",files:["target"],maxTurns:2,
-        checks:[{criterion:"Exists",executable:"/usr/bin/test",args:["-f","target"]}]});
+        checks:[fileExistsCheck("Exists","target")]});
     const g=await p.wait(g=>g.decisions.length===1);
     const path=join(p.home,"supervision","supervision.sqlite");
     await delay(400);
@@ -220,4 +221,7 @@ test("a fresh valid review succeeds and a decision before reading evidence has n
     }finally{db.close();}
     assert.equal(p.git("show",g.candidate+":target"),"hello");
     assert.match(g.evidence[0]!,/exit 0/);
+    const messages=(await p.desk()).messages.filter(m=>m.goalId===g.id && m.speaker==="host");
+    assert.equal(messages.filter(m=>m.text.includes("Independently verified and accepted.")).length,1);
+    assert.ok(messages.some(m=>m.text.includes("Goal acceptance is still pending.")));
 });

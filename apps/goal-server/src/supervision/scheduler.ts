@@ -126,8 +126,8 @@ export function scheduler(runtime:SupervisionRuntime){
             wake();
         }
     };
-    async function control(command:Extract<SupervisionCommand,{kind:"control"}>){
-        const tasks=await db.request<Array<{attempt:string;role:Dispatch["identity"]["role"];task:string|null}>>("writer","control",command);
+    async function control(command:Extract<SupervisionCommand,{kind:"control"|"original"}>){
+        const tasks=await db.request<Array<{attempt:string;role:Dispatch["identity"]["role"];task:string|null}>>("writer",command.kind==="original"?"chooseOriginal":"control",command);
         for(const target of tasks){
             controllers.get(target.attempt)?.abort();
             if(target.task)void runtime.cancel(command.environmentId,target.role,target.task).catch(()=>{});

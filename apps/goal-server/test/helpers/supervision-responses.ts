@@ -3,11 +3,19 @@ import {randomUUID} from "node:crypto";
 import type {TestContext} from "node:test";
 import assert from "node:assert/strict";
 
+export function fileExistsCheck(criterion: string, file: string) {
+    const executable = process.platform === "darwin" ? "/bin/test" : "/usr/bin/test";
+    return {criterion, executable, args: ["-f", file]};
+}
+
 /** Offline Responses endpoints; capture only synthetic requests. */
-export type Script=(request:{tools:string[];prompt:string;outputs:string[];thread:string})=>{name:string;args:unknown}|undefined;
-export async function responsesFixture(t:TestContext,script?:Script){
+type Reply={name:string;args:unknown}|undefined;
+export type Script=(request:{tools:string[];prompt:string;outputs:string[];thread:string})=>Reply;
+export type FixtureScript=(request:Parameters<Script>[0])=>Reply|Promise<Reply>;
+export async function responsesFixture(t:TestContext,script?:FixtureScript){
     const received:Array<{provider:string;model:string;auth:string|undefined;tools:string[];thread:string|undefined}>=[];
     let overlap=0,maxOverlap=0;
+    const handlers=new Map<string,ReturnType<typeof createServer>>();
     const endpoints=await Promise.all(["one","two"].map(async provider=>{
         const handler=createServer(async (req,res)=>{
             const parts=[];for await(const b of req)parts.push(b);
@@ -17,7 +25,7 @@ export async function responsesFixture(t:TestContext,script?:Script){
             overlap++;maxOverlap=Math.max(maxOverlap,overlap);await new Promise(r=>setTimeout(r,60));overlap--;
             const latest=body.input.findLastIndex((i:{role?:string})=>i.role==="user");
             const hasOutput=body.input.slice(latest+1).some((i:{type:string})=>i.type==="function_call_output");
-            const action=script?.({tools:body.tools.map((tool:{name:string})=>tool.name),prompt:body.input[latest]?.content?.[0]?.text??"",
+            const action=await script?.({tools:body.tools.map((tool:{name:string})=>tool.name),prompt:body.input[latest]?.content?.[0]?.text??"",
                 thread:String(req.headers["thread-id"]),outputs:body.input.slice(latest+1)
                 .filter((i:{type:string})=>i.type==="function_call_output").map((i:{output:unknown})=>JSON.stringify(i.output))});
             const responseId="resp_"+randomUUID();const item=(script?!action:hasOutput)
@@ -30,9 +38,13 @@ export async function responsesFixture(t:TestContext,script?:Script){
             res.writeHead(200,{"content-type":"text/event-stream"});res.end(events.map((e,i)=>"event: "+e.type+"\ndata: "+JSON.stringify({...e,sequence_number:i})+"\n\n").join(""));
         });
         await new Promise<void>(r=>handler.listen(0,"127.0.0.1",r));
+        handlers.set(provider,handler);
         t.after(()=>new Promise<void>(r=>{handler.close(()=>r());handler.closeAllConnections();}));
         const a=handler.address();assert.ok(a && typeof a!=="string");
         return {id:provider,endpoint:"http://127.0.0.1:"+a.port+"/v1",secret:"private-"+provider,revision:1};
     }));
-    return {endpoints,received,overlap:()=>maxOverlap};
+    return {endpoints,received,overlap:()=>maxOverlap,async stopProvider(provider:string){
+        const handler=handlers.get(provider);assert.ok(handler?.listening);
+        await new Promise<void>(r=>{handler.close(()=>r());handler.closeAllConnections();});
+    }};
 }

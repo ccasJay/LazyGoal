@@ -25,3 +25,33 @@ test("an undeclared returned tool never reaches the Codex dispatcher, even if no
     await assert.rejects(async()=>{for await(const chunk of verifiedResponseStream(body,new Set(["show_status"]),"local"))accepted.push(chunk);},/Unauthorized/);
     assert.deepEqual(accepted,[]);
 });
+
+test("a supervisor receipt requires its exact outgoing input and verified provider output",async t=>{
+    let mode:"success"|"empty"|"invalid"|"refused"="success";
+    const item={type:"message",id:"msg_local",content:[{type:"output_text",text:"ready"}]};
+    const upstream=createServer(async(req,res)=>{
+        for await(const _ of req){/* consume the request */}
+        if(mode==="refused"){res.writeHead(503).end();return;}
+        const output=mode==="success"?[item]:mode==="invalid"?[{type:"function_call",name:"unknown",id:"bad"}]:[];
+        const created={type:"response.created",response:{model:"selected",output:[]}};
+        const complete={type:"response.completed",response:{model:"selected",output}};
+        res.writeHead(200,{"content-type":"text/event-stream"}).end([created,complete].map(e=>"data: "+JSON.stringify(e)+"\n\n").join(""));
+    });
+    await new Promise<void>(r=>upstream.listen(0,"127.0.0.1",r));
+    t.after(()=>new Promise<void>(r=>{upstream.close(()=>r());upstream.closeAllConnections();}));
+    const address=upstream.address();assert.ok(address && typeof address!=="string");
+    let receipts=0;
+    const gate=await openResponsesGate("http://127.0.0.1:"+address.port+"/v1","fixture",thread=>thread==="active"
+        ?{model:"selected",tools:new Set(["show_status"]),receipt:{prompt:"exact supervisor input",received:async()=>{receipts++;}}}:undefined);
+    t.after(()=>gate.close());
+    const send=async(text:string,thread="active")=>{
+        const rsp=await fetch(gate.url+"/responses",{method:"POST",headers:{authorization:"Bearer "+gate.token,"thread-id":thread},
+            body:JSON.stringify({model:"selected",stream:true,tools:[],input:[{role:"user",content:[{type:"input_text",text}]}]})});
+        await rsp.text().catch(()=>{});
+    };
+    for(const failure of ["empty","invalid","refused"] as const){
+        mode=failure;await send("exact supervisor input");assert.equal(receipts,0);
+    }
+    mode="success";await send("different prompt");await send("exact supervisor input","foreign");assert.equal(receipts,0);
+    await send("exact supervisor input");assert.equal(receipts,1);
+});
