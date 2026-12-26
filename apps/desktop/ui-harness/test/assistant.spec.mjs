@@ -61,8 +61,9 @@ describe("Desktop supervision",()=>{
     await waitForDisplayed(field("endpoint"));
     await saveViewportScreenshot(join(artifacts,"01-connections.png"));
     await fill("name","Fixture");
-    const {responsesFixture}=await tsImport("../../../goal-server/test/helpers/supervision-responses.ts",import.meta.url);
+    const {responsesFixture,fileExistsCheck}=await tsImport("../../../goal-server/test/helpers/supervision-responses.ts",import.meta.url);
     const {reviewScript}=await tsImport("../../../goal-server/test/helpers/review-script.ts",import.meta.url);
+    let alphaRead = "";
     const fixture=await responsesFixture({after:fn=>cleanups.push(fn)},request=>{
         const {tools,prompt,outputs}=request;
         if(!tools.includes("propose_goal"))return reviewScript(request);
@@ -75,11 +76,12 @@ describe("Desktop supervision",()=>{
             return;
         }
         if(last?.includes("Prepare Beta"))return outputs.length?undefined:{name:"propose_goal",args:{brief:{objective:"Beta report",files:["report.md"],maxTurns:1,
-            checks:[{criterion:"Beta criterion",executable:"/usr/bin/test",args:["-f","report.md"]}]}}};
+            checks:[fileExistsCheck("Beta criterion","report.md")]}}};
         if(last?.includes("Prepare Alpha") && !ctx.approvedFiles?.length)
             return outputs.length?undefined:{name:"request_exploration",args:{paths:["README.md"],reason:"Read the task context"}};
         const revised=last==="Require greeting content";
         if(!revised && !outputs.length)return {name:"read_baseline",args:{path:"README.md"}};
+        if(!revised && outputs.length===1)alphaRead=outputs[0];
         if(outputs.length===(revised?0:1))
             return {name:"propose_goal",args:{brief:{objective:"Alpha report",files:["target","other"],maxTurns:6,checks:[
                 {criterion:revised?"Greeting must match":"Alpha criterion",executable:"/usr/bin/grep",args:["hello","target"]}]}}};
@@ -89,9 +91,12 @@ describe("Desktop supervision",()=>{
     await click(button("Save connection"));
     await waitForDisplayed(field("workerModel"));
     const alpha=await register(projectA,"Alpha");
+    await writeFile(join(projectA,"README.md"),"Uncommitted Alpha context");
     await fill("message","Discuss options");await click(button("Send"));await waitForText("p","We can discuss first.");
     assert.equal((await browser.$$(button("Ask about this goal"))).length,0);
     await draft("Alpha");
+    assert.match(alphaRead,/Alpha fixture context/);
+    assert.doesNotMatch(alphaRead,/Uncommitted Alpha context/);
     await click(button("New environment"));
     await waitForDisplayed(field("workerModel"));
     const beta=await register(projectB,"Beta");

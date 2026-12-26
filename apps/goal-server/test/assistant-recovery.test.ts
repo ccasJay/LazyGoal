@@ -4,8 +4,9 @@ import {DatabaseSync} from "node:sqlite";
 import {join} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 import {product} from "./helpers/supervision-product";
+import {fileExistsCheck} from "./helpers/supervision-responses";
 
-const brief={objective:"Prepare report",files:["report"],maxTurns:2,checks:[{criterion:"Report exists",executable:"/usr/bin/test",args:["-f","report"]}]};
+const brief={objective:"Prepare report",files:["report"],maxTurns:2,checks:[fileExistsCheck("Report exists","report")]};
 async function until<T>(read:()=>T|Promise<T>){
     for(let i=0;i<220;i++){const value=await read();if(value)return value as NonNullable<T>;await delay(50);}
     throw Error("Expected durable state did not arrive");

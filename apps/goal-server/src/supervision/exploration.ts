@@ -16,10 +16,21 @@ export async function verifyBaseline(expected:SupervisionRepository) {
     if((Object.keys(expected) as Array<keyof SupervisionRepository>).some(key=>expected[key]!==current[key]))
         throw Error("Repository baseline changed");
 }
-async function object(root:string,args:string[],maxBuffer:number){
-    const {stdout}=await execute("/usr/bin/git",["--no-replace-objects","--no-lazy-fetch","-C",root,...args],{
-        env:{PATH:"/usr/bin:/bin",GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null",GIT_TERMINAL_PROMPT:"0",GIT_ALLOW_PROTOCOL:""},
-        timeout:4000,maxBuffer,encoding:"buffer"});
+async function object(root: string, args: string[], maxBuffer: number) {
+    const {stdout} = await execute("/usr/bin/git", ["--no-replace-objects", "-C", root, ...args], {
+        env: {
+            PATH: "/usr/bin:/bin",
+            GIT_CONFIG_NOSYSTEM: "1",
+            GIT_CONFIG_GLOBAL: "/dev/null",
+            GIT_TERMINAL_PROMPT: "0",
+            GIT_ALLOW_PROTOCOL: "",
+            // Apple Git 2.39.5 支持用环境变量禁止按需拉取，但不识别 --no-lazy-fetch。
+            GIT_NO_LAZY_FETCH: "1",
+        },
+        timeout: 4000,
+        maxBuffer,
+        encoding: "buffer",
+    });
     return stdout;
 }
 // 只解释已固定提交中的普通 blob；不经过工作树、过滤器、钩子或用户自定义 diff。

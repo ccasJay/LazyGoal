@@ -1,6 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {product} from "./helpers/supervision-product";
+import {fileExistsCheck} from "./helpers/supervision-responses";
 
 test("execution decisions arrive in the conversation and only the bound user control changes scope or budget",{timeout:90_000},async t=>{
     const p=await product(t,({tools,prompt,outputs})=>{
@@ -12,7 +13,7 @@ test("execution decisions arrive in the conversation and only the bound user con
         if(tools.includes("suggest_goal"))return {name:"suggest_goal",args:{text:"I cannot approve this decision."}};
     });
     for(const [file,budget] of [[false,false],[true,false],[true,true]] as const){
-        await p.start({objective:"Report",files:["report"],checks:[{criterion:"Report",executable:"/usr/bin/test",args:["-f","report"]}],maxTurns:2});
+        await p.start({objective:"Report",files:["report"],checks:[fileExistsCheck("Report","report")],maxTurns:2});
         const goal=await p.wait(g=>!!g && g.decisions.some(d=>d.state==="pending"));
         const decision=goal.decisions[0]!;
         const env=p.environmentId;
@@ -37,7 +38,7 @@ test("execution decisions arrive in the conversation and only the bound user con
         }else assert.equal((await p.goal()).delegations[0]!.state,"blocked");
     }
     for(const maxTurns of [1,2]){
-        await p.start({objective:"Expire",files:["report"],checks:[{criterion:"Report",executable:"/usr/bin/test",args:["-f","report"]}],maxTurns});
+        await p.start({objective:"Expire",files:["report"],checks:[fileExistsCheck("Report","report")],maxTurns});
         const held=await p.wait(g=>!!g && g.decisions.length===1);
         const d=held.decisions[0]!;
         assert.match(d.detail,maxTurns===1?/one extra turn/:/edit appendix/);

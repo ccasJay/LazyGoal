@@ -5,12 +5,13 @@ import {writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {setTimeout as delay} from "node:timers/promises";
 import {product} from "./helpers/supervision-product";
+import {fileExistsCheck} from "./helpers/supervision-responses";
 
 test("changed objectives need an independent proposal, a bound original choice and a separate start",{timeout:90_000},async t=>{
     const before={objective:"Original report",files:["old.md"],maxTurns:4,
-        checks:[{criterion:"Old report",executable:"/usr/bin/test",args:["-f","old.md"]}]};
+        checks:[fileExistsCheck("Old report","old.md")]};
     const after={objective:"Fresh report",files:["new.md"],maxTurns:2,
-        checks:[{criterion:"New report",executable:"/usr/bin/test",args:["-f","new.md"]}]};
+        checks:[fileExistsCheck("New report","new.md")]};
     const inputs:string[]=[];
     const p=await product(t,({tools,prompt,outputs})=>{
         if(!tools.includes("start_replacement") || outputs.length)return;
@@ -75,9 +76,9 @@ test("changed objectives need an independent proposal, a bound original choice a
 
 test("unconfirmed replacement stays independent through clarification and approved exploration even when the model targets the only old goal",{timeout:90_000},async t=>{
     const before={objective:"Original report",files:["old.md"],maxTurns:6,
-        checks:[{criterion:"Old report",executable:"/usr/bin/test",args:["-f","old.md"]}]};
+        checks:[fileExistsCheck("Old report","old.md")]};
     const after={objective:"Fresh report",files:["new.md"],maxTurns:4,
-        checks:[{criterion:"New report",executable:"/usr/bin/test",args:["-f","new.md"]}]};
+        checks:[fileExistsCheck("New report","new.md")]};
     const contexts:Record<string,unknown>[]=[];
     let originalId="";
     const p=await product(t,({tools,prompt,outputs})=>{

@@ -3,6 +3,11 @@ import {randomUUID} from "node:crypto";
 import type {TestContext} from "node:test";
 import assert from "node:assert/strict";
 
+export function fileExistsCheck(criterion: string, file: string) {
+    const executable = process.platform === "darwin" ? "/bin/test" : "/usr/bin/test";
+    return {criterion, executable, args: ["-f", file]};
+}
+
 /** Offline Responses endpoints; capture only synthetic requests. */
 type Reply={name:string;args:unknown}|undefined;
 export type Script=(request:{tools:string[];prompt:string;outputs:string[];thread:string})=>Reply;

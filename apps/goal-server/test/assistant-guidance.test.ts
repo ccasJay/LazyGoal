@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {setTimeout as delay} from "node:timers/promises";
 import {product} from "./helpers/supervision-product";
+import {fileExistsCheck} from "./helpers/supervision-responses";
 import {DatabaseSync} from "node:sqlite";
 import {join} from "node:path";
 
@@ -34,7 +35,7 @@ test("guidance waits for the next supervisor, is received once, or remains unuse
     });
     const env=p.environmentId;
     const start=(objective:string)=>p.start({objective,files:["report"],maxTurns:8,
-        checks:[{criterion:"report",executable:"/usr/bin/test",args:["-f","report"]}]});
+        checks:[fileExistsCheck("report","report")]});
     const ask=(goalId:string,messageId:string)=>p.request({kind:"ask",environmentId:env,goalId,revision:0,message:"Prioritize the existing report",messageId});
     const receipt=async(goal:string,text:string)=>{
         for(let i=0;i<180;i++){
@@ -82,7 +83,7 @@ test("declining a supervisor turn grants nothing and undelivered guidance follow
             }
         }
     });
-    await p.start({objective:"Report",files:["report"],maxTurns:1,checks:[{criterion:"Report",executable:"/usr/bin/test",args:["-f","report"]}]});
+    await p.start({objective:"Report",files:["report"],maxTurns:1,checks:[fileExistsCheck("Report","report")]});
     const original=await p.wait(g=>!!g && g.used===1);
     const env=p.environmentId;
     for(const [i,id] of ["first","second"].entries()){
@@ -109,7 +110,7 @@ test("a started supervisor whose provider cannot be reached never receives guida
             return {name:"guide_goal",args:{goalId:ctx.goal.id}};
         }
     });
-    await p.start({objective:"Report",files:["report"],maxTurns:4,checks:[{criterion:"Report",executable:"/usr/bin/test",args:["-f","report"]}]});
+    await p.start({objective:"Report",files:["report"],maxTurns:4,checks:[fileExistsCheck("Report","report")]});
     const original=await p.wait(g=>!!g && g.used===1);
     const db=new DatabaseSync(join(p.home,"supervision","supervision.sqlite"),{readOnly:true});
     try{
