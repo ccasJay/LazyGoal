@@ -114,3 +114,20 @@ test("only pending decisions require a response and stopping never counts as can
     assert.equal(goalStatus(task).label, "Stopping");
     assert.equal(progressStep(task), undefined);
 });
+
+test("a declined last request with no turns left does not show a verifier running", () => {
+    const task = goal("review");
+    task.state = "reviewing";
+    task.used = task.brief.maxTurns;
+    task.remaining = 0;
+    task.decisions.push({ id: "extra", revision: 1, state: "declined", detail: "Allow one extra turn?" });
+    assert.equal(goalStatus(task).label, "Turn limit reached");
+    assert.equal(progressStep(task), undefined);
+    task.decisions.push({ id: "next", revision: 1, state: "pending", detail: "Allow another attempt?" });
+    assert.equal(goalStatus(task).label, "Needs approval");
+    task.decisions[1].state = "approved";
+    task.brief.maxTurns++;
+    task.used++;
+    assert.equal(goalStatus(task).label, "Verifying");
+    assert.equal(progressStep(task), 2);
+});

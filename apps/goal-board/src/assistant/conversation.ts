@@ -80,6 +80,11 @@ export function canCancel(goal: Goal) {
     return ["queued", "running", "reviewing", "blocked"].includes(goal.state);
 }
 
+/** 拒绝追加额度后宿主仍保留执行阶段。只展示已用尽的额度，不推断 Goal 已终止。 */
+function exhaustedAfterDecline(goal: Goal) {
+    return goal.remaining === 0 && goal.reserved === 0 && goal.decisions.at(-1)?.state === "declined";
+}
+
 export function goalStatus(goal: Goal) {
     if (goal.state === "accepted") return { label: "Accepted", tone: "success" };
     if (goal.state === "failed") return { label: "Failed", tone: "danger" };
@@ -88,6 +93,7 @@ export function goalStatus(goal: Goal) {
     if (goal.decisions.some(item => item.state === "pending")) return { label: "Needs approval", tone: "warning" };
     if (goal.state === "blocked") return { label: "Blocked", tone: "warning" };
     if (goal.decisions.some(item => item.state === "unavailable")) return { label: "Decision unavailable", tone: "warning" };
+    if (exhaustedAfterDecline(goal)) return { label: "Turn limit reached", tone: "warning" };
     if (goal.state === "reviewing") return { label: goal.evidence.length ? "In review" : "Verifying", tone: "live" };
     if (goal.state === "running") return { label: "Running", tone: "live" };
     if (goal.state === "queued") return { label: "Queued", tone: "muted" };
@@ -97,6 +103,7 @@ export function goalStatus(goal: Goal) {
 /** 只在当前验收中采用检查记录。退回执行后，旧候选的证据仍可能留在快照内。 */
 export function progressStep(goal: Goal) {
     if (goal.state === "accepted") return 4;
+    if (exhaustedAfterDecline(goal)) return undefined;
     if (goal.state === "reviewing") return goal.evidence.length ? 3 : 2;
     if (goal.state === "running") return goal.delegations.length ? 1 : 0;
     if (goal.state === "queued") return 0;
