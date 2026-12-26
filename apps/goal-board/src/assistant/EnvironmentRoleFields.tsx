@@ -1,5 +1,7 @@
 import React, {useEffect, useState} from "react";
 import {Button} from "../components/ui/button";
+import {Checkbox} from "../components/ui/checkbox";
+import {Field, FieldGroup, FieldLabel, FieldLegend, FieldSet} from "../components/ui/field";
 import {Input} from "../components/ui/input";
 import {NativeSelect, NativeSelectOption} from "../components/ui/native-select";
 import {requestJson, BrowserApiError} from "../api";
@@ -23,10 +25,11 @@ export function goConnectionError(error: unknown) {
 }
 
 export function EnvironmentRoleFields({connections}: {connections: Connections}) {
+    const [customize, setCustomize] = useState(false);
     const [choices, setChoices] = useState<Partial<Record<Role, string>>>({});
     const [catalogs, setCatalogs] = useState<Record<string, CatalogState>>({});
     const [refresh, setRefresh] = useState(0);
-    const current = roles.map(role => ({
+    const current = roles.filter(role => role === "assistant" || customize).map(role => ({
         role,
         connection: connections.find(c => c.id === choices[role]) ?? connections[0]!,
     }));
@@ -58,23 +61,32 @@ export function EnvironmentRoleFields({connections}: {connections: Connections})
             const go = connection?.endpoint === OPENCODE_GO_RESPONSES_BASE_URL;
             const state = connection && catalogs[connection.id];
             const catalog = state && "catalog" in state && state.catalog.revision === connection.revision ? state.catalog : undefined;
-            return <fieldset key={role}><legend>{role}</legend>
-                <label>Connection<NativeSelect name={role} aria-label={role + " connection"} value={connection?.id ?? ""} onChange={event => {
+            return <FieldSet key={role} className="role-fields">
+                <FieldLegend>{customize ? role[0].toUpperCase() + role.slice(1) : "All roles"}</FieldLegend>
+                <FieldGroup>
+                <Field><FieldLabel htmlFor={role}>Connection</FieldLabel>
+                <NativeSelect id={role} name={role} aria-label={role + " connection"} value={connection?.id ?? ""} onChange={event => {
                     const id = event.target.value;
                     setChoices(previous => ({...previous, [role]:id}));
                 }}>
                     {connections.map(c => <NativeSelectOption value={c.id} key={c.id}>{c.label}</NativeSelectOption>)}
-                </NativeSelect></label>
-                <label key={connection?.id + ":" + connection?.revision}>Model{go
-                    ? <NativeSelect name={role + "Model"} aria-label={role + " model"} required defaultValue="">
+                </NativeSelect></Field>
+                <Field key={connection?.id + ":" + connection?.revision}>
+                <FieldLabel htmlFor={role + "Model"}>Model</FieldLabel>{go
+                    ? <NativeSelect id={role + "Model"} name={role + "Model"} aria-label={role + " model"} required defaultValue="">
                         <NativeSelectOption value="" disabled>{catalog ? "Choose model" : state && "error" in state ? "Models unavailable" : "Loading models…"}</NativeSelectOption>
                         {catalog?.models.map(model => <NativeSelectOption key={model.id} value={model.id}>{model.name}</NativeSelectOption>)}
                     </NativeSelect>
-                    : <Input required name={role + "Model"} aria-label={role + " model"}/>}
-                </label>
+                    : <Input required id={role + "Model"} name={role + "Model"} maxLength={256} placeholder="Model ID" aria-label={role + " model"}/>}
+                </Field>
+                </FieldGroup>
                 {go && state && "error" in state && <p role="alert">{state.error}</p>}
-            </fieldset>;
+            </FieldSet>;
         })}
         {targets.length > 0 && <Button type="button" variant="outline" onClick={() => setRefresh(value => value + 1)}>Refresh models</Button>}
+        <Field orientation="horizontal" className="customize-roles">
+            <Checkbox id="customize" name="customize" checked={customize} onCheckedChange={value => setCustomize(value === true)} />
+            <FieldLabel htmlFor="customize">Choose models by role</FieldLabel>
+        </Field>
     </>;
 }

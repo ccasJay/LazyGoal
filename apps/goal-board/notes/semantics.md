@@ -2,7 +2,9 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
-| 环境草稿 | 仅保存已提交给当前环境的编辑。 | [Goal Board](../README.md) | [概览](overview.md) |
+| 消息草稿 | 首次配置保留未发送内容，切换已有环境或重开窗口时丢弃。 | [Goal Board](../README.md) | [恢复](overview.md#恢复) |
+| Goal 对话 | 按委托与 Goal 标识筛选当前环境的消息和宿主记录。 | [Goal Board](../README.md) | [对话与进度](overview.md#对话与进度) |
+| 进度卡 | 展示宿主报告的执行阶段、额度和决定。仅凭 Worker 交付不能判定验收通过。 | [Goal Board](../README.md) | [对话投影](../src/assistant/conversation.ts) |
 | 待决事项 | 对话内展示精确增量与拒绝后果；只有用户决定能批准或拒绝。 | [Goal Board](../README.md) | [概览](overview.md) |
 | 候选证据 | 展示候选提交和逐项检查结果。 | [Goal Board](../README.md) | [概览](overview.md) |
 | OpenCode Go 模型选择 | 只展示该连接当前修订的文本工具模型；目录失效须刷新。 | [Goal Board](../README.md) | [使用说明](usage.md) |

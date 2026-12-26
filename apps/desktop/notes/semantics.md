@@ -10,5 +10,5 @@
 | backend_connection | 页面读取当前 sidecar 的地址、令牌和启动实例标识；READY 之前返回 `backend_not_ready` 或最近失败原因，不返回过期端口；环境选择由 Goal Board 页面持有；Linux 预览通过 `linuxPreview` 不进入项目界面。 | [Desktop 宿主](../README.md) | [应用入口](../src-tauri/src/main.rs)、[连接结构](../src-tauri/src/sidecar.rs)、[模块说明](./overview.md#数据流) |
 | backend://status | 状态事件，携带 `state`、`hostEpoch`、`port` 与最近错误；每次启动、重启、失败都会推送。 | [Desktop 宿主](../README.md) | [监管实现](../src-tauri/src/sidecar.rs) |
 | sidecar 日志 | stderr 与生命周期事件写入平台日志目录的 `sidecar.log`，达到 10MB 时下次启动轮转为 `sidecar.log.1`；不记录令牌。 | [Desktop 宿主](../README.md) | [日志实现](../src-tauri/src/sidecar.rs)、[模块说明](./overview.md#日志) |
-| 固定回归 | 验证双环境草稿与进程回收。 | [Desktop](../README.md) | [窗口断言](../ui-harness/test/assistant.spec.mjs) |
+| 固定回归 | 在原生窗口验证对话隔离、用户授权、返工验收与进程回收。 | [Desktop](../README.md) | [窗口断言](../ui-harness/test/assistant.spec.mjs) |
 | 安装包 | 交付宿主、Node、Codex 和监督 sidecar。 | [Desktop](../README.md) | [验收脚本](../scripts/verify-package.mjs) |
