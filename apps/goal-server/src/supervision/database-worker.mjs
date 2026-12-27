@@ -44,16 +44,37 @@ function desk(env) {
 function saveDesk(env, value) {
     db.prepare("INSERT INTO desks VALUES(?,?) ON CONFLICT(env) DO UPDATE SET body=excluded.body").run(env, JSON.stringify(value));
 }
+function projectDesk(env) {
+    const current = desk(env);
+    const replies = db.prepare(`
+        SELECT t.turn, d.state
+        FROM assistant_topics t
+        JOIN dispatches d ON d.env=t.env AND d.owner='lazygoal-host:assistant' AND d.key=t.turn
+        WHERE t.env=? AND t.turn!='' AND d.state IN (1,2,4,5,7)
+    `).all(env);
+    if (!replies.length) return current;
+
+    // A2A 的提交和运行都表示仍在等待，取消与失败需要分别提示。
+    const states = new Map(replies.map(row => [row.turn, row.state]));
+    for (const message of current.messages) {
+        if (message.speaker !== "user") continue;
+        const state = states.get(message.id);
+        if (state === 1 || state === 2) message.replyState = "pending";
+        if (state === 5) message.replyState = "interrupted";
+        if (state === 4 || state === 7) message.replyState = "failed";
+    }
+    return current;
+}
 function projectGoal(row) {
     const g=JSON.parse(row.body);
     const {id, brief, revision, state, used, reserved, reason, decisions, delegations, candidate, evidence} = g;
-    return {id, brief, revision, state, used, reserved, remaining:brief.maxTurns-used-reserved, reason, candidate, evidence,
+    return {id, createdAt:g.createdAt, brief, revision, state, used, reserved, remaining:brief.maxTurns-used-reserved, reason, candidate, evidence,
         decisions:decisions.map(d=>({id:d.id,revision:d.revision,detail:d.detail,state:decisionState(db,g,d)})),
-        delegations:delegations.map(({id,instruction,state,version,revision})=>({id,instruction,state,version,revision}))};
+        delegations:delegations.map(({id,instruction,files,state,version,revision})=>({id,instruction,files,state,version,revision}))};
 }
 function createGoal(env,brief,requestId,confirmation,repository=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(env).repository)){
     const id=randomUUID();
-    const goal={id,brief,repository,revision:1,state:"queued",used:0,reserved:0,reason:"",decisions:[],delegations:[],candidate:"",evidence:[]};
+    const goal={id,createdAt:Date.now(),brief,repository,revision:1,state:"queued",used:0,reserved:0,reason:"",decisions:[],delegations:[],candidate:"",evidence:[]};
     db.prepare("INSERT INTO goals VALUES(?,?,?,?,?)").run(id,env,requestId,confirmation,JSON.stringify(goal));
     db.prepare("INSERT INTO facts(goal,detail) VALUES(?,?)").run(id,"Goal confirmed");
     return id;
@@ -65,6 +86,20 @@ const read = {
     reviewTarget({environmentId,goalId}){
         const row=db.prepare("SELECT repository,body FROM environments e JOIN goals g ON g.env=e.id WHERE e.id=? AND g.id=?").get(environmentId,goalId);
         return {root:JSON.parse(row.repository).root,candidate:JSON.parse(row.body).candidate};
+    },
+    detail({environmentId,goalId,workerId}){
+        const row=db.prepare("SELECT body FROM goals WHERE env=? AND id=?").get(environmentId,goalId);
+        if(!row)throw Error("Unknown goal");
+        const goal=JSON.parse(row.body);
+        if(!workerId){
+            if(goal.state!=="accepted")throw Error("Candidate has not been accepted");
+            return {repository:goal.repository,candidate:goal.candidate,paths:[...new Set(goal.delegations.flatMap(d=>d.files))]};
+        }
+        if(!goal.delegations.some(d=>d.id===workerId))throw Error("Unknown worker");
+        const events=db.prepare(`SELECT e.id,e.at,e.kind,e.title,e.text,e.peer,e.incoming FROM worker_events e
+            JOIN turns t ON e.attempt=t.id WHERE e.delegation=? AND t.env=? AND t.goal=? ORDER BY e.id`)
+            .all(workerId,environmentId,goalId).map(event=>({...event,incoming:!!event.incoming}));
+        return {kind:"timeline",events};
     },
     pendingRefs(){
         return db.prepare(`SELECT e.id,e.intent,e.kind,t.env,t.goal,t.id AS attempt FROM effects e
@@ -82,7 +117,7 @@ const read = {
         return {
             connections: db.prepare("SELECT id, label, endpoint, revision FROM connections WHERE id!='codex-login' OR EXISTS(SELECT 1 FROM login_models) ORDER BY rowid").all(),
             environments: db.prepare("SELECT * FROM environments ORDER BY rowid").all().map(row => ({
-                ...row, desk:{...desk(row.id), explorations:chat.grants(row.id),proposals:chat.proposals(row.id),goals:db.prepare("SELECT body FROM goals WHERE env=? ORDER BY rowid DESC").all(row.id).map(projectGoal)}, repository: JSON.parse(row.repository), bindings: JSON.parse(row.bindings),
+                ...row, desk:{...projectDesk(row.id), explorations:chat.grants(row.id),proposals:chat.proposals(row.id),goals:db.prepare("SELECT body FROM goals WHERE env=? ORDER BY rowid DESC").all(row.id).map(projectGoal)}, repository: JSON.parse(row.repository), bindings: JSON.parse(row.bindings),
             })),
         };
     },
@@ -197,6 +232,21 @@ const write = {
         const taskId=randomUUID();
         const wire=JSON.stringify({id:taskId,contextId:row.contextId,status:{state:"TASK_STATE_SUBMITTED"}});
         db.prepare("UPDATE dispatches SET taskId=?,wire=?,state=1 WHERE env=? AND owner=? AND key=?").run(taskId,wire,env,owner,key);
+        if(owner==="lazygoal-host:worker"){
+            const turn=db.prepare("SELECT * FROM turns WHERE env=? AND id=? AND role='worker'").get(env,key);
+            if(turn){
+                const goal=JSON.parse(db.prepare("SELECT body FROM goals WHERE id=?").get(turn.goal).body);
+                const worker=goal.delegations.find(d=>d.id===turn.delegation);
+                let text=turn.prompt;
+                if(text.startsWith("{")){
+                    const message=JSON.parse(text);
+                    text=message.rework?[message.rework,...message.feedback].join("\n"):
+                        message.instruction??message.resume??message.text??worker.instruction;
+                }
+                db.prepare(`INSERT INTO worker_events(attempt,delegation,at,kind,title,text,incoming)
+                    VALUES(?,?,?,'dispatch',?,?,1)`).run(key,turn.delegation,Date.now(),taskId,text);
+            }
+        }
         return {created:true,row:{...row,wire,taskId}};
     },
     taskUpdate({env,owner,id,wire,state}) {

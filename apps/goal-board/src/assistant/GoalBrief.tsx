@@ -1,10 +1,11 @@
 import { MessageScroller } from "@shadcn/react/message-scroller";
-import { ArrowDown, Info, Reply } from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowDown, Info, LoaderCircle, Reply } from "lucide-react";
+import { useCallback, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
 import { Bubble, BubbleContent, Marker, MarkerContent, Message, MessageContent } from "../components/ui/message";
 import type { SupervisionDeskState } from "../../../../packages/web-contracts/src/wire";
 import { conversationEntries, type Actions, type ChatMessage, type ReplyTarget } from "./conversation";
+import type { Inspection } from "./TaskPanel";
 import { GoalCard } from "./GoalCard";
 import { ProposalCard, ReadCard } from "./ProposalCard";
 
@@ -13,6 +14,9 @@ type Props = Actions & {
     focusId?: string;
     requestId?: string;
     pending?: ChatMessage;
+    selection?: Inspection;
+    show: (selection: Inspection) => void;
+    positions: Map<string, number>;
     reply: (target: ReplyTarget) => void;
     focus: (id: string) => void;
     inspect: (id: string, verification: boolean) => void;
@@ -34,6 +38,14 @@ function TranscriptMessage({ message, reply }: { message: ChatMessage; reply: Pr
     if (speaker === "user") return <Message align="end" aria-label="You">
         <MessageContent>
             <Bubble><BubbleContent data-selection-content="">{text}</BubbleContent>{action}</Bubble>
+            {message.replyState === "pending" && <Marker role="status">
+                <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" />
+                <MarkerContent>Assistant is working…</MarkerContent>
+            </Marker>}
+            {(message.replyState === "interrupted" || message.replyState === "failed") && <Marker role="alert">
+                <Info aria-hidden="true" />
+                <MarkerContent>{message.replyState === "failed" ? "Assistant request failed." : "Assistant response interrupted."} Check the conversation before retrying.</MarkerContent>
+            </Marker>}
         </MessageContent>
     </Message>;
     if (speaker === "host") return <Marker>
@@ -48,7 +60,16 @@ function focusRequest(element: HTMLDivElement | null) {
     element?.focus({ preventScroll: true });
 }
 
-export function GoalBrief({ desk, pending, focusId, requestId, reply, focus, inspect, ...actions }: Props) {
+export function GoalBrief({ desk, pending, focusId, requestId, reply, focus, inspect, selection, show, positions, ...actions }: Props) {
+    const scrollKey = actions.environmentId + "/" + (focusId ?? "chat");
+    const restore = useCallback((node: HTMLDivElement | null) => {
+        if (!node) return;
+        const position = positions.get(scrollKey);
+        if (position !== undefined && !requestId) {
+            const frame = requestAnimationFrame(() => { node.scrollTop = position; });
+            return () => cancelAnimationFrame(frame);
+        }
+    }, [positions, scrollKey, requestId]);
     const entries = conversationEntries(desk, focusId);
     if (pending && (!focusId || pending.goalId === focusId) && !desk.messages.some(m => m.id === pending.id)) {
         entries.push({ kind: "message", key: pending.id!, message: pending });
@@ -71,7 +92,8 @@ export function GoalBrief({ desk, pending, focusId, requestId, reply, focus, ins
             }
             case "goal":
                 return <AssistantMessage>
-                    <GoalCard {...actions} goal={entry.goal} activity={entry.activity} focused={focusId === entry.goal.id}
+                    <GoalCard {...actions} goal={entry.goal} index={entry.index}
+                        selection={selection} show={show} activity={entry.activity} focused={focusId === entry.goal.id}
                         ask={() => focus(entry.goal.id)} details={() => inspect(entry.goal.id, false)} evidence={() => inspect(entry.goal.id, true)} />
                 </AssistantMessage>;
         }
@@ -79,7 +101,12 @@ export function GoalBrief({ desk, pending, focusId, requestId, reply, focus, ins
     return <MessageScroller.Provider key={focusId ? "goal-" + focusId : requestId ?? "all"} autoScroll
         defaultScrollPosition={requestId ? "last-anchor" : "end"}>
         <MessageScroller.Root className="thread">
-            <MessageScroller.Viewport aria-label="Conversation" className="thread-viewport">
+            <MessageScroller.Viewport aria-label="Conversation" className="thread-viewport"
+                ref={restore}
+                onScroll={({currentTarget: node}) => {
+                    if (node.scrollHeight - node.scrollTop - node.clientHeight < 3) positions.delete(scrollKey);
+                    else positions.set(scrollKey, node.scrollTop);
+                }}>
                 <MessageScroller.Content className="thread-content studio-column">
                     {entries.map(entry => <MessageScroller.Item key={entry.key} messageId={entry.key}
                         scrollAnchor={entry.key === requestId}

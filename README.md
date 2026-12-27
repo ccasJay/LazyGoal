@@ -21,7 +21,7 @@ npm run desktop
 1. 在首页输入需求，例如“创建内容为 hello 的 hello.txt”。首次发送会打开设置，输入内容保留在窗口中。
 2. 登录 ChatGPT、选择 OpenCode Go，或登记支持流式 Responses 与工具调用的连接。在 **New environment** 选择已有提交的 Git 仓库和模型。四个角色默认共用连接和模型，也可以分别指定。回到首页后主动发送。
 3. 普通讨论不派发工作。若 Assistant 请求读取仓库，核对文件、基线和模型连接后再决定。收到提案后查看写入范围、Turn 上限和验收方法。用 **Revise** 提出修改，认可当前版本后选 **Confirm and start**。一个 Turn 可能包含多次模型请求，Turn 上限不能限制费用。
-4. 在对话中查看进度和处理追加授权。通过 **Details** 查看委派，验收通过后在 **View evidence** 核对候选提交和检查结果。用 `git show <候选提交>:hello.txt` 查看产物。LazyGoal 不会更新用户分支或自动推送。详见[对话与授权](apps/goal-board/notes/usage.md)。
+4. 在对话中查看进度和处理追加授权。点击左侧任务后选中 Worker 查看时间线。验收通过后在 **View evidence** 核对候选提交和检查结果，在 **View results** 查看文件或导出补丁。用 `git show <候选提交>:hello.txt` 查看产物。LazyGoal 不会更新用户分支或自动推送。详见[对话与授权](apps/goal-board/notes/usage.md)。
 
 建议先使用小型测试仓库。当前只允许受限路径的文本补丁，拒绝符号链接和子模块。检查器只读、断网且不能派生进程，每项最多 60 秒。需要构建目录或启动子进程的检查无法通过。运行结果未知时会停止自动重试。
 

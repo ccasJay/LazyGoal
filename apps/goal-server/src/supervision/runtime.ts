@@ -129,7 +129,11 @@ export class SupervisionRuntime {
             this.onSettled();
         };
         try {
-            const run=await engine.start({...work,...(work.identity.role==="assistant"?{authorizeSend:async()=>{
+            const run=await engine.start({...work,
+                onWorkerOutput:async entry=>{
+                    if(!this.closed)await this.db.request("writer","workerOutput",{identity:work.identity,...entry});
+                },
+                ...(work.identity.role==="assistant"?{authorizeSend:async()=>{
                 const grant=await this.db.request<{id:string;repository:Env["repository"]}|null>("reader","chatOutbound",work.identity);
                 if(grant)try{await verifyBaseline(grant.repository);}catch{
                     await this.db.request("writer","expireGrant",{env:work.identity.environmentId,id:grant.id});

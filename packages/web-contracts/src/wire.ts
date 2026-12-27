@@ -20,11 +20,18 @@ export type SupervisionDeskState = {
     explorations?: Array<{id:string;topicId:string;revision:number;state:"pending"|"approved"|"declined"|"expired";paths:string[];repository:SupervisionRepository;binding:SupervisionBinding;endpoint:string;reason:string}>;
     revision: number;
     draft?: SupervisionBrief;
-    messages: Array<{ id?: string; topicId?: string; goalId?: string; speaker: "user" | "assistant" | "host"; text: string }>;
-    goals: Array<{ id: string; brief: SupervisionBrief; revision: number; state: string;
+    messages: Array<{
+        id?: string; topicId?: string; goalId?: string; speaker: "user" | "assistant" | "host"; text: string;
+        /** 仅标注委托当前用户消息的 Assistant 派发状态。缺省时不推断回复结果或 Goal 状态。 */
+        replyState?: "pending" | "interrupted" | "failed";
+    }>;
+    goals: Array<{
+        /** 用户确认创建的宿主时间，单位为 Unix 毫秒。缺失时不推断日期。 */
+        createdAt?: number;
+        id: string; brief: SupervisionBrief; revision: number; state: string;
         used: number; reserved: number; remaining: number; reason: string;
         decisions: Array<{ id: string; revision: number; detail: string; state: string }>;
-        delegations: Array<{ id: string; instruction: string; state: string; version: string; revision: number }>;
+        delegations: Array<{ files?: string[]; id: string; instruction: string; state: string; version: string; revision: number }>;
         candidate: string; evidence: string[];
     }>;
 };
@@ -56,3 +63,11 @@ export type OpenCodeGoModelCatalog = {
     revision: number;
     models: Array<{ id: string; name: string }>;
 };
+
+/** 按环境与 Goal 查询。仅返回选中委派的公开事件，或已验收候选相对基线的授权文本变更。 */
+export type SupervisionDetail =
+    | { kind: "timeline"; events: Array<{
+        id: number; at: number; kind: "dispatch" | "status" | "tool" | "output" | "message";
+        title: string; text: string; peer: string; incoming: boolean;
+    }> }
+    | { kind: "results"; candidate: string; patch: string; files: Array<{ path: string; text: string | null }> };

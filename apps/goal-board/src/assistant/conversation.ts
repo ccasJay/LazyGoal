@@ -13,7 +13,7 @@ type Entry =
     | { kind: "message"; key: string; message: ChatMessage }
     | { kind: "read"; key: string; grant: Exploration }
     | { kind: "proposal"; key: string; proposal: Proposal }
-    | { kind: "goal"; key: string; goal: Goal; activity: ChatMessage[] };
+    | { kind: "goal"; key: string; goal: Goal; index: number; activity: ChatMessage[] };
 
 /** 按明确的委托或 Goal 身份归组。消息顺序只决定卡片位置，不能决定授权和回复的归属。 */
 export function conversationEntries(desk: SupervisionDeskState, focusId?: string): Entry[] {
@@ -60,10 +60,10 @@ export function conversationEntries(desk: SupervisionDeskState, focusId?: string
             }
         }
     }
-    for (const goal of [...desk.goals].reverse()) {
+    for (const [index, goal] of [...desk.goals].reverse().entries()) {
         if (focusId && goal.id !== focusId) continue;
         place(lastGoal.get(goal.id), {
-            kind: "goal", key: goal.id, goal, activity: activity.get(goal.id) ?? [],
+            kind: "goal", key: goal.id, goal, index, activity: activity.get(goal.id) ?? [],
         });
     }
     return [...(cards.get(0) ?? []), ...entries.flatMap((item, i) => [item, ...(cards.get(i + 1) ?? [])])];
@@ -98,14 +98,4 @@ export function goalStatus(goal: Goal) {
     if (goal.state === "running") return { label: "Running", tone: "live" };
     if (goal.state === "queued") return { label: "Queued", tone: "muted" };
     return { label: goal.state, tone: "muted" };
-}
-
-/** 只在当前验收中采用检查记录。退回执行后，旧候选的证据仍可能留在快照内。 */
-export function progressStep(goal: Goal) {
-    if (goal.state === "accepted") return 4;
-    if (exhaustedAfterDecline(goal)) return undefined;
-    if (goal.state === "reviewing") return goal.evidence.length ? 3 : 2;
-    if (goal.state === "running") return goal.delegations.length ? 1 : 0;
-    if (goal.state === "queued") return 0;
-    return undefined;
 }

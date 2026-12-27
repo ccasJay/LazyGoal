@@ -17,7 +17,11 @@ import type {WorkIdentity as RoleIdentity} from "../work-contract";
 export type Connection = {id:string;endpoint:string;secret:string;revision:number;credential?:()=>Promise<string>};
 export type RoleCall = {identity:RoleIdentity;connectionId:string;modelId:string;threadId:string;turnId:string;callId:string;tool:string;args:unknown};
 type TurnBinding={threadId:string;turnId:string;processGeneration:string};
-type Active = {receipt?:{prompt:string;received:()=>Promise<void>};authorizeSend?:(()=>Promise<void>)|undefined;identity:RoleIdentity;connectionId:string;modelId:string;tools:Set<string>;turnId:string|null;finalText?:string;
+type Output = (entry:{threadId:string;turnId:string;item:string;text:string})=>Promise<void>;
+type Active = {
+    output?:Output|undefined;
+    messages:Map<string,{text:string;sent:number}>;
+    receipt?:{prompt:string;received:()=>Promise<void>};authorizeSend?:(()=>Promise<void>)|undefined;identity:RoleIdentity;connectionId:string;modelId:string;tools:Set<string>;turnId:string|null;finalText?:string;
     started:ReturnType<typeof Promise.withResolvers<string>>;done:ReturnType<typeof Promise.withResolvers<string>>;
     calls:Map<string,{digest:string;reply:Promise<DynamicToolCallResponse>}>};
 const key=(s:string)=>createHash("sha256").update(s).digest("hex").slice(0,26);
@@ -51,6 +55,24 @@ export class CodexRoles {
         rpc.onNotification=(method,p)=>{
             if(typeof p.threadId!=="string")return;
             const b=this.active.get(p.threadId);if(!b)return;
+            if(b.output && (method==="item/agentMessage/delta" || method==="item/completed")){
+                const item=method==="item/completed"?record(p.item):undefined;
+                if(item && item.type!=="agentMessage")return;
+                const itemId=item?item.id:p.itemId;
+                const content=item?item.text:p.delta;
+                const threadId=p.threadId;
+                if(typeof itemId!=="string" || !itemId || itemId.length>256 || typeof content!=="string")return;
+                void b.started.promise.then(turnId=>{
+                    if(turnId!==p.turnId || this.active.get(threadId)!==b)return;
+                    const message=b.messages.get(itemId)??{text:"",sent:0};
+                    message.text=(item?content:message.text+content).slice(0,12000);
+                    b.messages.set(itemId,message);
+                    if(!item && Date.now()-message.sent<120)return;
+                    message.sent=Date.now();
+                    return b.output!({threadId,turnId,item:itemId,text:message.text});
+                }).catch(()=>{});
+                return;
+            }
             if(method==="item/completed" && b.identity.role==="assistant"){
                 const item=record(p.item);
                 if(item.type!=="agentMessage" || typeof item.text!=="string" ||
@@ -128,7 +150,7 @@ export class CodexRoles {
         }catch(error){await rpc.close();throw error;}
         }catch(error){await Promise.all(gates.map(g=>g.close()));throw error;}
     }
-    async start(input:{identity:RoleIdentity;connectionId:string;revision:number;modelId:string;cwd:string;prompt:string;authorizeSend?:()=>Promise<void>;onModelOutput?:(ref:TurnBinding)=>Promise<void>;resumeThreadId?:string;bind?:(ref:{threadId:string;turnId?:string;processGeneration:string})=>Promise<void>;tools:NonNullable<ThreadStartParams["dynamicTools"]>}) {
+    async start(input:{identity:RoleIdentity;connectionId:string;revision:number;modelId:string;cwd:string;prompt:string;authorizeSend?:()=>Promise<void>;onWorkerOutput?:Output;onModelOutput?:(ref:TurnBinding)=>Promise<void>;resumeThreadId?:string;bind?:(ref:{threadId:string;turnId?:string;processGeneration:string})=>Promise<void>;tools:NonNullable<ThreadStartParams["dynamicTools"]>}) {
         const connection=this.owned.get(input.connectionId);
         if(!connection || connection.revision!==input.revision || input.identity.environmentId!==this.environmentId)throw Error("Invalid role binding");
         const worker=input.identity.role==="worker";
@@ -165,7 +187,7 @@ export class CodexRoles {
             started.cwd!==cwd || (!worker && started.isolatedDynamicTools!==true) ||
             (worker && (record(started.activePermissionProfile).id!=="lazygoal_worker" || !Array.isArray(started.runtimeWorkspaceRoots) ||
                 started.runtimeWorkspaceRoots.length!==1 || started.runtimeWorkspaceRoots[0]!==cwd)) )throw Error("Role sandbox or binding was not confirmed");
-        const active:Active={authorizeSend:input.authorizeSend,identity:{...input.identity},connectionId:connection.id,modelId:input.modelId,
+        const active:Active={messages:new Map(),output:worker?input.onWorkerOutput:undefined,authorizeSend:input.authorizeSend,identity:{...input.identity},connectionId:connection.id,modelId:input.modelId,
             tools:new Set(input.tools.flatMap(x=>x.type==="function"?[x.name]:[])),turnId:null,
             started:Promise.withResolvers<string>(),done:Promise.withResolvers<string>(),calls:new Map()};
         // 未结 Turn 的拒绝可以先于调用者得到句柄。

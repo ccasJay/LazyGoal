@@ -267,7 +267,7 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         const t=active(call);
         const g=resolveTarget(t,call.goalId);
         if(!g)
-            return {clarify:"Choose a goal by its exact name or ID, or select Ask about this goal. Do not guess."};
+            return {clarify:"Choose a goal by its exact name or ID, or select the task in the sidebar. Do not guess."};
         db.prepare("INSERT OR REPLACE INTO assistant_status_reads VALUES(?,?,?)").run(t.env,t.turn,g.id);
         return {id:g.id,state:g.state,reason:g.reason,used:g.used,reserved:g.reserved,remaining:g.remaining,candidate:g.candidate,
             workers:g.delegations.map(d=>({id:d.id,state:d.state,version:d.version})),checkCount:g.evidence.length,

@@ -62,8 +62,9 @@ test("catalog index lists modules whose fragments own exactly those registration
 
 test("catalog contains only current Desktop supervision boundaries",async()=>{
     const catalog=await loadContractCatalog();
-    assert.deepEqual(catalog.entries.map(x=>x.declaration),["SupervisionCommand","SupervisionSnapshot","OpenCodeGoModelCatalog"]);
-    for(const name of ["SupervisionCommand","SupervisionSnapshot","OpenCodeGoModelCatalog"]){
+    const boundaries=["SupervisionCommand","SupervisionSnapshot","OpenCodeGoModelCatalog","SupervisionDetail"];
+    assert.deepEqual(catalog.entries.map(x=>x.declaration),boundaries);
+    for(const name of boundaries){
         assert.ok(queryContractCatalog(catalog,name).some(e=>e.key==="web-contracts/src/wire#"+name));
     }
     for(const name of ["GoalSnapshotV1","BrowserProviderModels","TriggerWire"])assert.deepEqual(queryContractCatalog(catalog,name),[]);

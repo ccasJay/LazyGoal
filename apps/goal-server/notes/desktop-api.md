@@ -5,6 +5,7 @@
 | 请求 | 语义 |
 | --- | --- |
 | GET /api/supervision | 通过只读线程返回已提交快照。打开库时先取得租约并对账。 |
+| GET /api/supervision/detail?environmentId=…&goalId=… | 带 `workerId` 时返回该委派的时间线，否则仅返回已验收候选的文本文件和补丁。归属不符或内容不可用返回 409。 |
 | POST /api/supervision | 按[共享契约](../../../packages/web-contracts/src/wire.ts)提交连接、环境、草稿、助手消息、确认、决定或控制。 |
 | GET、POST、PATCH、DELETE /api/supervision/login | 查询、发起、取消登录或断开连接。 |
 | POST /api/supervision/login/models | 刷新可用的登录模型。 |

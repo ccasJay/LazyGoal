@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SupervisionDeskState } from "../../../packages/web-contracts/src/wire";
-import { conversationEntries, goalStatus, pendingRequestId, progressStep, type Goal, type Proposal } from "../src/assistant/conversation";
+import { conversationEntries, goalStatus, pendingRequestId, type Goal, type Proposal } from "../src/assistant/conversation";
 
 function goal(id: string): Goal {
     return {
@@ -84,16 +84,13 @@ test("a returned candidate and published work cannot advance the next review or 
     const task = goal("active");
     task.delegations.push({ id: "worker", revision: 2, state: "published", version: "v1", instruction: "Edit" });
     task.evidence = ["prior candidate"];
-    assert.equal(progressStep(task), 1);
     assert.equal(goalStatus(task).label, "Running");
     task.state = "reviewing";
     task.evidence = [];
-    assert.equal(progressStep(task), 2);
+    assert.equal(goalStatus(task).label, "Verifying");
     task.evidence = ["exit 0"];
-    assert.equal(progressStep(task), 3);
     assert.equal(goalStatus(task).label, "In review");
     task.state = "accepted";
-    assert.equal(progressStep(task), 4);
     assert.equal(goalStatus(task).label, "Accepted");
 });
 
@@ -112,7 +109,6 @@ test("only pending decisions require a response and stopping never counts as can
     }
     task.state = "stopping";
     assert.equal(goalStatus(task).label, "Stopping");
-    assert.equal(progressStep(task), undefined);
 });
 
 test("a declined last request with no turns left does not show a verifier running", () => {
@@ -122,12 +118,10 @@ test("a declined last request with no turns left does not show a verifier runnin
     task.remaining = 0;
     task.decisions.push({ id: "extra", revision: 1, state: "declined", detail: "Allow one extra turn?" });
     assert.equal(goalStatus(task).label, "Turn limit reached");
-    assert.equal(progressStep(task), undefined);
     task.decisions.push({ id: "next", revision: 1, state: "pending", detail: "Allow another attempt?" });
     assert.equal(goalStatus(task).label, "Needs approval");
     task.decisions[1].state = "approved";
     task.brief.maxTurns++;
     task.used++;
     assert.equal(goalStatus(task).label, "Verifying");
-    assert.equal(progressStep(task), 2);
 });

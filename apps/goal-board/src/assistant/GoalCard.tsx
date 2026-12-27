@@ -1,23 +1,11 @@
-import { ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleX, Clock3, Dot, MessageCircle } from "lucide-react";
+import { BookOpen, ChevronRight, Dot, FolderOpen, ShieldCheck } from "lucide-react";
+import { Glyph, StatusIcon } from "./TaskHistory";
+import type { Inspection } from "./TaskPanel";
 import { Button } from "../components/ui/button";
 import { DialogTitle } from "../components/ui/dialog";
 import { Marker, MarkerContent } from "../components/ui/message";
-import { Trace, TraceIcon, TraceLine, TraceTitle } from "../components/ui/trace";
-import { ProgressWave } from "./Horizon";
 import { ConfirmCancellation, Permissions } from "./ProposalCard";
-import { canCancel, goalStatus, progressStep, type Actions, type ChatMessage, type Goal, type Proposal } from "./conversation";
-
-const steps = ["Plan the work", "Implement changes", "Verify candidate", "Review evidence"];
-
-function Pulse() {
-    return <span className="signal-pulse" aria-hidden="true"><i /><i /><i /><i /></span>;
-}
-
-function StatusIcon({ tone }: { tone: string }) {
-    if (tone === "live") return <Pulse />;
-    const Icon = tone === "success" ? CircleCheck : tone === "warning" ? CircleAlert : tone === "danger" ? CircleX : Clock3;
-    return <Icon aria-hidden="true" />;
-}
+import { canCancel, goalStatus, type Actions, type ChatMessage, type Goal, type Proposal } from "./conversation";
 
 export function GoalList({ goals, onSelect }: { goals: Goal[]; onSelect: (id: string) => void }) {
     return <ul className="goal-list">{goals.map(goal => {
@@ -30,29 +18,6 @@ export function GoalList({ goals, onSelect }: { goals: Goal[]; onSelect: (id: st
             </Button>
         </li>;
     })}</ul>;
-}
-
-function Progress({ goal }: { goal: Goal }) {
-    const current = progressStep(goal);
-    if (current === undefined) return null;
-    const waiting = goal.decisions.some(d => d.state === "pending" || d.state === "unavailable");
-    return <>
-        <div className="progress-track" aria-hidden="true">
-            {steps.map((label, index) => <i key={label} data-step={index < current ? "done" : index === current ? "current" : "future"} />)}
-        </div>
-        {current < steps.length && !waiting && <Trace className="progress-steps">
-            {steps.map((step, index) => {
-                const active = current === index;
-                return <TraceLine key={step} status={active ? "running" : index > current ? "pending" : undefined}>
-                    <TraceIcon>{active && goal.state !== "queued"
-                        ? <Pulse /> : index < current ? <CircleCheck /> : <CircleDashed />}</TraceIcon>
-                    <TraceTitle>
-                        <span className="sr-only">{active ? "Current" : index < current ? "Complete" : "Pending"} </span>{step}
-                    </TraceTitle>
-                </TraceLine>;
-            })}
-        </Trace>}
-    </>;
 }
 
 function Decisions({ goal, environmentId, busy, save }: Actions & { goal: Goal }) {
@@ -75,50 +40,78 @@ type GoalProps = Actions & { goal: Goal };
 type GoalCardProps = GoalProps & {
     activity: ChatMessage[];
     focused: boolean;
+    index: number;
     ask: () => void;
     details: () => void;
     evidence: () => void;
+    selection: Inspection | undefined;
+    show: (selection: Inspection) => void;
 };
 
-export function GoalCard({ activity, focused, ask, details, evidence, ...props }: GoalCardProps) {
+export function workerStatus(worker: Goal["delegations"][number]) {
+    const state = worker.state;
+    if (state === "published") return { tone: "success", label: "Published" };
+    if (state === "waiting") return { tone: "warning", label: "Needs approval" };
+    if (state === "waiting-version") return { tone: "warning", label: "Waiting for dependency" };
+    const tone = ["running", "publishing"].includes(state) ? "live" :
+        ["paused", "blocked", "stale"].includes(state) ? "warning" : "muted";
+    return { tone, label: state.charAt(0).toUpperCase() + state.slice(1) };
+}
+
+export function GoalCard({ activity, focused, index, ask, details, evidence, selection, show, ...props }: GoalCardProps) {
     const { goal } = props;
     const status = goalStatus(goal);
-    const step = progressStep(goal);
     const accepted = goal.state === "accepted";
     const pending = goal.decisions.some(d => d.state === "pending" || d.state === "unavailable");
     const latest = activity.at(-1);
-    const compact = latest && latest.text.length <= 140 && !goal.decisions.some(d => d.id === latest.id);
+    const compact = latest && !accepted && !pending && !goal.delegations.some(d => d.version && latest.text.includes(d.version))
+        && latest.text.length <= 140 && !goal.decisions.some(d => d.id === latest.id);
     const records = compact ? activity.slice(0, -1) : activity;
-    const live = step !== undefined && !accepted && !pending;
+    const workers = goal.delegations;
+    const published = workers.filter(d => d.state === "published").length;
+    if (!focused) return <>
+        <Button variant="ghost" className="task-link" onClick={ask} aria-label={"Open task " + goal.brief.objective}>
+            <Glyph index={index} /><span className="truncate">{goal.brief.objective}</span>
+            <span className="goal-status" data-tone={status.tone}>{status.label}</span><ChevronRight />
+        </Button>
+        <Decisions {...props} />
+    </>;
 
-    return <>
-        {compact && <p data-selection-content="">{latest.text}</p>}
-        <article className="request goal-progress" aria-label="Goal progress">
-            {live && <ProgressWave />}
-            <div className="request-heading">
-                <h3 data-selection-content="">{focused && live ? `Step ${step + 1} of ${steps.length}` : goal.brief.objective}</h3>
-                <span className="goal-status" data-tone={status.tone} role="status">
-                    {!live && <StatusIcon tone={status.tone} />}{status.label}
-                </span>
-            </div>
-            <Progress goal={goal} />
-            {goal.reason && !pending && <p className="goal-reason" data-selection-content="">{goal.reason}</p>}
-            {accepted && <p>Independent checks passed. The Supervisor accepted candidate <code data-selection-content="">{goal.candidate.slice(0, 8)}</code>. Your branch was not updated.</p>}
-            <Decisions {...props} />
-            <div className="studio-actions">
-                {accepted && <Button onClick={evidence}>View evidence</Button>}
-                <Button variant="secondary" onClick={details}>Details<ChevronRight data-icon="inline-end" /></Button>
-                {!focused && <Button variant="ghost" onClick={ask}><MessageCircle data-icon="inline-start" />Ask about this goal</Button>}
-                <small className="turn-count">{goal.used} of {goal.brief.maxTurns} turns{goal.reserved > 0 && `, ${goal.reserved} reserved`}</small>
-            </div>
-        </article>
+    return <article className="goal-progress" aria-label="Goal progress">
+        {!accepted && <p data-selection-content="" role="status">{compact ? latest.text : status.label}</p>}
+        {goal.reason && !pending && <p className="goal-reason" data-selection-content="">{goal.reason}</p>}
+        {accepted && <p role="status">Accepted candidate <code data-selection-content="">{goal.candidate.slice(0, 8)}</code>. Your branch was not updated.</p>}
+        <Decisions {...props} />
+        {workers.length > 0 && <details className="workers" open>
+            <summary><ChevronRight />{workers.length} {workers.length === 1 ? "worker" : "workers"}, {published} published</summary>
+            {workers.map((worker, i) => {
+                const state = workerStatus(worker);
+                const path = worker.files?.[0];
+                const selected = selection?.kind === "worker" && selection.id === worker.id;
+                return <Button key={worker.id} className="worker-row" variant="ghost" aria-pressed={selected}
+                    title={worker.instruction} onClick={() => show({kind:"worker", id:worker.id})}>
+                    <Glyph index={i} /><span className="truncate">{worker.instruction}</span>
+                    <small className="truncate">{worker.state === "published" && path ? path : state.label}</small>
+                    <span className="goal-symbol" data-tone={state.tone}><StatusIcon tone={state.tone} /></span>
+                    <ChevronRight />
+                </Button>;
+            })}
+        </details>}
+        <div className="studio-actions">
+            {accepted && <>
+                <Button onClick={() => show({kind:"results"})}><FolderOpen />View results</Button>
+                <Button variant="ghost" onClick={evidence}><ShieldCheck />View evidence</Button>
+            </>}
+            <Button variant="ghost" onClick={details}><BookOpen />Details</Button>
+            <small className="turn-count request-note">{goal.used} of {goal.brief.maxTurns} turns{goal.reserved > 0 && `, ${goal.reserved} reserved`}</small>
+        </div>
         {records.length > 0 && <details className="activity" aria-label="Goal activity">
             <summary><ChevronRight aria-hidden="true" />Activity ({records.length})</summary>
             {records.map((m, index) => <Marker key={m.id ?? index}>
                 <Dot aria-hidden="true" /><MarkerContent data-selection-content="">{m.text}</MarkerContent>
             </Marker>)}
         </details>}
-    </>;
+    </article>;
 }
 
 function Worker({ goal, worker, busy, environmentId, save }: GoalProps & { worker: Goal["delegations"][number] }) {
@@ -145,7 +138,6 @@ export function GoalDetails({ proposal, verification, ...props }: GoalProps & { 
     return <>
         <DialogTitle>{verification ? "Verification" : goal.brief.objective}</DialogTitle>
         <span className="goal-status" data-tone={status.tone}><StatusIcon tone={status.tone} />{status.label}</span>
-        {!verification && <Progress goal={goal} />}
         {goal.reason && <p data-selection-content="">{goal.reason}</p>}
         <dl className="studio-facts" data-selection-content="">
             {verification && <div><dt>Goal</dt><dd>{goal.brief.objective}</dd></div>}

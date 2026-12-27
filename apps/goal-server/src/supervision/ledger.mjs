@@ -23,6 +23,22 @@ export function ledger(db, writer, observe, includeDeferredGuidance) {
             id TEXT PRIMARY KEY, env TEXT NOT NULL, goal TEXT NOT NULL REFERENCES goals(id),
             role TEXT NOT NULL, delegation TEXT, generation TEXT NOT NULL,
             phase TEXT NOT NULL, charge TEXT NOT NULL, prompt TEXT NOT NULL, task TEXT, stopping INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS worker_events(
+            id INTEGER PRIMARY KEY, attempt TEXT NOT NULL REFERENCES turns(id), delegation TEXT NOT NULL,
+            at INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL,
+            peer TEXT NOT NULL DEFAULT '', incoming INTEGER NOT NULL DEFAULT 0, item TEXT,
+            UNIQUE(attempt,item));
+        CREATE INDEX IF NOT EXISTS worker_history ON worker_events(delegation,id);
+        CREATE TRIGGER IF NOT EXISTS worker_status AFTER UPDATE OF state ON dispatches
+        WHEN NEW.owner='lazygoal-host:worker' AND NEW.state!=OLD.state AND NEW.state>1
+        BEGIN
+            INSERT INTO worker_events(attempt,delegation,at,kind,title,text)
+            SELECT id,delegation,CAST(unixepoch('subsec')*1000 AS INTEGER),'status',
+                CASE NEW.state WHEN 2 THEN 'Working' WHEN 3 THEN 'Turn completed' WHEN 4 THEN 'Failed'
+                WHEN 5 THEN 'Cancelled' WHEN 6 THEN 'Input required' WHEN 7 THEN 'Rejected'
+                WHEN 8 THEN 'Authorization required' ELSE 'Status changed' END, NEW.taskId
+            FROM turns WHERE id=NEW.key AND env=NEW.env AND role='worker';
+        END;
         CREATE TABLE IF NOT EXISTS effects(
             id TEXT PRIMARY KEY, attempt TEXT NOT NULL REFERENCES turns(id), generation TEXT NOT NULL,
             process TEXT, thread TEXT, turn TEXT, kind TEXT NOT NULL, intent TEXT NOT NULL, proof TEXT);
@@ -406,6 +422,22 @@ export function ledger(db, writer, observe, includeDeferredGuidance) {
             throw Error("Inactive verifier");
         return {g,review};
     }
+    function recordOperation(t,g,name,args,result) {
+        const insert=db.prepare(`INSERT INTO worker_events(attempt,delegation,at,kind,title,text,peer,incoming,item)
+            VALUES(?,?,?,?,?,?,?,?,?)`);
+        if(name==="coordinate" && args.action!=="list"){
+            const peer=g.delegations.find(d=>d.id===args.target);
+            const text=args.text || result.text || result.version || "";
+            const destinations=args.action==="broadcast"?g.delegations.filter(d=>d.id!==t.delegation):peer?[peer]:[];
+            if(t.delegation)insert.run(t.id,t.delegation,Date.now(),"message",args.action,text,peer?.id??"",0,null);
+            for(const dest of destinations){
+                insert.run(t.id,dest.id,Date.now(),"message",args.action,text,t.delegation,1,null);
+            }
+        }else if(t.role==="worker"){
+            const title=name==="coordinate"?"List workers":name.replaceAll("_"," ");
+            insert.run(t.id,t.delegation,Date.now(),"tool",title,args.path??"","",0,result.id?"effect:"+result.id:null);
+        }
+    }
     function operation({identity,threadId,turnId,callId,name,args,candidate}){
         const t=verify(identity);
         const run=db.prepare("SELECT * FROM codex_runs WHERE attempt=? AND generation=? AND env=?").get(t.id,t.generation,t.env);
@@ -509,11 +541,22 @@ export function ledger(db, writer, observe, includeDeferredGuidance) {
                 result={id,work};
             }else throw Error("Invalid operation");
         }else throw Error("Unauthorized operation");
+        recordOperation(t,g,name,args,result);
         db.prepare("INSERT INTO operations VALUES(?,?,?,?)").run(t.id,callId,input,JSON.stringify(result));
         save(g);
         return result;
     }
     return {admission,bind,finish,commands:{nextTurn,answer,operation,control,
+        workerOutput({identity,threadId,turnId,item,text}){
+            const t=verify(identity);
+            const run=db.prepare("SELECT * FROM codex_runs WHERE env=? AND attempt=? AND generation=?").get(t.env,t.id,t.generation);
+            if(t.role!=="worker" || t.phase!=="running" || t.stopping || run?.phase!=="running" ||
+                run.threadId!==threadId || run.turnId!==turnId || !executionBound(t,run))return;
+            if(typeof item!=="string" || !item || item.length>256 || typeof text!=="string" || !text || text.length>12000)return;
+            db.prepare(`INSERT INTO worker_events(attempt,delegation,at,kind,title,text,item)
+                VALUES(?,?,?,'output','Output',?,?) ON CONFLICT(attempt,item) DO UPDATE SET text=excluded.text`)
+                .run(t.id,t.delegation,Date.now(),text,"message:"+item);
+        },
         checkIntent({identity,id,index}){
             const {g,review}=checkAttempt(identity,id);
             if(review.index!=null || index!==review.proofs.length || !g.brief.checks[index])throw Error("Wrong check");
@@ -713,6 +756,10 @@ export function ledger(db, writer, observe, includeDeferredGuidance) {
             if(t.phase!=="running")return false;
             const g=goal(t.env,t.goal);
             const d=g.delegations.find(d=>d.id===t.delegation);
+            const outcome=proof.failed?"Failed":e.kind==="publish"?proof.version:
+                e.kind==="edit_files"?(proof.code===0?"Patch applied":"Patch rejected"):"Read completed";
+            db.prepare("UPDATE worker_events SET text=trim(text||char(10)||?,char(10)) WHERE attempt=? AND item=?")
+                .run(outcome??"Unconfirmed",t.id,"effect:"+id);
             if(e.kind==="publish" && proof.version){
                 if(d.state!=="running" || g.state!=="running")return false;
                 recordPublish(g,d,proof.version,false,t.env);

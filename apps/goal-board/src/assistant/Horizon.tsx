@@ -69,12 +69,3 @@ export function Horizon() {
     }, []);
     return <canvas ref={ref} className="horizon" aria-hidden="true" />;
 }
-
-export function ProgressWave() {
-    return <svg aria-hidden="true" className="progress-wave" viewBox="0 0 650 100" preserveAspectRatio="none" fill="none">
-        {Array.from({ length: 26 }, (_, i) => {
-            const t = i / 26;
-            return <path key={i} d={`M-4 ${35 + t * 38} C100 ${98 - t * 62} 165 ${-13 + 109 * t} 302 ${47 + 23 * t} S494 ${4 + 115 * t} 660 ${32 + 21 * t}`} />;
-        })}
-    </svg>;
-}

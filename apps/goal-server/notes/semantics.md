@@ -12,3 +12,5 @@
 | OpenCode Go 连接 | 固定官方 Responses 入口、按连接修订核验目录，不改变 Turn 账本及角色授权。 | [Goal Server](../README.md) | [概览](overview.md) |
 | 指导回执 | 已接收仅指当前 Supervisor 的精确出站输入获得受控连接经验证的模型输出，不等于 Worker 已调整。 | [Goal Server](../README.md) | [概览](overview.md) |
 | 中断的对话回复 | 未确认完成的尝试保留原消息，不自动重放授权、模型调用或派发。 | [Goal Server](../README.md) | [桌面 API](desktop-api.md) |
+| Assistant 回复状态 | 宿主按环境和委托查找当前消息的 Assistant 派发记录。 | [Goal Server](../README.md) | [概览](overview.md) |
+| 委派时间线 | 仅供查看的宿主事件，按委派隔离。 | [Goal Server](../README.md) | [概览](overview.md#委派时间线与成果) |

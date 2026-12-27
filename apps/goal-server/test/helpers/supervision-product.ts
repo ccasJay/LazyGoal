@@ -1,3 +1,4 @@
+import {supervisionDetailBinding, type SupervisionDetail} from "../../../../packages/web-contracts/src/index";
 import {randomBytes} from "node:crypto";
 import {interruptibleHost} from "./interruptible-host";
 import {packagedSupervision} from "./packaged-supervision";
@@ -74,7 +75,17 @@ export async function product(t:TestContext,script:FixtureScript,seed?:(root:str
         await request({kind:"draft",environmentId,revision,brief});
         await request({kind:"confirm",environmentId,revision:revision+1,requestId:"goal-"+revision,brief});
     }
-    return {home,root,git,environmentId,request,base,start,wait,received,stopProvider,desk,goal,async interruptAfter(method:string,operation?:string){
+    async function detail(goalId:string,workerId?:string,env=environmentId) {
+        const query=new URLSearchParams({environmentId:env,goalId});
+        if(workerId)query.set("workerId",workerId);
+        const response=await fetch(instance.origin+"/api/supervision/detail?"+query,{headers:{authorization:"Bearer "+token}});
+        if(response.status===409)return null;
+        assert.equal(response.status,200);
+        const body=await response.json() as SupervisionDetail;
+        assert.ok(supervisionDetailBinding.read(body,"reject").ok);
+        return body;
+    }
+    return {home,root,git,environmentId,request,detail,base,start,wait,received,stopProvider,desk,goal,async interruptAfter(method:string,operation?:string){
         if(!arm)throw Error("Crash fixture not active");
         return arm(method,operation);
     },async reopen(offline?:()=>void){

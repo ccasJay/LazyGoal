@@ -1,3 +1,4 @@
+import { acceptedResults } from "./results";
 import {scheduler} from "./scheduler";
 import {assistant} from "./brief";
 import { join } from "node:path";
@@ -101,6 +102,22 @@ export function createSupervisionManagement(home: string,binary?:string) {
                 return ctx.json(await goCatalog(db, await getConnection(db,id,revision)));
             } catch (error) {
                 return ctx.json({error:error instanceof OpenCodeGoCatalogError ? error.code : "supervision_command_rejected"},409);
+            }
+        }
+        if (ctx.req.path === "/api/supervision/detail") {
+            if (ctx.req.method !== "GET") return ctx.json({error:"method_not_allowed"},405);
+            const environmentId = ctx.req.query("environmentId") ?? "";
+            const goalId = ctx.req.query("goalId") ?? "";
+            const workerId = ctx.req.query("workerId");
+            if (!bounded(environmentId,128) || !bounded(goalId,128) || (workerId !== undefined && !bounded(workerId,128)))
+                return ctx.json({error:"invalid_detail_request"},400);
+            try {
+                await schedule.open();
+                const scope = {environmentId,goalId,workerId};
+                if (workerId) return ctx.json(await db.request("reader","detail",scope));
+                return ctx.json(await acceptedResults(await db.request("reader","detail",scope)));
+            } catch {
+                return ctx.json({error:"detail_unavailable"},409);
             }
         }
         if (ctx.req.path !== "/api/supervision") return next();

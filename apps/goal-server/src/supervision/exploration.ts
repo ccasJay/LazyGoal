@@ -16,7 +16,7 @@ export async function verifyBaseline(expected:SupervisionRepository) {
     if((Object.keys(expected) as Array<keyof SupervisionRepository>).some(key=>expected[key]!==current[key]))
         throw Error("Repository baseline changed");
 }
-async function object(root: string, args: string[], maxBuffer: number) {
+export async function gitObject(root: string, args: string[], maxBuffer: number) {
     const {stdout} = await execute("/usr/bin/git", ["--no-replace-objects", "-C", root, ...args], {
         env: {
             PATH: "/usr/bin:/bin",
@@ -37,12 +37,12 @@ async function object(root: string, args: string[], maxBuffer: number) {
 export async function readBaseline(repo:SupervisionRepository,path:string){
     if(!readablePaths([path]))throw Error("File is not eligible for exploration");
     await verifyBaseline(repo);
-    const entry=(await object(repo.root,["ls-tree","-z","--full-tree",repo.baseline,"--",":(literal)"+path],2048)).toString();
+    const entry=(await gitObject(repo.root,["ls-tree","-z","--full-tree",repo.baseline,"--",":(literal)"+path],2048)).toString();
     const match=/^100(?:644|755) blob ([a-f0-9]{40,64})\t([^\0]+)\0$/.exec(entry);
     if(!match || match[2]!==path)throw Error("Not a regular baseline file");
-    const size=Number((await object(repo.root,["cat-file","-s",match[1]!],128)).toString());
+    const size=Number((await gitObject(repo.root,["cat-file","-s",match[1]!],128)).toString());
     if(!Number.isSafeInteger(size) || size<0 || size>8192)throw Error("Baseline text exceeds limit");
-    const data=await object(repo.root,["cat-file","blob",match[1]!],8193);
+    const data=await gitObject(repo.root,["cat-file","blob",match[1]!],8193);
     const text=new TextDecoder("utf-8",{fatal:true}).decode(data);
     if(data.length!==size || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text) || secretContent.test(text))
         throw Error("File is not eligible for exploration");

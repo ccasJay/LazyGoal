@@ -21,6 +21,10 @@ async function fill(name,value){
     const element=await waitForDisplayed(field(name));
     await element.setValue(value);
 }
+async function fillSearch(query){
+    const search=await waitForDisplayed('[aria-label="Search tasks"]');
+    await search.setValue(query);
+}
 async function register(folder,name){
     execFileSync("/usr/bin/git",["-C",folder,"init","-q"]);
     await writeFile(join(folder,"README.md"),name+" fixture context");
@@ -126,12 +130,36 @@ describe("Desktop supervision",()=>{
     const {responsesFixture,fileExistsCheck}=await tsImport("../../../goal-server/test/helpers/supervision-responses.ts",import.meta.url);
     const {reviewScript}=await tsImport("../../../goal-server/test/helpers/review-script.ts",import.meta.url);
     let alphaRead = "";
+    const discussion = Promise.withResolvers();
+    const firstWorker = Promise.withResolvers();
+    cleanups.push(() => firstWorker.resolve());
+    cleanups.push(() => discussion.resolve());
     const fixture=await responsesFixture({after:fn=>cleanups.push(fn)},request=>{
         const {tools,prompt,outputs}=request;
+        if(tools.includes("edit_files") && prompt.includes("Write greeting") && outputs.length===2)
+            return {finish:firstWorker.promise};
+        if(tools.includes("delegate") && prompt.includes("Release summary")){
+            if(prompt.includes("Goal confirmed"))return outputs.length?undefined:
+                {name:"delegate",args:{instruction:"Write release notes",files:["release.md"]}};
+            if(!prompt.includes("Review ready. Read the review") && prompt.includes('"state":"published"')){
+                if(!outputs.length)return {name:"integrate",args:{}};
+                if(outputs.length===1)return {name:"begin_review",args:{}};
+            }
+        }
+        if(tools.includes("edit_files") && prompt.includes("Write release notes")){
+            if(!outputs.length)return {name:"edit_files",args:{patch:"*** Begin Patch\n*** Add File: release.md\n+Release notes\n*** End Patch"}};
+            if(outputs.length===1)return {name:"publish",args:{}};
+            return;
+        }
         if(!tools.includes("propose_goal"))return reviewScript(request);
         const ctx=JSON.parse(prompt.split("Context: ").at(-1));
         const last=ctx.messages.at(-1);
-        if(last==="Discuss options")return outputs.length?undefined:{name:"suggest_goal",args:{text:"We can discuss first."}};
+        if(last==="Discuss options")return outputs.length?undefined:discussion.promise.then(() =>
+            ({name:"suggest_goal",args:{text:"We can discuss first."}}));
+        if(last==="Should we include release notes?")return outputs.length?undefined:
+            {name:"suggest_goal",args:{text:"A short summary will help readers."}};
+        if(last==="Write release notes")return outputs.length?undefined:{name:"propose_goal",args:{brief:{
+            objective:"Release summary",files:["release.md"],maxTurns:8,checks:[fileExistsCheck("Notes exist","release.md")]}}};
         if(last==="Explain the alternatives")return outputs.length?undefined:{name:"suggest_goal",args:{
             text:"One option is to keep the report as a plain text file.\n".repeat(42)+"End of discussion.",
         }};
@@ -159,7 +187,15 @@ describe("Desktop supervision",()=>{
     await writeFile(join(projectA,"README.md"),"Uncommitted Alpha context");
     assert.equal(await (await browser.$(field("message"))).getValue(),"Discuss options");
     await click(send);
+    try {
+        await waitForText('[role="status"]', "Assistant is working…");
+        assert.equal(await (await browser.$(field("message"))).isEnabled(), true);
+        await saveViewportScreenshot(join(artifacts, "00-waiting.png"));
+    } finally {
+        discussion.resolve();
+    }
     await waitForText("p","We can discuss first.");
+    await browser.waitUntil(async () => !await browser.execute(() => document.body.innerText.includes("Assistant is working…")));
     assert.equal((await browser.$$('[aria-label="Goal progress"]')).length,0);
     await draft("Alpha");
     assert.match(alphaRead,/Alpha fixture context/);
@@ -227,11 +263,53 @@ describe("Desktop supervision",()=>{
     await saveViewportScreenshot(join(artifacts,"02-progress.png"));
     await browser.keys(["Enter"]);
     await waitForText("p","Current goal:");
+    await browser.setWindowSize(1390,880);
+    await browser.execute(()=>document.documentElement.dataset.theme="day");
+    await click(".workers .worker-row:first-of-type");
+    await waitForText(".event-log p","rea");
+    await saveViewportScreenshot(join(artifacts,"02-live-worker.png"));
+    await click('[aria-label="Back to Assistant"]');
+    await fill("message","Should we include release notes?");
+    await click(send);
+    await waitForText("p","A short summary will help readers.");
+    assert.equal((await browser.$$(".task-scroll .history-item")).length,1);
+    await fill("message","Write release notes");
+    await click(send);
+    await waitForText('[aria-label="Goal proposal"]',"Notes exist");
+    await click(button("Confirm and start"));
+    await waitForText(".thread-name","Release summary");
+    assert.equal((await browser.$$(".task-scroll .history-item")).length,2);
+    await saveViewportScreenshot(join(artifacts,"02-parallel.png"));
+    firstWorker.resolve();
+    await waitForDisplayed(button("View evidence"));
+    await click('.task-scroll .history-item[title^="Alpha report"]');
     await waitForDisplayed(button("Approve"));
     await browser.refresh();
     await waitForDisplayed(button("Approve"));
     await checkLayout();
     await saveViewportScreenshot(join(artifacts,"03-restored-decision.png"));
+    await click('.task-scroll .history-item[title^="Alpha report"]');
+    await waitForText(".thread-name","Alpha report");
+    await fill("message","Alpha draft");
+    await click('[aria-label="Back to Assistant"]');
+    assert.equal(await (await browser.$(field("message"))).getValue(),"");
+    await fill("message","Another topic");
+    await fillSearch("does not match");
+    assert.equal((await browser.$$(".task-scroll .history-item")).length,0);
+    await fillSearch("Alpha");
+    await click('.task-scroll .history-item[title^="Alpha report"]');
+    assert.equal(await (await browser.$(field("message"))).getValue(),"Alpha draft");
+    await browser.setWindowSize(1390,880);
+    await browser.execute(()=>document.documentElement.dataset.theme="day");
+    await click(".workers .worker-row:first-of-type");
+    await waitForText(".event-log","Assignment");
+    await waitForDisplayed(".event-log .event:nth-child(3)");
+    await checkLayout();
+    await saveViewportScreenshot(join(artifacts,"03-worker.png"));
+    await click('[aria-label="Next worker"]');
+    await waitForText(".worker-heading","Write companion");
+    await waitForText(".event-log","Write companion");
+    await click('[aria-label="Close panel"]');
     // Each increment is a distinct human decision. Never use chat to approve it.
     for(let i=0;i<8;i++){
         await browser.waitUntil(async()=>await browser.execute(()=>document.body.innerText.includes("View evidence")) ||
@@ -244,7 +322,16 @@ describe("Desktop supervision",()=>{
     await waitForText("p","returned for rework");await waitForText("p","Independently verified and accepted.");
     await waitForText("p","Your branch was not updated.");
     assert.equal(execFileSync("/usr/bin/git",["-C",projectA,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),base);
+    await click('[aria-label="Goal activity"] summary');
+    await click(button("View results"));
+    await waitForDisplayed(".result-preview");
+    await click('.result-list button[title="target"]');
+    await waitForText(".result-preview","hello");
+    await waitForDisplayed(button("Save all as patch"));
+    await saveViewportScreenshot(join(artifacts,"04-results.png"));
+    await click('[aria-label="Close panel"]');
     await browser.refresh();
+    await click('.task-scroll .history-item[title^="Alpha report"]');
     await waitForText(".goal-progress","Your branch was not updated.");
     assert.equal(await browser.execute(()=>[...document.querySelectorAll("p")].filter(e=>e.textContent.includes("Independently verified and accepted.")).length),1);
     await saveViewportScreenshot(join(artifacts,"04-accepted.png"));
@@ -258,13 +345,18 @@ describe("Desktop supervision",()=>{
     await checkLayout();
     await saveViewportScreenshot(join(artifacts,"04-recent.png"));
     await click(button("View all"));
-    await click('[role="dialog"] .goal-row');
+    await click('.task-scroll .history-item[title^="Alpha report"]');
     await waitForText(".thread-name","Alpha report");
-    await click(".thread-name");
-    await click('[role="dialog"] .studio-choice');
+    await click('[aria-label="Back to Assistant"]');
     await browser.setWindowSize(480,760);
     await browser.waitUntil(async()=>await browser.execute(()=>innerWidth<=600 && document.documentElement.scrollWidth<=innerWidth));
-    await click(button("Ask about this goal"));
+    await click('[aria-label="Show history"]');
+    await click('.task-scroll .history-item[title^="Alpha report"]');
+    await waitForText(".thread-name","Alpha report");
+    await click(".workers .worker-row:first-of-type");
+    await waitForText(".event-log","Assignment");
+    await click('[aria-label="Close panel"]');
+    await click(field("message"));
     await browser.keys(["H","i"]);
     assert.match(await (await browser.$(field("message"))).getValue(),/hi/i);
     await checkLayout();
