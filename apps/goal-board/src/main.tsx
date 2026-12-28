@@ -20,6 +20,7 @@ import "./patterns.css";
 import "./style.css";
 import "./workspace.css";
 import "./assistant/assistant.css";
+import "./assistant/focus.css";
 
 async function loadBackendConnection() {
   const { invoke } = await import("@tauri-apps/api/core");

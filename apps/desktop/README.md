@@ -10,7 +10,7 @@ Tauri 管理单实例窗口、原生目录选择、sidecar 生命周期和本机
 
 ### 固定回归
 
-执行 `npm --prefix apps/desktop run test:ui-harness` 验证登记连接、创建两个环境、保存与切换草稿和退出。测试产物在 `ui-harness/.artifacts/`。如已核实构建对应本次改动，可用 `test:ui-harness:reuse` 复用。独立测试包使用原生目录选择替身，不接触日常 Home。
+执行 `npm --prefix apps/desktop run test:ui-harness` 重建测试包，验证首次配置、双环境对话隔离、授权与修订、断线恢复、返工验收和退出。测试使用隔离 Home、临时仓库、原生目录选择替身和本地模拟模型。报告、截图和日志在 `ui-harness/.artifacts/`。仅在确认构建覆盖当前改动时用 `test:ui-harness:reuse` 复用。
 
 ### Linux 启动预览（WebdriverIO）
 

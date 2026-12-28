@@ -54,7 +54,9 @@ export class SupervisionRuntime {
     private async connections(env:Env) {
         const ids=new Set(Object.values(env.bindings).map(x=>x.connectionId));
         const list=await Promise.all([...ids].map(id=>this.db.request<Connection|null>("reader","connection",{id})));
-        if(list.some(x=>!x))throw Error("Connection unavailable");
+        if(Object.values(env.bindings).some(binding=>
+            !list.some(connection=>connection?.id===binding.connectionId && connection.revision===binding.revision)))
+            throw Error("Connection unavailable or changed");
         return (list as Connection[]).map(c=>{
             if(c.id!=="codex-login")return c;
             if(!this.login || c.endpoint!=="https://api.openai.com/v1" || c.secret!=="")throw Error("Managed login binding changed");
@@ -76,11 +78,10 @@ export class SupervisionRuntime {
     private async engine(env:Env){
         const connections=await this.connections(env);
         if(this.closed)throw Error("Runtime closed");
-        const key=JSON.stringify(connections.map(x=>[x.id,x.revision,x.endpoint]));
+        const key=JSON.stringify(env.bindings);
         const prev=this.engines.get(env.id);
-        if(prev && prev.key!==key)throw Error("Connection changed; original executions must be reconciled");
-        if(prev)return await prev.engine;
-        const engine=CodexRoles.launch({binary:this.binary,home:join(this.home,"codex",env.id),environmentId:env.id,connections,models:Object.values(env.bindings).map(b=>b.modelId),
+        if(prev?.key===key)return await prev.engine;
+        const launch=()=>CodexRoles.launch({binary:this.binary,home:join(this.home,"codex",env.id),environmentId:env.id,connections,models:Object.values(env.bindings).map(b=>b.modelId),
             call:async(call:RoleCall)=>{
                 if(!call.args || typeof call.args!=="object" || Array.isArray(call.args))throw Error("Invalid role arguments");
                 const current=await this.environment(call.identity.environmentId);if(call.identity.role!=="assistant")await this.verify(current);
@@ -104,8 +105,10 @@ export class SupervisionRuntime {
                 if(Object.keys(call.args).length)throw Error("Unknown status fields");
                 return JSON.stringify({environmentId:env.id,role:call.identity.role,attemptId:call.identity.attemptId});
             }});
+        // 模型目录在进程启动时加载。同一环境的旧进程退出后才能重写私有目录。
+        const engine=prev ? prev.engine.then(engine=>engine.close()).then(launch) : launch();
         this.engines.set(env.id,{key,engine});
-        try{return await engine;}catch(error){this.engines.delete(env.id);throw error;}
+        try{return await engine;}catch(error){if(this.engines.get(env.id)?.engine===engine)this.engines.delete(env.id);throw error;}
     }
     private execute:RoleExecutor=async work=>{
         try{return await this.start(work);}
@@ -129,7 +132,11 @@ export class SupervisionRuntime {
             this.onSettled();
         };
         try {
-            const run=await engine.start({...work,...(work.identity.role==="assistant"?{authorizeSend:async()=>{
+            const run=await engine.start({...work,
+                onWorkerOutput:async entry=>{
+                    if(!this.closed)await this.db.request("writer","workerOutput",{identity:work.identity,...entry});
+                },
+                ...(work.identity.role==="assistant"?{authorizeSend:async()=>{
                 const grant=await this.db.request<{id:string;repository:Env["repository"]}|null>("reader","chatOutbound",work.identity);
                 if(grant)try{await verifyBaseline(grant.repository);}catch{
                     await this.db.request("writer","expireGrant",{env:work.identity.environmentId,id:grant.id});

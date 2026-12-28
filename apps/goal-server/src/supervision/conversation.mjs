@@ -116,20 +116,19 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             ...(includePrevious?{previousProposal:previous.brief}:{}),
             ...(authorization?{explorationState:authorization.state,...(authorization.state==="approved"?{approvedFiles:authorization.paths}:{})}:{})};
     }
-    function reply(call){
-        const t=active(call);
+    function reply(call,t=active(call)){
+        const receipt=db.prepare("INSERT OR IGNORE INTO assistant_reply_receipts VALUES(?,?)").run(t.env,t.turn);
+        if(!receipt.changes)return;
         const status=db.prepare("SELECT goal FROM assistant_status_reads WHERE env=? AND attempt=?").get(t.env,t.turn);
         append(t.env,"assistant",call.text,t.id,t.goal??status?.goal);
-        db.prepare("INSERT OR IGNORE INTO assistant_reply_receipts VALUES(?,?)").run(t.env,t.turn);
     }
     // A conventional final message is also a valid assistant answer. Commit it
     // with the role outcome, never from deltas or a non-current Turn.
     function finalize(call){
+        if(call.phase!=="completed" || typeof call.finalText!=="string" || !call.finalText.trim())return;
         let t;
         try{t=active(call);}catch{return;}
-        if(db.prepare("SELECT 1 FROM assistant_reply_receipts WHERE env=? AND attempt=?").get(t.env,t.turn))return;
-        if(call.phase==="completed" && typeof call.finalText==="string" && call.finalText.trim())
-            reply({...call,text:call.finalText});
+        reply({...call,text:call.finalText},t);
     }
     function scope(env,repository){
         const registered=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(env).repository);
@@ -243,6 +242,20 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         db.prepare("INSERT OR IGNORE INTO assistant_reads VALUES(?,?,?)").run(call.identity.environmentId,call.identity.attemptId,g.id);
         return g;
     }
+    function expireBindings(env){
+        for(const p of proposals(env)){
+            if(p.state==="pending" || p.state==="revising"){
+                p.state="expired";
+                saveProposal(env,p);
+            }
+        }
+        for(const g of grants(env)){
+            if(g.state!=="approved" && g.state!=="pending")continue;
+            g.state="expired";
+            g.revision++;
+            db.prepare("UPDATE assistant_grants SET body=? WHERE env=? AND id=?").run(JSON.stringify(g),env,g.id);
+        }
+    }
     function expireGrant({env,id}){
         const row=db.prepare("SELECT body FROM assistant_grants WHERE env=? AND id=?").get(env,id);
         if(!row)return;
@@ -267,7 +280,7 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         const t=active(call);
         const g=resolveTarget(t,call.goalId);
         if(!g)
-            return {clarify:"Choose a goal by its exact name or ID, or select Ask about this goal. Do not guess."};
+            return {clarify:"Choose a goal by its exact name or ID, or select the task in the sidebar. Do not guess."};
         db.prepare("INSERT OR REPLACE INTO assistant_status_reads VALUES(?,?,?)").run(t.env,t.turn,g.id);
         return {id:g.id,state:g.state,reason:g.reason,used:g.used,reserved:g.reserved,remaining:g.remaining,candidate:g.candidate,
             workers:g.delegations.map(d=>({id:d.id,state:d.state,version:d.version})),checkCount:g.evidence.length,
@@ -434,5 +447,5 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         db.prepare(`UPDATE codex_runs SET phase='unknown' WHERE role='assistant' AND phase IN ('opening','running')
             AND EXISTS(SELECT 1 FROM assistant_topics t WHERE t.env=codex_runs.env AND t.id=codex_runs.generation)`).run();
     }
-    return {recoveryScopes,recover,message,reply,finalize,status,startReplacement,chooseOriginal,guide,includeDeferredGuidance,receiveGuidance,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
+    return {expireBindings,recoveryScopes,recover,message,reply,finalize,status,startReplacement,chooseOriginal,guide,includeDeferredGuidance,receiveGuidance,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
 }

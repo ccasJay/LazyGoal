@@ -12,7 +12,7 @@ async function until<T>(get:()=>Promise<T|undefined>){
 }
 test("a conventional final reply is persisted exactly once alongside the bound Assistant Turn",{timeout:60_000},async t=>{
     const p=await product(t,({prompt,outputs})=>{
-        if(prompt.includes("tool reply") && !outputs.length)
+        if(prompt.includes("tool reply") && outputs.length<2)
             return {name:"suggest_goal",args:{text:"A tool reply"}};
     });
     const ask=(message:string,id:string)=>p.request({kind:"ask",environmentId:p.environmentId,revision:0,message,messageId:id});
@@ -23,7 +23,7 @@ test("a conventional final reply is persisted exactly once alongside the bound A
     await ask("Use a tool reply.","tool");
     const tool=await until(async()=>(await p.desk()).messages.find(m=>m.speaker==="assistant" && m.text==="A tool reply"));
     assert.equal(tool.topicId,(await p.desk()).messages.find(m=>m.id==="tool")!.topicId);
-    await until(async()=>p.received.length>=3?true:undefined);
+    await until(async()=>p.received.length>=4?true:undefined);
     // Read the actual durable receipt, rather than relying on the provider
     // completion timestamp or a sleep.
     const {DatabaseSync}=await import("node:sqlite");
@@ -81,4 +81,41 @@ test("the Desktop conversation only shares approved committed text for the selec
     await until(async()=>(await p.desk()).explorations?.find(x=>x.id===g.id && x.state==="expired"));
     assert.ok(!sent.slice(afterCommit).join("").includes("COMMITTED_SAMPLE"));
     assert.deepEqual((await p.desk()).goals,[]);
+});
+
+test("an idle environment switches models in place and expires the old proposal and access request",{timeout:60_000},async t=>{
+    const brief={objective:"Write a report",files:["report.md"],maxTurns:8,
+        checks:[{criterion:"Contains a title",executable:"grep",args:["-Fq","#","report.md"]}]};
+    const p=await product(t,({prompt,outputs})=>{
+        if(outputs.length)return;
+        const message=JSON.parse(prompt.split("Context: ").at(-1)!).messages.at(-1);
+        if(message==="Draft")return {name:"propose_goal",args:{brief}};
+        if(message==="Explore")return {name:"request_exploration",args:{paths:["note.txt"],reason:"Inspect note"}};
+    });
+    const first=(await p.request()).environments[0]!;
+    const bindings={...first.bindings,assistant:{...first.bindings.assistant,modelId:"switched-model"}};
+    const change={kind:"models",id:first.id,previous:first.bindings,bindings};
+    const ask=(message:string)=>p.request({kind:"ask",message,messageId:message,environmentId:first.id,revision:0});
+    const settled=()=>until(async()=>{
+        const desk=await p.desk();
+        return desk.messages.some(m=>m.replyState==="pending")?undefined:desk;
+    });
+    await ask("Draft");
+    await p.request(change,409);
+    await settled();
+    await ask("Explore");
+    const before=await settled();
+    assert.equal(before.proposals?.[0]?.state,"pending");
+    assert.equal(before.explorations?.[0]?.state,"pending");
+    const updated=(await p.request(change)).environments[0]!;
+    assert.equal(updated.id,first.id);
+    assert.deepEqual(updated.desk.messages,before.messages);
+    assert.equal(updated.desk.proposals?.[0]?.state,"expired");
+    assert.equal(updated.desk.explorations?.[0]?.state,"expired");
+    await p.request(change,409);
+    await ask("Hello");
+    await settled();
+    assert.equal(p.received.at(-1)?.model,"switched-model");
+    await p.reopen();
+    assert.deepEqual((await p.request()).environments[0]?.bindings,bindings);
 });

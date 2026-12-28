@@ -80,6 +80,7 @@ export function useSupervisionFeed(){
                 setStale(true);
                 setError(error instanceof Error && error.message==="stale_supervision_decision"?"This decision is no longer current. Review the latest card.":
                     error instanceof Error && error.message==="supervision_decision_unavailable"?"This decision is unavailable until execution is reconciled.":
+                    error instanceof Error && error.message==="environment_busy"?"Wait for the Assistant and all goals to finish before switching models.":
                     goConnectionError(error)??"The action could not be confirmed. Check the refreshed conversation before trying again.");
             }
         }finally{

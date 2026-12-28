@@ -6,7 +6,7 @@
       "declaration": "SupervisionCommand",
       "source": {
         "path": "packages/web-contracts/src/wire.ts",
-        "line": 24
+        "line": 39
       },
       "owner": "@lazygoal/web-contracts",
       "module": "web-contracts",
@@ -71,7 +71,7 @@
       "declaration": "SupervisionSnapshot",
       "source": {
         "path": "packages/web-contracts/src/wire.ts",
-        "line": 34
+        "line": 52
       },
       "owner": "@lazygoal/web-contracts",
       "module": "web-contracts",
@@ -138,7 +138,7 @@
       "declaration": "OpenCodeGoModelCatalog",
       "source": {
         "path": "packages/web-contracts/src/wire.ts",
-        "line": 43
+        "line": 61
       },
       "owner": "@lazygoal/web-contracts",
       "module": "web-contracts",
@@ -186,6 +186,68 @@
             "schema": "openCodeGoModelCatalogSchema",
             "metadata": "openCodeGoModelCatalogMetadata",
             "validator": "openCodeGoModelCatalogValidator"
+          }
+        }
+      },
+      "validation": {
+        "state": "runtime-schema",
+        "detail": "生成的 Schema 与 Ajv standalone 校验器；contract-binding 在 HTTP JSON 边界读取。"
+      },
+      "role": "boundary-root"
+    },
+    {
+      "key": "web-contracts/src/wire#SupervisionDetail",
+      "declaration": "SupervisionDetail",
+      "source": {
+        "path": "packages/web-contracts/src/wire.ts",
+        "line": 68
+      },
+      "owner": "@lazygoal/web-contracts",
+      "module": "web-contracts",
+      "boundary": "web",
+      "section": "`wire`：原生 TS 边界根",
+      "definition": "原生 TS 契约根；Schema、校验器与绑定由 Catalog 生成",
+      "definitionKind": "native-ts",
+      "relations": [],
+      "consumers": [
+        "apps/goal-server/src/supervision/desktop.ts",
+        "apps/goal-board/src/assistant/TaskPanel.tsx"
+      ],
+      "protocol": {
+        "identity": {
+          "state": "declared",
+          "value": "web.supervision.detail"
+        },
+        "version": {
+          "state": "declared",
+          "value": 1
+        }
+      },
+      "generation": {
+        "state": "enabled",
+        "detail": "由 wire.ts 生成 Schema、Ajv standalone 校验器、Manifest 与 contract-binding 绑定。",
+        "strategy": "typescript-binding",
+        "rootType": "SupervisionDetail",
+        "declaredTypes": [
+          "SupervisionDetail"
+        ],
+        "outputDirectory": "packages/web-contracts/src/generated",
+        "artifacts": {
+          "schemaModule": "supervision-detail-schema.ts",
+          "validator": "supervision-detail-validator.mjs",
+          "validatorTypes": "supervision-detail-validator.d.mts",
+          "manifest": "supervision-detail-manifest.json",
+          "binding": "supervision-detail-binding.ts"
+        },
+        "binding": {
+          "module": "../../../contract-binding/src/index",
+          "dataType": "SupervisionDetail",
+          "dataTypeModule": "../wire",
+          "exportName": "supervisionDetailBinding",
+          "names": {
+            "schema": "supervisionDetailSchema",
+            "metadata": "supervisionDetailMetadata",
+            "validator": "supervisionDetailValidator"
           }
         }
       },

@@ -1,3 +1,4 @@
+import { acceptedResults } from "./results";
 import {scheduler} from "./scheduler";
 import {assistant} from "./brief";
 import { join } from "node:path";
@@ -44,7 +45,7 @@ async function apply(db: SupervisionDatabase, command: Exclude<SupervisionComman
         if (endpoint === OPENCODE_GO_RESPONSES_BASE_URL) await openCodeGoModels(command.secret);
         await db.request("writer","connection",{...command,endpoint});
     } else {
-        if (!bounded(command.name,150) || !Number.isSafeInteger(command.workers) || command.workers < 1 ||
+        if ((command.kind === "environment" && (!bounded(command.name,150) || !Number.isSafeInteger(command.workers) || command.workers < 1)) ||
             !roleNames.every(role => {
                 const b = command.bindings[role];
                 return b.profileId === role && bounded(b.connectionId,128) && bounded(b.modelId,256) &&
@@ -61,6 +62,10 @@ async function apply(db: SupervisionDatabase, command: Exclude<SupervisionComman
             }
             if (!catalog.models.some(model => model.id === binding.modelId))
                 throw new OpenCodeGoCatalogError("opencode_go_model_unavailable");
+        }
+        if (command.kind === "models") {
+            await db.request("writer","models",command);
+            return;
         }
         const repository = await repositoryIdentity(command.root);
         await db.request("writer","environment",{ ...command,repository });
@@ -103,6 +108,22 @@ export function createSupervisionManagement(home: string,binary?:string) {
                 return ctx.json({error:error instanceof OpenCodeGoCatalogError ? error.code : "supervision_command_rejected"},409);
             }
         }
+        if (ctx.req.path === "/api/supervision/detail") {
+            if (ctx.req.method !== "GET") return ctx.json({error:"method_not_allowed"},405);
+            const environmentId = ctx.req.query("environmentId") ?? "";
+            const goalId = ctx.req.query("goalId") ?? "";
+            const workerId = ctx.req.query("workerId");
+            if (!bounded(environmentId,128) || !bounded(goalId,128) || (workerId !== undefined && !bounded(workerId,128)))
+                return ctx.json({error:"invalid_detail_request"},400);
+            try {
+                await schedule.open();
+                const scope = {environmentId,goalId,workerId};
+                if (workerId) return ctx.json(await db.request("reader","detail",scope));
+                return ctx.json(await acceptedResults(await db.request("reader","detail",scope)));
+            } catch {
+                return ctx.json({error:"detail_unavailable"},409);
+            }
+        }
         if (ctx.req.path !== "/api/supervision") return next();
         ctx.header("cache-control","no-store");
         if (ctx.req.method !== "GET" && ctx.req.method !== "POST") return ctx.json({error:"method_not_allowed"},405);
@@ -133,6 +154,7 @@ export function createSupervisionManagement(home: string,binary?:string) {
                 }else await apply(db,command);
             }
             catch (error) {
+                if(error instanceof Error && error.message==="Environment busy")return ctx.json({error:"environment_busy"},409);
                 const stale=error instanceof Error && ["Proposal changed","Proposal is no longer pending","Stale exploration request","Stale decision","Decision closed"].includes(error.message);
                 return ctx.json({error:error instanceof OpenCodeGoCatalogError?error.code:stale?"stale_supervision_decision":error instanceof Error && error.message==="Decision unavailable"?"supervision_decision_unavailable":"supervision_command_rejected"},409);
             }

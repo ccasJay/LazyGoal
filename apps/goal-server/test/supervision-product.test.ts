@@ -67,6 +67,7 @@ test("the same worker resumes after a user grant and competing attempts cannot o
 });
 
 test("two private workers integrate without changing the user branch",mac,async t=>{
+    const stream=Promise.withResolvers<void>();
     const p=await product(t,({tools,prompt,outputs})=>{
         if(tools.includes("delegate")){
             if(prompt.includes("Goal confirmed") && outputs.length<2)
@@ -77,12 +78,35 @@ test("two private workers integrate without changing the user branch",mac,async 
             const file=prompt.includes("Write 0")?"a":"b";
             if(!outputs.length)return {name:"edit_files",args:{patch:"*** Begin Patch\n*** Add File: "+file+"\n+"+file+"\n*** End Patch"}};
             if(outputs.length===1)return {name:"publish",args:{}};
+            if(file==="a")return {finish:stream.promise};
         }
         return undefined;
     });
     await p.start({objective:"Two files",files:["a","b"],maxTurns:8,
         checks:[fileExistsCheck("Exists","a")]});
+    try{
+        const running=await p.wait(g=>g.delegations[0]?.state==="publishing");
+        let partial=false;
+        for(let i=0;i<40 && !partial;i++){
+            const detail=await p.detail(running.id,running.delegations[0]!.id);
+            partial=detail?.kind==="timeline" && detail.events.some(e=>e.kind==="output" && e.text==="rea");
+            if(!partial)await new Promise(resolve=>setTimeout(resolve,100));
+        }
+        assert.ok(partial,"The worker message must be readable before the turn ends");
+    }finally{stream.resolve();}
     const g=await p.wait(g=>!!g.candidate);
+    assert.equal(await p.detail(g.id),null);
+    for(const [i,worker] of g.delegations.entries()){
+        const timeline=await p.detail(g.id,worker.id);
+        assert.ok(timeline?.kind==="timeline");
+        const events=timeline.events;
+        assert.equal(events[0]?.text,"Write "+i);
+        assert.deepEqual(events.filter(e=>e.kind==="tool").map(e=>e.title),["edit files","publish"]);
+        assert.ok(events.some(e=>e.kind==="output" && e.text==="ready"));
+        assert.ok(events.some(e=>e.kind==="status" && e.title==="Turn completed"));
+        assert.ok(events.every((e,i)=>!i || e.id>events[i-1]!.id));
+        assert.doesNotMatch(JSON.stringify(events),/Begin Patch|private-one/);
+    }
     assert.equal(p.git("show",g.candidate+":a"),"a");
     assert.equal(p.git("show",g.candidate+":b"),"b");
     assert.equal(p.git("rev-parse","refs/lazygoal/integration/"+g.id),g.candidate);
@@ -161,6 +185,14 @@ test("a failed check survives restart and a fresh verifier accepts a different c
     assert.equal(accepted.used+accepted.reserved+accepted.remaining,accepted.brief.maxTurns);
     await p.reopen();
     assert.equal((await p.goal()).state,"accepted");
+    const result=await p.detail(accepted.id);
+    assert.ok(result?.kind==="results");
+    assert.equal(result.candidate,accepted.candidate);
+    assert.equal(result.files.find(file=>file.path==="target")?.text,"hello\n");
+    assert.match(result.patch,/\+hello/);
+    const otherEnv=(await p.request()).environments[1]!.id;
+    assert.equal(await p.detail(accepted.id,undefined,otherEnv),null);
+    assert.equal(await p.detail(accepted.id,accepted.delegations[0]!.id,otherEnv),null);
     assert.equal(p.git("rev-parse","HEAD"),p.base);
 });
 
