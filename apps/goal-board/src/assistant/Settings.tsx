@@ -89,6 +89,17 @@ function Connections({ connections, save, busy, reload, onSaved }: SetupProps & 
     </>;
 }
 
+function readBindings(form: FormData, connections: SetupProps["connections"]) {
+    return Object.fromEntries(roles.map(role => {
+        const field = form.has("customize") ? role : "assistant";
+        const connection = connections.find(c => c.id === form.get(field))!;
+        return [role, {
+            runtimeId: "codex", profileId: role, connectionId: connection.id,
+            revision: connection.revision, modelId: String(form.get(field + "Model")).trim(),
+        }];
+    })) as SupervisionRoles;
+}
+
 function NewEnvironment({ connections, busy, save, select, setError, initialFolder }: SetupProps & Pick<Props, "select" | "setError" | "initialFolder">) {
     const [root, setRoot] = useState(initialFolder);
     const [name, setName] = useState(initialFolder.split("/").at(-1) ?? "");
@@ -107,14 +118,7 @@ function NewEnvironment({ connections, busy, save, select, setError, initialFold
         <form onSubmit={async event => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
-            const bindings = Object.fromEntries(roles.map(role => {
-                const field = form.has("customize") ? role : "assistant";
-                const connection = connections.find(c => c.id === form.get(field))!;
-                return [role, {
-                    runtimeId: "codex", profileId: role, connectionId: connection.id,
-                    revision: connection.revision, modelId: String(form.get(field + "Model")).trim(),
-                }];
-            })) as SupervisionRoles;
+            const bindings = readBindings(form, connections);
             const result = await save({ kind: "environment", name: name.trim(), root,
                 workers: Number(form.get("workers")), bindings });
             const created = result?.environments.at(-1);
@@ -169,24 +173,30 @@ export function Settings(props: Props) {
             <Button className="studio-choice" variant="ghost" onClick={create}><Plus data-icon="inline-start" />New environment</Button>
         </div>
     </>;
-    if (page === "model" && current) return <>
-        <DialogTitle>Assistant model</DialogTitle>
-        <dl className="studio-facts" data-selection-content="">
-            {roles.map(role => {
-                const binding = current.bindings[role];
-                const connection = connections.find(c => c.id === binding.connectionId && c.revision === binding.revision);
-                return <div key={role}>
-                    <dt>{role[0].toUpperCase() + role.slice(1)}</dt>
-                    <dd>{binding.modelId}<small>{connection ? connection.label : "Connection unavailable"}</small></dd>
-                </div>;
-            })}
-        </dl>
-        <p className="setup-note">Models are fixed for this environment. Create another to use different models.</p>
-        <div className="studio-actions">
-            <Button variant="secondary" onClick={create}>New environment</Button>
-            <Button variant="ghost" onClick={() => open("connections")}>Connections</Button>
-        </div>
-    </>;
+    if (page === "model" && current) {
+        const { desk, bindings } = current;
+        const active = desk.goals.some(goal => !["accepted", "failed", "cancelled"].includes(goal.state))
+            || desk.messages.some(message => message.replyState === "pending");
+        const hasApprovals = desk.proposals?.some(p => p.state === "pending" || p.state === "revising")
+            || desk.explorations?.some(g => g.state === "pending" || g.state === "approved");
+        return <>
+            <DialogTitle>Environment models</DialogTitle>
+            <form key={JSON.stringify([current.id, bindings])} onSubmit={async event => {
+                event.preventDefault();
+                const next = readBindings(new FormData(event.currentTarget), connections);
+                if (await props.save({ kind: "models", id: current.id, previous: bindings, bindings: next })) open(null);
+            }}>
+                <EnvironmentRoleFields connections={connections} bindings={bindings} />
+                <p className="setup-note">Future messages may share conversation context with the selected Assistant connection.</p>
+                {active ? <p className="setup-note">Wait for the Assistant and all goals to finish before switching models.</p>
+                    : hasApprovals && <p className="setup-note">Changing models expires pending proposals and file access approvals.</p>}
+                <div className="studio-actions">
+                    <Button type="button" variant="ghost" onClick={() => open("connections")}>Connections</Button>
+                    <Button type="submit" disabled={props.busy || active}>Save models</Button>
+                </div>
+            </form>
+        </>;
+    }
     return <>
         <DialogTitle>Settings</DialogTitle>
         <div className="studio-list">

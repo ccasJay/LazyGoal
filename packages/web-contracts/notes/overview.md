@@ -4,7 +4,7 @@
 
 ## 监督环境
 
-SupervisionCommand 与 SupervisionSnapshot 是环境和连接的 Desktop 边界。命令允许显式更新凭据；快照不含凭据。
+SupervisionCommand 与 SupervisionSnapshot 是环境和连接的 Desktop 边界。命令允许显式更新凭据，快照不含凭据。`models` 携带环境标识、原角色绑定和新角色绑定。宿主拒绝基于过期绑定的修改。
 
 消息的可选字段 `replyState` 表示等待回复、中断或失败。字段缺省时不能推断请求成功，也不能据此判断 Goal 是否启动。
 

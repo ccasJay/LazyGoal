@@ -115,6 +115,16 @@ test("Desktop authenticates Go model discovery, freezes selected IDs and sends a
     assert.equal(new Set(sessions).size,1);
     assert.ok(fixture.received.every(row=>row.model===modelId));
 
+    for(let i=0;i<100 && (await request()).environments[0].desk.messages[0].replyState==="pending";i++)await delay(50);
+    const previous=snapshot.environments[0]!.bindings;
+    const change={kind:"models",id:environmentId,previous};
+    const switchTo=(modelId:string)=>({...change,bindings:{...previous,assistant:{...previous.assistant,modelId}}});
+    assert.equal((await request(switchTo("no-tools"),409)).error,"opencode_go_model_unavailable");
+    const updated=(await request(switchTo("gpt-6-luna"))).environments[0];
+    assert.equal(updated.bindings.assistant.modelId,"gpt-6-luna");
+    assert.equal(updated.bindings.worker.modelId,modelId);
+    assert.equal(updated.desk.messages[1].text,"Create a greeting.");
+
     const custom = (await request({...connection,label:"Other",endpoint:fixture.endpoints[1]!.endpoint})).connections[1];
     const before = catalogs;
     assert.equal((await nativeFetch(origin+"/api/supervision/opencode-go/models?connectionId="+custom.id+"&revision=1",{headers})).status,409);

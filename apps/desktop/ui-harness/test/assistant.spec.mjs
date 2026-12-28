@@ -197,6 +197,12 @@ describe("Desktop supervision",()=>{
     await waitForText("p","We can discuss first.");
     await browser.waitUntil(async () => !await browser.execute(() => document.body.innerText.includes("Assistant is working…")));
     assert.equal((await browser.$$('[aria-label="Goal progress"]')).length,0);
+    await click('button[aria-label="Assistant model"]');
+    assert.equal(await (await waitForDisplayed(field("assistantModel"))).getValue(),"local-fixture");
+    await fill("assistantModel","local-switched");
+    await click(button("Save models"));
+    await waitForText('button[aria-label="Assistant model"]',"local-switched");
+    await waitForText("p","We can discuss first.");
     await draft("Alpha");
     assert.match(alphaRead,/Alpha fixture context/);
     assert.doesNotMatch(alphaRead,/Uncommitted Alpha context/);

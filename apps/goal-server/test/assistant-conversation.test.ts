@@ -82,3 +82,40 @@ test("the Desktop conversation only shares approved committed text for the selec
     assert.ok(!sent.slice(afterCommit).join("").includes("COMMITTED_SAMPLE"));
     assert.deepEqual((await p.desk()).goals,[]);
 });
+
+test("an idle environment switches models in place and expires the old proposal and access request",{timeout:60_000},async t=>{
+    const brief={objective:"Write a report",files:["report.md"],maxTurns:8,
+        checks:[{criterion:"Contains a title",executable:"grep",args:["-Fq","#","report.md"]}]};
+    const p=await product(t,({prompt,outputs})=>{
+        if(outputs.length)return;
+        const message=JSON.parse(prompt.split("Context: ").at(-1)!).messages.at(-1);
+        if(message==="Draft")return {name:"propose_goal",args:{brief}};
+        if(message==="Explore")return {name:"request_exploration",args:{paths:["note.txt"],reason:"Inspect note"}};
+    });
+    const first=(await p.request()).environments[0]!;
+    const bindings={...first.bindings,assistant:{...first.bindings.assistant,modelId:"switched-model"}};
+    const change={kind:"models",id:first.id,previous:first.bindings,bindings};
+    const ask=(message:string)=>p.request({kind:"ask",message,messageId:message,environmentId:first.id,revision:0});
+    const settled=()=>until(async()=>{
+        const desk=await p.desk();
+        return desk.messages.some(m=>m.replyState==="pending")?undefined:desk;
+    });
+    await ask("Draft");
+    await p.request(change,409);
+    await settled();
+    await ask("Explore");
+    const before=await settled();
+    assert.equal(before.proposals?.[0]?.state,"pending");
+    assert.equal(before.explorations?.[0]?.state,"pending");
+    const updated=(await p.request(change)).environments[0]!;
+    assert.equal(updated.id,first.id);
+    assert.deepEqual(updated.desk.messages,before.messages);
+    assert.equal(updated.desk.proposals?.[0]?.state,"expired");
+    assert.equal(updated.desk.explorations?.[0]?.state,"expired");
+    await p.request(change,409);
+    await ask("Hello");
+    await settled();
+    assert.equal(p.received.at(-1)?.model,"switched-model");
+    await p.reopen();
+    assert.deepEqual((await p.request()).environments[0]?.bindings,bindings);
+});

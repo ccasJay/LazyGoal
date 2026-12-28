@@ -4,7 +4,7 @@
 
 ## 监督环境
 
-[首页与对话](../src/assistant/SupervisionDesk.tsx)共用输入框。[环境设置](../src/assistant/Settings.tsx)按所选连接和模型创建四类角色绑定，也可以逐个指定。OpenCode Go 预设固定官方 Responses 地址，模型按当前连接修订加载。其他连接手动填写模型 ID。已有环境的模型入口只展示绑定，新建环境才能改用其他模型。
+[首页与对话](../src/assistant/SupervisionDesk.tsx)共用输入框。[环境设置](../src/assistant/Settings.tsx)按所选连接和模型创建四类角色绑定，也可以逐个指定。OpenCode Go 预设固定官方 Responses 地址，模型按当前连接修订加载。其他连接手动填写模型 ID。已有环境通过输入框模型入口[切换模型](usage.md#开始对话)，保存后以宿主返回的角色绑定为准。
 
 ## 对话与进度
 

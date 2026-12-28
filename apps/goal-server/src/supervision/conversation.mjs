@@ -242,6 +242,20 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         db.prepare("INSERT OR IGNORE INTO assistant_reads VALUES(?,?,?)").run(call.identity.environmentId,call.identity.attemptId,g.id);
         return g;
     }
+    function expireBindings(env){
+        for(const p of proposals(env)){
+            if(p.state==="pending" || p.state==="revising"){
+                p.state="expired";
+                saveProposal(env,p);
+            }
+        }
+        for(const g of grants(env)){
+            if(g.state!=="approved" && g.state!=="pending")continue;
+            g.state="expired";
+            g.revision++;
+            db.prepare("UPDATE assistant_grants SET body=? WHERE env=? AND id=?").run(JSON.stringify(g),env,g.id);
+        }
+    }
     function expireGrant({env,id}){
         const row=db.prepare("SELECT body FROM assistant_grants WHERE env=? AND id=?").get(env,id);
         if(!row)return;
@@ -433,5 +447,5 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
         db.prepare(`UPDATE codex_runs SET phase='unknown' WHERE role='assistant' AND phase IN ('opening','running')
             AND EXISTS(SELECT 1 FROM assistant_topics t WHERE t.env=codex_runs.env AND t.id=codex_runs.generation)`).run();
     }
-    return {recoveryScopes,recover,message,reply,finalize,status,startReplacement,chooseOriginal,guide,includeDeferredGuidance,receiveGuidance,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
+    return {expireBindings,recoveryScopes,recover,message,reply,finalize,status,startReplacement,chooseOriginal,guide,includeDeferredGuidance,receiveGuidance,observe,proposals,propose,decideProposal,grants,requestGrant,decideGrant,outbound,admitRead,expireGrant};
 }

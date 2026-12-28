@@ -2,7 +2,7 @@
 
 | 概念 | 简明含义 | 归属模块 | 权威说明 |
 | --- | --- | --- | --- |
-| 监督环境 | 限定仓库、角色模型和 Worker 并发。 | [Goal Server](../README.md) | [概览](overview.md) |
+| 监督环境 | 限定仓库、角色模型和 Worker 并发，空闲时可更新角色绑定。 | [Goal Server](../README.md) | [概览](overview.md) |
 | Goal | 经用户确认的目标、检查和预算。 | [Goal Server](../README.md) | [概览](overview.md) |
 | Turn 预扣 | 未知结果保留额度。 | [Goal Server](../README.md) | [概览](overview.md) |
 | 委派 | 持续责任。返工使用原工作树和新尝试。 | [Goal Server](../README.md) | [概览](overview.md) |

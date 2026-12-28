@@ -45,7 +45,7 @@ async function apply(db: SupervisionDatabase, command: Exclude<SupervisionComman
         if (endpoint === OPENCODE_GO_RESPONSES_BASE_URL) await openCodeGoModels(command.secret);
         await db.request("writer","connection",{...command,endpoint});
     } else {
-        if (!bounded(command.name,150) || !Number.isSafeInteger(command.workers) || command.workers < 1 ||
+        if ((command.kind === "environment" && (!bounded(command.name,150) || !Number.isSafeInteger(command.workers) || command.workers < 1)) ||
             !roleNames.every(role => {
                 const b = command.bindings[role];
                 return b.profileId === role && bounded(b.connectionId,128) && bounded(b.modelId,256) &&
@@ -62,6 +62,10 @@ async function apply(db: SupervisionDatabase, command: Exclude<SupervisionComman
             }
             if (!catalog.models.some(model => model.id === binding.modelId))
                 throw new OpenCodeGoCatalogError("opencode_go_model_unavailable");
+        }
+        if (command.kind === "models") {
+            await db.request("writer","models",command);
+            return;
         }
         const repository = await repositoryIdentity(command.root);
         await db.request("writer","environment",{ ...command,repository });
@@ -150,6 +154,7 @@ export function createSupervisionManagement(home: string,binary?:string) {
                 }else await apply(db,command);
             }
             catch (error) {
+                if(error instanceof Error && error.message==="Environment busy")return ctx.json({error:"environment_busy"},409);
                 const stale=error instanceof Error && ["Proposal changed","Proposal is no longer pending","Stale exploration request","Stale decision","Decision closed"].includes(error.message);
                 return ctx.json({error:error instanceof OpenCodeGoCatalogError?error.code:stale?"stale_supervision_decision":error instanceof Error && error.message==="Decision unavailable"?"supervision_decision_unavailable":"supervision_command_rejected"},409);
             }

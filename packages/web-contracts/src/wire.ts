@@ -46,6 +46,7 @@ export type SupervisionCommand =
     | { kind: "confirm"; environmentId: string; revision: number; requestId: string; brief: SupervisionBrief }
     | { kind: "answer"; environmentId: string; goalId: string; decisionId: string; revision: number; approve: boolean }
     | { kind: "connection"; protocol: "responses"; label: string; endpoint: string; secret: string; id?: string; revision?: number }
+    | { kind: "models"; id: string; previous: SupervisionRoles; bindings: SupervisionRoles }
     | { kind: "environment"; name: string; root: string; workers: number; bindings: SupervisionRoles };
 /** 当前注册的仓库身份和基线；写入或恢复前还必须重新核对文件系统。 */
 export type SupervisionRepository = { root: string; device: string; inode: string; gitDir: string; gitDevice: string; gitInode: string; baseline: string };

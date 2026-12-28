@@ -4,7 +4,9 @@
 
 在首页直接输入需求。按 Enter 发送，Shift+Enter 换行。没有环境时可以先选 **Choose folder** 或 **Connect model**。此时按发送只打开设置，配置完成后再发送一次。
 
-在 **Connections** 登录 ChatGPT、选择 OpenCode Go 或登记自定义 Responses 连接。使用 OpenCode Go 时填写 API Key，在 **New environment** 中从模型目录选择模型。其他连接需要填写模型 ID。默认所有角色共用一个模型。勾选 **Choose models by role** 可分别设置。已有环境的绑定固定，换模型时请新建环境。
+在 **Connections** 登录 ChatGPT、选择 OpenCode Go 或登记自定义 Responses 连接。使用 OpenCode Go 时填写 API Key，在 **New environment** 中从模型目录选择模型。其他连接需要填写模型 ID。默认所有角色共用一个模型。勾选 **Choose models by role** 可分别设置。
+
+在已有环境中，点击输入框右下角的模型名，选好连接和模型后点击 **Save models**。切换前需等 Assistant 回复结束，且环境中没有未结束的 Goal。切换后保留对话和任务历史，待确认提案和文件读取授权失效。后续对话上下文会发往所选连接。
 
 ## 核对和授权
 

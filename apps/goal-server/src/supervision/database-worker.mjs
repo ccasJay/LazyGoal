@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from "node:util";
 import {conversation} from "./conversation.mjs";
 import {ledger,decisionState} from "./ledger.mjs";
 import { DatabaseSync } from "node:sqlite";
@@ -36,6 +37,13 @@ if (role === "writer") {
           threadId TEXT,turnId TEXT,processGeneration TEXT,PRIMARY KEY(env,attempt,generation));
         CREATE UNIQUE INDEX IF NOT EXISTS one_open_worker ON codex_runs(env,delegation) WHERE role='worker' AND phase IN ('opening','running','unknown');
         PRAGMA application_id=${applicationId}; PRAGMA user_version=1; COMMIT`);
+}
+function checkBindings(bindings) {
+    for (const role of ["assistant", "supervisor", "worker", "verifier"]) {
+        const binding = bindings[role];
+        const row = db.prepare("SELECT revision FROM connections WHERE id=?").get(binding.connectionId);
+        if (!row || row.revision !== binding.revision || binding.connectionId==="codex-login" && !read.loginModels().includes(binding.modelId)) throw Error("Connection changed");
+    }
 }
 function desk(env) {
     const row = db.prepare("SELECT body FROM desks WHERE env=?").get(env);
@@ -266,12 +274,21 @@ const write = {
             .run(label, endpoint, secret, id, revision).changes !== 1) throw Error("Connection changed");
         return id;
     },
+    models({id,previous,bindings}) {
+        const row=db.prepare("SELECT bindings FROM environments WHERE id=?").get(id);
+        if(!row || !isDeepStrictEqual(JSON.parse(row.bindings),previous))throw Error("Connection changed");
+        checkBindings(bindings);
+        if(isDeepStrictEqual(previous,bindings))return;
+        const busy=db.prepare(`SELECT 1 FROM goals WHERE env=? AND json_extract(body,'$.state') NOT IN ('accepted','failed','cancelled')
+            UNION ALL SELECT 1 FROM dispatches d JOIN assistant_topics t ON t.env=d.env AND t.turn=d.key
+            WHERE d.env=? AND d.owner='lazygoal-host:assistant' AND d.state IN (1,2)
+            UNION ALL SELECT 1 FROM codex_runs WHERE env=? AND phase IN ('opening','running') LIMIT 1`).get(id,id,id);
+        if(busy)throw Error("Environment busy");
+        chat.expireBindings(id);
+        db.prepare("UPDATE environments SET bindings=? WHERE id=?").run(JSON.stringify(bindings),id);
+    },
     environment({ name, repository, bindings, workers }) {
-        for (const role of ["assistant", "supervisor", "worker", "verifier"]) {
-            const binding = bindings[role];
-            const row = db.prepare("SELECT revision FROM connections WHERE id=?").get(binding.connectionId);
-            if (!row || row.revision !== binding.revision || binding.connectionId==="codex-login" && !read.loginModels().includes(binding.modelId)) throw Error("Connection changed");
-        }
+        checkBindings(bindings);
         const key = randomUUID();
         db.prepare("INSERT INTO environments VALUES(?,?,?,?,?,?)").run(key, randomUUID(), name, JSON.stringify(repository), JSON.stringify(bindings), workers);
         return key;
@@ -288,7 +305,7 @@ parentPort.on("message", request => {
         parentPort.postMessage({ id: request.id, ok: true, result });
     } catch (error) {
         if (db.isTransaction) db.exec("ROLLBACK");
-        parentPort.postMessage({ id: request.id, ok: false, error: ["Connection changed","Dispatch conflict","Proposal changed","Proposal is no longer pending","Stale exploration request","Stale decision","Decision closed","Decision unavailable"].includes(error.message) ? error.message : "Database command failed" });
+        parentPort.postMessage({ id: request.id, ok: false, error: ["Environment busy","Connection changed","Dispatch conflict","Proposal changed","Proposal is no longer pending","Stale exploration request","Stale decision","Decision closed","Decision unavailable"].includes(error.message) ? error.message : "Database command failed" });
     }
 });
 parentPort.postMessage({ready:true});
