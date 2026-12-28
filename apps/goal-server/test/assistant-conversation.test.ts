@@ -12,7 +12,7 @@ async function until<T>(get:()=>Promise<T|undefined>){
 }
 test("a conventional final reply is persisted exactly once alongside the bound Assistant Turn",{timeout:60_000},async t=>{
     const p=await product(t,({prompt,outputs})=>{
-        if(prompt.includes("tool reply") && !outputs.length)
+        if(prompt.includes("tool reply") && outputs.length<2)
             return {name:"suggest_goal",args:{text:"A tool reply"}};
     });
     const ask=(message:string,id:string)=>p.request({kind:"ask",environmentId:p.environmentId,revision:0,message,messageId:id});
@@ -23,7 +23,7 @@ test("a conventional final reply is persisted exactly once alongside the bound A
     await ask("Use a tool reply.","tool");
     const tool=await until(async()=>(await p.desk()).messages.find(m=>m.speaker==="assistant" && m.text==="A tool reply"));
     assert.equal(tool.topicId,(await p.desk()).messages.find(m=>m.id==="tool")!.topicId);
-    await until(async()=>p.received.length>=3?true:undefined);
+    await until(async()=>p.received.length>=4?true:undefined);
     // Read the actual durable receipt, rather than relying on the provider
     // completion timestamp or a sleep.
     const {DatabaseSync}=await import("node:sqlite");

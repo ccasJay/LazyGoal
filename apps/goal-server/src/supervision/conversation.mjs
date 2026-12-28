@@ -116,20 +116,19 @@ export function conversation(db, writer, desk, saveDesk, projectGoal, createGoal
             ...(includePrevious?{previousProposal:previous.brief}:{}),
             ...(authorization?{explorationState:authorization.state,...(authorization.state==="approved"?{approvedFiles:authorization.paths}:{})}:{})};
     }
-    function reply(call){
-        const t=active(call);
+    function reply(call,t=active(call)){
+        const receipt=db.prepare("INSERT OR IGNORE INTO assistant_reply_receipts VALUES(?,?)").run(t.env,t.turn);
+        if(!receipt.changes)return;
         const status=db.prepare("SELECT goal FROM assistant_status_reads WHERE env=? AND attempt=?").get(t.env,t.turn);
         append(t.env,"assistant",call.text,t.id,t.goal??status?.goal);
-        db.prepare("INSERT OR IGNORE INTO assistant_reply_receipts VALUES(?,?)").run(t.env,t.turn);
     }
     // A conventional final message is also a valid assistant answer. Commit it
     // with the role outcome, never from deltas or a non-current Turn.
     function finalize(call){
+        if(call.phase!=="completed" || typeof call.finalText!=="string" || !call.finalText.trim())return;
         let t;
         try{t=active(call);}catch{return;}
-        if(db.prepare("SELECT 1 FROM assistant_reply_receipts WHERE env=? AND attempt=?").get(t.env,t.turn))return;
-        if(call.phase==="completed" && typeof call.finalText==="string" && call.finalText.trim())
-            reply({...call,text:call.finalText});
+        reply({...call,text:call.finalText},t);
     }
     function scope(env,repository){
         const registered=JSON.parse(db.prepare("SELECT repository FROM environments WHERE id=?").get(env).repository);
