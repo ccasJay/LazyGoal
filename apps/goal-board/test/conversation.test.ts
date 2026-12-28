@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SupervisionDeskState } from "../../../packages/web-contracts/src/wire";
-import { conversationEntries, goalStatus, pendingRequestId, type Goal, type Proposal } from "../src/assistant/conversation";
+import { conversationEntries, goalStatus, historyGroup, pendingRequestId, type Goal, type Proposal } from "../src/assistant/conversation";
 
 function goal(id: string): Goal {
     return {
@@ -124,4 +124,23 @@ test("a declined last request with no turns left does not show a verifier runnin
     task.brief.maxTurns++;
     task.used++;
     assert.equal(goalStatus(task).label, "Verifying");
+});
+
+test("environment history keeps older active, unread and selected tasks visible and prioritizes requests", () => {
+    const goals = Array.from({length: 10}, (_, i) => ({ ...goal(String(i)), state: "accepted" }));
+    goals[6]!.state = "reviewing";
+    goals[7]!.state = "blocked";
+    const desk = { goals, revision: 1, messages: [] };
+    const unread = new Set(["8"]);
+    const history = historyGroup(desk, unread, "9");
+    assert.deepEqual(history.tasks.filter(task => task.visible).map(task => task.goal.id),
+        ["0", "1", "2", "3", "4", "6", "7", "8", "9"]);
+    assert.equal(history.summary?.tone, "warning");
+    goals[7]!.state = "failed";
+    assert.equal(historyGroup(desk, unread).summary?.tone, "danger");
+    goals[7]!.state = "accepted";
+    assert.equal(historyGroup(desk, unread).summary?.tone, "live");
+    goals[6]!.state = "accepted";
+    assert.equal(historyGroup(desk, unread).summary?.tone, "unread");
+    assert.equal(historyGroup(desk, new Set()).summary, undefined);
 });

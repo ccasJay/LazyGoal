@@ -99,3 +99,32 @@ export function goalStatus(goal: Goal) {
     if (goal.state === "queued") return { label: "Queued", tone: "muted" };
     return { label: goal.state, tone: "muted" };
 }
+
+export function historyGroup(desk: SupervisionDeskState, unread: Set<string>, focusedId?: string) {
+    const requests = (desk.proposals?.filter(p => p.state === "pending").length ?? 0)
+        + (desk.explorations?.filter(e => e.state === "pending").length ?? 0);
+    let attention = requests;
+    let failed = 0;
+    let active = 0;
+    let newResults = 0;
+    const tasks = desk.goals.map((goal, i) => {
+        const status = goalStatus(goal);
+        const running = canCancel(goal) || goal.state === "stopping";
+        if (status.tone === "warning" && goal.state !== "stopping") attention++;
+        else if (goal.state === "failed") failed++;
+        else if (running) active++;
+        const isNew = unread.has(goal.id);
+        if (isNew) newResults++;
+        return {
+            goal, status, isNew, index: desk.goals.length - 1 - i,
+            visible: i < 5 || running || isNew || goal.id === focusedId,
+        };
+    });
+    const summary = [
+        { count: attention, tone: "warning", label: "Need attention" },
+        { count: failed, tone: "danger", label: "Failed" },
+        { count: active, tone: "live", label: "In progress" },
+        { count: newResults, tone: "unread", label: "New results" },
+    ].find(item => item.count > 0);
+    return { requests, tasks, summary };
+}

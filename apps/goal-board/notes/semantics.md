@@ -10,4 +10,4 @@
 | OpenCode Go 模型选择 | 只展示该连接当前修订的文本工具模型；目录失效须刷新。 | [Goal Board](../README.md) | [使用说明](usage.md) |
 | 陈旧快照 | 上次成功读取的环境视图；恢复实时状态前不能用于执行决定。 | [Goal Board](../README.md) | [使用说明](usage.md) |
 | 等待回复 | 消息下方的提示只表示该次 Assistant 请求的状态。 | [Goal Board](../README.md) | [概览](overview.md) |
-| 任务侧栏 | 按环境筛选、聚焦任务，独立查看委派时间线和成果。 | [Goal Board](../README.md) | [对话与进度](overview.md#对话与进度) |
+| 任务侧栏 | 按环境分组并汇总任务状态，支持跨环境搜索和聚焦。 | [Goal Board](../README.md) | [对话与进度](overview.md#对话与进度) |

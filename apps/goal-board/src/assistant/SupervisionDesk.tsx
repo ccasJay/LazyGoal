@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, History, MessageCircle, PanelLeft, PanelRight, Settings2 } from "lucide-react";
+import { ChevronRight, MessageCircle, PanelLeft, PanelRight, Settings2 } from "lucide-react";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent } from "../components/ui/dialog";
@@ -57,7 +57,41 @@ function Workspace({ data, feed }: { data: SupervisionSnapshot; feed: Feed }) {
     const current = data.environments.find(e => e.id === selected) ?? data.environments[0];
     const desk = current?.desk;
     const hasHistory = Boolean(desk?.messages.length || desk?.goals.length || desk?.proposals?.length || desk?.explorations?.length);
-    const [view, setView] = useState<View>(hasHistory ? "conversation" : "home");
+    const [view, setView] = useState<View>(() => {
+        try {
+            const goalId = localStorage.getItem("lazygoal.focusedGoal");
+            if (goalId && desk?.goals.some(goal => goal.id === goalId)) return { goalId };
+        } catch { /* Navigation still works without local storage. */ }
+        return hasHistory ? "conversation" : "home";
+    });
+    const [query, search] = useState("");
+    const [all, setAll] = useState<Set<string>>(new Set());
+    function showAll(id: string, show: boolean) {
+        const next = new Set(all);
+        if (show) next.add(id);
+        else next.delete(id);
+        setAll(next);
+    }
+    const [folded, setFolded] = useState(() => {
+        const ids = new Set<string>();
+        try {
+            for (const env of data.environments) {
+                if (localStorage.getItem("lazygoal.folded." + env.id)) ids.add(env.id);
+            }
+        } catch { /* Keep expansion state in memory. */ }
+        return ids;
+    });
+    function fold(id: string, closed: boolean) {
+        if (folded.has(id) === closed) return;
+        const next = new Set(folded);
+        if (closed) next.add(id);
+        else next.delete(id);
+        setFolded(next);
+        try {
+            if (closed) localStorage.setItem("lazygoal.folded." + id, "1");
+            else localStorage.removeItem("lazygoal.folded." + id);
+        } catch { /* Keep expansion state in memory. */ }
+    }
     const [panel, setPanel] = useState<Panel | null>(null);
     const [folder, setFolder] = useState("");
     const [drafts, setDrafts] = useState<Record<string, { text: string; target?: ReplyTarget }>>({});
@@ -87,23 +121,37 @@ function Workspace({ data, feed }: { data: SupervisionSnapshot; feed: Feed }) {
     }
     useEffect(() => {
         const next = new Set(unread);
-        for (const goal of desk?.goals ?? []) {
-            const before = seen.current.get(goal.id);
-            if (goal.id === focused?.id) next.delete(goal.id);
-            else if (before && before !== goal.state && ["accepted","failed","blocked"].includes(goal.state)) next.add(goal.id);
-            seen.current.set(goal.id, goal.state);
+        for (const environment of data.environments) {
+            for (const goal of environment.desk.goals) {
+                const before = seen.current.get(goal.id);
+                if (goal.id === focused?.id) next.delete(goal.id);
+                else if (before && before !== goal.state && ["accepted", "failed", "blocked"].includes(goal.state)) next.add(goal.id);
+                seen.current.set(goal.id, goal.state);
+            }
         }
         if (next.size !== unread.size || [...next].some(id => !unread.has(id))) setUnread(next);
-    }, [desk, focused, unread]);
+    }, [data.environments, focused, unread]);
 
+    useEffect(() => {
+        try {
+            if (focused?.id) localStorage.setItem("lazygoal.focusedGoal", focused.id);
+            else localStorage.removeItem("lazygoal.focusedGoal");
+        } catch { /* Navigation still works without local storage. */ }
+    }, [focused?.id]);
+
+    function viewAll() {
+        if (!current) return;
+        visit(current.id);
+        showAll(current.id, true);
+        history();
+    }
     function history() {
-        if (home && current) navigate("conversation");
         if (overlay) setDrawer(true);
         else collapse(false);
     }
     useEffect(() => {
         function shortcut(event: KeyboardEvent) {
-            if (event.isComposing || panel || drawer) return;
+            if (event.isComposing || event.defaultPrevented || panel || drawer) return;
             if (event.key === "Escape" && selection) show(undefined);
             if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k" || !current) return;
             event.preventDefault();
@@ -119,21 +167,29 @@ function Workspace({ data, feed }: { data: SupervisionSnapshot; feed: Feed }) {
         setPanel(page);
     }
     function navigate(next: View) {
+        search("");
         setView(next);
         show(undefined);
         setDrawer(false);
         setPanel(null);
         if (typeof next === "string" || "goalId" in next) input.current?.focus({ preventScroll: true });
     }
+    function visit(id: string, goalId?: string) {
+        fold(id, false);
+        if (current?.id !== id) {
+            if (!current) setDrafts({[id + "/chat"]: {text:draft}});
+            pendingMessage.current = null;
+            setFolder("");
+            setPosting(undefined);
+            select(id);
+        }
+        navigate(goalId ? { goalId } : "conversation");
+    }
     function changeEnvironment(id: string) {
         if (current?.id === id) return open(null);
+        visit(id);
         const next = data.environments.find(e => e.id === id);
-        if (!current) setDrafts({[id + "/chat"]: {text:draft}});
-        pendingMessage.current = null;
-        setFolder("");
-        setPosting(undefined);
-        select(id);
-        navigate(next?.desk.messages.length || next?.desk.goals.length ? "conversation" : "home");
+        if (!next?.desk.messages.length && !next?.desk.goals.length) setView("home");
     }
     async function chooseFolder() {
         try {
@@ -146,7 +202,7 @@ function Workspace({ data, feed }: { data: SupervisionSnapshot; feed: Feed }) {
         }
     }
     function focus(goalId: string) {
-        navigate({ goalId });
+        if (current) visit(current.id, goalId);
     }
     function reply(next?: ReplyTarget) {
         setDrafts(previous => ({...previous, [contextKey]: {text:draft, target:next}}));
@@ -176,10 +232,16 @@ function Workspace({ data, feed }: { data: SupervisionSnapshot; feed: Feed }) {
         }
     }
 
-    const sidebar = current && <TaskHistory key={current.id} environment={current} focused={focused}
+    function sidebarPanel(page: SettingsPage) {
+        setDrawer(false);
+        setFolder("");
+        open(page);
+    }
+    const sidebar = current && <TaskHistory environments={data.environments} currentId={current.id}
+        query={query} search={search} all={all} showAll={showAll}
+        focusedId={focused?.id} folded={folded} fold={fold} select={visit} unread={unread}
         collapse={() => overlay ? setDrawer(false) : collapse(true)} home={() => navigate("home")}
-        chat={() => navigate("conversation")} select={focus} unread={unread}
-        environments={() => { setDrawer(false); open("environments"); }} />;
+        create={() => sidebarPanel("create")} settings={() => sidebarPanel("settings")} />;
     const first = focused?.delegations[0];
     const detail = focused && current && selection && <TaskPanel
         key={selection.kind === "worker" ? selection.id : focused.candidate}
@@ -192,30 +254,30 @@ function Workspace({ data, feed }: { data: SupervisionSnapshot; feed: Feed }) {
         }} />;
 
     return <div className="focus-layout">
-        {!home && !overlay && !collapsed && sidebar}
+        {!overlay && !collapsed && sidebar}
         {overlay && drawer && <Sheet open onOpenChange={setDrawer}>
             <SheetContent side="left" className="history-sheet" showCloseButton={false} aria-describedby={undefined}>
                 <SheetTitle className="sr-only">History</SheetTitle>{sidebar}
             </SheetContent>
         </Sheet>}
         <div className="app-frame" data-view={home ? "home" : "thread"}>
-            <header className={home ? "windowbar" : "task-bar conversation-bar"}>
-                {home ? <Button className="identity" variant="ghost" aria-label="LazyGoal home" onClick={() => navigate("home")}>
+            <header className={!current ? "windowbar" : "task-bar conversation-bar"}>
+                {!current ? <Button className="identity" variant="ghost" aria-label="LazyGoal home" onClick={() => navigate("home")}>
                     <span className="brand-mark" aria-hidden="true" /><span className="wordmark">LazyGoal</span>
                 </Button> : <>
                     {(collapsed || overlay) && <Button variant="ghost" size="icon" aria-label="Show history" onClick={history}><PanelLeft /></Button>}
+                    <span className="environment-crumb truncate" title={current.name}>{current.name}</span>
+                    <span className="crumb-divider" aria-hidden="true">/</span>
                     {focused && desk && <Glyph index={desk.goals.length - desk.goals.indexOf(focused) - 1} />}
                     <strong className="thread-name truncate" title={focused?.brief.objective}>{focused?.brief.objective ?? "Assistant"}</strong>
                     {focused && <small>{goalStatus(focused).label}</small>}
                 </>}
                 <nav aria-label="Workspace">
-                    {home && <Button variant="ghost" aria-label="History" className="history-button" disabled={!current} onClick={history}>
-                        <History data-icon="inline-start" /><span>History</span>
-                    </Button>}
                     {focused && <Button variant="ghost" size="icon" aria-label="Back to Assistant" onClick={() => navigate("conversation")}><MessageCircle /></Button>}
                     {first && <Button variant="ghost" size="icon" aria-label="Toggle activity" aria-expanded={!!detail}
                         onClick={() => show(selection ? undefined : {kind:"worker", id:first.id})}><PanelRight /></Button>}
-                    <Button variant="ghost" size="icon" aria-label="Settings" onClick={() => open("settings")}><Settings2 /></Button>
+                    {(!current || collapsed || overlay) && <Button variant="ghost" size="icon" aria-label="Settings"
+                        onClick={() => open("settings")}><Settings2 /></Button>}
                 </nav>
             </header>
             {!panel && <Feedback {...feed} />}
@@ -244,7 +306,7 @@ function Workspace({ data, feed }: { data: SupervisionSnapshot; feed: Feed }) {
                     {desk.goals.length > 0 && <>
                         <div className="recent-title">
                             <h2>Recent goals</h2>
-                            <Button size="sm" variant="ghost" onClick={history}>
+                            <Button size="sm" variant="ghost" onClick={viewAll}>
                                 View all<ChevronRight data-icon="inline-end" />
                             </Button>
                         </div>

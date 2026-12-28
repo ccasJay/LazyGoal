@@ -54,7 +54,7 @@ async function draft(name){
 }
 async function choose(name){
     await click(picker);
-    await click('//button[span/text()="'+name+'"]');
+    await click('//*[@role="dialog"]//button[span/text()="'+name+'"]');
     await waitForText(picker,name);
 }
 async function checkLayout(){
@@ -204,8 +204,7 @@ describe("Desktop supervision",()=>{
     await waitForText(".read-record","README.md");
     assert.equal((await browser.$$(".read-record button")).length,0);
     await click(".read-record summary");
-    await click(picker);
-    await click(button("New environment"));
+    await click('[aria-label="New environment"]');
     await waitForDisplayed(field("assistantModel"));
     const beta=await register(projectB,"Beta");
     assert.notEqual(alpha,beta);
@@ -268,6 +267,35 @@ describe("Desktop supervision",()=>{
     await click(".workers .worker-row:first-of-type");
     await waitForText(".event-log p","rea");
     await saveViewportScreenshot(join(artifacts,"02-live-worker.png"));
+    await click('[aria-label="Details for Beta"]');
+    await waitForText(".environment-info","project-b");
+    await browser.waitUntil(() => browser.execute(() => {
+        const info = document.querySelector(".environment-info");
+        return info && getComputedStyle(info).opacity === "1" && info.getBoundingClientRect().left >= 0;
+    }));
+    await saveViewportScreenshot(join(artifacts,"02-environment.png"));
+    await click(".environment-info summary");
+    await waitForText(".environment-info","local-fixture");
+    await browser.keys(["Escape"]);
+    await waitForText(".environment-crumb","Alpha");
+    await click('[aria-label="Collapse Alpha"]');
+    await waitForDisplayed('.environment-row [data-tone="live"]');
+    await waitForText(".event-log p","rea");
+    await click('[aria-label="Open Assistant in Beta"]');
+    await waitForText(".environment-crumb","Beta");
+    await waitForText('[aria-label="Goal proposal"]',"Beta criterion");
+    assert.equal((await browser.$$(".task-panel")).length,0);
+    await fill("message","Beta draft");
+    await fillSearch("Alpha report");
+    await click('.task-scroll .history-item[title^="Alpha report"]');
+    await waitForText(".environment-crumb","Alpha");
+    await waitForText(".thread-name","Alpha report");
+    assert.equal(await (await browser.$(field("message"))).getValue(),"");
+    await click('[aria-label="Beta Assistant"]');
+    await waitForText(picker,beta);
+    assert.equal(await (await browser.$(field("message"))).getValue(),"Beta draft");
+    await click('.task-scroll .history-item[title^="Alpha report"]');
+    await waitForText(".thread-name","Alpha report");
     await click('[aria-label="Back to Assistant"]');
     await fill("message","Should we include release notes?");
     await click(send);
@@ -284,7 +312,11 @@ describe("Desktop supervision",()=>{
     await waitForDisplayed(button("View evidence"));
     await click('.task-scroll .history-item[title^="Alpha report"]');
     await waitForDisplayed(button("Approve"));
+    await click('[aria-label="Collapse Beta"]');
+    await waitForDisplayed('.environment-row [data-tone="warning"]');
     await browser.refresh();
+    await waitForDisplayed('[aria-label="Expand Beta"]');
+    await waitForText(".thread-name","Alpha report");
     await waitForDisplayed(button("Approve"));
     await checkLayout();
     await saveViewportScreenshot(join(artifacts,"03-restored-decision.png"));

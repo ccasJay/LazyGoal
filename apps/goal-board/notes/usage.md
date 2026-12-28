@@ -14,7 +14,9 @@
 
 ## 跟进工作
 
-点击左上角的 LazyGoal 返回首页。**Recent goals** 列出最近创建的三个 Goal。在左侧按标题搜索任务（⌘K 或 Ctrl+K），点击任务聚焦。选择 **Assistant** 继续讨论其他工作，后台任务继续运行。点击 **Review requests** 可定位待处理的请求。
+点击左上角的 LazyGoal 返回首页。**Recent goals** 列出最近创建的三个 Goal。左侧 **Environments** 旁的加号可新建环境。点击文件夹或环境名称展开、折叠该组，不切换当前对话。点环境行右侧的写字图标或组内 **Assistant** 进入对应主对话。点省略号查看任务数量和仓库路径，展开 **Environment settings** 查看模型和并发设置。
+
+按 ⌘K 或 Ctrl+K 可跨环境搜索任务标题或环境名称，点任务直接进入对应环境的 Goal 对话。选择 **Show more** 查看更早的任务。切换环境时，后台任务继续运行。点击 **Review requests** 可定位待处理的请求。
 
 在 Goal 对话中追问进度或补充指导。点击 Worker 展开时间线，点击事件查看详情。向上滚动时保留阅读位置，选择 **Latest** 回到最新事件。只有你能批准追加额度或写入新文件。**Activity** 展开宿主记录，**Details** 可查看或控制单项委派，也可以取消整个 Goal。发出取消请求后，等状态从 **Stopping** 变为 **Cancelled** 才能确认已停止。
 
